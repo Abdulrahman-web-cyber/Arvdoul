@@ -8,8 +8,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { ChevronLeft, Undo2, Redo2, Layers, Sparkles, ChevronDown, Crop, Sliders, Sparkle, Zap, Minus, Plus, Maximize2, Image as ImageIcon, Type, Pencil, Smile, Square, MoreHorizontal, Columns, RotateCcw, Clock, SlidersHorizontal, Download, Eye, EyeOff, Trash2, X } from "lucide-react";
 import { LazyImage } from '../../components/Shared/LazyImage';
 
@@ -114,6 +116,7 @@ export default function ThumbnailDesignerScreen() {
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
   const { theme } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
   const isDark = theme !== 'light';
 
   // Photo filmstrip state
@@ -176,6 +179,8 @@ export default function ThumbnailDesignerScreen() {
   const [selectedLayerId, setSelectedLayerId] = useState('layer-bg');
   const [showLayersModal, setShowLayersModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const layersDialog = useDialogA11y({ open: showLayersModal, onClose: () => setShowLayersModal(false) });
+  const historyDialog = useDialogA11y({ open: showHistoryModal, onClose: () => setShowHistoryModal(false) });
 
   // History Stacks
   const [history, setHistory] = useState([{ adjustments: { ...adjustments }, filter: 'v1', layers: [...layers] }]);
@@ -501,7 +506,7 @@ export default function ThumbnailDesignerScreen() {
         ctx.shadowOffsetY = 8;
         ctx.fillText(layer.text, lx, ly);
       } else if (layer.type === 'sticker') {
-        ctx.fillStyle = '#E11D48';
+        ctx.fillStyle = 'var(--arv-error)';
         ctx.beginPath();
         const badgeW = 280;
         const badgeH = 80;
@@ -596,10 +601,9 @@ export default function ThumbnailDesignerScreen() {
   useEffect(() => {
     const onKeyDown = (e) => {
       const S = shortcutsRef.current;
-      if (e.key === 'Escape') {
-        if (S.showHistoryModal) { setShowHistoryModal(false); return; }
-        if (S.showLayersModal) { setShowLayersModal(false); return; }
-        if (S.activeTool) { setActiveTool(null); return; }
+      if (e.key === 'Escape' && S.activeTool) {
+        setActiveTool(null);
+        return;
       }
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
@@ -666,34 +670,36 @@ export default function ThumbnailDesignerScreen() {
       {/* 1. TOP APP BAR */}
       <header
         className={cn(
-          'h-14 sm:h-16 px-3 sm:px-6 border-b flex items-center justify-between gap-2 z-30 shrink-0 backdrop-blur-xl transition-colors',
-          isDark ? 'bg-[#03071B]/95 border-white/[0.08]' : 'bg-white/95 border-slate-200 shadow-sm'
+          'h-14 sm:h-16 px-3 sm:px-6 border-b flex items-center justify-between gap-2 z-30 shrink-0 backdrop-blur transition-colors',
+          isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/[0.08]' : 'bg-white/95 border-arv-line shadow-sm'
         )}
       >
         {/* Left: Back Arrow + 4K Badge */}
         <div className="flex items-center gap-2.5 sm:gap-4">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            aria-label="Back"
-            className={cn(
-              'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark
-                ? 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.1] text-white'
-                : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-800'
-            )}
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
+          {!hasTopAppBar && (
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Back"
+              className={cn(
+                'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                isDark
+                  ? 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.1] text-onmedia'
+                  : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] border-arv-line text-arv-ink'
+              )}
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
 
           <div
             className={cn(
               'flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full border',
-              isDark ? 'bg-white/[0.06] border-white/[0.1]' : 'bg-slate-100 border-slate-200'
+              isDark ? 'bg-white/[0.06] border-white/[0.1]' : 'bg-arv-surface-inset border-arv-line'
             )}
           >
             <span
-              className="text-[10px] sm:text-xs font-black tracking-wider px-1.5 py-0.5 rounded text-white shadow-sm"
+              className="text-[10px] sm:text-xs font-black tracking-wider px-1.5 py-0.5 rounded text-onmedia shadow-sm"
               style={{ background: BRAND_GRADIENT }}
             >
               4K
@@ -701,7 +707,7 @@ export default function ThumbnailDesignerScreen() {
             <span
               className={cn(
                 'text-[11px] sm:text-xs font-mono tabular-nums font-bold tracking-tight',
-                isDark ? 'text-slate-200' : 'text-slate-700'
+                isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
               )}
             >
               3840 × 2160
@@ -721,11 +727,11 @@ export default function ThumbnailDesignerScreen() {
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               historyIndex > 0
                 ? isDark
-                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 active:scale-95'
+                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-onmedia active:scale-95'
+                  : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink active:scale-95'
                 : isDark
-                ? 'bg-white/[0.03] text-white/30 cursor-not-allowed'
-                : 'bg-slate-100/60 text-slate-300 cursor-not-allowed'
+                ? 'bg-white/[0.03] text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)] cursor-not-allowed'
+                : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_60%,transparent)] text-arv-ink-muted cursor-not-allowed'
             )}
           >
             <Undo2 className="w-4 h-4" />
@@ -741,11 +747,11 @@ export default function ThumbnailDesignerScreen() {
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               historyIndex < history.length - 1
                 ? isDark
-                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-white active:scale-95'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800 active:scale-95'
+                  ? 'bg-white/[0.07] hover:bg-white/[0.15] text-onmedia active:scale-95'
+                  : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink active:scale-95'
                 : isDark
-                ? 'bg-white/[0.03] text-white/30 cursor-not-allowed'
-                : 'bg-slate-100/60 text-slate-300 cursor-not-allowed'
+                ? 'bg-white/[0.03] text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)] cursor-not-allowed'
+                : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_60%,transparent)] text-arv-ink-muted cursor-not-allowed'
             )}
           >
             <Redo2 className="w-4 h-4" />
@@ -754,7 +760,7 @@ export default function ThumbnailDesignerScreen() {
           <div
             className={cn(
               'hidden sm:flex items-center px-2.5 py-1 rounded-full border text-[11px] font-mono tabular-nums',
-              isDark ? 'bg-white/[0.05] border-white/[0.08] text-white/80' : 'bg-slate-100 border-slate-200 text-slate-700'
+              isDark ? 'bg-white/[0.05] border-white/[0.08] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
             )}
           >
             {zoomLevel}%
@@ -766,12 +772,12 @@ export default function ThumbnailDesignerScreen() {
           <div
             className={cn(
               'hidden xs:flex w-16 sm:w-20 h-8 rounded-lg border p-1 items-center justify-center overflow-hidden shadow-inner',
-              isDark ? 'bg-black/50 border-white/[0.1]' : 'bg-slate-900 border-slate-300'
+              isDark ? 'bg-black/50 border-white/[0.1]' : 'bg-[var(--arv-bg-dark)] border-arv-line'
             )}
             title={histogram.unavailable ? 'Histogram unavailable for cross-origin asset' : 'Live RGB Histogram'}
           >
             {histogram.unavailable || histogram.r.length === 0 ? (
-              <span className="text-[9px] font-mono text-white/40">RGB N/A</span>
+              <span className="text-[9px] font-mono text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]">RGB N/A</span>
             ) : (
               <svg className="w-full h-full" viewBox="0 0 100 40" preserveAspectRatio="none">
                 {(['r', 'g', 'b']).map((ch) => {
@@ -803,7 +809,7 @@ export default function ThumbnailDesignerScreen() {
             type="button"
             onClick={handleExport}
             disabled={isExporting}
-            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full text-white text-xs sm:text-sm font-bold tracking-wide shadow-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-full text-onmedia text-xs sm:text-sm font-bold tracking-wide shadow-sm hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             <Download className="w-4 h-4" />
@@ -816,11 +822,11 @@ export default function ThumbnailDesignerScreen() {
       <div
         className={cn(
           'relative flex-1 flex flex-col items-center justify-center px-3 sm:px-20 py-3 sm:py-4 overflow-hidden transition-colors',
-          isDark ? 'bg-[#04081E]' : 'bg-[#E8EDF6]'
+          isDark ? 'bg-arv-canvas' : 'bg-arv-canvas'
         )}
       >
         {isDark && (
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_#0c143d_0%,_#03071B_70%)] pointer-events-none" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_#0c143d_0%,_var(--arv-canvas)_70%)] pointer-events-none" />
         )}
 
         {/* Compact Mobile Quick Bar (prevents floating side rails from covering artwork on < 640px screens) */}
@@ -830,7 +836,7 @@ export default function ThumbnailDesignerScreen() {
             onClick={() => setShowLayersModal((s) => !s)}
             className={cn(
               'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-[#080F2E]/90 border-white/15 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink shadow-sm'
             )}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -841,7 +847,7 @@ export default function ThumbnailDesignerScreen() {
             onClick={handleQuickAddText}
             className={cn(
               'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-[#080F2E]/90 border-white/15 text-white' : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink shadow-sm'
             )}
           >
             <Type className="w-3.5 h-3.5" />
@@ -852,7 +858,7 @@ export default function ThumbnailDesignerScreen() {
             onClick={handleAutoEnhance}
             className={cn(
               'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-[#080F2E]/90 border-white/15 text-purple-400' : 'bg-white border-slate-200 text-purple-700 shadow-sm'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/15 text-[var(--arv-brand-violet)]' : 'bg-white border-arv-line text-[var(--arv-brand-violet)] shadow-sm'
             )}
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -865,10 +871,10 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'min-h-[44px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               isComparing
-                ? 'bg-arvdoul-gradient border-transparent text-white'
+                ? 'bg-arvdoul-gradient border-transparent text-onmedia'
                 : isDark
-                ? 'bg-[#080F2E]/90 border-white/15 text-white'
-                : 'bg-white border-slate-200 text-slate-800 shadow-sm'
+                ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/15 text-onmedia'
+                : 'bg-white border-arv-line text-arv-ink shadow-sm'
             )}
           >
             <Columns className="w-3.5 h-3.5" />
@@ -922,7 +928,7 @@ export default function ThumbnailDesignerScreen() {
               'relative w-full max-w-3xl aspect-[16/10] sm:aspect-[16/9] rounded-2xl sm:rounded-3xl overflow-hidden border transition-transform duration-200 bg-black',
               isDark
                 ? 'border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.85)]'
-                : 'border-slate-300 shadow-[0_20px_50px_rgba(15,23,42,0.22)]',
+                : 'border-arv-line shadow-[0_20px_50px_rgba(15,23,42,0.22)]',
               cropAspect === '1:1' && 'max-w-md aspect-square',
               cropAspect === '9:16' && 'max-w-[260px] aspect-[9/16]',
               cropAspect === '4:3' && 'max-w-2xl aspect-[4/3]',
@@ -956,7 +962,7 @@ export default function ThumbnailDesignerScreen() {
 
             {/* Frame Overlays */}
             {activeFrame === 'neon' && (
-              <div className="absolute inset-0 border-4 border-arvdoul-purple ring-2 ring-inset ring-cyan-400/70 pointer-events-none rounded-xl" />
+              <div className="absolute inset-0 border-4 border-arvdoul-purple ring-2 ring-inset ring-[color-mix(in_srgb,var(--arv-info)_70%,transparent)] pointer-events-none rounded-xl" />
             )}
             {activeFrame === 'cinematic' && (
               <div className="absolute inset-0 pointer-events-none flex flex-col justify-between">
@@ -968,11 +974,11 @@ export default function ThumbnailDesignerScreen() {
               <div className="absolute inset-3 border border-white/60 pointer-events-none rounded-lg" />
             )}
             {activeFrame === 'cyber' && (
-              <div className="absolute inset-0 border-2 border-cyan-400/80 shadow-[inset_0_0_18px_rgba(6,182,212,0.5)] pointer-events-none">
-                <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-pink-500" />
-                <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-pink-500" />
-                <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-pink-500" />
-                <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-pink-500" />
+              <div className="absolute inset-0 border-2 border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] shadow-[inset_0_0_18px_rgba(6,182,212,0.5)] pointer-events-none">
+                <div className="absolute top-2 left-2 w-3 h-3 border-t-2 border-l-2 border-[var(--arv-brand-violet)]" />
+                <div className="absolute top-2 right-2 w-3 h-3 border-t-2 border-r-2 border-[var(--arv-brand-violet)]" />
+                <div className="absolute bottom-2 left-2 w-3 h-3 border-b-2 border-l-2 border-[var(--arv-brand-violet)]" />
+                <div className="absolute bottom-2 right-2 w-3 h-3 border-b-2 border-r-2 border-[var(--arv-brand-violet)]" />
               </div>
             )}
             {activeFrame === 'vintage' && (
@@ -1094,7 +1100,7 @@ export default function ThumbnailDesignerScreen() {
                     >
                       <div
                         className={cn(
-                          'px-3.5 py-1.5 rounded-full text-white text-xs font-black tracking-widest shadow-xl border',
+                          'px-3.5 py-1.5 rounded-full text-onmedia text-xs font-black tracking-widest shadow-xl border',
                           selectedLayerId === layer.id ? 'border-white ring-2 ring-arvdoul-purple' : 'border-white/25'
                         )}
                         style={{ background: BRAND_GRADIENT }}
@@ -1121,11 +1127,11 @@ export default function ThumbnailDesignerScreen() {
                   className="absolute inset-0 w-full h-full object-cover filter-none"
                   style={{ width: '100%', height: '100%' }}
                 />
-                <div className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-white uppercase tracking-wider">
+                <div className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/80 text-[10px] font-bold text-onmedia uppercase tracking-wider">
                   Original
                 </div>
                 <div className="absolute top-1/2 -translate-y-1/2 -left-3 w-6 h-6 rounded-full bg-white shadow-lg flex items-center justify-center z-30">
-                  <span className="w-3 h-0.5 bg-gray-700 rounded-full" />
+                  <span className="w-3 h-0.5 bg-[var(--arv-bg-dark-glass)] rounded-full" />
                 </div>
               </div>
             )}
@@ -1135,8 +1141,8 @@ export default function ThumbnailDesignerScreen() {
         {/* LEFT FLOATING PILL TOOLBAR (Desktop/Tablet) */}
         <div
           className={cn(
-            'hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur-2xl border shadow-2xl',
-            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-slate-200'
+            'hidden sm:flex absolute left-4 lg:left-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur border shadow-2xl',
+            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-arv-line'
           )}
         >
           <button
@@ -1146,13 +1152,13 @@ export default function ThumbnailDesignerScreen() {
             title="Layers"
             className={cn(
               'relative min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
             )}
           >
             <Layers className="w-5 h-5" />
             <span
               className={cn(
-                'absolute -top-1 -right-1 w-4 h-4 rounded-full text-white text-[9px] font-black tabular-nums flex items-center justify-center ring-2 shadow-md',
+                'absolute -top-1 -right-1 w-4 h-4 rounded-full text-onmedia text-[9px] font-black tabular-nums flex items-center justify-center ring-2 shadow-md',
                 isDark ? 'ring-black' : 'ring-white'
               )}
               style={{ background: BRAND_GRADIENT }}
@@ -1168,7 +1174,7 @@ export default function ThumbnailDesignerScreen() {
             title="Auto Enhance"
             className={cn(
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-purple-400' : 'bg-slate-100 hover:bg-slate-200 text-purple-600'
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-[var(--arv-brand-violet)]' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-[var(--arv-brand-violet)]'
             )}
           >
             <Sparkles className="w-5 h-5" />
@@ -1181,7 +1187,7 @@ export default function ThumbnailDesignerScreen() {
             title="Add Text Layer"
             className={cn(
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              isDark ? 'bg-white/[0.08] hover:bg-white/[0.16] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
             )}
           >
             <Type className="w-5 h-5" />
@@ -1196,10 +1202,10 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               isComparing
-                ? 'bg-arvdoul-gradient text-white shadow-sm'
+                ? 'bg-arvdoul-gradient text-onmedia shadow-sm'
                 : isDark
-                ? 'bg-white/[0.08] hover:bg-white/[0.16] text-emerald-400'
-                : 'bg-slate-100 hover:bg-slate-200 text-emerald-600'
+                ? 'bg-white/[0.08] hover:bg-white/[0.16] text-[var(--arv-success)]'
+                : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-[var(--arv-success)]'
             )}
           >
             <Columns className="w-5 h-5" />
@@ -1213,10 +1219,10 @@ export default function ThumbnailDesignerScreen() {
             className={cn(
               'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               activeTool === 'more'
-                ? 'bg-arvdoul-gradient text-white'
+                ? 'bg-arvdoul-gradient text-onmedia'
                 : isDark
-                ? 'hover:bg-white/[0.1] text-white/70 hover:text-white'
-                : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
+                ? 'hover:bg-white/[0.1] text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] hover:text-onmedia'
+                : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink'
             )}
           >
             <ChevronDown className="w-4 h-4" />
@@ -1226,8 +1232,8 @@ export default function ThumbnailDesignerScreen() {
         {/* RIGHT FLOATING PILL TOOLBAR (Desktop/Tablet) */}
         <div
           className={cn(
-            'hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur-2xl border shadow-2xl',
-            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-slate-200'
+            'hidden sm:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-1.5 rounded-full backdrop-blur border shadow-2xl',
+            isDark ? 'bg-black/65 border-white/[0.12]' : 'bg-white/95 border-arv-line'
           )}
         >
           {[
@@ -1246,10 +1252,10 @@ export default function ThumbnailDesignerScreen() {
               className={cn(
                 'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 activeTool === id
-                  ? 'bg-arvdoul-gradient text-white shadow-sm'
+                  ? 'bg-arvdoul-gradient text-onmedia shadow-sm'
                   : isDark
-                  ? 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                  ? 'bg-white/[0.08] hover:bg-white/[0.16] text-onmedia'
+                  : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
               )}
             >
               <RailIcon className="w-5 h-5" />
@@ -1260,8 +1266,8 @@ export default function ThumbnailDesignerScreen() {
         {/* ZOOM CONTROLLER — Docked cleanly below canvas so it never overlaps artwork */}
         <div
           className={cn(
-            'mt-2 sm:mt-3 z-30 flex items-center gap-1 px-3 py-1 rounded-full backdrop-blur-2xl border shadow-xl shrink-0',
-            isDark ? 'bg-black/70 border-white/[0.12] text-white' : 'bg-white/95 border-slate-200 text-slate-800'
+            'mt-2 sm:mt-3 z-30 flex items-center gap-1 px-3 py-1 rounded-full backdrop-blur border shadow-xl shrink-0',
+            isDark ? 'bg-black/70 border-white/[0.12] text-onmedia' : 'bg-white/95 border-arv-line text-arv-ink'
           )}
         >
           <button
@@ -1270,7 +1276,7 @@ export default function ThumbnailDesignerScreen() {
             aria-label="Zoom Out"
             className={cn(
               'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+              isDark ? 'hover:bg-white/[0.12] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink'
             )}
           >
             <Minus className="w-3.5 h-3.5" />
@@ -1286,13 +1292,13 @@ export default function ThumbnailDesignerScreen() {
             aria-label="Zoom In"
             className={cn(
               'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+              isDark ? 'hover:bg-white/[0.12] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink'
             )}
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
 
-          <div className={cn('w-px h-4', isDark ? 'bg-white/20' : 'bg-slate-300')} />
+          <div className={cn('w-px h-4', isDark ? 'bg-white/20' : 'bg-arv-surface-secondary')} />
 
           <button
             type="button"
@@ -1301,7 +1307,7 @@ export default function ThumbnailDesignerScreen() {
             title="Reset Zoom to 100%"
             className={cn(
               'min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'hover:bg-white/[0.12] text-white/80 hover:text-white' : 'hover:bg-slate-100 text-slate-700'
+              isDark ? 'hover:bg-white/[0.12] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink'
             )}
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -1318,12 +1324,12 @@ export default function ThumbnailDesignerScreen() {
             exit={{ height: 0, opacity: 0 }}
             className={cn(
               'border-t px-4 sm:px-8 py-3.5 z-30 overflow-hidden shadow-2xl',
-              isDark ? 'bg-[#05081E]/95 border-white/[0.08]' : 'bg-white border-slate-200'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-arv-line' : 'bg-arv-surface-raised border-arv-line'
             )}
           >
             <div className="max-w-4xl mx-auto">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-black uppercase tracking-wider text-purple-400">
+                <span className="text-xs font-black uppercase tracking-wider text-[var(--arv-brand-violet)]">
                   {activeTool.replace('-', ' ')} Controls
                 </span>
                 <button
@@ -1332,7 +1338,7 @@ export default function ThumbnailDesignerScreen() {
                   onClick={() => setActiveTool(null)}
                   className={cn(
                     'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                    isDark ? 'hover:bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -1360,10 +1366,10 @@ export default function ThumbnailDesignerScreen() {
                       className={cn(
                         'min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         cropAspect === aspect.id
-                          ? 'bg-arvdoul-gradient text-white shadow-md'
+                          ? 'bg-arvdoul-gradient text-onmedia shadow-md'
                           : isDark
-                          ? 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          ? 'bg-white/[0.06] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:bg-white/[0.12]'
+                          : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                       )}
                     >
                       {aspect.label}
@@ -1378,7 +1384,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Brightness</span>
-                      <span className="font-mono text-purple-400">{adjustments.brightness}%</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.brightness}%</span>
                     </div>
                     <input
                       aria-label="Brightness"
@@ -1394,7 +1400,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Contrast</span>
-                      <span className="font-mono text-purple-400">{adjustments.contrast}%</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.contrast}%</span>
                     </div>
                     <input
                       aria-label="Contrast"
@@ -1410,7 +1416,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Saturation</span>
-                      <span className="font-mono text-purple-400">{adjustments.saturation}%</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.saturation}%</span>
                     </div>
                     <input
                       aria-label="Saturation"
@@ -1443,7 +1449,7 @@ export default function ThumbnailDesignerScreen() {
                           ? 'border-arvdoul-purple bg-arvdoul-purple/20 shadow-xs'
                           : isDark
                           ? 'border-white/10 hover:border-white/25 bg-white/[0.04]'
-                          : 'border-slate-200 hover:border-slate-300 bg-slate-50'
+                          : 'border-arv-line hover:border-arv-line bg-arv-canvas-elevated'
                       )}
                     >
                       <div className="w-14 h-14 rounded-lg overflow-hidden relative">
@@ -1454,7 +1460,7 @@ export default function ThumbnailDesignerScreen() {
                           className="w-full h-full object-cover"
                         />
                       </div>
-                      <span className={cn('text-[10px] font-bold', isDark ? 'text-slate-200' : 'text-slate-700')}>
+                      <span className={cn('text-[10px] font-bold', isDark ? 'text-arv-ink-muted' : 'text-arv-ink')}>
                         {preset.name}
                       </span>
                     </button>
@@ -1481,10 +1487,10 @@ export default function ThumbnailDesignerScreen() {
                           className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                             activeFont === font.id
-                              ? 'bg-arvdoul-gradient text-white'
+                              ? 'bg-arvdoul-gradient text-onmedia'
                               : isDark
-                              ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                              ? 'bg-white/[0.06] hover:bg-white/[0.12] text-onmedia'
+                              : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                           )}
                           style={{ fontFamily: font.family }}
                         >
@@ -1509,12 +1515,12 @@ export default function ThumbnailDesignerScreen() {
                       className={cn(
                         'min-h-[44px] flex-1 min-w-[160px] border rounded-xl px-3 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isDark
-                          ? 'bg-white/[0.06] border-white/10 text-white placeholder-white/40'
-                          : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                          ? 'bg-white/[0.06] border-white/10 text-onmedia placeholder-white/40'
+                          : 'bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted'
                       )}
                     />
                     <div className="flex items-center gap-2">
-                      <span className={cn('text-[11px] font-medium', isDark ? 'text-white/70' : 'text-slate-600')}>Size</span>
+                      <span className={cn('text-[11px] font-medium', isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'text-arv-ink-secondary')}>Size</span>
                       <input
                         aria-label="Text Font Size"
                         type="range"
@@ -1543,14 +1549,14 @@ export default function ThumbnailDesignerScreen() {
                           }}
                           className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer hover:bg-black/10 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
-                          <span className="w-6 h-6 rounded-full border border-slate-400/60 block" style={{ backgroundColor: clr }} />
+                          <span className="w-6 h-6 rounded-full border border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] block" style={{ backgroundColor: clr }} />
                         </button>
                       ))}
                     </div>
                     <button
                       type="button"
                       onClick={handleQuickAddText}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-xs font-bold text-white transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-arvdoul-gradient text-xs font-bold text-onmedia transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       + Add Text
                     </button>
@@ -1574,7 +1580,7 @@ export default function ThumbnailDesignerScreen() {
                         <span
                           className={cn(
                             'w-6 h-6 rounded-full border-2 transition block',
-                            drawColor === color ? 'border-arvdoul-purple scale-110 shadow-lg' : 'border-slate-400/50'
+                            drawColor === color ? 'border-arvdoul-purple scale-110 shadow-lg' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_50%,transparent)]'
                           )}
                           style={{ backgroundColor: color }}
                         />
@@ -1607,7 +1613,7 @@ export default function ThumbnailDesignerScreen() {
                       }}
                       className={cn(
                         'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                        isDark ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                        isDark ? 'bg-white/10 hover:bg-white/15 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                       )}
                     >
                       Undo Stroke
@@ -1622,7 +1628,7 @@ export default function ThumbnailDesignerScreen() {
                           ctx.clearRect(0, 0, canvas.width, canvas.height);
                         }
                       }}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-500 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >
                       Clear Drawing
                     </button>
@@ -1658,8 +1664,8 @@ export default function ThumbnailDesignerScreen() {
                       className={cn(
                         'min-h-[44px] px-4 py-2 rounded-xl border text-xs font-black tracking-wider transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         isDark
-                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple/40 text-slate-100 hover:bg-arvdoul-purple/30'
-                          : 'bg-arvdoul-purple/10 border-arvdoul-purple/30 text-purple-700 hover:bg-arvdoul-purple/20'
+                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple/40 text-arv-ink-muted hover:bg-arvdoul-purple/30'
+                          : 'bg-arvdoul-purple/10 border-arvdoul-purple/30 text-[var(--arv-brand-violet)] hover:bg-arvdoul-purple/20'
                       )}
                     >
                       {badge}
@@ -1690,10 +1696,10 @@ export default function ThumbnailDesignerScreen() {
                       className={cn(
                         'min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                         activeFrame === frame.id
-                          ? 'bg-arvdoul-gradient text-white shadow-lg'
+                          ? 'bg-arvdoul-gradient text-onmedia shadow-lg'
                           : isDark
-                          ? 'bg-white/[0.06] text-white/80 hover:bg-white/[0.12]'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          ? 'bg-white/[0.06] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:bg-white/[0.12]'
+                          : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                       )}
                     >
                       {frame.label}
@@ -1708,7 +1714,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Vignette Edge</span>
-                      <span className="font-mono text-purple-400">{adjustments.vignette}%</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.vignette}%</span>
                     </div>
                     <input
                       aria-label="Vignette Edge"
@@ -1723,7 +1729,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Warmth & Glow</span>
-                      <span className="font-mono text-purple-400">{adjustments.warmth}%</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.warmth}%</span>
                     </div>
                     <input
                       aria-label="Warmth & Glow"
@@ -1738,7 +1744,7 @@ export default function ThumbnailDesignerScreen() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1 tabular-nums">
                       <span>Gaussian Blur</span>
-                      <span className="font-mono text-purple-400">{adjustments.blur}px</span>
+                      <span className="font-mono text-[var(--arv-brand-violet)]">{adjustments.blur}px</span>
                     </div>
                     <input
                       aria-label="Gaussian Blur"
@@ -1764,7 +1770,7 @@ export default function ThumbnailDesignerScreen() {
                     }}
                     className={cn(
                       'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                     )}
                   >
                     Flip Horizontal
@@ -1777,7 +1783,7 @@ export default function ThumbnailDesignerScreen() {
                     }}
                     className={cn(
                       'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                     )}
                   >
                     Flip Vertical
@@ -1790,7 +1796,7 @@ export default function ThumbnailDesignerScreen() {
                     }}
                     className={cn(
                       'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+                      isDark ? 'bg-white/[0.06] hover:bg-white/[0.12] text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                     )}
                   >
                     Rotate 90°
@@ -1802,7 +1808,7 @@ export default function ThumbnailDesignerScreen() {
                       setActiveFrame('none');
                       toast.info('Transformations reset');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 dark:text-rose-300 border border-rose-500/30 text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-xs font-semibold whitespace-nowrap transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     Reset Transforms
                   </button>
@@ -1817,7 +1823,7 @@ export default function ThumbnailDesignerScreen() {
       <div
         className={cn(
           'px-3 sm:px-6 py-2.5 border-t flex items-center gap-3 overflow-x-auto no-scrollbar shrink-0 transition-colors',
-          isDark ? 'bg-[#03071B]/95 border-white/[0.08]' : 'bg-white border-slate-200'
+          isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/[0.08]' : 'bg-white border-arv-line'
         )}
       >
         <button
@@ -1827,11 +1833,11 @@ export default function ThumbnailDesignerScreen() {
           className={cn(
             'w-14 h-14 sm:w-16 sm:h-16 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1 transition-all active:scale-95 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             isDark
-              ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/25 text-white/75 hover:text-white'
-              : 'bg-slate-50 hover:bg-slate-100 border-slate-300 text-slate-600 hover:text-slate-900'
+              ? 'bg-white/[0.04] hover:bg-white/[0.08] border-white/25 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:text-onmedia'
+              : 'bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink-secondary hover:text-arv-ink'
           )}
         >
-          <Plus className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400" />
+          <Plus className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--arv-brand-violet)]" />
           <span className="text-[10px] font-bold">Add</span>
         </button>
         <input
@@ -1859,11 +1865,11 @@ export default function ThumbnailDesignerScreen() {
                 'relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden cursor-pointer transition-all duration-200 shrink-0 group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isActive
                   ? isDark
-                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-[#03071B] shadow-md scale-105'
+                    ? 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-[var(--arv-canvas)] shadow-md scale-105'
                     : 'ring-2 ring-arvdoul-purple ring-offset-2 ring-offset-white shadow-md scale-105'
                   : isDark
                   ? 'opacity-70 hover:opacity-100 border border-white/[0.1]'
-                  : 'opacity-80 hover:opacity-100 border border-slate-200'
+                  : 'opacity-80 hover:opacity-100 border border-arv-line'
               )}
             >
               <LazyImage src={p.url} alt={p.name} className="w-full h-full object-cover" />
@@ -1871,7 +1877,7 @@ export default function ThumbnailDesignerScreen() {
               <div
                 className={cn(
                   'absolute top-1 left-1 w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-black tabular-nums shadow-md',
-                  isActive ? 'text-white' : 'bg-black/75 text-white/90'
+                  isActive ? 'text-onmedia' : 'bg-black/75 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]'
                 )}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -1886,7 +1892,7 @@ export default function ThumbnailDesignerScreen() {
       <div
         className={cn(
           'px-3 sm:px-6 py-2 border-t flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 transition-colors',
-          isDark ? 'bg-[#03071B]/95 border-white/[0.05]' : 'bg-slate-50 border-slate-200'
+          isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/[0.05]' : 'bg-arv-canvas-elevated border-arv-line'
         )}
       >
         {CATEGORIES.map((cat) => {
@@ -1901,10 +1907,10 @@ export default function ThumbnailDesignerScreen() {
               className={cn(
                 'min-h-[44px] px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 isActive
-                  ? 'text-white shadow-xs'
+                  ? 'text-onmedia shadow-xs'
                   : isDark
-                  ? 'bg-white/[0.05] text-white/75 hover:bg-white/[0.1] hover:text-white'
-                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-white/[0.05] text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/[0.1] hover:text-onmedia'
+                  : 'bg-white border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
               )}
               style={isActive ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -1918,7 +1924,7 @@ export default function ThumbnailDesignerScreen() {
       <div
         className={cn(
           'px-3 sm:px-6 py-2.5 border-t overflow-x-auto shrink-0 transition-colors',
-          isDark ? 'bg-[#03071B]/95 border-white/[0.06]' : 'bg-white border-slate-200'
+          isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/[0.06]' : 'bg-white border-arv-line'
         )}
       >
         <div className="grid grid-cols-5 gap-2 sm:gap-3 max-w-4xl mx-auto">
@@ -1942,18 +1948,18 @@ export default function ThumbnailDesignerScreen() {
                   'min-h-[56px] flex flex-col items-center justify-center p-2 rounded-2xl transition-all duration-200 active:scale-95 group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isToolActive
                     ? isDark
-                      ? 'bg-arvdoul-purple/25 border border-arvdoul-purple/75 text-white shadow-xs'
-                      : 'bg-arvdoul-purple/10 border border-arvdoul-purple/60 text-purple-700 shadow-xs'
+                      ? 'bg-arvdoul-purple/25 border border-arvdoul-purple/75 text-onmedia shadow-xs'
+                      : 'bg-arvdoul-purple/10 border border-arvdoul-purple/60 text-[var(--arv-brand-violet)] shadow-xs'
                     : isDark
-                    ? 'bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-white/80 hover:text-white'
-                    : 'bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900'
+                    ? 'bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:text-onmedia'
+                    : 'bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border border-arv-line text-arv-ink hover:text-arv-ink'
                 )}
               >
                 <div className="w-7 h-7 rounded-xl flex items-center justify-center mb-1">
                   <Icon
                     className={cn(
                       'w-5 h-5 transition-transform group-hover:scale-110',
-                      tool.isEnhance ? 'text-purple-400' : ''
+                      tool.isEnhance ? 'text-[var(--arv-brand-violet)]' : ''
                     )}
                   />
                 </div>
@@ -1970,7 +1976,7 @@ export default function ThumbnailDesignerScreen() {
       <footer
         className={cn(
           'h-16 px-4 sm:px-8 border-t flex items-center justify-around z-30 shrink-0 transition-colors',
-          isDark ? 'bg-[#03071B] border-white/[0.08]' : 'bg-white border-slate-200'
+          isDark ? 'bg-arv-canvas border-white/[0.08]' : 'bg-white border-arv-line'
         )}
       >
         {BOTTOM_NAV_TABS.map((tab) => {
@@ -2001,10 +2007,10 @@ export default function ThumbnailDesignerScreen() {
               className={cn(
                 'min-w-[44px] min-h-[44px] px-3 flex flex-col items-center justify-center gap-1 transition-all group relative cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 highlighted
-                  ? 'text-purple-400 font-bold'
+                  ? 'text-[var(--arv-brand-violet)] font-bold'
                   : isDark
-                  ? 'text-white/55 hover:text-white'
-                  : 'text-slate-500 hover:text-slate-900'
+                  ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)] hover:text-onmedia'
+                  : 'text-arv-ink-secondary hover:text-arv-ink'
               )}
             >
               <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -2023,9 +2029,12 @@ export default function ThumbnailDesignerScreen() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowHistoryModal(false)}
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
           >
             <motion.div
+              ref={historyDialog.dialogRef}
+              onKeyDown={historyDialog.handleKeyDown}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="thumbnail-history-title"
@@ -2035,12 +2044,12 @@ export default function ThumbnailDesignerScreen() {
               onClick={(e) => e.stopPropagation()}
               className={cn(
                 'w-full max-w-sm rounded-3xl border shadow-2xl p-4 flex flex-col gap-3',
-                isDark ? 'bg-[#0F1738] border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-raised border-white/20 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
-              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
+              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-arv-line')}>
                 <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-purple-400" aria-hidden="true" />
+                  <Clock className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   <span id="thumbnail-history-title" className="text-sm font-bold tabular-nums">
                     Edit History ({history.length})
                   </span>
@@ -2051,7 +2060,7 @@ export default function ThumbnailDesignerScreen() {
                   onClick={() => setShowHistoryModal(false)}
                   className={cn(
                     'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                    isDark ? 'hover:bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -2074,17 +2083,17 @@ export default function ThumbnailDesignerScreen() {
                       'min-h-[44px] p-3 rounded-xl border flex items-center justify-between text-left transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       idx === historyIndex
                         ? isDark
-                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-white'
-                          : 'bg-arvdoul-purple/10 border-arvdoul-purple text-purple-700'
+                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-onmedia'
+                          : 'bg-arvdoul-purple/10 border-arvdoul-purple text-[var(--arv-brand-violet)]'
                         : isDark
-                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-arv-ink-muted'
+                        : 'bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                     )}
                   >
                     <span className="text-xs font-semibold">
                       {idx === 0 ? 'Initial Canvas' : `Snapshot ${idx}`}
                     </span>
-                    <span className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-white/60' : 'text-slate-500')}>
+                    <span className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary')}>
                       {snap.layers?.length || 1} layers · {snap.filter}
                     </span>
                   </button>
@@ -2103,9 +2112,12 @@ export default function ThumbnailDesignerScreen() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowLayersModal(false)}
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
           >
             <motion.div
+              ref={layersDialog.dialogRef}
+              onKeyDown={layersDialog.handleKeyDown}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="thumbnail-layers-title"
@@ -2115,12 +2127,12 @@ export default function ThumbnailDesignerScreen() {
               onClick={(e) => e.stopPropagation()}
               className={cn(
                 'w-full max-w-sm rounded-3xl border shadow-2xl p-4 flex flex-col gap-3',
-                isDark ? 'bg-[#0F1738] border-white/20 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-raised border-white/20 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
-              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
+              <div className={cn('flex items-center justify-between pb-2 border-b', isDark ? 'border-white/10' : 'border-arv-line')}>
                 <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-purple-400" aria-hidden="true" />
+                  <Layers className="w-4 h-4 text-[var(--arv-brand-violet)]" aria-hidden="true" />
                   <span id="thumbnail-layers-title" className="text-sm font-bold tabular-nums">
                     Project Layers ({layers.length})
                   </span>
@@ -2131,7 +2143,7 @@ export default function ThumbnailDesignerScreen() {
                   onClick={() => setShowLayersModal(false)}
                   className={cn(
                     'min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
+                    isDark ? 'hover:bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -2150,23 +2162,23 @@ export default function ThumbnailDesignerScreen() {
                       'min-h-[48px] p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       selectedLayerId === l.id
                         ? isDark
-                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-white'
-                          : 'bg-arvdoul-purple/10 border-arvdoul-purple text-purple-700'
+                          ? 'bg-arvdoul-purple/20 border-arvdoul-purple text-onmedia'
+                          : 'bg-arvdoul-purple/10 border-arvdoul-purple text-[var(--arv-brand-violet)]'
                         : isDark
-                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                        ? 'bg-white/5 hover:bg-white/10 border-white/10 text-arv-ink-muted'
+                        : 'bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                     )}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       {l.type === 'text' ? (
-                        <Type className="w-4 h-4 text-purple-400 shrink-0" />
+                        <Type className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" />
                       ) : (
                         <ImageIcon className="w-4 h-4 text-arvdoul-blue shrink-0" />
                       )}
                       <span className="text-xs font-semibold truncate">{l.name}</span>
                     </div>
 
-                    <div className="flex items-center gap-1 text-slate-400">
+                    <div className="flex items-center gap-1 text-arv-ink-muted">
                       <button
                         type="button"
                         aria-label={l.visible ? `Hide ${l.name}` : `Show ${l.name}`}
@@ -2176,9 +2188,9 @@ export default function ThumbnailDesignerScreen() {
                             prev.map((item) => (item.id === l.id ? { ...item, visible: !item.visible } : item))
                           );
                         }}
-                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-purple-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-[var(--arv-brand-violet)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
-                        {l.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-rose-400" />}
+                        {l.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-[var(--arv-error)]" />}
                       </button>
                       {l.type !== 'image' && (
                         <button
@@ -2189,7 +2201,7 @@ export default function ThumbnailDesignerScreen() {
                             setLayers((prev) => prev.filter((item) => item.id !== l.id));
                             toast.info('Layer deleted');
                           }}
-                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-rose-400 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:text-[var(--arv-error)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2202,7 +2214,7 @@ export default function ThumbnailDesignerScreen() {
               <button
                 type="button"
                 onClick={handleQuickAddText}
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-xs font-bold text-white transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-arvdoul-gradient text-xs font-bold text-onmedia transition cursor-pointer hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 + Add New Layer
               </button>

@@ -1371,7 +1371,16 @@ async function _applyStripeReversal({
     if (userId) {
       const { coins: currentCoins, lockedCoins } = await readCoinBalance(t, userId, { fallbackToPublic: true });
       const available = Math.max(0, currentCoins - Math.max(0, lockedCoins));
-      coinsClawedBack = Math.min(available, clawbackCoinsRequested);
+      const allocRemaining = allocTxSnap?.exists
+        ? Math.max(0, Math.round(Number(allocTxSnap.data().remainingCoins) || 0))
+        : null;
+      // Claw back and void the SAME lot units. The old code debited up to the
+      // whole wallet while voiding up to the refunded lot, so a refund after
+      // FIFO spending could take unrelated coins and leave the lot overstated.
+      const clawbackTarget = allocRemaining == null
+        ? clawbackCoinsRequested
+        : Math.min(clawbackCoinsRequested, allocRemaining);
+      coinsClawedBack = Math.min(available, clawbackTarget);
       unrecoveredCoins = Math.max(0, clawbackCoinsRequested - coinsClawedBack);
 
       if (coinsClawedBack > 0) {
@@ -1402,7 +1411,7 @@ async function _applyStripeReversal({
         const alloc = allocTxSnap.data();
         const remainingCoins = Math.max(0, Math.round(Number(alloc.remainingCoins) || 0));
         const remainingValueMinor = Math.max(0, Math.round(Number(alloc.remainingValueMinor) || 0));
-        const voidCoins = Math.min(remainingCoins, clawbackCoinsRequested);
+        const voidCoins = Math.min(remainingCoins, coinsClawedBack);
         const voidValue = remainingCoins > 0
           ? Math.floor((remainingValueMinor * voidCoins) / remainingCoins)
           : 0;
@@ -2759,7 +2768,7 @@ exports.confirmCoinPurchaseIntent = functions.https.onCall(callableOptions(), as
     if (!(await isFlagEnabled('monetization.coin_purchases'))) {
       throw new functions.https.HttpsError('unavailable', 'Coin purchases are temporarily paused.');
     }
-    const { packageId, paymentIntentId, idempotencyKey, deviceMetadata = {} } = data || {};
+    const { packageId, paymentIntentId, deviceMetadata = {} } = data || {};
     const pkg = COIN_PACKAGES[packageId];
     if (!pkg) throw new functions.https.HttpsError('invalid-argument', 'Invalid coin package.');
     if (!paymentIntentId || typeof paymentIntentId !== 'string') {
@@ -2770,24 +2779,6 @@ exports.confirmCoinPurchaseIntent = functions.https.onCall(callableOptions(), as
       throw new functions.https.HttpsError('failed-precondition', 'Payments are not configured yet.');
     }
     await checkRateLimit(uid, 'confirmCoinPurchaseIntent', 10, 60000);
-    const key = generateIdempotencyKey(idempotencyKey || paymentIntentId);
-    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
-    const priorSnap = await ledgerRef.get();
-    if (priorSnap.exists) {
-      if (priorSnap.data().userId !== uid) {
-        throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
-      }
-      return priorSnap.data().result;
-    }
-
-    const reconciliationSnap = await admin.firestore()
-      .collection('payment_reconciliation').doc(`coin_${key}`).get();
-    if (reconciliationSnap.exists) {
-      throw new functions.https.HttpsError(
-        'failed-precondition',
-        'This purchase is under reconciliation review or was refunded.'
-      );
-    }
 
     const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId.trim());
     if (
@@ -2796,6 +2787,23 @@ exports.confirmCoinPurchaseIntent = functions.https.onCall(callableOptions(), as
       paymentIntent.metadata?.packageId !== packageId
     ) {
       throw new functions.https.HttpsError('permission-denied', 'PaymentIntent does not match this user or package.');
+    }
+
+    // The PaymentIntent is the money movement, so its server-stamped key is the
+    // only valid idempotency scope. Trusting the client key let one paid intent
+    // mint its coin package again on every call with a fresh key.
+    const key = generateIdempotencyKey(paymentIntent.metadata?.idempotencyKey || paymentIntent.id);
+    const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+    const prior = await existingIdempotentResult(ledgerRef, uid, 'purchaseCoins');
+    if (prior) return prior.result;
+
+    const reconciliationSnap = await admin.firestore()
+      .collection('payment_reconciliation').doc(`coin_${key}`).get();
+    if (reconciliationSnap.exists) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'This purchase is under reconciliation review or was refunded.'
+      );
     }
     if (Number(paymentIntent.amount) !== pkg.priceUsdCents || String(paymentIntent.currency || '').toLowerCase() !== 'usd') {
       throw new functions.https.HttpsError('failed-precondition', 'PaymentIntent amount or currency mismatch.');
@@ -4284,12 +4292,8 @@ exports.sendVibeGift = functions.https.onCall(callableOptions(), async (data, co
       throw new functions.https.HttpsError('invalid-argument', 'vibeId and giftType are required.');
     }
 
-    const rawGiftConfig = getRuntimeConfig('APP_GIFT_TYPES', 'app.gift_types');
-    const parsedGiftTypes = typeof rawGiftConfig === 'string'
-      ? (() => { try { return JSON.parse(rawGiftConfig); } catch { return {}; } })()
-      : (rawGiftConfig || {});
-    const giftConfig = { ...DEFAULT_GIFT_TYPES, ...parsedGiftTypes };
-    const giftValue = giftConfig[giftType];
+    // Price only from the shared GIFT_VALUES table, exactly like sendGift.
+    const giftValue = DEFAULT_GIFT_TYPES[giftType];
     if (!Number.isInteger(giftValue) || giftValue <= 0 || giftValue > MAX_COIN_OPERATION) {
       throw new functions.https.HttpsError('invalid-argument', `Unknown gift type: ${giftType}`);
     }

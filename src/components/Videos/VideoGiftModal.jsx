@@ -214,14 +214,14 @@ const VideoGiftModal = memo(({
             exit={motionEnabled ? { y: 60, opacity: 0 } : undefined}
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl relative overflow-hidden border ${
-              isDark ? 'bg-[#080F2E]/95 border-white/12' : 'bg-white border-slate-200'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/12' : 'bg-white border-arv-line'
             }`}
           >
             {/* Header */}
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-arvdoul-purple" />
-                <h3 className={`font-bold text-lg ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <h3 className={`font-bold text-lg ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
                   Support Creator
                 </h3>
               </div>
@@ -231,7 +231,7 @@ const VideoGiftModal = memo(({
                 disabled={sending}
                 aria-label="Close"
                 className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                  isDark ? 'text-white/60 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                  isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                 }`}
               >
                 <X className="w-5 h-5" />
@@ -240,17 +240,17 @@ const VideoGiftModal = memo(({
 
             {/* Recipient + Balance */}
             <div className={`flex items-center justify-between rounded-2xl px-4 py-3 mb-4 ${
-              isDark ? 'bg-black/35 border border-white/10' : 'bg-slate-100 border border-slate-200'
+              isDark ? 'bg-black/35 border border-white/10' : 'bg-arv-surface-inset border border-arv-line'
             }`}>
               <div className="min-w-0">
-                <p className={`text-[11px] font-medium ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Sending to</p>
-                <p className={`text-sm font-bold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <p className={`text-[11px] font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>Sending to</p>
+                <p className={`text-sm font-bold truncate ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
                   @{creator?.username || creator?.name || 'creator'}
                 </p>
               </div>
               <div className="text-right shrink-0">
-                <p className={`text-[11px] font-medium ${isDark ? 'text-white/55' : 'text-slate-500'}`}>Balance</p>
-                <span className={`text-sm font-bold flex items-center justify-end gap-1 tabular-nums ${balanceError ? 'text-red-400' : 'text-amber-500'}`}>
+                <p className={`text-[11px] font-medium ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)]' : 'text-arv-ink-secondary'}`}>Balance</p>
+                <span className={`text-sm font-bold flex items-center justify-end gap-1 tabular-nums ${balanceError ? 'text-[var(--arv-error)]' : 'text-[var(--arv-warning)]'}`}>
                   <Coins className="w-4 h-4" />
                   {balanceError ? 'Unavailable' : balance == null ? '—' : balance.toLocaleString()}
                 </span>
@@ -259,7 +259,7 @@ const VideoGiftModal = memo(({
 
             {giftsDisabled ? (
               <div className={`rounded-2xl border p-5 text-center mb-4 ${
-                isDark ? 'bg-white/5 border-white/10 text-white/75' : 'bg-slate-50 border-slate-200 text-slate-600'
+                isDark ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)]' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary'
               }`}>
                 <p className="text-sm font-semibold">Gifts and tips are turned off for this Spark by the creator.</p>
               </div>
@@ -267,7 +267,7 @@ const VideoGiftModal = memo(({
               <>
                 {/* Mode Toggle */}
                 <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl border mb-4 ${
-                  isDark ? 'bg-white/5 border-white/10' : 'bg-slate-100 border-slate-200'
+                  isDark ? 'bg-white/5 border-white/10' : 'bg-arv-surface-inset border-arv-line'
                 }`}>
                   {[
                     { id: 'gift', label: 'Virtual Gifts' },
@@ -281,8 +281,8 @@ const VideoGiftModal = memo(({
                         onClick={() => setMode(tab.id)}
                         className={`min-h-[44px] rounded-xl text-xs font-bold transition-all focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                           active
-                            ? 'text-white shadow-sm'
-                            : isDark ? 'text-white/65 hover:text-white' : 'text-slate-600 hover:text-slate-900'
+                            ? 'text-onmedia shadow-sm'
+                            : isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
                         }`}
                         style={active ? { background: BRAND_GRADIENT } : undefined}
                       >
@@ -307,12 +307,12 @@ const VideoGiftModal = memo(({
                               ? 'border-arvdoul-purple bg-arvdoul-purple/15'
                               : isDark
                                 ? 'border-white/10 bg-white/5 hover:border-arvdoul-purple/50'
-                                : 'border-slate-200 bg-slate-50 hover:border-arvdoul-purple/60'
+                                : 'border-arv-line bg-arv-canvas-elevated hover:border-arvdoul-purple/60'
                           }`}
                         >
                           <div className="text-2xl mb-1">{gift.emoji}</div>
-                          <div className={`text-[11px] font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{gift.name}</div>
-                          <div className="text-[11px] font-bold text-amber-500 flex items-center justify-center gap-0.5 mt-0.5 tabular-nums">
+                          <div className={`text-[11px] font-semibold truncate ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{gift.name}</div>
+                          <div className="text-[11px] font-bold text-[var(--arv-warning)] flex items-center justify-center gap-0.5 mt-0.5 tabular-nums">
                             <Coins className="w-3 h-3" /> {gift.coins}
                           </div>
                         </motion.button>
@@ -331,21 +331,21 @@ const VideoGiftModal = memo(({
                             onClick={() => setTipAmount(String(preset))}
                             className={`min-h-[44px] flex items-center justify-center gap-1 rounded-xl text-xs font-bold border transition-colors tabular-nums focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
                               selected
-                                ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-amber-400'
+                                ? 'border-arvdoul-purple bg-arvdoul-purple/15 text-[var(--arv-warning)]'
                                 : isDark
-                                  ? 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
-                                  : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                                  ? 'border-white/10 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] hover:bg-white/10'
+                                  : 'border-arv-line bg-arv-canvas-elevated text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                             }`}
                           >
                             <span>{preset}</span>
-                            <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <Coins className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" />
                           </button>
                         );
                       })}
                     </div>
 
                     <div>
-                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-white/65' : 'text-slate-600'}`}>
+                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]' : 'text-arv-ink-secondary'}`}>
                         Custom Amount (1–500 coins)
                       </label>
                       <input
@@ -357,13 +357,13 @@ const VideoGiftModal = memo(({
                         onChange={(e) => setTipAmount(e.target.value)}
                         aria-label="Tip coin amount"
                         className={`w-full min-h-[44px] rounded-xl px-3.5 text-sm font-semibold border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                          isDark ? 'bg-white/5 border-white/15 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                          isDark ? 'bg-white/5 border-white/15 text-onmedia' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink'
                         }`}
                       />
                     </div>
 
                     <div>
-                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-white/65' : 'text-slate-600'}`}>
+                      <label className={`block text-[11px] font-semibold mb-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]' : 'text-arv-ink-secondary'}`}>
                         Note for creator (optional)
                       </label>
                       <input
@@ -374,7 +374,7 @@ const VideoGiftModal = memo(({
                         placeholder="Loved this Spark!"
                         aria-label="Supporter tip message"
                         className={`w-full min-h-[44px] rounded-xl px-3.5 text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                          isDark ? 'bg-white/5 border-white/15 text-white placeholder-white/35' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                          isDark ? 'bg-white/5 border-white/15 text-onmedia placeholder-white/35' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink placeholder:text-arv-ink-muted'
                         }`}
                       />
                     </div>
@@ -384,7 +384,7 @@ const VideoGiftModal = memo(({
                 {/* Send or Top-Up */}
                 {balance != null && activeCost > 0 && balance < activeCost ? (
                   <div className="space-y-2.5">
-                    <p className={`text-xs text-center ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+                    <p className={`text-xs text-center ${isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]'}`}>
                       You need {(activeCost - balance).toLocaleString()} more coins to send this.
                     </p>
                     <button
@@ -393,7 +393,7 @@ const VideoGiftModal = memo(({
                         onClose();
                         navigate('/coins');
                       }}
-                      className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 flex items-center justify-center gap-2 cursor-pointer"
+                      className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-onmedia shadow-xl hover:opacity-95 flex items-center justify-center gap-2 cursor-pointer"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       <Coins className="w-4 h-4" /> Get More Coins
@@ -404,7 +404,7 @@ const VideoGiftModal = memo(({
                     type="button"
                     onClick={handleSend}
                     disabled={sending || !recipientId || recipientId === user?.uid || (mode === 'tip' && !validTipAmount)}
-                    className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-white shadow-xl hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-4 min-h-[48px] rounded-2xl font-bold text-onmedia shadow-xl hover:opacity-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     {sending ? (
@@ -434,11 +434,11 @@ const VideoGiftModal = memo(({
               >
                 <div className="text-center px-6">
                   {sentAnimation.isTip ? (
-                    <Coins className="w-14 h-14 text-amber-400 mx-auto mb-2" />
+                    <Coins className="w-14 h-14 text-[var(--arv-warning)] mx-auto mb-2" />
                   ) : (
-                    <Gift className="w-14 h-14 text-amber-400 mx-auto mb-2" />
+                    <Gift className="w-14 h-14 text-[var(--arv-warning)] mx-auto mb-2" />
                   )}
-                  <p className="text-white font-bold">{sentAnimation.isTip ? 'Tip sent!' : 'Gift sent!'}</p>
+                  <p className="text-onmedia font-bold">{sentAnimation.isTip ? 'Tip sent!' : 'Gift sent!'}</p>
                 </div>
               </motion.div>
             )}

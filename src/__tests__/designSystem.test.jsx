@@ -73,7 +73,7 @@ describe('design-system Button', () => {
 
   test('applies size classes', () => {
     renderWithI18n(<Button size="lg">Big</Button>);
-    expect(screen.getByRole('button')).toHaveClass('px-6', 'py-3');
+    expect(screen.getByRole('button')).toHaveClass('px-6', 'min-h-[var(--arv-size-button-lg)]');
   });
 });
 
@@ -124,6 +124,6 @@ describe('NotFoundScreen', () => {
         <NotFoundScreen />
       </MemoryRouter>
     );
-    expect(screen.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/home');
+    expect(screen.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/');
   });
 });

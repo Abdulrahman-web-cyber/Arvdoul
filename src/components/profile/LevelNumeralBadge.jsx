@@ -19,8 +19,8 @@ import { cn } from '../../lib/utils';
 const NOBLE_PALETTES = [
   // 1-9 (Arrival): Astral Sapphire & Royal Indigo
   {
-    light: { bg: '#EEF2FF', bgBottom: '#E0E7FF', border: '#818CF8', text: '#1E1B4B', accent: '#4F46E5' },
-    dark: { bg: '#131A45', bgBottom: '#0A0F2C', border: '#6366F1', text: '#E0E7FF', accent: '#A5B4FC' },
+    light: { bg: '#EEF2FF', bgBottom: '#E0E7FF', border: 'var(--arv-brand-electric)', text: '#1E1B4B', accent: '#4F46E5' },
+    dark: { bg: '#131A45', bgBottom: '#0A0F2C', border: '#6366F1', text: '#E0E7FF', accent: 'var(--arv-brand-soft-violet)' },
   },
   // 10-19: Cerulean Sea
   {
@@ -35,16 +35,16 @@ const NOBLE_PALETTES = [
   // 30-39: Celestial Amethyst
   {
     light: { bg: '#F5F3FF', bgBottom: '#EDE9FE', border: '#A78BFA', text: '#3B0764', accent: '#7C3AED' },
-    dark: { bg: '#1F1347', bgBottom: '#130B2E', border: '#8B5CF6', text: '#EDE9FE', accent: '#C4B5FD' },
+    dark: { bg: '#1F1347', bgBottom: '#130B2E', border: '#8B5CF6', text: '#EDE9FE', accent: 'var(--arv-brand-soft-violet)' },
   },
   // 40-49: Warm Amber Bronze
   {
-    light: { bg: '#FFFBEB', bgBottom: '#FEF3C7', border: '#FCD34D', text: '#92400E', accent: '#B45309' },
+    light: { bg: '#FFFBEB', bgBottom: '#FEF3C7', border: '#FCD34D', text: '#92400E', accent: 'var(--arv-warning-light)' },
     dark: { bg: '#301E06', bgBottom: '#1F1203', border: '#EAB308', text: '#FDE68A', accent: '#FBBF24' },
   },
   // 50-59: Vermilion Coral
   {
-    light: { bg: '#FFF1F2', bgBottom: '#FFE4E6', border: '#FDA4AF', text: '#9F1239', accent: '#E11D48' },
+    light: { bg: '#FFF1F2', bgBottom: '#FFE4E6', border: '#FDA4AF', text: '#9F1239', accent: 'var(--arv-error)' },
     dark: { bg: '#360D19', bgBottom: '#21070F', border: '#FB7185', text: '#FECDD3', accent: '#FB7185' },
   },
   // 60-69: Orchid Magenta

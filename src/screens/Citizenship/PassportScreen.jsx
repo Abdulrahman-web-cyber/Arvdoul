@@ -4,6 +4,7 @@
 // Adheres strictly to Arvdoul liquid-glass DNA, Zero-Pill discipline, heraldic dignity, and verified state data.
 
 import { logger as __log } from '../../utils/Logger.js';
+import { resolveActorName } from '../../services/profileReadModel.js';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useParams, useNavigate } from 'react-router-dom';
@@ -24,6 +25,8 @@ import { unknownNumber } from '../../lib/unknownNumber';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 
 const STAMP_ICONS = {
   landmark: Landmark,
@@ -91,6 +94,7 @@ export default function PassportScreen() {
   const navigate = useNavigate();
   const { user, userProfile, authInitialized } = useAuth();
   const { theme } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
 
   const isDark = theme === 'dark' || theme === 'midnight';
   const rawParam = paramUserId ? String(paramUserId).trim() : '';
@@ -119,6 +123,7 @@ export default function PassportScreen() {
   const [loading, setLoading] = useState(() => !passport);
   const [loadError, setLoadError] = useState(null);
   const [showQR, setShowQR] = useState(false);
+  const qrDialog = useDialogA11y({ open: showQR, onClose: () => setShowQR(false) });
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [activePage, setActivePage] = useState('identity'); // 'identity' | 'visas' | 'honors' | 'clearance'
   const [selectedStamp, setSelectedStamp] = useState(null);
@@ -217,19 +222,10 @@ export default function PassportScreen() {
     };
   }, [passport?.passportUrl]);
 
-  useEffect(() => {
-    if (!showQR) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setShowQR(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showQR]);
-
   const handleShare = async () => {
     if (!passport?.passportUrl) return;
     try {
-      const subject = passport.displayName || passport.username || 'A member';
+      const subject = resolveActorName([passport.displayName, passport.username], passport.userId);
       const res = await shareUrl(passport.passportUrl, {
         title: `${subject} · Arvdoul Sovereign Passport`,
         text: `Verify ${subject}'s Arvdoul Citizen Passport`,
@@ -279,27 +275,22 @@ export default function PassportScreen() {
     toast.success('Passport QR saved');
   };
 
-  const glassCard = isDark
-    ? 'bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_36px_rgba(3,7,27,0.45)]'
-    : 'bg-white/95 backdrop-blur-xl border-slate-200/80 shadow-[0_8px_28px_rgba(15,23,42,0.06)]';
-
-  const glassSubCard = isDark
-    ? 'bg-white/[0.03] border-white/[0.08]'
-    : 'bg-slate-50/85 border-slate-200/80';
+  const glassCard = 'arv-glass-c';
+  const glassSubCard = 'arv-surface-inset';
 
   if (loading) {
     return (
       <div className={cn(
-        'min-h-screen flex items-center justify-center p-4',
-        isDark ? 'bg-[#03071B] text-slate-400' : 'bg-[#F6F8FC] text-slate-600'
+        'min-h-[100dvh] flex items-center justify-center p-4',
+        isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink-secondary'
       )}>
         <div className="text-center space-y-4">
-          <ArvdoulNationalCrest className="w-16 h-16 text-amber-500/80 mx-auto animate-pulse" />
+          <ArvdoulNationalCrest className="w-16 h-16 text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)] mx-auto animate-pulse" />
           <div className="space-y-1">
-            <p className="text-xs font-mono uppercase tracking-[0.25em] font-semibold text-amber-500 dark:text-amber-400">
+            <p className="text-xs font-mono uppercase tracking-[0.25em] font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
               Arvdoul Sovereign Registry
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-arv-ink-secondary">
               Loading authenticated citizen credentials...
             </p>
           </div>
@@ -311,20 +302,20 @@ export default function PassportScreen() {
   if (loadError) {
     return (
       <div className={cn(
-        'min-h-screen flex items-center justify-center p-4',
-        isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] flex items-center justify-center p-4',
+        isDark ? 'bg-arv-canvas text-arv-ink' : 'bg-arv-canvas text-arv-ink'
       )}>
         <div className={cn('text-center space-y-4 max-w-sm w-full p-6 rounded-3xl border', glassCard)}>
-          <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" aria-hidden="true" />
+          <AlertCircle className="w-10 h-10 text-[var(--arv-warning)] mx-auto" aria-hidden="true" />
           <h2 className="text-base font-bold">Could Not Issue Digital Passport</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary">
             The national registry encountered an issue loading this record. Please try again.
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
             <button
               type="button"
               onClick={loadPassport}
-              className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer flex items-center gap-1.5 shadow-md hover:brightness-110 transition-all"
+              className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-bold text-onmedia cursor-pointer flex items-center gap-1.5 shadow-md hover:brightness-110 transition-all"
               style={{ background: BRAND_GRADIENT }}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -335,7 +326,7 @@ export default function PassportScreen() {
               onClick={() => navigate(-1)}
               className={cn(
                 'min-h-[44px] px-4 py-2 rounded-2xl border text-xs font-semibold cursor-pointer transition-colors',
-                isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                isDark ? 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary' : 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
               Go Back
@@ -349,19 +340,19 @@ export default function PassportScreen() {
   if (!targetUserId) {
     return (
       <div className={cn(
-        'min-h-screen flex items-center justify-center p-4',
-        isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] flex items-center justify-center p-4',
+        isDark ? 'bg-arv-canvas text-arv-ink' : 'bg-arv-canvas text-arv-ink'
       )}>
         <div className={cn('text-center space-y-4 max-w-sm w-full p-6 rounded-3xl border', glassCard)}>
-          <Lock className="w-10 h-10 text-amber-500 mx-auto" aria-hidden="true" />
+          <Lock className="w-10 h-10 text-[var(--arv-warning)] mx-auto" aria-hidden="true" />
           <h2 className="text-base font-bold">Sign In to View Your Passport</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary">
             Access your Arvdoul sovereign citizenship record, visa seals, and border pass by signing in.
           </p>
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold text-white cursor-pointer shadow-md hover:brightness-110 transition-all"
+            className="min-h-[44px] px-5 py-2 rounded-2xl text-xs font-bold text-onmedia cursor-pointer shadow-md hover:brightness-110 transition-all"
             style={{ background: BRAND_GRADIENT }}
           >
             Sign In
@@ -374,19 +365,19 @@ export default function PassportScreen() {
   if (!passport || passport.profileFound === false) {
     return (
       <div className={cn(
-        'min-h-screen flex items-center justify-center p-4',
-        isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] flex items-center justify-center p-4',
+        isDark ? 'bg-arv-canvas text-arv-ink' : 'bg-arv-canvas text-arv-ink'
       )}>
         <div className={cn('text-center space-y-4 max-w-sm w-full p-6 rounded-3xl border', glassCard)}>
-          <ArvdoulNationalCrest className="w-12 h-12 text-slate-500 mx-auto opacity-60" />
+          <ArvdoulNationalCrest className="w-12 h-12 text-arv-ink-secondary mx-auto opacity-60" />
           <h2 className="text-base font-bold">Unregistered Citizen Record</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary">
             The requested credential could not be located in the Arvdoul national registry.
           </p>
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 py-2 rounded-2xl text-xs font-semibold text-onmedia cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Return to Safety
@@ -409,32 +400,34 @@ export default function PassportScreen() {
 
   return (
     <div className={cn(
-      'min-h-screen pb-24 transition-colors',
-      isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+      'min-h-[100dvh] pb-24 transition-colors',
+      isDark ? 'bg-arv-canvas text-arv-ink' : 'bg-arv-canvas text-arv-ink'
     )}>
       <main className="max-w-2xl mx-auto px-4 py-4 sm:py-6 space-y-4">
         {/* Sovereign Credential Header Strip */}
         <div className={cn('p-3.5 sm:p-4 rounded-3xl border flex items-center justify-between gap-3', glassCard)}>
           <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? navigate(-1) : navigate('/profile/me'))}
-              aria-label="Go back"
-              className={cn(
-                'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border transition-colors cursor-pointer shrink-0',
-                isDark ? 'bg-white/[0.04] border-white/[0.1] hover:bg-white/[0.08] text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
-              )}
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
+            {!hasTopAppBar && (
+              <button
+                type="button"
+                onClick={() => (typeof window !== 'undefined' && window.history.length > 1 ? navigate(-1) : navigate('/profile/me'))}
+                aria-label="Go back"
+                className={cn(
+                  'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl border transition-colors cursor-pointer shrink-0',
+                  isDark ? 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink' : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
+                )}
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
             <div className={cn(
               'w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0',
-              isDark ? 'bg-amber-500/10 border-amber-400/25 text-amber-400' : 'bg-amber-50 border-amber-500/25 text-amber-600'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-[var(--arv-warning)]'
             )}>
               <ArvdoulNationalCrest className="w-7 h-7" />
             </div>
             <div className="min-w-0">
-              <span className="text-[10px] uppercase font-bold tracking-[0.2em] text-amber-500 dark:text-amber-400 block font-mono truncate">
+              <span className="text-[10px] uppercase font-bold tracking-[0.2em] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] block font-mono truncate">
                 Sovereign Digital Commonwealth
               </span>
               <h1 className="text-xs sm:text-sm font-extrabold tracking-tight truncate">
@@ -450,7 +443,7 @@ export default function PassportScreen() {
               aria-label="Refresh Passport"
               className={cn(
                 'min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-2xl border transition-colors cursor-pointer shrink-0',
-                isDark ? 'bg-white/[0.04] border-white/[0.1] hover:bg-white/[0.08] text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+                isDark ? 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink' : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
               <RefreshCw className="w-4 h-4" />
@@ -461,7 +454,7 @@ export default function PassportScreen() {
               aria-label="QR Pass"
               className={cn(
                 'min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-2xl border transition-colors cursor-pointer shrink-0',
-                isDark ? 'bg-white/[0.04] border-white/[0.1] hover:bg-white/[0.08] text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+                isDark ? 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink' : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
               )}
             >
               <QrCode className="w-4 h-4" />
@@ -471,7 +464,7 @@ export default function PassportScreen() {
               onClick={handleShare}
               aria-label="Share Passport"
               style={{ background: BRAND_GRADIENT }}
-              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-white text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-onmedia text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>Share</span>
@@ -501,8 +494,8 @@ export default function PassportScreen() {
                 className={cn(
                   'relative flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0',
                   isActive
-                    ? 'text-white font-bold shadow-md'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'text-onmedia font-bold shadow-md'
+                    : 'text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia'
                 )}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -511,7 +504,7 @@ export default function PassportScreen() {
                 {p.badge !== null && p.badge !== undefined && (
                   <span className={cn(
                     'text-[11px] font-mono tabular-nums',
-                    isActive ? 'text-white/90' : 'opacity-75'
+                    isActive ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]' : 'opacity-75'
                   )}>
                     {p.badge}
                   </span>
@@ -529,7 +522,7 @@ export default function PassportScreen() {
             <div className={cn(
               'p-5 sm:p-7 rounded-3xl border relative overflow-hidden transition-all',
               glassCard,
-              isDark ? 'border-amber-400/25' : 'border-amber-600/30'
+              isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)]'
             )}>
               {/* Brand Top Edge Accent */}
               <div className="absolute top-0 inset-x-0 h-1" style={{ background: BRAND_GRADIENT }} />
@@ -542,18 +535,18 @@ export default function PassportScreen() {
               {/* Passport Header Banner */}
               <div className={cn(
                 'relative flex items-start justify-between gap-3 border-b pb-4',
-                isDark ? 'border-white/[0.08]' : 'border-slate-200'
+                isDark ? 'border-arv-line' : 'border-arv-line'
               )}>
                 <div className="flex items-center gap-3 min-w-0">
-                  <ArvdoulNationalCrest className="w-11 h-11 text-amber-500 dark:text-amber-400 shrink-0" />
+                  <ArvdoulNationalCrest className="w-11 h-11 text-[var(--arv-warning)] dark:text-[var(--arv-warning)] shrink-0" />
                   <div className="min-w-0">
-                    <span className="text-[10px] tracking-[0.22em] uppercase font-extrabold text-amber-500 dark:text-amber-400 block">
+                    <span className="text-[10px] tracking-[0.22em] uppercase font-extrabold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] block">
                       Arvdoul Sovereign Nation
                     </span>
-                    <h2 className="text-xs sm:text-sm font-extrabold font-mono tracking-tight text-slate-800 dark:text-slate-100 truncate">
+                    <h2 className="text-xs sm:text-sm font-extrabold font-mono tracking-tight text-arv-ink truncate">
                       PASSEPORT DIPLOMATIQUE / CITIZEN IDENTITY
                     </h2>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                    <span className="text-[10px] text-arv-ink-secondary font-mono">
                       CIVIL REGISTRY CODE • {passport.citizenId}
                     </span>
                   </div>
@@ -562,7 +555,7 @@ export default function PassportScreen() {
                 <div className="text-right shrink-0">
                   <span className={cn(
                     'text-[10px] uppercase font-bold tracking-wider px-2.5 py-1 rounded-xl border inline-block',
-                    isDark ? 'border-amber-400/30 bg-amber-500/10 text-amber-300' : 'border-amber-600/30 bg-amber-50 text-amber-900'
+                    isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]'
                   )}>
                     {passport.citizenTier?.tier || '—'}
                   </span>
@@ -575,7 +568,7 @@ export default function PassportScreen() {
                 <div className="relative shrink-0">
                   <div className={cn(
                     'p-1.5 rounded-2xl border',
-                    isDark ? 'border-amber-400/35 bg-white/[0.03]' : 'border-amber-600/35 bg-white'
+                    isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-arv-surface-inset' : 'border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-arv-surface-raised'
                   )}>
                     {passport.photoURL ? (
                       <LazyImage
@@ -585,7 +578,7 @@ export default function PassportScreen() {
                       />
                     ) : (
                       <div
-                        className="w-28 h-32 rounded-xl flex items-center justify-center text-2xl font-bold text-white font-mono"
+                        className="w-28 h-32 rounded-xl flex items-center justify-center text-2xl font-bold text-onmedia font-mono"
                         style={{ background: BRAND_GRADIENT }}
                       >
                         {(passport.displayName || 'AR').slice(0, 2).toUpperCase()}
@@ -598,10 +591,10 @@ export default function PassportScreen() {
                     className={cn(
                       'absolute -bottom-2 -right-2 p-1.5 rounded-xl shadow-lg border',
                       passport.isVerified
-                        ? 'text-white border-white/25'
+                        ? 'text-onmedia border-white/25'
                         : isDark
-                          ? 'bg-[#0B1230] text-slate-300 border-white/[0.16]'
-                          : 'bg-white text-slate-600 border-slate-200'
+                          ? 'bg-arv-surface-inset text-arv-ink-secondary border-arv-line'
+                          : 'bg-arv-surface-raised text-arv-ink-secondary border-arv-line'
                     )}
                     style={passport.isVerified ? { background: BRAND_GRADIENT } : undefined}
                     aria-label={passport.isVerified ? 'Verified Arvdoul account' : 'Arvdoul platform member'}
@@ -618,16 +611,16 @@ export default function PassportScreen() {
                 {/* Structured Identity Fields */}
                 <div className="flex-1 w-full space-y-3 text-left min-w-0">
                   <div>
-                    <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
+                    <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block font-mono">
                       Citizen Holder Name
                     </span>
-                    <h3 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2 truncate">
+                    <h3 className="text-xl font-black text-arv-ink flex items-center gap-2 truncate">
                       <span className="truncate">{passport.displayName || '—'}</span>
                       {passport.isVerified && (
-                        <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                        <CheckCircle className="w-4 h-4 text-[var(--arv-success)] shrink-0" aria-hidden="true" />
                       )}
                     </h3>
-                    <p className="text-xs text-amber-600 dark:text-amber-400 font-mono truncate">
+                    <p className="text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)] font-mono truncate">
                       {passport.username ? `@${passport.username}` : '—'}
                     </p>
                   </div>
@@ -635,37 +628,37 @@ export default function PassportScreen() {
                   {/* Micro Demographic Credentials Grid */}
                   <div className="grid grid-cols-2 gap-2 text-xs pt-1">
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
-                      <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
+                      <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block font-mono">
                         Diplomatic Tier
                       </span>
-                      <span className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1 mt-0.5 truncate">
+                      <span className="font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] flex items-center gap-1 mt-0.5 truncate">
                         <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span className="truncate">{passport.citizenTier?.tier || '—'}</span>
                       </span>
                     </div>
 
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
-                      <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
+                      <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block font-mono">
                         Civic Rank
                       </span>
-                      <span className="font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 block truncate">
+                      <span className="font-bold text-[var(--arv-info)] dark:text-[var(--arv-info)] mt-0.5 block truncate">
                         {passport.rankTitle || '—'}
                       </span>
                     </div>
 
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
-                      <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
+                      <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block font-mono">
                         Account Status
                       </span>
                       {(() => {
                         const rawStatus = passport.accountStatus ? String(passport.accountStatus).toLowerCase() : '';
                         const statusTone = rawStatus === 'active' || rawStatus === 'good'
-                          ? 'text-emerald-600 dark:text-emerald-400'
+                          ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]'
                           : rawStatus === 'suspended' || rawStatus === 'banned' || rawStatus === 'deleted'
-                            ? 'text-rose-600 dark:text-rose-400'
+                            ? 'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                             : rawStatus
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-slate-500 dark:text-slate-400';
+                              ? 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
+                              : 'text-arv-ink-secondary';
                         return (
                           <span className={cn('font-bold mt-0.5 block truncate', statusTone)}>
                             {passport.accountStatus
@@ -677,10 +670,10 @@ export default function PassportScreen() {
                     </div>
 
                     <div className={cn('p-2.5 rounded-2xl border', glassSubCard)}>
-                      <span className="text-[9px] uppercase tracking-wider text-slate-400 block font-mono">
+                      <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block font-mono">
                         Issuance Epoch
                       </span>
-                      <span className="font-bold text-slate-800 dark:text-slate-100 mt-0.5 block truncate">
+                      <span className="font-bold text-arv-ink mt-0.5 block truncate">
                         {passport.issueDate || '—'}
                       </span>
                     </div>
@@ -691,40 +684,40 @@ export default function PassportScreen() {
               {/* Citizen Metrics Strip */}
               <div className={cn('relative mt-6 grid grid-cols-3 gap-2.5 p-3 rounded-2xl border text-center', glassSubCard)}>
                 <div>
-                  <span className="text-[10px] text-slate-400 block font-mono uppercase">Progression</span>
-                  <span className="text-base font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                  <span className="text-[10px] text-arv-ink-muted block font-mono uppercase">Progression</span>
+                  <span className="text-base font-bold text-[var(--arv-info)] dark:text-[var(--arv-info)] tabular-nums">
                     Level {passport.level ?? '—'}
                   </span>
-                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block truncate">
+                  <span className="text-[9px] text-arv-ink-secondary block truncate">
                     {passport.rankTitle || '—'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block font-mono uppercase">Active Days</span>
-                  <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  <span className="text-[10px] text-arv-ink-muted block font-mono uppercase">Active Days</span>
+                  <span className="text-base font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)] tabular-nums">
                     {passport.activeDaysCount ?? '—'}
                   </span>
-                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block tabular-nums">
+                  <span className="text-[9px] text-arv-ink-secondary block tabular-nums">
                     {passport.activeStreak != null ? `${passport.activeStreak}d streak` : '—'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block font-mono uppercase">Verified Visas</span>
-                  <span className="text-base font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                  <span className="text-[10px] text-arv-ink-muted block font-mono uppercase">Verified Visas</span>
+                  <span className="text-base font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] tabular-nums">
                     {unknownNumber(verifiedVisaCount) ?? '—'}
                   </span>
-                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block">Stamped</span>
+                  <span className="text-[9px] text-arv-ink-secondary block">Stamped</span>
                 </div>
               </div>
 
               {/* Platform identity note + stylised registry strip (not a government ID or ICAO 9303 MRZ) */}
               <div className={cn(
                 'relative mt-5 pt-4 border-t font-mono text-[10px] sm:text-xs leading-relaxed tracking-[0.2em] select-all overflow-x-auto',
-                isDark ? 'border-white/[0.08] text-amber-400/85' : 'border-slate-200 text-slate-700'
+                isDark ? 'border-arv-line text-[color-mix(in_srgb,var(--arv-warning)_85%,transparent)]' : 'border-arv-line text-arv-ink-secondary'
               )}>
                 <p className="whitespace-pre">{passport.identityLines?.[0] || `ARVDOUL<${(passport.username || '').toUpperCase()}`}</p>
                 <p className="whitespace-pre">{passport.identityLines?.[1] || passport.citizenId}</p>
-                <p className="mt-2 font-sans text-[11px] tracking-normal text-slate-500 dark:text-slate-400">
+                <p className="mt-2 font-sans text-[11px] tracking-normal text-arv-ink-secondary">
                   Arvdoul platform digital identity card — not a government-issued document or legal ID.
                 </p>
               </div>
@@ -738,10 +731,10 @@ export default function PassportScreen() {
                 className={cn(
                   'flex-1 min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border text-xs font-semibold transition-all cursor-pointer',
                   glassCard,
-                  isDark ? 'hover:bg-white/[0.05] text-slate-100' : 'hover:bg-slate-50 text-slate-800'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)] text-arv-ink' : 'hover:bg-[var(--arv-surface-hover)] text-arv-ink'
                 )}
               >
-                {copiedId ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copiedId ? <Check className="w-4 h-4 text-[var(--arv-success)]" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedId ? 'Citizen ID Copied' : `Copy ID: ${passport.citizenId}`}</span>
               </button>
 
@@ -749,7 +742,7 @@ export default function PassportScreen() {
                 type="button"
                 onClick={() => navigate(`/profile/${passport.userId}`)}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-h-[44px] flex items-center gap-1.5 py-3 px-4 rounded-2xl text-white text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] flex items-center gap-1.5 py-3 px-4 rounded-2xl text-onmedia text-xs font-bold shadow-md hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Social Profile</span>
                 <ChevronRight className="w-4 h-4" />
@@ -767,16 +760,16 @@ export default function PassportScreen() {
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
                   <h3 className="text-sm font-bold flex items-center gap-1.5">
-                    <Stamp className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                    <Stamp className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
                     <span>Official Arvdoul Visa Stamps & Attestations</span>
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-arv-ink-secondary mt-0.5">
                     Verified civic clearances and milestone seals.
                   </p>
                 </div>
                 <span className={cn(
                   'text-[10px] font-mono font-bold px-2.5 py-1 rounded-xl border shrink-0',
-                  isDark ? 'border-amber-400/30 bg-amber-500/10 text-amber-300' : 'border-amber-600/30 bg-amber-50 text-amber-800'
+                  isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]'
                 )}>
                   {Array.isArray(passport.visaStamps)
                     ? `${passport.visaStamps.filter((s) => s.verified).length} of ${passport.visaStamps.length} Unlocked`
@@ -793,20 +786,20 @@ export default function PassportScreen() {
 
                   const colorStyles = {
                     gold: isVerified
-                      ? (isDark ? 'border-amber-400/35 bg-amber-500/[0.08] text-amber-200' : 'border-amber-500/40 bg-amber-50/70 text-amber-900')
-                      : (isDark ? 'border-white/[0.08] bg-white/[0.02] opacity-55' : 'border-slate-200 bg-slate-50 opacity-60'),
+                      ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[var(--arv-warning)]/[0.08] text-[var(--arv-warning)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]/70 text-[var(--arv-warning)]')
+                      : (isDark ? 'border-arv-line bg-arv-surface-inset opacity-55' : 'border-arv-line bg-arv-surface-inset opacity-60'),
                     emerald: isVerified
-                      ? (isDark ? 'border-emerald-400/35 bg-emerald-500/[0.08] text-emerald-200' : 'border-emerald-500/40 bg-emerald-50/70 text-emerald-900')
-                      : (isDark ? 'border-white/[0.08] bg-white/[0.02] opacity-55' : 'border-slate-200 bg-slate-50 opacity-60'),
+                      ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-success)_35%,transparent)] bg-[var(--arv-success)]/[0.08] text-[var(--arv-success)]' : 'border-[color-mix(in_srgb,var(--arv-success)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]/70 text-[var(--arv-success)]')
+                      : (isDark ? 'border-arv-line bg-arv-surface-inset opacity-55' : 'border-arv-line bg-arv-surface-inset opacity-60'),
                     indigo: isVerified
-                      ? (isDark ? 'border-indigo-400/35 bg-indigo-500/[0.08] text-indigo-200' : 'border-indigo-500/40 bg-indigo-50/70 text-indigo-900')
-                      : (isDark ? 'border-white/[0.08] bg-white/[0.02] opacity-55' : 'border-slate-200 bg-slate-50 opacity-60'),
+                      ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-info)_35%,transparent)] bg-[var(--arv-info)]/[0.08] text-[var(--arv-info)]' : 'border-[color-mix(in_srgb,var(--arv-info)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)]/70 text-[var(--arv-info)]')
+                      : (isDark ? 'border-arv-line bg-arv-surface-inset opacity-55' : 'border-arv-line bg-arv-surface-inset opacity-60'),
                     amber: isVerified
-                      ? (isDark ? 'border-orange-400/35 bg-orange-500/[0.08] text-orange-200' : 'border-orange-500/40 bg-orange-50/70 text-orange-900')
-                      : (isDark ? 'border-white/[0.08] bg-white/[0.02] opacity-55' : 'border-slate-200 bg-slate-50 opacity-60'),
+                      ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[var(--arv-warning)]/[0.08] text-[var(--arv-warning)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_12%,transparent)]/70 text-[var(--arv-warning)]')
+                      : (isDark ? 'border-arv-line bg-arv-surface-inset opacity-55' : 'border-arv-line bg-arv-surface-inset opacity-60'),
                     ruby: isVerified
-                      ? (isDark ? 'border-rose-400/35 bg-rose-500/[0.08] text-rose-200' : 'border-rose-500/40 bg-rose-50/70 text-rose-900')
-                      : (isDark ? 'border-white/[0.08] bg-white/[0.02] opacity-55' : 'border-slate-200 bg-slate-50 opacity-60'),
+                      ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] bg-[var(--arv-error)]/[0.08] text-[var(--arv-error)]' : 'border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/70 text-[var(--arv-error)]')
+                      : (isDark ? 'border-arv-line bg-arv-surface-inset opacity-55' : 'border-arv-line bg-arv-surface-inset opacity-60'),
                   }[stamp.sealType || 'gold'];
 
                   return (
@@ -818,14 +811,14 @@ export default function PassportScreen() {
                       className={cn(
                         'w-full text-left p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden',
                         colorStyles,
-                        isSelected ? 'ring-2 ring-amber-400 scale-[1.01]' : 'hover:scale-[1.005]'
+                        isSelected ? 'ring-2 ring-[var(--arv-warning)] scale-[1.01]' : 'hover:scale-[1.005]'
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className={cn(
                             'w-8 h-8 rounded-xl border flex items-center justify-center shrink-0',
-                            isDark ? 'border-white/[0.12] bg-white/[0.04]' : 'border-current/20 bg-white/70'
+                            isDark ? 'border-arv-line bg-arv-surface-inset' : 'border-current/20 bg-arv-surface-inset'
                           )}>
                             <StampGlyph className="w-4 h-4" aria-hidden="true" />
                           </span>
@@ -842,7 +835,7 @@ export default function PassportScreen() {
                             VERIFIED
                           </span>
                         ) : (
-                          <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-mono text-arv-ink-muted flex items-center gap-1 shrink-0">
                             <Lock className="w-3 h-3" aria-hidden="true" />
                             <span>LOCKED</span>
                           </span>
@@ -874,22 +867,22 @@ export default function PassportScreen() {
             <div className={cn('p-5 rounded-3xl border', glassCard)}>
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Crown className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  <Crown className="w-4 h-4 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold truncate">Arvdoul Peerage & Royal Standing</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-arv-ink-secondary">
                       Constitutional eligibility for high governance and royal titles.
                     </p>
                   </div>
                 </div>
                 {passport.royalEligibility?.isPeerOfRealm ? (
-                  <span className="text-[10px] font-mono px-2.5 py-1 rounded-xl border border-amber-400/50 text-amber-300 bg-amber-500/10 font-bold shrink-0">
+                  <span className="text-[10px] font-mono px-2.5 py-1 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)] text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] font-bold shrink-0">
                     PEER OF THE REALM
                   </span>
                 ) : (
                   <span className={cn(
                     'text-[10px] font-mono px-2.5 py-1 rounded-xl border shrink-0',
-                    isDark ? 'border-white/[0.1] text-slate-300' : 'border-slate-300 text-slate-600'
+                    isDark ? 'border-arv-line text-arv-ink-secondary' : 'border-arv-line-strong text-arv-ink-secondary'
                   )}>
                     COMMONWEALTH HOLDER
                   </span>
@@ -901,29 +894,29 @@ export default function PassportScreen() {
                 <div className={cn(
                   'p-4 rounded-2xl border',
                   passport.royalEligibility?.duke?.eligible
-                    ? (isDark ? 'border-amber-400/40 bg-amber-500/10' : 'border-amber-600/40 bg-amber-50')
+                    ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]')
                     : glassSubCard
                 )}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                    <span className="text-xs font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Ducal Candidacy (Duke)
                     </span>
                     <span className="text-[10px] font-mono flex items-center gap-1 font-semibold">
                       {passport.royalEligibility?.duke?.eligible ? (
                         <>
-                          <CheckCircle className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                          <span className="text-emerald-400">ELIGIBLE</span>
+                          <CheckCircle className="w-3 h-3 text-[var(--arv-success)]" aria-hidden="true" />
+                          <span className="text-[var(--arv-success)]">ELIGIBLE</span>
                         </>
                       ) : (
-                        <span className="text-slate-400">REQUIREMENTS</span>
+                        <span className="text-arv-ink-muted">REQUIREMENTS</span>
                       )}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="text-[11px] text-arv-ink-secondary mt-1.5 leading-relaxed">
                     Requires Level {ROYAL_ELIGIBILITY.duke.minLevel}, {ROYAL_ELIGIBILITY.duke.minActiveDays} Active Days, {ROYAL_ELIGIBILITY.duke.minReputation} Reputation, and {ROYAL_ELIGIBILITY.duke.minAchievements} Verified Achievements.
                   </p>
                   {passport.royalEligibility?.duke?.missing?.length > 0 && (
-                    <div className="mt-2 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                    <div className="mt-2 text-[10px] font-mono text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Missing: {passport.royalEligibility.duke.missing.join(', ')}
                     </div>
                   )}
@@ -933,29 +926,29 @@ export default function PassportScreen() {
                 <div className={cn(
                   'p-4 rounded-2xl border',
                   passport.royalEligibility?.king?.eligible
-                    ? (isDark ? 'border-amber-400/40 bg-amber-500/10' : 'border-amber-600/40 bg-amber-50')
+                    ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]')
                     : glassSubCard
                 )}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                    <span className="text-xs font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Royal Crown (King)
                     </span>
                     <span className="text-[10px] font-mono flex items-center gap-1 font-semibold">
                       {passport.royalEligibility?.king?.eligible ? (
                         <>
-                          <Crown className="w-3 h-3 text-amber-400" aria-hidden="true" />
-                          <span className="text-amber-400">SOVEREIGN</span>
+                          <Crown className="w-3 h-3 text-[var(--arv-warning)]" aria-hidden="true" />
+                          <span className="text-[var(--arv-warning)]">SOVEREIGN</span>
                         </>
                       ) : (
-                        <span className="text-slate-400">REQUIREMENTS</span>
+                        <span className="text-arv-ink-muted">REQUIREMENTS</span>
                       )}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  <p className="text-[11px] text-arv-ink-secondary mt-1.5 leading-relaxed">
                     Requires Level {ROYAL_ELIGIBILITY.king.minLevel}, {ROYAL_ELIGIBILITY.king.minActiveDays} Active Days, {ROYAL_ELIGIBILITY.king.minReputation} Reputation, and {ROYAL_ELIGIBILITY.king.minAchievements} Verified Achievements.
                   </p>
                   {passport.royalEligibility?.king?.missing?.length > 0 && (
-                    <div className="mt-2 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                    <div className="mt-2 text-[10px] font-mono text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Missing: {passport.royalEligibility.king.missing.join(', ')}
                     </div>
                   )}
@@ -966,14 +959,14 @@ export default function PassportScreen() {
             {/* Standing Dimensions */}
             <div className={cn('p-5 rounded-3xl border space-y-3', glassCard)}>
               <h3 className="text-sm font-bold flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                <Award className="w-4 h-4 text-[var(--arv-success)]" aria-hidden="true" />
                 <span>Verified Civic Standing Dimensions</span>
               </h3>
 
               <div className="space-y-2 text-xs">
                 <div className={cn('flex items-center justify-between p-3 rounded-2xl border', glassSubCard)}>
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Trust & Policy Standing</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  <span className="text-arv-ink-secondary font-medium">Trust & Policy Standing</span>
+                  <span className="font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)] tabular-nums">
                     {passport.reputation?.available
                       ? `${passport.reputation.band} (${passport.reputation.score}/100)`
                       : 'Unavailable'}
@@ -981,15 +974,15 @@ export default function PassportScreen() {
                 </div>
 
                 <div className={cn('flex items-center justify-between p-3 rounded-2xl border', glassSubCard)}>
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Ecosystem Reach & Influence</span>
-                  <span className="font-bold text-purple-600 dark:text-purple-400">
+                  <span className="text-arv-ink-secondary font-medium">Ecosystem Reach & Influence</span>
+                  <span className="font-bold text-[var(--arv-brand-violet)]">
                     {passport.influence?.available ? passport.influence.band : 'Unavailable'}
                   </span>
                 </div>
 
                 <div className={cn('flex items-center justify-between p-3 rounded-2xl border', glassSubCard)}>
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">Civic & Community Contribution</span>
-                  <span className="font-bold text-teal-600 dark:text-teal-400">
+                  <span className="text-arv-ink-secondary font-medium">Civic & Community Contribution</span>
+                  <span className="font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                     {passport.contribution?.available ? passport.contribution.band : 'Unavailable'}
                   </span>
                 </div>
@@ -1004,13 +997,13 @@ export default function PassportScreen() {
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-colors cursor-pointer',
                   glassCard,
-                  isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-slate-50'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">Civic Titles</span>
+                <span className="text-xs text-arv-ink-secondary block">Civic Titles</span>
                 <span className="text-sm font-bold mt-0.5 flex items-center justify-between">
                   <span>Manage Titles</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  <ChevronRight className="w-3.5 h-3.5 text-arv-ink-muted" />
                 </span>
               </button>
 
@@ -1020,13 +1013,13 @@ export default function PassportScreen() {
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-colors cursor-pointer',
                   glassCard,
-                  isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-slate-50'
+                  isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
-                <span className="text-xs text-slate-500 dark:text-slate-400 block">State Honors</span>
+                <span className="text-xs text-arv-ink-secondary block">State Honors</span>
                 <span className="text-sm font-bold mt-0.5 flex items-center justify-between">
                   <span>XP & Rank Roadmap</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  <ChevronRight className="w-3.5 h-3.5 text-arv-ink-muted" />
                 </span>
               </button>
             </div>
@@ -1042,16 +1035,16 @@ export default function PassportScreen() {
               <div className="absolute top-0 inset-x-0 h-1" style={{ background: BRAND_GRADIENT }} />
               <div className="max-w-xs mx-auto space-y-4">
                 <div>
-                  <span className="text-[10px] uppercase font-bold tracking-[0.25em] text-emerald-500 dark:text-emerald-400 block font-mono">
+                  <span className="text-[10px] uppercase font-bold tracking-[0.25em] text-[var(--arv-success)] dark:text-[var(--arv-success)] block font-mono">
                     Border Verification Pass
                   </span>
                   <h3 className="text-lg font-black mt-1">Instant State Attestation</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  <p className="text-xs text-arv-ink-secondary mt-1">
                     Present this QR pass to share your public profile and verified milestones.
                   </p>
                 </div>
 
-                <div className="p-4 bg-white rounded-3xl inline-block shadow-2xl border-2 border-white/80">
+                <div className="p-4 bg-arv-surface-raised rounded-3xl inline-block shadow-2xl border-2 border-white/80">
                   {qrDataUrl ? (
                     <LazyImage
                       src={qrDataUrl}
@@ -1060,18 +1053,18 @@ export default function PassportScreen() {
                       className="w-56 h-56 rounded-2xl object-contain mx-auto"
                     />
                   ) : (
-                    <div className="w-56 h-56 flex items-center justify-center bg-slate-50 rounded-2xl">
-                      <QrCode className="w-20 h-20 text-slate-800" />
+                    <div className="w-56 h-56 flex items-center justify-center bg-arv-surface-inset rounded-2xl">
+                      <QrCode className="w-20 h-20 text-arv-ink" />
                     </div>
                   )}
                 </div>
 
                 <div className="space-y-2.5 pt-2">
                   <div className={cn('p-3 rounded-2xl border font-mono text-xs', glassSubCard)}>
-                    <span className="text-[9px] uppercase tracking-wider text-slate-400 block">
+                    <span className="text-[9px] uppercase tracking-wider text-arv-ink-muted block">
                       Citizen Registration Code
                     </span>
-                    <span className="font-bold text-amber-500 dark:text-amber-400">{passport.citizenId}</span>
+                    <span className="font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">{passport.citizenId}</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -1080,7 +1073,7 @@ export default function PassportScreen() {
                       onClick={handleDownloadQR}
                       className={cn(
                         'min-h-[44px] py-2.5 px-3 rounded-2xl border text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
-                        isDark ? 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-white' : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
+                        isDark ? 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                       )}
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1090,7 +1083,7 @@ export default function PassportScreen() {
                       type="button"
                       onClick={handleCopyPassportUrl}
                       style={{ background: BRAND_GRADIENT }}
-                      className="min-h-[44px] py-2.5 px-3 rounded-2xl text-white text-xs font-bold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
+                      className="min-h-[44px] py-2.5 px-3 rounded-2xl text-onmedia text-xs font-bold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
                     >
                       <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Copy URL</span>
@@ -1107,19 +1100,20 @@ export default function PassportScreen() {
       {showQR && (() => {
         const dialog = (
           <div
+            ref={qrDialog.dialogRef}
+            onKeyDown={qrDialog.handleKeyDown}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="Arvdoul Sovereign QR"
             onClick={() => setShowQR(false)}
-            className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 pt-16 pb-20 sm:py-8"
+            className="fixed inset-0 z-[1200] arv-media-overlay flex items-center justify-center p-4 pt-16 pb-20 sm:py-8"
           >
             <div
               onClick={(e) => e.stopPropagation()}
               className={cn(
-                'relative max-w-sm w-full p-6 rounded-3xl border text-center shadow-2xl max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto',
-                isDark
-                  ? 'bg-[#0B1230] border-white/[0.14] text-slate-100'
-                  : 'bg-white border-slate-200 text-slate-900'
+                'arv-glass-f relative max-w-sm w-full p-6 rounded-3xl text-center max-h-[calc(100dvh-11.5rem)] sm:max-h-[85dvh] overflow-y-auto',
+                isDark ? 'text-arv-ink' : 'text-arv-ink'
               )}
             >
               <div className="absolute top-0 inset-x-0 h-1" style={{ background: BRAND_GRADIENT }} />
@@ -1127,18 +1121,18 @@ export default function PassportScreen() {
                 type="button"
                 onClick={() => setShowQR(false)}
                 aria-label="Close QR dialog"
-                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="absolute top-3 right-3 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-onmedia hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
 
-              <ArvdoulNationalCrest className="w-10 h-10 text-amber-500 mx-auto mb-2" />
+              <ArvdoulNationalCrest className="w-10 h-10 text-[var(--arv-warning)] mx-auto mb-2" />
               <h3 className="text-base font-bold">Arvdoul Sovereign QR</h3>
-              <p className="text-xs text-slate-400 mt-1 font-mono">
+              <p className="text-xs text-arv-ink-muted mt-1 font-mono">
                 {passport.citizenId}
               </p>
 
-              <div className="my-5 p-4 bg-white rounded-2xl inline-block shadow-lg">
+              <div className="my-5 p-4 bg-arv-surface-raised rounded-2xl inline-block shadow-lg">
                 {qrDataUrl && (
                   <LazyImage
                     src={qrDataUrl}
@@ -1156,7 +1150,7 @@ export default function PassportScreen() {
                     onClick={handleDownloadQR}
                     className={cn(
                       'min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer',
-                      isDark ? 'border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                      isDark ? 'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink' : 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                     )}
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1166,7 +1160,7 @@ export default function PassportScreen() {
                     type="button"
                     onClick={handleCopyPassportUrl}
                     style={{ background: BRAND_GRADIENT }}
-                    className="min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] py-2.5 rounded-2xl text-onmedia text-xs font-semibold hover:brightness-110 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Copy Link</span>
@@ -1177,7 +1171,7 @@ export default function PassportScreen() {
                   onClick={() => setShowQR(false)}
                   className={cn(
                     'w-full min-h-[44px] py-2.5 rounded-2xl border text-xs font-semibold transition-colors cursor-pointer',
-                    isDark ? 'border-white/[0.1] hover:bg-white/[0.06] text-slate-300' : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                    isDark ? 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary' : 'border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary'
                   )}
                 >
                   Done

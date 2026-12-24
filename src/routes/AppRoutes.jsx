@@ -246,7 +246,7 @@ const MessagingLayout = ({ children }) => {
             <div className="flex flex-1 min-h-0 w-full h-full overflow-hidden">
               <aside
                 aria-label="Conversations sidebar"
-                className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-slate-200/80 dark:border-white/[0.08]"
+                className="w-[360px] xl:w-[392px] shrink-0 h-full min-h-0 flex flex-col border-r border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08]"
               >
                 <Suspense fallback={<RouteLoadingFallback />}>
                   <MessagingScreen sidebarMode activeConversationId={activeConversationId} />
@@ -339,6 +339,15 @@ const AdminRoute = ({ children }) => {
 function RedirectProfilePosts() {
   const { userId } = useParams();
   return <Navigate to={userId ? `/profile/${encodeURIComponent(userId)}` : '/profile'} replace />;
+}
+
+/** Legacy `/user/:id` and `/u/:id` links resolve to the canonical profile route. */
+function LegacyProfileAlias() {
+  const { userId } = useParams();
+  const location = useLocation();
+  if (!userId) return <Navigate to="/profile" replace />;
+  const suffix = location.pathname.replace(/^\/(?:user|u)\/[^/]+/, '');
+  return <Navigate to={`/profile/${encodeURIComponent(userId)}${suffix}`} replace />;
 }
 
 export default function AppRoutes() {
@@ -658,6 +667,9 @@ export default function AppRoutes() {
       } />
       
       {/* ========== PROFILE ROUTES ========== */}
+      <Route path="/user/:userId/*" element={<LegacyProfileAlias />} />
+      <Route path="/u/:userId/*" element={<LegacyProfileAlias />} />
+
       {/* Main profile screen - with userId param for viewing other profiles */}
       <Route path="/profile" element={
         <ProtectedRoute>
@@ -1505,13 +1517,12 @@ export default function AppRoutes() {
       
       {/* ========== REDIRECTS ========== */}
       <Route path="/onboarding" element={<Navigate to="/setup-profile" replace />} />
-      <Route path="/signup" element={<Navigate to="/signup/step1" replace />} />
       <Route path="/message" element={<Navigate to="/messages" replace />} />
       <Route path="/chat" element={<Navigate to="/messages" replace />} />
       <Route path="/chat/:conversationId" element={<RedirectChatToMessages />} />
       <Route path="/inbox" element={<Navigate to="/messages" replace />} />
       <Route path="/dm" element={<Navigate to="/messages" replace />} />
-      <Route path="/requests" element={<Navigate to="/messages" replace />} />
+      <Route path="/requests" element={<Navigate to="/messages?tab=requests" replace />} />
       <Route path="/sparks" element={
         <ProtectedRoute>
           <SectionErrorBoundary sectionName="Sparks">
@@ -1543,7 +1554,7 @@ export default function AppRoutes() {
           </SectionErrorBoundary>
         </ProtectedRoute>
       } />
-      <Route path="/trending" element={<Navigate to="/home" replace />} />
+      <Route path="/trending" element={<Navigate to="/home?tab=trending" replace />} />
       <Route path="/email-verification" element={<Navigate to="/verify-email" replace />} />
       <Route path="/analytics" element={<Navigate to="/profile/analytics" replace />} />
       <Route path="/auth" element={<Navigate to="/login" replace />} />

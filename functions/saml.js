@@ -23,6 +23,7 @@
  */
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { getUserIdFromContext } = require('./auth');
 const admin = require('firebase-admin');
 const crypto = require('crypto');
@@ -78,7 +79,7 @@ function validateSamlStructuralIntegrity(decoded) {
 
 exports.verifySAMLAssertion = functions
   .runWith({ memory: '256MB', timeoutSeconds: 60 })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const callerUid = getUserIdFromContext(context);
 
     const assertionB64 = data && data.assertion;

@@ -7,6 +7,7 @@ import { useOptionalAuth } from '../context/AuthContextValue.js';
 import searchService from '../services/searchService';
 import { debounce, normalizeQuery, isValidQuery, parseCategory } from '../lib/searchUtils';
 import { readWarmSearch, writeWarmSearch } from '../utils/localContentCache.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export function useSearch() {
   const auth = useOptionalAuth();
@@ -289,19 +290,25 @@ export function useSearch() {
   const loadTrending = useCallback(async () => {
     setLoadingTrending(true);
     try {
-      const [hashtagsResponse, creatorsResponse] = await Promise.all([
-        searchService.getFacetValues('posts', 'hashtags', '', {
-          hitsPerPage: 10,
-        }),
-        searchService.search('', {
-          indices: ['users'],
-          hitsPerPage: 8,
-          sortBy: 'followers_desc',
-          userId: viewerId,
-          immediate: true,
-          background: true,
-        }),
-      ]);
+      // A provider that never settles must not leave the rails shimmering
+      // forever; time out to the last warm/empty rail.
+      const [hashtagsResponse, creatorsResponse] = await raceWithTimeout(
+        Promise.all([
+          searchService.getFacetValues('posts', 'hashtags', '', {
+            hitsPerPage: 10,
+          }),
+          searchService.search('', {
+            indices: ['users'],
+            hitsPerPage: 8,
+            sortBy: 'followers_desc',
+            userId: viewerId,
+            immediate: true,
+            background: true,
+          }),
+        ]),
+        8000,
+        { timeoutError: 'Trending search timed out' }
+      );
 
       const normalizedCreators = creatorsResponse?.success && Array.isArray(creatorsResponse.items)
         ? creatorsResponse.items.slice(0, 10).map((item) => (

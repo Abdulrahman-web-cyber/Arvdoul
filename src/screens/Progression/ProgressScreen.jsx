@@ -229,18 +229,18 @@ export default function ProgressScreen() {
   );
 
   return (
-    <div className={`min-h-screen pb-24 transition-colors duration-200 ${isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'}`}>
+    <div className={`min-h-[100dvh] pb-24 transition-colors duration-200 ${'arv-page'}`}>
       <main className="max-w-3xl mx-auto px-4 py-4 sm:py-5 space-y-6">
         {/* Utility Header */}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-xs font-semibold flex items-center gap-1.5">
-            <span className={isDark ? 'text-purple-400' : 'text-purple-700'}>
+            <span className={isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}>
               {hasLevel ? `${citizenTier?.tier || '—'} · Level ${level}` : 'Standing unavailable'}
             </span>
             {hasLevel && prestige?.isPrestige && (
               <>
-                <span aria-hidden="true" className="text-slate-400">·</span>
-                <span className={isDark ? 'text-amber-300' : 'text-amber-700'}>
+                <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                <span className={isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]'}>
                   Prestige {prestige?.prestigeRoman}
                 </span>
               </>
@@ -254,7 +254,7 @@ export default function ProgressScreen() {
               disabled={refreshing}
               aria-label="Refresh progression"
               className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                isDark ? 'bg-[#080F2E] border-white/[0.08] hover:bg-white/10 text-slate-300' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-700'
+                isDark ? 'bg-arv-surface-raised border-white/[0.08] hover:bg-white/10 text-arv-ink-muted' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
               }`}
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -263,7 +263,7 @@ export default function ProgressScreen() {
               type="button"
               onClick={() => navigate('/levels')}
               className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+                isDark ? 'bg-arv-surface-raised border-white/15 hover:bg-white/10 text-onmedia' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
               }`}
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
@@ -273,7 +273,7 @@ export default function ProgressScreen() {
               type="button"
               onClick={() => navigate('/titles')}
               className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+                isDark ? 'bg-arv-surface-raised border-white/15 hover:bg-white/10 text-onmedia' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
               }`}
             >
               <Crown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -283,7 +283,7 @@ export default function ProgressScreen() {
               type="button"
               onClick={() => navigate('/badges')}
               className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+                isDark ? 'bg-arv-surface-raised border-white/15 hover:bg-white/10 text-onmedia' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
               }`}
             >
               <Award className="w-3.5 h-3.5" aria-hidden="true" />
@@ -292,7 +292,7 @@ export default function ProgressScreen() {
             <button
               type="button"
               onClick={() => navigate('/perks')}
-              className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl text-onmedia transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Perks &amp; Rewards
@@ -301,7 +301,7 @@ export default function ProgressScreen() {
               type="button"
               onClick={() => navigate('/passport')}
               className={`min-h-[44px] text-xs font-semibold px-3.5 py-2 rounded-xl border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                isDark ? 'bg-[#080F2E] border-white/15 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-800'
+                isDark ? 'bg-arv-surface-raised border-white/15 hover:bg-white/10 text-onmedia' : 'bg-white border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink'
               }`}
             >
               Digital Passport
@@ -310,12 +310,12 @@ export default function ProgressScreen() {
         </div>
 
         {loadError && (
-          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${isDark ? 'bg-rose-500/10 border-rose-400/25 text-rose-200' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
+          <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[var(--arv-error)] text-[var(--arv-error)]'}`}>
             <span className="text-xs font-semibold">{loadError}</span>
             <button
               type="button"
               onClick={handleRefresh}
-              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-white' : 'border-rose-200 bg-white text-rose-700'}`}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${isDark ? 'border-white/15 bg-white/10 text-onmedia' : 'border-[var(--arv-error)] bg-white text-[var(--arv-error)]'}`}
             >
               Retry
             </button>
@@ -325,21 +325,21 @@ export default function ProgressScreen() {
         {/* Section 1: Primary Progress Overview + Daily Presence Check-In */}
         <section
           aria-labelledby="progress-overview-heading"
-          className={`p-6 rounded-3xl border transition-colors backdrop-blur-xl ${
+          className={`p-6 rounded-3xl border transition-colors backdrop-blur ${
             isDark
               ? 'bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-              : 'bg-white/90 border-slate-200/80 shadow-sm'
+              : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm'
           }`}
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <span className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-purple-400' : 'text-purple-700'}`}>
+              <span className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}>
                 Current Standing
               </span>
               <h2 id="progress-overview-heading" className="text-3xl font-bold tracking-tight mt-1 tabular-nums">
                 {hasLevel ? `Level ${level}` : 'Level unavailable'}
                 {hasLevel && (
-                  <span className={`text-lg font-medium ml-2 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  <span className={`text-lg font-medium ml-2 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                     {levelInfo?.title || citizenTier?.tier || '—'}
                   </span>
                 )}
@@ -347,11 +347,11 @@ export default function ProgressScreen() {
             </div>
             <div className="text-right shrink-0 flex flex-col items-end">
               <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
-                isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
               }`}>
                 {hasLevel ? <CitizenTierIcon tier={citizenTier?.tier} className="w-5 h-5" /> : <Compass className="w-5 h-5" aria-hidden="true" />}
               </div>
-              <p className={`text-xs mt-1.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className={`text-xs mt-1.5 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                 {hasLevel ? `${citizenTier?.tier || '—'} Tier` : 'Not yet rated'}
               </p>
             </div>
@@ -359,7 +359,7 @@ export default function ProgressScreen() {
 
           {/* Progress Bar */}
           <div className="mt-6 space-y-2">
-            <div className={`flex justify-between text-xs tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <div className={`flex justify-between text-xs tabular-nums ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               <span>{levelInfo?.xpIntoLevel != null ? `${levelInfo.xpIntoLevel} XP earned this level` : 'XP unavailable'}</span>
               <span>
                 {!hasLevel
@@ -369,7 +369,7 @@ export default function ProgressScreen() {
                     : `${unknownNumber(levelInfo?.xpToNext) ?? '—'} XP to Level ${level + 1}`}
               </span>
             </div>
-            <div className={`h-2.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-white/[0.08]' : 'bg-slate-200'}`}>
+            <div className={`h-2.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-white/[0.08]' : 'bg-arv-surface-secondary'}`}>
               <div
                 className="h-full transition-all duration-700 rounded-full"
                 style={{
@@ -382,60 +382,60 @@ export default function ProgressScreen() {
                 aria-valuemax={100}
               />
             </div>
-            <div className={`flex justify-between items-center text-xs pt-1 tabular-nums ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+            <div className={`flex justify-between items-center text-xs pt-1 tabular-nums ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               <span>Stage Progress: {unknownNumber(levelInfo?.progress) != null ? `${levelInfo.progress}%` : '—'}</span>
               <span>Total XP: {experienceTotal != null && Number.isFinite(Number(experienceTotal)) ? Number(experienceTotal).toLocaleString() : '—'}</span>
             </div>
           </div>
 
           {/* Stats Triad */}
-          <div className={`grid grid-cols-3 gap-3 mt-6 pt-6 border-t ${isDark ? 'border-white/[0.08]' : 'border-slate-200'}`}>
+          <div className={`grid grid-cols-3 gap-3 mt-6 pt-6 border-t ${isDark ? 'border-white/[0.08]' : 'border-arv-line'}`}>
             <div className="text-center">
-              <div className="flex items-center justify-center gap-1.5 text-amber-500 tabular-nums">
+              <div className="flex items-center justify-center gap-1.5 text-[var(--arv-warning)] tabular-nums">
                 <Flame className="w-4 h-4 shrink-0" />
                 <span className="text-lg font-bold">{activeStreak ?? '—'}</span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">Day Streak</p>
+              <p className="text-xs text-arv-ink-secondary mt-0.5">Day Streak</p>
             </div>
 
             <div className="text-center">
-              <div className="flex items-center justify-center gap-1.5 text-emerald-500 tabular-nums">
+              <div className="flex items-center justify-center gap-1.5 text-[var(--arv-success)] tabular-nums">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 <span className="text-lg font-bold">{activeDaysCount ?? '—'}</span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">Active Days</p>
+              <p className="text-xs text-arv-ink-secondary mt-0.5">Active Days</p>
             </div>
 
             <div className="text-center">
-              <div className={`flex items-center justify-center gap-1.5 tabular-nums ${isDark ? 'text-purple-400' : 'text-purple-700'}`}>
+              <div className={`flex items-center justify-center gap-1.5 tabular-nums ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}>
                 <Coins className="w-4 h-4 shrink-0" />
                 <span className="text-lg font-bold">
                   {coinsBalance != null && Number.isFinite(Number(coinsBalance)) ? Number(coinsBalance).toLocaleString() : '—'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">Coins Balance</p>
+              <p className="text-xs text-arv-ink-secondary mt-0.5">Coins Balance</p>
             </div>
           </div>
 
           {/* Daily Verified Presence Check-In & Streak Milestone */}
-          <div className={`mt-5 pt-5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isDark ? 'border-white/[0.08]' : 'border-slate-200'}`}>
+          <div className={`mt-5 pt-5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isDark ? 'border-white/[0.08]' : 'border-arv-line'}`}>
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold flex items-center gap-1.5">
-                  <CalendarCheck className="w-4 h-4 text-emerald-500 shrink-0" aria-hidden="true" />
+                  <CalendarCheck className="w-4 h-4 text-[var(--arv-success)] shrink-0" aria-hidden="true" />
                   <span>Daily Presence &amp; Streak Milestone</span>
                 </span>
-                <span className={`tabular-nums font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                <span className={`tabular-nums font-semibold ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink'}`}>
                   {activeStreak != null ? `${activeStreak}/${nextStreakMilestone} days` : `—/${nextStreakMilestone} days`}
                 </span>
               </div>
-              <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-white/[0.08]' : 'bg-slate-200'}`}>
+              <div className={`h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-white/[0.08]' : 'bg-arv-surface-secondary'}`}>
                 <div
-                  className="h-full rounded-full transition-all duration-500 bg-emerald-500"
+                  className="h-full rounded-full transition-all duration-500 bg-[var(--arv-success)]"
                   style={{ width: `${streakProgressPct ?? 0}%` }}
                 />
               </div>
-              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className={`text-[11px] ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                 Milestones at 7d, 14d, 30d &amp; 100d grant +{XP_RULES.streak_milestone.xp} bonus XP.
               </p>
             </div>
@@ -446,9 +446,9 @@ export default function ProgressScreen() {
               className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center gap-2 transition-opacity cursor-pointer disabled:opacity-60 ${
                 checkedInToday
                   ? isDark
-                    ? 'bg-emerald-500/15 border border-emerald-400/30 text-emerald-300'
-                    : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                  : 'text-white'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]'
+                    : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[var(--arv-success)] text-[var(--arv-success)]'
+                  : 'text-onmedia'
               }`}
               style={!checkedInToday ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -475,49 +475,49 @@ export default function ProgressScreen() {
         {/* Section 1B: Digital Citizenship & Creator Capabilities Readiness */}
         {hasLevel && (
           <section aria-labelledby="citizenship-readiness-heading" className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[#080F2E]/80 border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-sm'}`}>
+            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_80%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm'}`}>
               <div className="flex items-center justify-between gap-2">
-                <h3 id="citizenship-readiness-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                <h3 id="citizenship-readiness-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                   Digital Citizenship Tier
                 </h3>
                 <button
                   type="button"
                   onClick={() => navigate('/levels?tab=citizenship')}
-                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}
                 >
                   View Tiers
                 </button>
               </div>
               <div className="flex items-start gap-3">
-                <div className={`p-2.5 rounded-xl border shrink-0 ${isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'}`}>
+                <div className={`p-2.5 rounded-xl border shrink-0 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'}`}>
                   <CitizenTierIcon tier={citizenTier?.tier} className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="text-base font-bold">{citizenTier?.tier || '—'}</div>
-                  <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  <p className={`text-xs mt-0.5 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                     {citizenTier?.description || 'Civic standing verified by server progression.'}
                   </p>
                 </div>
               </div>
               {nextCitizenTier && (
-                <div className={`pt-2.5 border-t text-xs tabular-nums flex items-center justify-between gap-2 ${isDark ? 'border-white/[0.08] text-slate-300' : 'border-slate-100 text-slate-700'}`}>
+                <div className={`pt-2.5 border-t text-xs tabular-nums flex items-center justify-between gap-2 ${isDark ? 'border-white/[0.08] text-arv-ink-muted' : 'border-arv-line text-arv-ink'}`}>
                   <span>Next: <strong>{nextCitizenTier.tier}</strong></span>
-                  <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>
+                  <span className={isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}>
                     Lvl {nextCitizenTier.minLevel} · {nextCitizenTier.minDays}d active
                   </span>
                 </div>
               )}
             </div>
 
-            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[#080F2E]/80 border-white/[0.08]' : 'bg-white border-slate-200/80 shadow-sm'}`}>
+            <div className={`p-5 rounded-2xl border space-y-3 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_80%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm'}`}>
               <div className="flex items-center justify-between gap-2">
-                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                <h3 className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                   Creator Capabilities
                 </h3>
                 <button
                   type="button"
                   onClick={() => navigate('/creator-payout')}
-                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+                  className={`text-xs font-semibold hover:underline cursor-pointer ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}
                 >
                   Payout Studio
                 </button>
@@ -534,11 +534,11 @@ export default function ProgressScreen() {
                     className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-1.5 ${
                       item.ok
                         ? isDark
-                          ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-300'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_25%,transparent)] text-[var(--arv-success)]'
+                          : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]'
                         : isDark
-                          ? 'bg-white/[0.02] border-white/[0.08] text-slate-400'
-                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                          ? 'bg-white/[0.02] border-white/[0.08] text-arv-ink-muted'
+                          : 'bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary'
                     }`}
                   >
                     <span className="truncate font-medium">{item.label}</span>
@@ -553,13 +553,13 @@ export default function ProgressScreen() {
         {/* Section 2: Next Milestones */}
         <section aria-labelledby="milestones-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 id="milestones-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <h3 id="milestones-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               Stage Milestones &amp; Unlocks
             </h3>
             <button
               type="button"
               onClick={() => navigate('/achievements')}
-              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}
             >
               <span>All Achievements</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -571,26 +571,26 @@ export default function ProgressScreen() {
               <div
                 key={`${perk.minLevel}-${perk.title}`}
                 className={`p-4 rounded-2xl border flex items-start gap-3.5 ${
-                  isDark ? 'bg-[#080F2E]/80 border-white/[0.08]' : 'bg-white border-slate-200/80'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_80%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                 }`}
               >
-                <div className={`p-2.5 rounded-xl shrink-0 ${isDark ? 'bg-white/[0.05] text-amber-400' : 'bg-amber-50 text-amber-700'}`}>
+                <div className={`p-2.5 rounded-xl shrink-0 ${isDark ? 'bg-white/[0.05] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]'}`}>
                   <Lock className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold truncate">{perk.title}</h4>
-                    <span className={`text-xs font-semibold tabular-nums shrink-0 ${isDark ? 'text-amber-400' : 'text-amber-700'}`}>
+                    <span className={`text-xs font-semibold tabular-nums shrink-0 ${isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]'}`}>
                       Lvl {perk.minLevel}
                     </span>
                   </div>
-                  <p className={`text-xs mt-1 line-clamp-2 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{perk.description}</p>
+                  <p className={`text-xs mt-1 line-clamp-2 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>{perk.description}</p>
                 </div>
               </div>
             ))}
 
             {upcomingPerks.length === 0 && (
-              <div className={`col-span-2 p-6 rounded-2xl border text-center text-sm ${isDark ? 'bg-[#080F2E]/60 border-white/[0.08] text-slate-400' : 'bg-white border-slate-200 text-slate-600'}`}>
+              <div className={`col-span-2 p-6 rounded-2xl border text-center text-sm ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_60%,transparent)] border-white/[0.08] text-arv-ink-muted' : 'bg-white border-arv-line text-arv-ink-secondary'}`}>
                 You have reached Ascendant standing and unlocked all standard tier capabilities!
               </div>
             )}
@@ -600,13 +600,13 @@ export default function ProgressScreen() {
         {/* Section 3: Unlocked Capabilities */}
         <section aria-labelledby="unlocked-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 id="unlocked-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <h3 id="unlocked-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               Unlocked Capabilities ({unlockedPerks.length})
             </h3>
             <button
               type="button"
               onClick={() => navigate('/perks')}
-              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-purple-400' : 'text-purple-700'}`}
+              className={`min-h-[44px] px-2 text-xs font-semibold flex items-center gap-0.5 cursor-pointer hover:underline ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}
             >
               <span>All Perks &amp; Virtual Gifts</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -618,18 +618,18 @@ export default function ProgressScreen() {
               <div
                 key={`${perk.minLevel}-${perk.title}`}
                 className={`p-4 rounded-2xl border flex items-start gap-3.5 ${
-                  isDark ? 'bg-[#080F2E]/70 border-white/[0.08]' : 'bg-white border-slate-200/80'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_70%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                 }`}
               >
-                <div className={`p-2 rounded-xl shrink-0 ${isDark ? 'bg-purple-500/15 text-purple-300' : 'bg-purple-50 text-purple-700'}`}>
+                <div className={`p-2 rounded-xl shrink-0 ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]'}`}>
                   <PerkIcon minLevel={perk.minLevel} title={perk.title} className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold truncate">{perk.title}</h4>
-                    <span className="text-xs text-emerald-500 font-semibold shrink-0">Unlocked</span>
+                    <span className="text-xs text-[var(--arv-success)] font-semibold shrink-0">Unlocked</span>
                   </div>
-                  <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{perk.description}</p>
+                  <p className={`text-xs mt-0.5 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>{perk.description}</p>
                 </div>
               </div>
             ))}
@@ -639,16 +639,16 @@ export default function ProgressScreen() {
         {/* Section 4: XP Rules */}
         <section aria-labelledby="xp-rules-heading" className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 id="xp-rules-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <h3 id="xp-rules-heading" className={`text-xs font-semibold uppercase tracking-wider ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
               Eligible Progression Activities
             </h3>
-            <span className={`text-xs font-medium ${isDark ? 'text-purple-400' : 'text-purple-700'}`}>
+            <span className={`text-xs font-medium ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'}`}>
               Resets Daily 00:00 UTC
             </span>
           </div>
 
           <div className={`px-5 py-2 rounded-2xl border divide-y ${
-            isDark ? 'bg-[#080F2E]/80 border-white/[0.08] divide-white/[0.08]' : 'bg-white border-slate-200/80 divide-slate-100'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_80%,transparent)] border-white/[0.08] divide-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] divide-[var(--arv-border-subtle)]'
           }`}>
             {[
               ['Daily Verified Presence', `+${XP_RULES.daily_login.xp} XP / day`],
@@ -664,8 +664,8 @@ export default function ProgressScreen() {
               ['Civic Poll & Governance Voting', `+${XP_RULES.civic_vote_cast.xp} XP`],
             ].map(([label, value]) => (
               <div key={label} className="py-3 flex items-center justify-between gap-3 text-xs">
-                <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{label}</span>
-                <span className="font-semibold text-emerald-500 tabular-nums whitespace-nowrap">{value}</span>
+                <span className={isDark ? 'text-arv-ink-muted' : 'text-arv-ink'}>{label}</span>
+                <span className="font-semibold text-[var(--arv-success)] tabular-nums whitespace-nowrap">{value}</span>
               </div>
             ))}
           </div>

@@ -110,14 +110,14 @@ export default function DesktopNavRail() {
       className={cn(
         'hidden lg:flex flex-col w-[248px] shrink-0 h-full border-r select-none arv-glass-b',
         isDark
-          ? 'text-slate-100'
-          : 'text-slate-900'
+          ? 'text-arv-ink-muted'
+          : 'text-arv-ink'
       )}
     >
       {/* Brand mark */}
       <div className={cn(
         'h-16 px-4 flex items-center justify-between border-b shrink-0',
-        isDark ? 'border-white/10' : 'border-slate-200/80'
+        isDark ? 'border-white/10' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
       )}>
         <button
           type="button"
@@ -151,11 +151,11 @@ export default function DesktopNavRail() {
                 'w-full min-h-[40px] flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
                 active
                   ? isDark
-                    ? 'bg-white/[0.09] text-white border border-white/15 shadow-xs'
+                    ? 'bg-white/[0.09] text-onmedia border border-white/15 shadow-xs'
                     : 'bg-arvdoul-purple/[0.08] text-arvdoul-purple border border-arvdoul-purple/20 shadow-xs'
                   : isDark
-                    ? 'text-slate-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
-                    : 'text-slate-700 border border-transparent hover:bg-slate-900/[0.04] hover:text-slate-950'
+                    ? 'text-arv-ink-muted border border-transparent hover:bg-white/[0.06] hover:text-onmedia'
+                    : 'text-arv-ink border border-transparent hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
               )}
             >
               <span className="flex items-center gap-3 min-w-0">
@@ -174,9 +174,9 @@ export default function DesktopNavRail() {
                     'px-1.5 py-0.5 min-w-[20px] text-center rounded-md text-[11px] font-bold tabular-nums shrink-0',
                     active
                       ? isDark
-                        ? 'bg-purple-400/20 text-purple-200'
-                        : 'bg-purple-600 text-white'
-                      : 'bg-arvdoul-purple/15 text-arvdoul-purple dark:text-purple-300'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] text-[var(--arv-brand-violet)]'
+                        : 'bg-[var(--arv-brand-violet)] text-onmedia'
+                      : 'bg-arvdoul-purple/15 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]'
                   )}
                 >
                   {count > 99 ? '99+' : count}
@@ -190,7 +190,7 @@ export default function DesktopNavRail() {
       {/* Primary Create Post CTA + Account Footer */}
       <div className={cn(
         'p-3 border-t space-y-3 shrink-0',
-        isDark ? 'border-white/10' : 'border-slate-200/80'
+        isDark ? 'border-white/10' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
       )}>
         <button
           type="button"
@@ -198,7 +198,7 @@ export default function DesktopNavRail() {
           onPointerEnter={() => prefetchCreatePostAll()}
           onTouchStart={() => prefetchCreatePostAll()}
           onFocus={() => prefetchCreatePostAll()}
-          className="w-full py-2.5 px-4 rounded-xl bg-arvdoul-gradient text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+          className="w-full py-2.5 px-4 rounded-xl bg-arvdoul-gradient text-onmedia text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>Create Post</span>
@@ -206,7 +206,7 @@ export default function DesktopNavRail() {
 
         <div className={cn(
           'flex items-center justify-between gap-2 p-2 rounded-xl border',
-          isDark ? 'bg-white/[0.03] border-white/10' : 'bg-slate-50 border-slate-200/80'
+          isDark ? 'bg-white/[0.03] border-white/10' : 'bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
         )}>
           <button
             type="button"
@@ -223,7 +223,7 @@ export default function DesktopNavRail() {
             <div className="min-w-0">
               <p className="text-xs font-semibold truncate">{displayName}</p>
               {handle && (
-                <p className={cn('text-[11px] truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                <p className={cn('text-[11px] truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   @{handle}
                 </p>
               )}
@@ -239,7 +239,7 @@ export default function DesktopNavRail() {
             title="Settings"
             className={cn(
               'min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple',
-              isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+              isDark ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)]'
             )}
           >
             <Settings className="w-4 h-4" aria-hidden="true" />

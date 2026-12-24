@@ -143,3 +143,16 @@ describe('redirects and rule surfaces', () => {
     expect(src).toMatch(/function safePreviewImage/);
   });
 });
+
+describe('reCAPTCHA verifier plumbing', () => {
+  const auth = read('src/services/authService.js');
+
+  test('never logs or forwards the challenge response', () => {
+    expect(auth).toMatch(/callback: \(\) => \{/);
+    expect(auth).not.toMatch(/logger\.[a-z]+\([^)]*response/);
+  });
+
+  test('honours both expired-callback option spellings', () => {
+    expect(auth).toMatch(/options\.expiredCallback \|\| options\['expired-callback'\]/);
+  });
+});

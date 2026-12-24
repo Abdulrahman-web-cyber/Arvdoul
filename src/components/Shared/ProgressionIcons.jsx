@@ -80,14 +80,14 @@ export function GiftCatalogIcon({ giftId, className = 'w-6 h-6' }) {
   const Icon = GIFT_ICON_MAP[giftId] || Gift;
   const tone =
     giftId === 'rose'
-      ? 'text-rose-500'
+      ? 'text-[var(--arv-error)]'
       : giftId === 'star' || giftId === 'crown' || giftId === 'trophy'
-        ? 'text-amber-500'
+        ? 'text-[var(--arv-warning)]'
         : giftId === 'diamond'
-          ? 'text-cyan-400'
+          ? 'text-[var(--arv-info)]'
           : giftId === 'fire'
-            ? 'text-orange-500'
-            : 'text-purple-500';
+            ? 'text-[var(--arv-warning)]'
+            : 'text-[var(--arv-brand-violet)]';
   return <Icon className={cn(tone, className)} aria-hidden="true" />;
 }
 

@@ -61,9 +61,9 @@ export function VibeDraggableOverlaysStage({
         const isSelected = selectedId === overlay.id;
         const bgClass =
           overlay.bgStyle === 'solid'
-            ? 'bg-slate-950/90 px-3.5 py-2 rounded-2xl shadow-lg border border-white/15'
+            ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_90%,transparent)] px-3.5 py-2 rounded-2xl shadow-lg border border-white/15'
             : overlay.bgStyle === 'pill'
-              ? 'bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/20 shadow-md'
+              ? 'bg-black/60 backdrop-blur px-3.5 py-1.5 rounded-full border border-white/20 shadow-md'
               : 'drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] px-2';
 
         return (
@@ -139,9 +139,9 @@ export function VibeTextOverlayPanel({
   };
 
   return (
-    <div className="p-4 rounded-2xl bg-[#03071B]/90 backdrop-blur-xl border border-white/20 text-white shadow-2xl space-y-3 max-h-[60vh] overflow-y-auto">
+    <div className="p-4 rounded-2xl bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] backdrop-blur border border-white/20 text-onmedia shadow-2xl space-y-3 max-h-[60vh] overflow-y-auto">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold uppercase tracking-wider text-white/80 tabular-nums">
+        <span className="text-xs font-bold uppercase tracking-wider text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] tabular-nums">
           Text Overlays ({overlays.length}/{VIBE_LIMITS.MAX_TEXT_OVERLAYS})
         </span>
         <button
@@ -163,12 +163,12 @@ export function VibeTextOverlayPanel({
           value={draftInput}
           onChange={(e) => setDraftInput(e.target.value)}
           placeholder="Add overlay text…"
-          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-onmedia placeholder:text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         />
         <button
           type="submit"
           disabled={!draftInput.trim() || overlays.length >= VIBE_LIMITS.MAX_TEXT_OVERLAYS}
-          className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-onmedia inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{ background: BRAND_GRADIENT }}
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -188,8 +188,8 @@ export function VibeTextOverlayPanel({
               className={cn(
                 'min-h-[44px] px-3 py-1.5 rounded-xl text-[11px] font-semibold truncate max-w-[120px] border shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                 activeOverlay?.id === ov.id
-                  ? 'border-white bg-white/20 text-white'
-                  : 'border-white/15 bg-white/5 text-white/75'
+                  ? 'border-white bg-white/20 text-onmedia'
+                  : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)]'
               )}
             >
               {ov.text || `Text ${i + 1}`}
@@ -208,13 +208,13 @@ export function VibeTextOverlayPanel({
               maxLength={VIBE_LIMITS.OVERLAY_TEXT_MAX_LENGTH}
               value={activeOverlay.text}
               onChange={(e) => onUpdate?.(activeOverlay.id, { text: e.target.value })}
-              className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-xs font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3 py-1.5 text-xs font-semibold text-onmedia outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
             <button
               type="button"
               onClick={() => onDelete?.(activeOverlay.id)}
               aria-label="Delete selected overlay"
-              className="w-11 h-11 rounded-xl bg-rose-600/30 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-11 h-11 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[var(--arv-error)] text-onmedia flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -231,8 +231,8 @@ export function VibeTextOverlayPanel({
                 className={cn(
                   'min-h-[44px] py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   activeOverlay.font === f.id
-                    ? 'border-white bg-white/20 text-white'
-                    : 'border-white/15 bg-white/5 text-white/70'
+                    ? 'border-white bg-white/20 text-onmedia'
+                    : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]'
                 )}
               >
                 {f.label}
@@ -252,8 +252,8 @@ export function VibeTextOverlayPanel({
                   className={cn(
                     'min-h-[44px] px-3 py-1 rounded-xl text-[11px] font-bold capitalize border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                     activeOverlay.bgStyle === bg
-                      ? 'border-white bg-white/20 text-white'
-                      : 'border-white/15 bg-white/5 text-white/70'
+                      ? 'border-white bg-white/20 text-onmedia'
+                      : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]'
                   )}
                 >
                   {bg}
@@ -278,8 +278,8 @@ export function VibeTextOverlayPanel({
                     className={cn(
                       'w-11 h-11 rounded-xl flex items-center justify-center border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                       activeOverlay.align === al.id
-                        ? 'border-white bg-white/20 text-white'
-                        : 'border-white/15 bg-white/5 text-white/70'
+                        ? 'border-white bg-white/20 text-onmedia'
+                        : 'border-white/15 bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]'
                     )}
                   >
                     <Icon className="w-4 h-4" />
@@ -312,7 +312,7 @@ export function VibeTextOverlayPanel({
           </div>
 
           <label className="block space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-white/70">
+            <div className="flex items-center justify-between text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">
               <span>Size</span>
               <span className="tabular-nums font-mono">{Math.round((activeOverlay.scale || 1) * 100)}%</span>
             </div>

@@ -957,7 +957,7 @@ ranking formula, a product decision). N270 re-classified NOT_AN_ISSUE.
 | # | Item | Evidence |
 | --- | --- | --- |
 | N424 | `PassportScreen` advertised a biometric credential the platform cannot produce (“BIOMETRIC PASS”, “Biometrics” tab, “Decrypting authenticated citizen credentials…”; `MenuScreen` “Biometric sovereign passport”). No WebAuthn / `navigator.credentials` / biometric capture exists. | Page retitled “CITIZEN IDENTITY”, tab “Identity”, loader reworded, menu copy de-biometricised. |
-| N425 | `LEVEL_PERKS` / `LEVEL_GATES` sold perks and gates with no implementation (Custom Badge, Custom Accent, Enhanced Identity Card, Citizen Council, Priority Cashout Review, Nation Founder Circle, Monarch Halo; dead gates `giftBoost`/`earlyAccessStudio`/`customBadge`/`citizenCouncil`/`founderCircle`). Settings cosmetic tracker listed them; `PerksRewardsScreen` claimed “verified gift earnings, coin milestone bonuses, civic governance rights”. | Perk table reduced to honours-able benefits; five dead gates removed from both `levelConfig.cjs` copies (synced via `scripts/sync-shared-config.mjs`); Settings tracker lists only Top Creator Standing + Crest Radiance; PerksRewards copy corrected. |
+| N425 | `LEVEL_PERKS` / `LEVEL_GATES` sold perks and gates with no implementation (Custom Badge, Custom Accent, Enhanced Identity Card, Citizen Council, Priority Cashout Review, Nation Founder Circle, Monarch Halo; dead gates `giftBoost`/`earlyAccessStudio`/`customBadge`/`citizenCouncil`/`founderCircle`). Settings cosmetic tracker listed them; `PerksRewardsScreen` claimed “verified gift earnings, coin milestone bonuses, civic governance rights”. | Perk table reduced to honours-able benefits; five dead gates removed from both `levelConfig.cjs` copies (synced via `scripts/sync-shared-config.mjs`); Settings tracker lists only Top Creator Standing; the stored-only Crest Radiance cosmetic was removed because no surface rendered it; PerksRewards copy corrected. |
 | N426 | Digital Passport hardcoded “Active Citizen” regardless of account state; `passportService` never surfaced `accountStatus`. | Payload now exposes the real `accountStatus` (null when absent); screen renders it, “—” when unknown. |
 | N427 | Menu hub overclaimed “4K” editor + “4K UHD” badge, “24/7 ticket support”, “royalty payouts”. | Copy corrected to “Multi-track video editor”, “support tickets”, “creator payouts”. |
 
@@ -1196,3 +1196,110 @@ files touched for accessibility, not a regression introduced here.
 Also added this session: `firebase.json` now long-caches `/fonts/**` (the
 self-hosted Inter/Clash Display woff2) instead of leaving it on the `no-cache`
 catch-all.
+
+## Continuation session 17 (N966–N968 — overlay accessibility, settings hierarchy, nav terminology)
+
+A UI/UX polish pass over overlays, the canonical settings screen and navigation.
+
+| # | Item | Evidence |
+| --- | --- | --- |
+| N966 | Hand-rolled sheets set `aria-modal="true"` but had no focus trap, no focus restoration and no scroll lock; several installed their own document Escape listener, so Escape inside `Dialog` fired twice. `SearchFilters` reset `body.overflow` to `''` instead of restoring the previous value. | `src/hooks/useDialogA11y.js` owns ref-counted scroll lock, initial focus, Tab/Shift+Tab trap, focus restore and one Escape close, with a module-level topmost stack. `Dialog` plus `SearchFilters`, `VibeAudienceModal`, `VibeArchiveModal`, `ProfileOptionsMenu`/report, `ProfileTipModal`, `ProfileVerificationModal`, `AvatarUploadModal`, `ProfileLocationModal`, `ProfileQRCodeModal`, `ProfileQRScannerModal`, `ProfilePerspectiveModal`, `ProfileSystemRoadmapModal`, `VibePreviewAndPublishModals` and `LiveStudioControlsModal` consume it. `Dialog` derives a unique `aria-labelledby` id with `useId`. `dialogA11y.test.jsx` (36 tests, added to the `guards` CI job) pins the behavior and the migrated wiring. |
+| N967 | `/settings` was a long single column with no section navigation and a raw heading outside the type scale. | Every settings group has a stable id; `SettingsJumpNav` is a sticky, horizontally scrollable rail with `aria-current="location"`, an `IntersectionObserver` active state and reduced-motion-aware `scrollIntoView`. `settingsWiring.test.js` pins the rail/section alignment. |
+| N968 | Bottom navigation labelled `/sparks` "Discover" while the desktop rail, routes and AGENTS invariant call it "Sparks". | Bottom navigation now reads "Sparks"; the one-product-name rule is documented in AGENTS.md. |
+
+Verified: full Jest suite **418 suites / 4,026 passed / 0 skipped** with Firestore + Storage emulators; `npm run lint` exit 0; `npm run build` exit 0. Jest's `--forceExit` teardown reports a leaked handle and the runner exits 1 after the last suite; every assertion passes (also reproduced with `--runInBand`).
+
+### Resume commands
+```
+cd /workspace/project/Arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false src/__tests__/dialogA11y.test.jsx src/__tests__/settingsWiring.test.js
+npm run lint
+npm run build
+```
+
+## Continuation session 18 (N966 follow-through — every aria-modal surface)
+
+The modal/sheet contract is now applied beyond the first overlay batch.
+
+| Area | What changed |
+| --- | --- |
+| Screens | `ChatScreen` (10 overlays, including details panel, report/delete/history/forward/scheduled/info/view-once/lightbox/clear-chat), `StoriesScreen` (immersive viewer + viewers/gift/share/highlight sheets), `MessagingScreen`, `PostOptionsDrawer`, `CreateImage` fullscreen preview, `CreateStory` drafts, `ThumbnailDesigner` layers/history, `HighlightsScreen` create/edit, `SpacesScreen` tip/create, `CollectionsScreen` create folder, `PassportScreen` QR, `AudioEditorScreen` settings, `CoinsScreen` share, `LiveScreen` ended summary, `TitlesScreen` details, `AchievementsScreen` details, `ProfileMyScreen` viewers. |
+| Components | `ComposerPanels.Modal`, `MessageBubble` image preview, `ConsentBanner` preferences, video-editor `ExportModal` / `MediaDrawer` / `RecordVoiceModal`, `EmojiDrawer` (non-modal popover). |
+| Equivalents | `ImageEditor` (`focus-trap-react`), `ImageCard` (inert background), `IntroScreen` (selected-tab trap + trigger fallback), `PostCard` (local hook) keep documented bespoke traps. |
+| Guard | `dialogA11y.test.jsx` now has 78 tests and walks every `src/**/*.jsx` file with an `aria-modal` surface; an unhandled overlay fails unless it is a documented equivalent. `noFabricatedData.test.js` accepts either `useEscapeClose` or `useDialogA11y`. |
+
+Verification: full Jest suite **418 suites / 4,061 passed / 5 skipped / 0 failed** (no emulator configured; emulator-backed suites skip), then a targeted re-run after the final `EmojiDrawer` wiring (`dialogA11y`, `part2Enhancements`, `noFabricatedData`, `messagingSuiteUpgrades`, `chatScreen`, `reelsAndMessagesWiring`) **635+5 passed**, `npm run lint` exit 0, `npm run build` exit 0. Jest still reports a leaked async handle after all assertions pass (pre-existing teardown leak; reproduced with `--runInBand`).
+
+## Continuation session 19 (N969 — token-backed overlay surfaces)
+
+The a11y overlays now also consume the semantic visual foundation instead of
+re-declaring scrim/panel colours.
+
+| Area | What changed |
+| --- | --- |
+| Scrims | Every migrated modal uses `.arv-media-overlay` (the `--arv-media-overlay` token) rather than one of five local `bg-black/NN` + `backdrop-blur` stacks. |
+| Panels | Modal panels use `.arv-glass-f` (Material F, dark/light and Lite Mode aware); the non-modal emoji popover uses `.arv-glass-d`; `CreateImage`'s fullscreen media canvas uses `--arv-bg-dark-deep`. |
+| Shadow | `tailwind.config.js` now generates `shadow-dialog` from `tokens.shadow.dialog`; `Dialog` had referenced a class that never existed. |
+| Guard | `dialogA11y.test.jsx` asserts every migrated overlay contains a semantic token surface and pins the Dialog/Tailwind shadow mapping (118 tests). |
+
+Verification: focused token/a11y/design/wiring batch **11 suites / 712 tests passed**; `npm run lint` exit 0.
+
+### Resume commands
+```
+cd /workspace/project/Arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false src/__tests__/dialogA11y.test.jsx src/__tests__/designTokens.test.js src/__tests__/designTokenDriftGuard.test.js
+npm run lint
+npm run build
+```
+
+## Continuation session 20 (N970 — liquid glass specular depth)
+
+The Material A–F tiers now carry a real liquid-glass optical stack instead of a
+flat translucent fill.
+
+| Area | What changed |
+| --- | --- |
+| Tokens | `TOKEN_VERSION` 2.1.0 adds `glass.sheen`, `glass.sheenSoft`, `glass.undershineLight` and `glass.undershineDark`; `tokens.css` mirrors them for light and dark. |
+| Tiers | `.arv-glass-a…f` compose a diagonal specular highlight + soft counter-sheen + inner bottom undershine; Material D/F use `--arv-glass-blur-heavy`; `.arv-surface-overlay` uses the same treatment. |
+| Consumers | `ThemeProvider` glass presets now map to `arv-glass-c/d/f`; `GlassCard`/`GlassButton` therefore use the tier system. Notifications, Menu, Community detail, Search results/tiles, Profile pinned/about/connections, Highlights, Passport and the Home filter bar use Material C cards. The Intro/onboarding card and secondary button are genuinely translucent, with the opaque `--arv-glass-base` fallback preserved for no-backdrop-filter browsers and reduced transparency. |
+| Guard | `trackAAndLiquidGlassRegression.test.js` pins the sheen tokens, the inner undershine and the heavy-blur D/F tiers. |
+
+Verification: focused design/token/glass batch **5 suites / 59 tests passed**, the new guard batch **3 suites / 36 tests passed**, Intro tests **2 suites / 10 tests passed**, and the full Jest suite **418 suites / 4,105 passed / 5 skipped / 0 failed**. `npm run lint` and `npm run build` exit 0.
+
+### Resume commands
+```
+cd /workspace/project/Arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false src/__tests__/trackAAndLiquidGlassRegression.test.js src/__tests__/designTokens.test.js src/__tests__/dialogA11y.test.jsx
+npm run lint
+npm run build
+```
+
+## Continuation session 21 (frontend master inventory + surface token migration)
+
+A platform-wide frontend pass established the first authoritative coverage ledgers and removed
+the largest source of themed-surface drift.
+
+| Area | What changed |
+| --- | --- |
+| Route inventory | `docs/frontend/frontend-route-inventory.json` is generated from the live `AppRoutes.jsx` AST: 178 routes (98 protected, 25 public, 12 admin, 43 aliases/redirects). |
+| Module inventory | `docs/frontend/frontend-component-inventory.json` lists 163 screen modules, 78 components, 34 overlays and 1 layout. |
+| Blueprint | `docs/frontend/FRONTEND_MASTER_BLUEPRINT.md` records evidence grades, architecture, Aether Glass rules, the full state model, workstream status, known gaps and execution batches. |
+| Surfaces | 29 JSX modules moved from hardcoded dark/light surface hexes to `--arv-canvas*` / `--arv-surface-*`; opacity layers use `color-mix()`. |
+| Image editor | Fixed a light-theme contrast bug: `--text` was `var(--arv-surface-raised)` (near-white on the light canvas). Both themes now use the text tokens. |
+| Guards | Route/module coverage, surface drift and editor text mapping are pinned. New guards are in the hard-failing `guards` CI job. |
+
+Verification: full Jest **432 suites / 4,200 passed / 5 skipped / 0 failed**; ESLint 0 errors;
+build clean at **299 chunks / 10,188.8 KiB** (entry 342.1 KiB). Rendered evidence in this pass:
+intro (dark/light), login (light), about (light), 404 (dark). Authenticated screens remain
+`assessed`, not `visually-verified`.
+
+### Resume commands
+```
+cd /workspace/project/Arvdoul
+NODE_OPTIONS=--experimental-vm-modules npx jest --watchAll=false --runInBand \
+  src/__tests__/frontendInventoryCoverageGuard.test.js \
+  src/__tests__/frontendComponentInventoryGuard.test.js \
+  src/__tests__/surfaceTokenDriftGuard.test.js
+npm run lint
+npm run build
+```

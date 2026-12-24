@@ -29,7 +29,7 @@ export const CoinStackIcon = memo(({ size = 24, className = '' }) => {
 
         {/* Coin edge cylinder gradient */}
         <linearGradient id="coin-gold-edge" x1="4" y1="12" x2="32" y2="12" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#B45309" />
+          <stop offset="0%" stopColor="var(--arv-warning-light)" />
           <stop offset="25%" stopColor="#F59E0B" />
           <stop offset="50%" stopColor="#FDE68A" />
           <stop offset="75%" stopColor="#F59E0B" />
@@ -38,7 +38,7 @@ export const CoinStackIcon = memo(({ size = 24, className = '' }) => {
 
         {/* Middle coin edge */}
         <linearGradient id="coin-gold-edge-mid" x1="4" y1="19" x2="32" y2="19" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#B45309" />
+          <stop offset="0%" stopColor="var(--arv-warning-light)" />
           <stop offset="30%" stopColor="#F59E0B" />
           <stop offset="55%" stopColor="#FEF08A" />
           <stop offset="80%" stopColor="#F59E0B" />

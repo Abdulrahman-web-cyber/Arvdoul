@@ -332,11 +332,11 @@ const syncUserWithAppStore = (user, userProfile, setCurrentUser) => {
   // fabricated name (N402). Falls back only when there is no profile/auth name
   // and no non-relay email local part to derive from.
   const uidLabel = `user ${String(user.uid || '').slice(0, 6)}`;
-  const resolvedDisplayName =
-    userProfile?.displayName ||
-    user.displayName ||
-    (!isPrivateRelayEmail ? user.email?.split('@')[0] : null) ||
-    uidLabel;
+  const resolvedDisplayName = [
+    userProfile?.displayName,
+    user.displayName,
+    !isPrivateRelayEmail ? user.email?.split('@')[0] : null,
+  ].find((candidate) => candidate && !isPlaceholderProfileName(candidate)) || uidLabel;
 
   const userData = {
     uid: user.uid,
@@ -1126,7 +1126,7 @@ export function AuthProvider({ children }) {
             }
 
             const nonRelayEmailPrefix = !isPrivateRelay ? firebaseUser.email?.split('@')[0] : '';
-            const basicName = step1FullName || pending?.displayName || firebaseUser.displayName || nonRelayEmailPrefix || (firebaseUser.phoneNumber ? `User ${firebaseUser.phoneNumber.slice(-4)}` : 'User');
+            const basicName = step1FullName || pending?.displayName || firebaseUser.displayName || nonRelayEmailPrefix || `user ${String(firebaseUser.uid || '').slice(0, 6)}`;
             let candidateBase = step1FullName
               ? step1FullName.toLowerCase().replace(/[^a-z0-9_]/g, '')
               : (nonRelayEmailPrefix || firebaseUser.displayName?.toLowerCase().replace(/[^a-z0-9_]/g, '') || 'arvdoul_member');
@@ -2253,7 +2253,7 @@ export function AuthProvider({ children }) {
     };
     const handleFocus = () => beat(false);
     const handlePageHide = () => {
-      userService.setOfflinePresence?.(activeUid)?.catch?.(() => {});
+      userService.setOfflinePresence?.(activeUid)?.catch?.(logIgnored('AuthContext:offline-presence'));
     };
 
     if (typeof document !== 'undefined') {

@@ -42,17 +42,17 @@ export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MiB (Supabase Free si
 
 export const INPUT_CLASS =
   'w-full px-3.5 py-2.5 rounded-xl border text-sm transition-colors ' +
-  'bg-white dark:bg-[#0E193F] text-slate-800 dark:text-slate-100 ' +
-  'border-slate-200/90 dark:border-white/[0.09] placeholder:text-slate-400 dark:placeholder:text-slate-500 ' +
+  'bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink ' +
+  'border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] dark:border-white/[0.09] placeholder:text-arv-ink-muted dark:placeholder:text-arv-ink-secondary ' +
   'dark:[color-scheme:dark] focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus:outline-none';
 
 export const SURFACE_GLASS_CLASS =
   'rounded-2xl border transition-colors ' +
-  'bg-white dark:bg-[#0A1332] border-slate-200/90 dark:border-white/[0.08] ' +
+  'bg-white dark:bg-arv-surface-inset border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] dark:border-white/[0.08] ' +
   'shadow-[0_8px_28px_-12px_rgba(3,7,27,0.10)] dark:shadow-[0_14px_36px_-12px_rgba(2,4,18,0.52)]';
 
 export const SURFACE_WELL_CLASS =
-  'bg-slate-50 dark:bg-[#0F1B44] border-slate-200/85 dark:border-white/[0.08]';
+  'bg-arv-canvas-elevated dark:bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-border-subtle)_85%,transparent)] dark:border-white/[0.08]';
 
 export const POST_TYPES = [
   { id: 'text', label: 'Text', icon: TextIcon, subtitle: 'Write your thoughts' },

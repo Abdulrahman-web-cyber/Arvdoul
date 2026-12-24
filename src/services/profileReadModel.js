@@ -75,7 +75,7 @@ export function pickHandle(candidates) {
  * First non-placeholder display name from the candidates, else the fallback.
  * `rejectPlaceholder: false` keeps a literal "User"/"Creator" the owner set.
  */
-export function pickDisplayName(candidates, { fallback = 'Creator', rejectPlaceholder = true } = {}) {
+export function pickDisplayName(candidates, { fallback = '—', rejectPlaceholder = true } = {}) {
   for (const candidate of candidates) {
     const cleaned = normalizeString(candidate);
     if (cleaned === null) continue;

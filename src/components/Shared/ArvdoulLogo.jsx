@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { LOGO, WORDMARK } from './ArvdoulBrandAssets.js';
+import { brandRgba } from '../../design-system/tokens.js';
 
 /**
  * ArvdoulEmblem - Brand Insignia using official light & dark high-resolution assets
@@ -46,15 +47,20 @@ export const ArvdoulEmblem = memo(({
         showPlate
           ? isLight
             ? 'rounded-[22%] shadow-[0_2px_8px_rgba(15,23,42,0.08)] ring-1 ring-black/5 overflow-hidden'
-            : 'rounded-[22%] shadow-[0_2px_16px_rgba(139,30,243,0.3)] ring-1 ring-white/10 overflow-hidden'
+            : 'rounded-[22%] ring-1 ring-white/10 overflow-hidden'
           : 'overflow-visible'
       } ${animate ? 'hover:scale-105 active:scale-95 transition-transform duration-200' : ''} ${className}`}
-      style={{ width: s, height: s }}
+      style={{
+        width: s,
+        height: s,
+        ...(showPlate && !isLight ? { boxShadow: `0 2px 16px ${brandRgba(0.3)}` } : {}),
+      }}
     >
       <LazyImage
         src={logoSrc}
         alt={alt}
-        className="w-full h-full object-contain block select-none pointer-events-none drop-shadow-[0_2px_12px_rgba(139,30,243,0.35)]"
+        className="w-full h-full object-contain block select-none pointer-events-none"
+        style={{ filter: `drop-shadow(0 2px 12px ${brandRgba(0.35)})` }}
         loading="eager"
         decoding="async"
       />

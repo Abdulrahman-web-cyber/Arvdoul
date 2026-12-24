@@ -103,10 +103,10 @@ describe('Feedback banner, post counts cache, comments drawer, messaging UX, and
 
     expect(input).toMatch(/matchMedia\?\.\('\(pointer:\s*coarse\)'\)/);
     expect(input).toMatch(/matchMedia\?\.\('\(hover:\s*none\)'\)/);
-    expect(bubble).toMatch(/bg-purple-50.*border-purple-400.*text-purple-700/);
+    expect(bubble).toMatch(/bg-\[color-mix\(in_srgb,var\(--arv-surface-selected\)_15%,transparent\)\].*border-\[color-mix\(in_srgb,var\(--arv-brand-violet\)_40%,transparent\)\].*text-\[var\(--arv-brand-violet\)\]/);
     expect(bubble).toMatch(/min-w-\[44px\] min-h-\[44px\]/);
     expect(chat).toMatch(/min-h-\[44px\]/);
-    expect(inbox).toMatch(/text-purple-600 dark:text-purple-300/);
+    expect(inbox).toMatch(/text-\[var\(--arv-brand-violet\)\] dark:text-\[var\(--arv-brand-soft-violet\)\]/);
   });
 
   test('Events subsystem fixes discovery loop, detail links/back layout, create validation, composer fields, and EventCard', () => {

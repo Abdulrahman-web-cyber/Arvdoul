@@ -30,10 +30,10 @@ const avatarCache = new Map();
 /**
  * Generate initials from name or ID
  */
-export function getInitials(name = 'User') {
-  if (!name || typeof name !== 'string') return 'U';
+export function getInitials(name = '') {
+  if (!name || typeof name !== 'string') return '?';
   const clean = name.trim();
-  if (!clean) return 'U';
+  if (!clean) return '?';
   const parts = clean.split(/\s+/);
   if (parts.length >= 2) {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -44,7 +44,7 @@ export function getInitials(name = 'User') {
 /**
  * Deterministically generate an SVG avatar Data URL
  */
-export function generateDefaultAvatarSvg(userId = '', displayName = 'User', size = 200) {
+export function generateDefaultAvatarSvg(userId = '', displayName = '', size = 200) {
   const safeId = String(userId || displayName || 'user_guest');
   const cacheKey = `${safeId}_${displayName}_${size}`;
   if (avatarCache.has(cacheKey)) {
@@ -102,7 +102,7 @@ export function generateDefaultAvatarSvg(userId = '', displayName = 'User', size
     return uri;
   } catch {
     return `data:image/svg+xml;utf8,${encodeURIComponent(
-      `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size}" fill="#3B82F6" rx="${size/6}"/><text x="${size/2}" y="${size/2 + 10}" text-anchor="middle" font-family="sans-serif" font-size="${size/3}" font-weight="bold" fill="white">U</text></svg>`
+      `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size}" fill="#3B82F6" rx="${size/6}"/><text x="${size/2}" y="${size/2 + 10}" text-anchor="middle" font-family="sans-serif" font-size="${size/3}" font-weight="bold" fill="white">?</text></svg>`
     )}`;
   }
 }
@@ -112,7 +112,7 @@ export function generateDefaultAvatarSvg(userId = '', displayName = 'User', size
  * returns it. Otherwise returns the custom deterministic SVG avatar,
  * using /assets/default-profile.png as the fallback.
  */
-export function getSafeAvatarUrl(photoURL, displayName = 'User', userId = '') {
+export function getSafeAvatarUrl(photoURL, displayName = '', userId = '') {
   if (
     photoURL &&
     typeof photoURL === 'string' &&

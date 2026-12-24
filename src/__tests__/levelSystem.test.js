@@ -54,7 +54,9 @@ describe('level curve (pure math)', () => {
     expect(getPerksForLevel(0)).toEqual([]);
     expect(getPerksForLevel(1).some((p) => p.title === 'Live Streaming')).toBe(true);
     expect(getPerksForLevel(1).some((p) => p.title === 'Creator Withdrawals')).toBe(true);
-    expect(getPerksForLevel(1).some((p) => p.title === 'Builder Rank')).toBe(true);
+    expect(getPerksForLevel(1).some((p) => p.title === 'Builder Rank')).toBe(false);
+    expect(getPerksForLevel(20).some((p) => p.title === 'Builder Rank')).toBe(true);
+    expect(getPerksForLevel(100).some((p) => p.title === 'Ascendant Rank')).toBe(true);
     expect(getPerksForLevel(5).some((p) => p.title === 'Live Streaming')).toBe(true);
   });
 

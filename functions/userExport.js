@@ -4,6 +4,7 @@
 // returns the collected data. The client writes the response to a downloadable
 // JSON file. A size-only response would hand the user an empty export.
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
@@ -48,7 +49,7 @@ async function collectSub(db, collection, docId, sub, limit = MAX_DOCS_PER_COLLE
 
 exports.exportUserData = functions
   .runWith({ timeoutSeconds: 300, memory: '1GB' })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'exportUserData', 1, 300000); // max 1 export / 5 min
 

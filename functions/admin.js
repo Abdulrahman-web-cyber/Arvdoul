@@ -13,6 +13,7 @@ const functions = require('firebase-functions');
 const { log } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
 const { releaseReport } = require('./moderation');
+const { writeNotification } = require('./notificationWriter');
 const { assertAdmin, assertAdminRole, resolveAdminRoles, isAdmin, getUserIdFromContext } = require('./auth');
 const { settleWithdrawal } = require('./withdrawalSettlement');
 const { COINS_PER_DOLLAR } = require('./levelConfig.cjs');
@@ -30,6 +31,98 @@ const ADMIN_USER_ACTIONS = {
   verify: { isVerified: true },
   unverify: { isVerified: false },
 };
+
+// A moderation decision that changes what a member can do must reach that
+// member somewhere other than an admin queue they cannot read. Best effort:
+// the audit entry is written first at the call site, and a notification
+// failure must not roll back a takedown.
+async function notifyContentRemoval(recipientId, details = {}) {
+  if (!recipientId) return;
+  try {
+    await writeNotification(recipientId, {
+      type: 'content_removed',
+      title: 'Content removed',
+      message: 'A moderator removed content associated with your account. Contact support if you believe this was a mistake.',
+      actionUrl: '/help',
+      metadata: {
+        reportId: details.reportId || null,
+        targetId: details.targetId || details.contentId || null,
+        contentType: details.contentType || null,
+      },
+    });
+  } catch (error) {
+    log('WARN', 'content removal notification failed', {
+      recipientId,
+      contentType: details.contentType || null,
+      contentId: details.contentId || null,
+      error: error.message,
+    });
+  }
+}
+
+async function notifyAccountAction(userId, action) {
+  const notice = action === 'suspend' || action === 'ban'
+    ? {
+      type: 'account_warning',
+      title: action === 'suspend' ? 'Account suspended' : 'Account banned',
+      message: action === 'suspend'
+        ? 'An administrator suspended your account. Contact support if you believe this is a mistake.'
+        : 'An administrator banned your account. Contact support if you believe this is a mistake.',
+      actionUrl: '/help',
+    }
+    : action === 'verify' || action === 'unverify'
+      ? {
+        type: 'verification',
+        title: action === 'verify' ? 'Verified badge granted' : 'Verified badge removed',
+        message: action === 'verify'
+          ? 'An administrator granted your account the verified badge.'
+          : 'An administrator removed the verified badge from your account.',
+        actionUrl: '/profile/me',
+      }
+      : action === 'restore' || action === 'unban'
+        ? {
+          type: 'account_restored',
+          title: 'Account restored',
+          message: 'An administrator restored your account. You can sign in and use Arvdoul again.',
+          actionUrl: '/profile/me',
+        }
+        : null;
+  if (!notice) return;
+  try {
+    await writeNotification(userId, { ...notice, metadata: { action } });
+  } catch (error) {
+    log('WARN', 'account action notification failed', { userId, action, error: error.message });
+  }
+}
+
+async function notifyModerationOutcome(reportId, reportData, action) {
+  const recipientId = reportData?.reportedUserId;
+  if (!recipientId || !['removed', 'warned'].includes(action)) return;
+  if (action === 'removed') {
+    await notifyContentRemoval(recipientId, {
+      reportId,
+      targetId: reportData?.targetId || null,
+      contentType: reportData?.type || null,
+    });
+    return;
+  }
+  try {
+    await writeNotification(recipientId, {
+      type: 'account_warning',
+      title: 'Account warning',
+      message: 'A moderator reviewed content associated with your account and issued a warning. Review the community guidelines to avoid further action.',
+      actionUrl: '/help',
+      metadata: { reportId, targetId: reportData?.targetId || null },
+    });
+  } catch (error) {
+    log('WARN', 'moderation outcome notification failed', {
+      reportId,
+      recipientId,
+      action,
+      error: error.message,
+    });
+  }
+}
 
 async function writeAudit(actorUid, action, targetId, details = {}, targetType = 'user') {
   await db.collection('moderation_logs').add({
@@ -105,6 +198,7 @@ exports.applyUserAdminAction = functions.https.onCall(callableOptions(), async (
   }
 
   await writeAudit(actorUid, action, userId, patch);
+  await notifyAccountAction(userId, action);
 
   return { success: true, userId, action, applied: patch };
 });
@@ -216,6 +310,40 @@ exports.applyVerificationDecision = functions.https.onCall(callableOptions(), as
       reason: decision === 'rejected' || decision === 'revoked' ? String(reason).slice(0, 500) : undefined,
     }
   );
+
+  if (applicantUserId) {
+    const trimmedReason = String(reason || '').trim().slice(0, 300);
+    const notice = decision === 'approved'
+      ? {
+        title: 'Verification approved',
+        message: 'Your creator verification application was approved. Your profile now carries the verified badge.',
+      }
+      : decision === 'revoked'
+        ? {
+          title: 'Verification revoked',
+          message: `Your creator verification was revoked${trimmedReason ? `: ${trimmedReason}` : '.'}`,
+        }
+        : {
+          title: 'Verification not approved',
+          message: `Your creator verification application was not approved${trimmedReason ? `: ${trimmedReason}` : '.'}`,
+        };
+    try {
+      await writeNotification(applicantUserId, {
+        type: 'verification',
+        title: notice.title,
+        message: notice.message,
+        actionUrl: '/profile/me',
+        metadata: { applicationId, decision },
+      });
+    } catch (error) {
+      log('warn', 'verification outcome notification failed', {
+        applicantUserId,
+        applicationId,
+        decision,
+        error: error.message,
+      });
+    }
+  }
 
   return { success: true, applicationId, decision, verifiedType: decision === 'approved' ? resolvedType : null };
 });
@@ -417,6 +545,7 @@ exports.resolveUserReport = functions.https.onCall(callableOptions(), async (dat
     reportType,
     ...(released?.restored ? { contentRestored: true } : {}),
   });
+  await notifyModerationOutcome(reportId, snap.data() || {}, action);
 
   return { success: true, reportId, status: action, reportType };
 });
@@ -449,13 +578,24 @@ exports.adminModerateContent = functions.https.onCall(callableOptions(), async (
   }
 
   const removed = action === 'remove';
-  await db.doc(`${collectionName}/${contentId}`).update({
+  const contentRef = db.doc(`${collectionName}/${contentId}`);
+  const contentSnap = await contentRef.get();
+  if (!contentSnap.exists) {
+    throw new functions.https.HttpsError('not-found', 'Content not found.');
+  }
+  const content = contentSnap.data() || {};
+  const ownerId = content.authorId || content.userId || content.creatorId || content.senderId || content.ownerId || null;
+
+  await contentRef.update({
     isDeleted: removed,
     moderationStatus: removed ? 'removed' : 'approved',
     moderatedBy: actorUid,
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
   await writeAudit(actorUid, `content_${action}`, contentId, { contentType }, contentType);
+  if (removed && ownerId) {
+    await notifyContentRemoval(ownerId, { contentId, contentType });
+  }
 
   return { success: true, contentId, action, contentType };
 });
@@ -577,6 +717,21 @@ exports.adminResolveSupportTicket = functions.https.onCall(callableOptions(), as
     resolvedBy: status === 'resolved' ? actorUid : null,
   });
   await writeAudit(actorUid, 'support_ticket_updated', ticketId, { status, replied: Boolean(replyText) });
+
+  const ticketUserId = snap.data().userId;
+  if (replyText && ticketUserId) {
+    try {
+      await writeNotification(ticketUserId, {
+        type: 'support_reply',
+        title: 'Support replied',
+        message: replyText.slice(0, 500),
+        actionUrl: '/help',
+        metadata: { ticketId },
+      });
+    } catch (error) {
+      log('WARN', 'support reply notification failed', { ticketId, error: error.message });
+    }
+  }
 
   return { success: true, ticketId, status };
 });

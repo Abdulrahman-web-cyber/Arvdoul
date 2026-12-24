@@ -130,17 +130,17 @@ export default function MultiTrackTimeline({
   const getTrackIcon = (iconName, type) => {
     switch (type) {
       case 'video':
-        return <Video className="w-3.5 h-3.5 text-indigo-400" />;
+        return <Video className="w-3.5 h-3.5 text-[var(--arv-info)]" />;
       case 'overlay':
-        return <ImageIcon className="w-3.5 h-3.5 text-purple-400" />;
+        return <ImageIcon className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />;
       case 'text':
-        return <Type className="w-3.5 h-3.5 text-emerald-400" />;
+        return <Type className="w-3.5 h-3.5 text-[var(--arv-success)]" />;
       case 'sticker':
-        return <Star className="w-3.5 h-3.5 text-amber-400" />;
+        return <Star className="w-3.5 h-3.5 text-[var(--arv-warning)]" />;
       case 'audio':
-        return iconName === 'Mic' ? <Mic className="w-3.5 h-3.5 text-blue-400" /> : <Music className="w-3.5 h-3.5 text-emerald-400" />;
+        return iconName === 'Mic' ? <Mic className="w-3.5 h-3.5 text-[var(--arv-info)]" /> : <Music className="w-3.5 h-3.5 text-[var(--arv-success)]" />;
       default:
-        return <Video className="w-3.5 h-3.5 text-gray-400" />;
+        return <Video className="w-3.5 h-3.5 text-arv-ink-muted" />;
     }
   };
 
@@ -149,20 +149,20 @@ export default function MultiTrackTimeline({
 
   return (
     <div
-      className={`relative flex w-full h-full rounded-2xl border overflow-hidden shadow-2xl backdrop-blur-md select-none ${
-        isDark ? 'bg-[#03071B]/95 border-white/10' : 'bg-white/95 border-slate-200'
+      className={`relative flex w-full h-full rounded-2xl border overflow-hidden shadow-2xl backdrop-blur select-none ${
+        isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/10' : 'bg-white/95 border-arv-line'
       }`}
     >
       {/* Left Track Headers Column */}
       <div
         className={`w-32 sm:w-40 shrink-0 border-r z-20 flex flex-col overflow-y-auto scrollbar-none ${
-          isDark ? 'bg-[#03071B] border-white/10' : 'bg-slate-100/95 border-slate-200'
+          isDark ? 'bg-arv-canvas border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_95%,transparent)] border-arv-line'
         }`}
       >
         {/* Header Spacer matching Ruler height */}
         <div
-          className={`h-8 shrink-0 border-b flex items-center px-3 text-[10px] uppercase font-bold tracking-wider text-gray-400 ${
-            isDark ? 'border-white/10' : 'border-slate-200'
+          className={`h-8 shrink-0 border-b flex items-center px-3 text-[10px] uppercase font-bold tracking-wider text-arv-ink-muted ${
+            isDark ? 'border-white/10' : 'border-arv-line'
           }`}
         >
           Tracks
@@ -175,8 +175,8 @@ export default function MultiTrackTimeline({
               key={track.id}
               className={`min-h-[44px] h-11 px-2 flex items-center justify-between text-xs rounded-lg mx-1.5 border ${
                 isDark
-                  ? 'text-gray-300 bg-white/5 border-white/5'
-                  : 'text-slate-700 bg-white border-slate-200 shadow-2xs'
+                  ? 'text-arv-ink-muted bg-white/5 border-white/5'
+                  : 'text-arv-ink bg-white border-arv-line shadow-2xs'
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
@@ -193,14 +193,14 @@ export default function MultiTrackTimeline({
                   aria-pressed={track.visible !== false}
                   aria-label={track.visible !== false ? `Hide ${track.name}` : `Show ${track.name}`}
                   className={`min-w-[34px] min-h-[44px] flex items-center justify-center rounded-lg ${focusRing} ${
-                    isDark ? 'text-gray-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                    isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
                   }`}
                   title={track.visible !== false ? 'Mute/Hide track' : 'Show track'}
                 >
                   {track.visible !== false ? (
                     <Eye className="w-3.5 h-3.5" />
                   ) : (
-                    <EyeOff className="w-3.5 h-3.5 text-rose-400" />
+                    <EyeOff className="w-3.5 h-3.5 text-[var(--arv-error)]" />
                   )}
                 </button>
                 <button
@@ -209,14 +209,14 @@ export default function MultiTrackTimeline({
                   aria-pressed={Boolean(track.locked)}
                   aria-label={track.locked ? `Unlock ${track.name}` : `Lock ${track.name}`}
                   className={`min-w-[34px] min-h-[44px] flex items-center justify-center rounded-lg ${focusRing} ${
-                    isDark ? 'text-gray-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                    isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
                   }`}
                   title={track.locked ? 'Unlock track' : 'Lock track'}
                 >
                   {track.locked ? (
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <Lock className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
                   ) : (
-                    <Unlock className="w-3.5 h-3.5 text-gray-500" />
+                    <Unlock className="w-3.5 h-3.5 text-arv-ink-secondary" />
                   )}
                 </button>
               </div>
@@ -229,8 +229,8 @@ export default function MultiTrackTimeline({
             onClick={onAddTrack}
             className={`min-h-[44px] mx-1.5 mt-1 flex items-center justify-center gap-1.5 text-[11px] font-semibold rounded-lg border border-dashed transition-colors ${focusRing} ${
               isDark
-                ? 'text-purple-400 hover:text-white bg-arvdoul-purple/10 hover:bg-arvdoul-purple/20 border-arvdoul-purple/35'
-                : 'text-purple-600 hover:text-purple-700 bg-arvdoul-purple/10 hover:bg-arvdoul-purple/15 border-arvdoul-purple/35'
+                ? 'text-[var(--arv-brand-violet)] hover:text-onmedia bg-arvdoul-purple/10 hover:bg-arvdoul-purple/20 border-arvdoul-purple/35'
+                : 'text-[var(--arv-brand-violet)] hover:text-[var(--arv-brand-violet)] bg-arvdoul-purple/10 hover:bg-arvdoul-purple/15 border-arvdoul-purple/35'
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
@@ -250,7 +250,7 @@ export default function MultiTrackTimeline({
             ref={rulerRef}
             onPointerDown={handleRulerPointerDown}
             className={`h-8 border-b relative cursor-pointer flex items-end touch-none ${
-              isDark ? 'border-white/10 bg-black/40' : 'border-slate-200 bg-slate-100/90'
+              isDark ? 'border-white/10 bg-black/40' : 'border-arv-line bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)]'
             }`}
           >
             {markers.map((sec) => (
@@ -259,10 +259,10 @@ export default function MultiTrackTimeline({
                 className="absolute bottom-0 flex flex-col items-center select-none pointer-events-none"
                 style={{ left: `${sec * pxPerSec}px` }}
               >
-                <span className={`text-[9px] font-mono tabular-nums font-medium mb-1 -translate-x-1/2 ${isDark ? 'text-gray-400' : 'text-slate-600'}`}>
+                <span className={`text-[9px] font-mono tabular-nums font-medium mb-1 -translate-x-1/2 ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                   {formatMinutesSeconds(sec)}
                 </span>
-                <div className={`w-[1px] h-2 ${isDark ? 'bg-white/20' : 'bg-slate-300'}`} />
+                <div className={`w-[1px] h-2 ${isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'}`} />
               </div>
             ))}
           </div>
@@ -270,7 +270,7 @@ export default function MultiTrackTimeline({
           {!hasAnyClips && (
             <div className="pointer-events-none sticky left-0 w-full max-w-md px-4 pt-3 z-10">
               <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] font-medium ${
-                isDark ? 'bg-[#080F2E]/90 border-white/10 text-gray-300' : 'bg-white/95 border-slate-200 text-slate-600'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/10 text-arv-ink-muted' : 'bg-white/95 border-arv-line text-arv-ink-secondary'
               }`}>
                 <span>Timeline ready — import media below or add text, audio, and stickers.</span>
               </div>
@@ -287,7 +287,7 @@ export default function MultiTrackTimeline({
                 <div
                   key={track.id}
                   className={`h-11 relative border-b flex items-center ${
-                    isDark ? 'bg-white/[0.02] border-white/5' : 'bg-slate-100/60 border-slate-200/70'
+                    isDark ? 'bg-white/[0.02] border-white/5' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_60%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)]'
                   }`}
                 >
                   {trackClips.map((clip) => {
@@ -297,21 +297,21 @@ export default function MultiTrackTimeline({
                     const widthVal = Math.max(36, (clip.duration || 1) * pxPerSec);
 
                     // Styling by Clip Type
-                    let clipBgClass = 'bg-indigo-900/75 border-indigo-500/75 text-white';
+                    let clipBgClass = 'bg-[color-mix(in_srgb,var(--arv-info)_75%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_75%,transparent)] text-onmedia';
                     let waveformColor = '#818cf8';
 
                     if (clip.type === 'overlay') {
-                      clipBgClass = 'bg-gradient-to-r from-purple-800/80 to-indigo-800/80 border-purple-400/80 text-white';
+                      clipBgClass = 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)] text-onmedia';
                     } else if (clip.type === 'text') {
-                      clipBgClass = 'bg-gradient-to-r from-emerald-900/80 to-teal-900/80 border-emerald-400/80 text-emerald-100';
+                      clipBgClass = 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-success)_80%,transparent)] to-[color-mix(in_srgb,var(--arv-success)_80%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_80%,transparent)] text-[var(--arv-success)]';
                     } else if (clip.type === 'sticker') {
-                      clipBgClass = 'bg-gradient-to-r from-amber-700/80 to-pink-700/80 border-amber-400/80 text-white';
+                      clipBgClass = 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)] to-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)] text-onmedia';
                     } else if (clip.type === 'audio') {
                       if (clip.color === '#3b82f6') {
-                        clipBgClass = 'bg-blue-950/85 border-blue-500/80 text-blue-100';
+                        clipBgClass = 'bg-[color-mix(in_srgb,var(--arv-info)_85%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] text-[var(--arv-info)]';
                         waveformColor = '#60a5fa';
                       } else {
-                        clipBgClass = 'bg-emerald-950/85 border-emerald-500/80 text-emerald-100';
+                        clipBgClass = 'bg-[color-mix(in_srgb,var(--arv-success)_85%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_80%,transparent)] text-[var(--arv-success)]';
                         waveformColor = '#34d399';
                       }
                     }
@@ -423,11 +423,11 @@ export default function MultiTrackTimeline({
                         {/* Clip Label & FX Badge */}
                         <div className="relative z-10 px-3 flex items-center justify-between w-full truncate">
                           <span className="text-[11px] font-semibold tracking-wide truncate drop-shadow flex items-center gap-1">
-                            {isLocked && <Lock className="w-2.5 h-2.5 text-amber-300 shrink-0" />}
+                            {isLocked && <Lock className="w-2.5 h-2.5 text-[var(--arv-warning)] shrink-0" />}
                             <span className="truncate">{clip.title || clip.text || clip.emoji || 'Clip'}</span>
                           </span>
                           {clip.fxBadge && (
-                            <span className="text-[9px] font-mono tabular-nums font-bold px-1 py-0.5 rounded bg-black/50 border border-white/20 text-purple-200 ml-1">
+                            <span className="text-[9px] font-mono tabular-nums font-bold px-1 py-0.5 rounded bg-black/50 border border-white/20 text-[var(--arv-brand-violet)] ml-1">
                               {clip.fxBadge}
                             </span>
                           )}
@@ -467,7 +467,7 @@ export default function MultiTrackTimeline({
             style={{ left: `${currentTime * pxPerSec}px` }}
           >
             {/* Top Playhead Tag / Time indicator */}
-            <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient border border-white/30 text-white text-[10px] font-mono tabular-nums font-bold shadow-sm">
+            <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient border border-white/30 text-onmedia text-[10px] font-mono tabular-nums font-bold shadow-sm">
               {formatMinutesSeconds(currentTime)}
             </div>
             {/* Vertical Crisp Playhead Line */}

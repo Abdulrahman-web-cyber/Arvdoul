@@ -218,6 +218,9 @@ async function promoteNextWaitlisted(ref) {
         creatorEarningsMinor: settlement.creatorShareMinor,
         platformRevenueMinor: settlement.platformShareMinor,
         currency: settlement.currency,
+        // Exact purchased lots the ticket consumed. A refund must return the
+        // units to these lots, or the wallet credit is unbacked (unspendable).
+        coinAllocations: settlement.allocations || [],
         status: 'active',
         idempotencyKey,
         createdAt: FieldValue.serverTimestamp(),
@@ -468,6 +471,9 @@ exports.registerForEvent = functions.https.onCall(callableOptions(), async (data
         creatorEarningsMinor: settlement.creatorShareMinor,
         platformRevenueMinor: settlement.platformShareMinor,
         currency: settlement.currency,
+        // Exact purchased lots the ticket consumed. A refund must return the
+        // units to these lots, or the wallet credit is unbacked (unspendable).
+        coinAllocations: settlement.allocations || [],
         status: 'active',
         idempotencyKey: cleanIdemKey,
         createdAt: FieldValue.serverTimestamp(),
@@ -606,7 +612,48 @@ async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false,
 
     const coinsPaid = Math.max(0, Math.round(Number(ticket.coinsPaid) || 0));
     const creatorShareMinor = Math.max(0, Math.round(Number(ticket.creatorEarningsMinor) || 0));
+    const eligibleValueMinor = Math.max(0, Math.round(Number(ticket.eligibleValueMinor) || 0));
     const now = FieldValue.serverTimestamp();
+
+    // Read every backing lot before the first write. A ticket refund must put
+    // the coins back into the SAME purchase allocation; otherwise the wallet
+    // grows while the lot stays spent and the returned coins are unspendable.
+    const storedAllocations = Array.isArray(ticket.coinAllocations)
+      ? ticket.coinAllocations
+        .map((a) => ({
+          allocationId: a && a.allocationId ? String(a.allocationId) : '',
+          coins: Math.max(0, Math.round(Number(a?.coins) || 0)),
+          valueMinor: Math.max(0, Math.round(Number(a?.valueMinor) || 0)),
+        }))
+        .filter((a) => a.allocationId && a.coins > 0)
+      : [];
+    const allocationRestores = [];
+    for (const allocation of storedAllocations) {
+      const snap = await tx.get(db.collection('coin_allocations').doc(allocation.allocationId));
+      if (!snap.exists || snap.data()?.purchaseStatus === 'refunded' || snap.data()?.refundedAt) {
+        throw httpError(
+          'failed-precondition',
+          'This ticket’s purchase backing is unavailable; contact support for a manual refund.'
+        );
+      }
+      allocationRestores.push({ ...allocation, ref: snap.ref });
+    }
+    const restoredCoins = allocationRestores.reduce((sum, a) => sum + a.coins, 0);
+    // New tickets carry their lots. A legacy ticket without them can still be
+    // refunded only when its settled value is known; otherwise the returned
+    // coins would have no cash backing (a fabricated balance).
+    if (storedAllocations.length > 0 && restoredCoins !== coinsPaid) {
+      throw httpError(
+        'failed-precondition',
+        'Ticket allocations do not cover the ticket price; contact support for a manual refund.'
+      );
+    }
+    if (storedAllocations.length === 0 && coinsPaid > 0 && eligibleValueMinor <= 0) {
+      throw httpError(
+        'failed-precondition',
+        'This legacy ticket has no backing value; contact support for a manual refund.'
+      );
+    }
 
     // 1. Return coins to buyer wallet & coin_supply ledger
     const nextCoins = attendeeBal.coins + coinsPaid;
@@ -644,6 +691,80 @@ async function executeTicketRefund({ ticketId, callerUid, callerIsAdmin = false,
     tx.set(db.collection('system').doc('coin_supply'), {
       totalCoins: FieldValue.increment(coinsPaid),
     }, { merge: true });
+
+    // Restore the exact lots (or, for a legacy ticket, create a refund lot with
+    // the ticket's settled value) and record the credit in the coin ledger.
+    if (coinsPaid > 0) {
+      if (allocationRestores.length > 0) {
+        for (const allocation of allocationRestores) {
+          tx.update(allocation.ref, {
+            remainingCoins: FieldValue.increment(allocation.coins),
+            remainingValueMinor: FieldValue.increment(allocation.valueMinor),
+            updatedAt: now,
+            version: FieldValue.increment(1),
+          });
+        }
+      } else {
+        const allocationRef = db.collection('coin_allocations').doc();
+        tx.set(allocationRef, {
+          uid: ticket.userId,
+          purchaseId: `event_ticket_refund_${ticketRef.id}`,
+          provider: 'refund',
+          providerPaymentId: null,
+          originalCoins: coinsPaid,
+          remainingCoins: coinsPaid,
+          currency: ticket.currency || 'USD',
+          grossPurchaseMinor: eligibleValueMinor,
+          taxMinor: 0,
+          processingFeeMinor: 0,
+          reserveMinor: 0,
+          eligibleNetValueMinor: eligibleValueMinor,
+          remainingValueMinor: eligibleValueMinor,
+          purchaseStatus: 'settled',
+          allocationMethod: 'fifo',
+          catalogueVersion: 1,
+          productId: `event_ticket_refund_${ticketRef.id}`,
+          storefront: 'event_refund',
+          createdAt: now,
+          updatedAt: now,
+          version: 1,
+        });
+        tx.set(db.collection('coin_ledger').doc(), {
+          uid: ticket.userId,
+          transactionId: coinTxRef.id,
+          allocationId: allocationRef.id,
+          coinUnits: coinsPaid,
+          valueMinor: eligibleValueMinor,
+          currency: ticket.currency || 'USD',
+          entryType: 'event_ticket_refund',
+          direction: 'credit',
+          sourceType: 'event_ticket',
+          sourceId: ticketRef.id,
+          idempotencyKey: `event_ticket_refund_${ticketRef.id}`,
+          createdAt: now,
+          schemaVersion: 1,
+        });
+      }
+      if (allocationRestores.length > 0) {
+        for (const allocation of allocationRestores) {
+          tx.set(db.collection('coin_ledger').doc(), {
+            uid: ticket.userId,
+            transactionId: coinTxRef.id,
+            allocationId: allocation.allocationId,
+            coinUnits: allocation.coins,
+            valueMinor: allocation.valueMinor,
+            currency: ticket.currency || 'USD',
+            entryType: 'event_ticket_refund',
+            direction: 'credit',
+            sourceType: 'event_ticket',
+            sourceId: ticketRef.id,
+            idempotencyKey: `event_ticket_refund_${ticketRef.id}_${allocation.allocationId}`,
+            createdAt: now,
+            schemaVersion: 1,
+          });
+        }
+      }
+    }
 
     // 2. Reverse organizer creator earnings (or hold organizer payouts on shortfall)
     let remainingToReclaim = creatorShareMinor;

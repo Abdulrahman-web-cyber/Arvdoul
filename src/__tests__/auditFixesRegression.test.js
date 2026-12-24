@@ -166,7 +166,7 @@ describe('Audit fixes regression suite', () => {
     expect(createPostSrc).toContain('sticky bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-0');
 
     const editProfileSrc = read('src/screens/Profile/EditProfileScreen.jsx');
-    expect(editProfileSrc).toContain('--epf-card-bg:#0B1230');
+    expect(editProfileSrc).toContain('--epf-card-bg:linear-gradient(160deg');
     expect(editProfileSrc).toContain('data-variant="danger"');
 
     for (const modalRel of [

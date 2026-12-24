@@ -353,8 +353,8 @@ export default function SponsoredPostCard({
       className={cn(
         'w-full rounded-2xl border overflow-hidden my-4 transition-all duration-300 shadow-sm',
         isDark
-          ? (blurEnabled ? 'bg-[#0A1332]/88 border-white/[0.09] text-slate-100' : 'bg-[#0B1435] border-white/[0.11] text-slate-100')
-          : 'bg-white border-gray-200 text-gray-900'
+          ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_88%,transparent)] border-white/[0.09] text-arv-ink-muted' : 'bg-arv-surface-raised border-white/[0.11] text-arv-ink-muted')
+          : 'bg-white border-arv-line text-arv-ink'
       )}
     >
       {/* Header: Brand Avatar, Name, Sponsored Label, Menu */}
@@ -363,15 +363,15 @@ export default function SponsoredPostCard({
           <LazyImage
             src={ad.brandAvatar}
             alt={ad.brandName}
-            className="w-10 h-10 rounded-full object-cover border border-arvdoul-indigo/25 dark:border-[#818CF8]/30"
+            className="w-10 h-10 rounded-full object-cover border border-arvdoul-indigo/25 dark:border-[color-mix(in_srgb,var(--arv-brand-electric)_30%,transparent)]"
           />
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold truncate">{ad.brandName}</span>
-              <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--arv-info)]" />
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <span className="font-semibold text-arvdoul-indigo dark:text-[#A5B4FC]">
+            <div className="flex items-center gap-1.5 text-[11px] text-arv-ink-muted">
+              <span className="font-semibold text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
                 {ad.isHouseAd ? 'Arvdoul' : ad.adCategory === 'sponsored' || ad.isSponsored ? 'Sponsored' : 'Ad'}
               </span>
               <span>•</span>
@@ -394,7 +394,7 @@ export default function SponsoredPostCard({
             onClick={() => setShowMenu(!showMenu)}
             className={cn(
               'min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg transition cursor-pointer',
-              isDark ? 'text-slate-400 hover:text-slate-100 hover:bg-white/10' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+              isDark ? 'text-arv-ink-muted hover:text-arv-ink-muted hover:bg-white/10' : 'text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
             )}
           >
             <MoreHorizontal className="w-4 h-4" />
@@ -403,13 +403,13 @@ export default function SponsoredPostCard({
           {showMenu && (
             <div className={cn(
               'absolute right-0 top-11 w-48 rounded-xl border p-1.5 shadow-xl z-30',
-              blurEnabled && 'backdrop-blur-xl',
-              isDark ? (blurEnabled ? 'bg-[#0A1332]/95 border-white/[0.1]' : 'bg-[#0B1435] border-white/[0.12]') : 'bg-white border-gray-200 shadow-lg'
+              blurEnabled && 'backdrop-blur',
+              isDark ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_95%,transparent)] border-white/[0.1]' : 'bg-arv-surface-raised border-white/[0.12]') : 'bg-white border-arv-line shadow-lg'
             )}>
               <button
                 type="button"
                 onClick={handleHideAd}
-                className="w-full min-h-[44px] text-left px-3 py-2 text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                className="w-full min-h-[44px] text-left px-3 py-2 text-xs text-[var(--arv-error)] dark:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] rounded-lg cursor-pointer"
               >
                 Hide this ad
               </button>
@@ -420,7 +420,7 @@ export default function SponsoredPostCard({
                   disabled={isReporting}
                   className={cn(
                     'w-full min-h-[44px] text-left px-3 py-2 text-xs rounded-lg cursor-pointer disabled:opacity-50',
-                    isDark ? 'text-slate-300 hover:bg-white/5' : 'text-slate-700 hover:bg-slate-100'
+                    isDark ? 'text-arv-ink-muted hover:bg-white/5' : 'text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                   )}
                 >
                   {isReporting ? 'Reporting…' : 'Report ad'}
@@ -434,7 +434,7 @@ export default function SponsoredPostCard({
                 }}
                 className={cn(
                   'w-full min-h-[44px] text-left px-3 py-2 text-xs rounded-lg cursor-pointer',
-                  isDark ? 'text-slate-400 hover:bg-white/5' : 'text-slate-600 hover:bg-slate-100'
+                  isDark ? 'text-arv-ink-muted hover:bg-white/5' : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Why this ad?
@@ -449,7 +449,7 @@ export default function SponsoredPostCard({
         <h4 className="text-sm font-bold leading-snug">{ad.title}</h4>
         <p className={cn(
           'text-xs mt-1 line-clamp-2 leading-relaxed',
-          isDark ? 'text-slate-400' : 'text-slate-600'
+          isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
         )}>
           {ad.description}
         </p>
@@ -461,7 +461,7 @@ export default function SponsoredPostCard({
           type="button"
           onClick={handleCtaClick}
           aria-label={ad.ctaText || 'Learn more about this sponsored post'}
-          className="relative block w-full aspect-video bg-[#050B21] cursor-pointer overflow-hidden group text-left"
+          className="relative block w-full aspect-video bg-arv-surface-inset cursor-pointer overflow-hidden group text-left"
         >
           <LazyImage
             src={ad.mediaUrl}
@@ -471,11 +471,11 @@ export default function SponsoredPostCard({
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-60" />
 
           <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
-            <span className={cn('text-[11px] font-mono text-white/90 px-2 py-0.5 rounded-md', blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80')}>
+            <span className={cn('text-[11px] font-mono text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] px-2 py-0.5 rounded-md', blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80')}>
               {ad.isHouseAd ? 'arvdoul.com' : 'arvdoul.com/sponsor'}
             </span>
             <div
-              className={cn('flex items-center gap-1.5 text-xs font-bold text-white px-3 py-1 rounded-lg group-hover:opacity-90 transition', blurEnabled && 'backdrop-blur')}
+              className={cn('flex items-center gap-1.5 text-xs font-bold text-onmedia px-3 py-1 rounded-lg group-hover:opacity-90 transition', blurEnabled && 'backdrop-blur')}
               style={{ background: BRAND_GRADIENT }}
             >
               <span>{ad.ctaText || 'Learn More'}</span>
@@ -487,8 +487,8 @@ export default function SponsoredPostCard({
 
       {/* Bottom CTA Bar */}
       <div className="p-3 flex items-center justify-between border-t border-inherit">
-        <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+        <div className="text-[11px] text-arv-ink-muted flex items-center gap-1.5">
+          <ShieldCheck className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
           <span>
             {ad.isHouseAd
               ? 'Arvdoul Discovery'
@@ -501,7 +501,7 @@ export default function SponsoredPostCard({
         <button
           type="button"
           onClick={handleCtaClick}
-          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white shadow-md hover:scale-105 active:scale-95 transition cursor-pointer"
+          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia shadow-md hover:scale-105 active:scale-95 transition cursor-pointer"
           style={{ background: BRAND_GRADIENT }}
         >
           {ad.ctaText || (ad.adCategory === 'sponsored' || ad.isSponsored ? 'Learn More' : 'Visit Site')}

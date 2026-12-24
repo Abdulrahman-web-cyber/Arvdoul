@@ -1974,11 +1974,13 @@ class UltimateFeedService {
             seenOnPage.add(p.id);
             return true;
           })
-          .map((p) => (
-            seenPostIds.has(p.id)
-              ? { ...p, personalizationScore: (Number(p.personalizationScore) || 1) * 0.38 }
-              : p
-          ));
+          .map((p) => {
+            if (!seenPostIds.has(p.id)) return p;
+            const score = Number(p.personalizationScore);
+            // A missing score is not a neutral 1.0: inventing one re-ranks an
+            // unseen post as if the model had scored it.
+            return { ...p, personalizationScore: (Number.isFinite(score) ? score : 0) * 0.38 };
+          });
         if (newPosts.length > 0) {
           // The ML rail must pass through the same diversity, monetization and
           // paid-boost pipeline as every other feed. Returning the raw ML page
@@ -3315,7 +3317,9 @@ class UltimateFeedService {
           if (factor && factor > boost) boost = factor;
         }
       }
-      post._finalScore = (post._finalScore || post._score || 1.0) * boost;
+      const baseScore = Number(post._finalScore ?? post._score);
+      if (!Number.isFinite(baseScore)) return post;
+      post._finalScore = baseScore * boost;
       return post;
     });
   }

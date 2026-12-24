@@ -64,13 +64,13 @@ const LINKCARD_CSS = `
 
 /* media */
 .lc-media{padding:6px 6px 0}
-.lc-ratio{position:relative;width:100%;height:0;padding-bottom:56.25%;overflow:hidden;border-radius:12px;background:linear-gradient(135deg,#03071B 0%,#1B1456 100%)}
+.lc-ratio{position:relative;width:100%;height:0;padding-bottom:56.25%;overflow:hidden;border-radius:12px;background:linear-gradient(135deg,${tokens.color.bg.darkDeep} 0%,#1B1456 100%)}
 .lc-ratio--image{padding-bottom:50%;background:var(--lc-media-bg)}
 .lc-ratio--open{background:#000}
 .lc-abs{position:absolute;top:0;right:0;bottom:0;left:0}
 .lc-fill{display:block;width:100%;height:100%;object-fit:cover}
 .lc-edge{position:absolute;top:0;right:0;bottom:0;left:0;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(127,127,127,.18)}
-.lc-imgfail{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--lc-text2);background-image:linear-gradient(135deg,${brandRgba('.10')} 0%,rgba(5,91,251,.08) 100%)}
+.lc-imgfail{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:var(--lc-text2);background-image:linear-gradient(135deg,${brandRgba('.10')} 0%,rgba(8,51,207,.08) 100%)}
 .lc-imgfail svg{opacity:.5}
 
 .lc-play{position:absolute;top:0;right:0;bottom:0;left:0;display:block;width:100%;height:100%;padding:0;border:0;background:none;color:#fff}
@@ -78,7 +78,7 @@ const LINKCARD_CSS = `
 .lc-play-disc{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.3);transition:transform .15s ease}
 .lc-play:active .lc-play-disc{transform:scale(.95)}
 .lc-frame{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
-.lc-veil{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#03071B 0%,#1B1456 100%);color:rgba(255,255,255,.88);font-size:12px}
+.lc-veil{position:absolute;top:0;right:0;bottom:0;left:0;z-index:10;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,${tokens.color.bg.darkDeep} 0%,#1B1456 100%);color:rgba(255,255,255,.88);font-size:12px}
 .lc-veil--col{flex-direction:column;gap:10px;padding:0 16px;text-align:center}
 .lc-veil p{font-size:12px;font-weight:500;color:#fff}
 .lc-veil-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}

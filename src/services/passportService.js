@@ -199,7 +199,8 @@ class PassportService {
         try {
           const { default: achievementService } = await import('./achievementService.js');
           verifiedAchievements = await achievementService.getUserAchievements(resolvedUserId);
-        } catch {
+        } catch (err) {
+          logger.warn('[passportService] achievements unavailable', { userId: resolvedUserId, error: err?.message });
           verifiedAchievements = [];
         }
       }
@@ -215,7 +216,8 @@ class PassportService {
         try {
           const { default: titleService } = await import('./titleService.js');
           earnedTitles = await titleService.getUserTitles(resolvedUserId);
-        } catch {
+        } catch (err) {
+          logger.warn('[passportService] titles unavailable', { userId: resolvedUserId, error: err?.message });
           earnedTitles = [];
         }
       }

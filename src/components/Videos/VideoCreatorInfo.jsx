@@ -47,13 +47,13 @@ const VideoCreatorInfo = memo(({
               src={creator.avatar}
               alt={creator.name || creator.username || ''}
               className={`w-12 h-12 rounded-full border-2 object-cover ${
-                isDark ? 'border-white/80' : 'border-slate-200 shadow-sm'
+                isDark ? 'border-white/80' : 'border-arv-line shadow-sm'
               }`}
             />
           ) : (
             <div
-              className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-white font-bold text-base ${
-                isDark ? 'border-white/80' : 'border-slate-200 shadow-sm'
+              className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-onmedia font-bold text-base ${
+                isDark ? 'border-white/80' : 'border-arv-line shadow-sm'
               }`}
               style={{ background: BRAND_GRADIENT }}
             >
@@ -63,11 +63,11 @@ const VideoCreatorInfo = memo(({
           {creator.isVerified && (
             <div
               className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center ring-2 ${
-                isDark ? 'ring-[#03071B]' : 'ring-[#F6F8FC]'
+                isDark ? 'ring-[var(--arv-canvas)]' : 'ring-[var(--arv-canvas)]'
               }`}
               style={{ background: BRAND_GRADIENT }}
             >
-              <BadgeCheck className="w-3 h-3 text-white" />
+              <BadgeCheck className="w-3 h-3 text-onmedia" />
             </div>
           )}
         </motion.button>
@@ -81,11 +81,11 @@ const VideoCreatorInfo = memo(({
             }}
             className="text-left min-w-0 block max-w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-md"
           >
-            <p className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-slate-950'}`}>
+            <p className={`font-semibold text-sm truncate ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
               {displayName}
             </p>
             {creator.username && creator.name && (
-              <p className={`text-xs truncate ${isDark ? 'text-white/70' : 'text-slate-600'}`}>
+              <p className={`text-xs truncate ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'text-arv-ink-secondary'}`}>
                 {creator.name}
               </p>
             )}
@@ -104,9 +104,9 @@ const VideoCreatorInfo = memo(({
             className={`px-4 py-1.5 min-h-[44px] rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
               requested
                 ? isDark
-                  ? 'bg-white/15 text-white/80'
-                  : 'bg-slate-200 text-slate-700'
-                : 'text-white shadow-lg'
+                  ? 'bg-white/15 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]'
+                  : 'bg-arv-surface-secondary text-arv-ink'
+                : 'text-onmedia shadow-lg'
             }`}
             style={requested ? undefined : { background: BRAND_GRADIENT }}
           >
@@ -127,12 +127,12 @@ const VideoCreatorInfo = memo(({
 
       {/* Title */}
       {title && (
-        <h3 className={`font-bold text-base mb-1 ${isDark ? 'text-white drop-shadow-sm' : 'text-slate-950'}`}>{title}</h3>
+        <h3 className={`font-bold text-base mb-1 ${isDark ? 'text-onmedia drop-shadow-sm' : 'text-arv-ink'}`}>{title}</h3>
       )}
 
       {/* Description */}
       {description && (
-        <p className={`text-sm line-clamp-2 ${isDark ? 'text-white/85 drop-shadow-sm' : 'text-slate-700'}`}>{description}</p>
+        <p className={`text-sm line-clamp-2 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] drop-shadow-sm' : 'text-arv-ink'}`}>{description}</p>
       )}
     </div>
   );

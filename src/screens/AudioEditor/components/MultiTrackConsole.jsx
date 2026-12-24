@@ -138,14 +138,14 @@ export default function MultiTrackConsole({
   return (
     <div className={cn(
       "rounded-2xl border overflow-hidden transition-colors",
-      isDark ? "bg-[#03071B]/95 border-white/10" : "bg-white border-gray-200 shadow-sm"
+      isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/10" : "bg-white border-arv-line shadow-sm"
     )}>
       <div className={cn(
         "flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b text-xs",
-        isDark ? "bg-white/5 border-white/10" : "bg-gray-50 border-gray-200"
+        isDark ? "bg-white/5 border-white/10" : "bg-arv-canvas-elevated border-arv-line"
       )}>
         <div className="flex items-center gap-2">
-          <label htmlFor="audio-snap-select" className="text-gray-400 font-medium">Snap:</label>
+          <label htmlFor="audio-snap-select" className="text-arv-ink-muted font-medium">Snap:</label>
           <select
             id="audio-snap-select"
             aria-label="Snap:"
@@ -153,7 +153,7 @@ export default function MultiTrackConsole({
             onChange={(e) => setSnapMode(e.target.value)}
             className={cn(
               "min-h-[44px] rounded-xl px-3 border text-xs font-semibold outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "bg-[#0B1130] border-white/10 text-white" : "bg-white border-gray-300 text-gray-900"
+              isDark ? "bg-arv-surface-raised border-white/10 text-onmedia" : "bg-white border-arv-line text-arv-ink"
             )}
           >
             <option value="Bar">Bar</option>
@@ -171,13 +171,13 @@ export default function MultiTrackConsole({
             aria-label="Zoom out"
             className={cn(
               "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
+              isDark ? "hover:bg-white/10 text-arv-ink-muted hover:text-onmedia" : "hover:bg-[var(--arv-surface-pressed)] text-arv-ink-secondary hover:text-arv-ink"
             )}
             title="Zoom Out"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className={cn("font-mono tabular-nums text-xs font-bold min-w-[44px] text-center", isDark ? "text-purple-400" : "text-purple-700")}>
+          <span className={cn("font-mono tabular-nums text-xs font-bold min-w-[44px] text-center", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]")}>
             {Math.round(zoom * 100)}%
           </span>
           <button
@@ -186,7 +186,7 @@ export default function MultiTrackConsole({
             aria-label="Zoom in"
             className={cn(
               "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
+              isDark ? "hover:bg-white/10 text-arv-ink-muted hover:text-onmedia" : "hover:bg-[var(--arv-surface-pressed)] text-arv-ink-secondary hover:text-arv-ink"
             )}
             title="Zoom In"
           >
@@ -198,7 +198,7 @@ export default function MultiTrackConsole({
             aria-label="Fit to window"
             className={cn(
               "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-              isDark ? "hover:bg-white/10 text-gray-300 hover:text-white" : "hover:bg-slate-200 text-slate-600 hover:text-slate-900"
+              isDark ? "hover:bg-white/10 text-arv-ink-muted hover:text-onmedia" : "hover:bg-[var(--arv-surface-pressed)] text-arv-ink-secondary hover:text-arv-ink"
             )}
             title="Fit to Window"
           >
@@ -210,15 +210,15 @@ export default function MultiTrackConsole({
       <div className="flex w-full overflow-hidden">
         <div className={cn(
           "w-52 sm:w-64 flex-shrink-0 border-r border-inherit",
-          isDark ? "bg-[#060B24]" : "bg-gray-50/70"
+          isDark ? "bg-arv-canvas-elevated" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_70%,transparent)]"
         )}>
           <div className="flex items-center justify-between px-3 border-b border-inherit h-12">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Tracks</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-arv-ink-muted">Tracks</span>
             <button
               type="button"
               onClick={addTrack}
               aria-label="Add New Track"
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-arvdoul-gradient text-white cursor-pointer hover:brightness-110 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-arvdoul-gradient text-onmedia cursor-pointer hover:brightness-110 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               title="Add New Track"
             >
               <Plus className="w-4 h-4" />
@@ -226,7 +226,7 @@ export default function MultiTrackConsole({
           </div>
 
           {tracks.length === 0 && (
-            <div className="p-4 text-xs text-gray-500">
+            <div className="p-4 text-xs text-arv-ink-secondary">
               No tracks yet. Add a track, or import audio.
             </div>
           )}
@@ -238,8 +238,8 @@ export default function MultiTrackConsole({
                 <div key={t.id} className="p-2.5 h-36 flex flex-col justify-between select-none">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: t.color }} />
-                    <Icon className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" aria-hidden="true" />
-                    <span className={cn("text-xs font-bold truncate", isDark ? "text-white" : "text-slate-900")}>{t.name}</span>
+                    <Icon className="w-3.5 h-3.5 text-arv-ink-muted flex-shrink-0" aria-hidden="true" />
+                    <span className={cn("text-xs font-bold truncate", isDark ? "text-onmedia" : "text-arv-ink")}>{t.name}</span>
                   </div>
 
                   <div className="flex items-center justify-between gap-1">
@@ -251,10 +251,10 @@ export default function MultiTrackConsole({
                       className={cn(
                         "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.muted
-                          ? "bg-rose-500 text-white"
+                          ? "bg-[var(--arv-error)] text-onmedia"
                           : isDark
-                          ? "bg-white/5 text-gray-300 hover:bg-white/10"
-                          : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                          ? "bg-white/5 text-arv-ink-muted hover:bg-white/10"
+                          : "bg-arv-surface-secondary text-arv-ink hover:bg-arv-surface-secondary"
                       )}
                       title="Mute Track"
                     >
@@ -268,10 +268,10 @@ export default function MultiTrackConsole({
                       className={cn(
                         "min-w-[44px] min-h-[44px] rounded-lg text-[11px] font-bold flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.solo
-                          ? "bg-amber-500 text-white"
+                          ? "bg-[var(--arv-warning)] text-onmedia"
                           : isDark
-                          ? "bg-white/5 text-gray-300 hover:bg-white/10"
-                          : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                          ? "bg-white/5 text-arv-ink-muted hover:bg-white/10"
+                          : "bg-arv-surface-secondary text-arv-ink hover:bg-arv-surface-secondary"
                       )}
                       title="Solo Track"
                     >
@@ -285,8 +285,8 @@ export default function MultiTrackConsole({
                       className={cn(
                         "min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         t.locked
-                          ? "bg-amber-500/15 text-amber-400"
-                          : isDark ? "text-gray-400 hover:text-white hover:bg-white/5" : "text-slate-500 hover:text-slate-900 hover:bg-slate-200"
+                          ? "bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]"
+                          : isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
                       )}
                       title="Lock Track"
                     >
@@ -296,7 +296,7 @@ export default function MultiTrackConsole({
                       type="button"
                       onClick={() => removeTrack(t.id)}
                       aria-label={`Remove ${t.name}`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-gray-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center text-arv-ink-muted hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       title="Remove Track"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -312,16 +312,16 @@ export default function MultiTrackConsole({
                         step="0.5"
                         value={t.volume}
                         onChange={(e) => updateTrackVolume(t.id, e.target.value)}
-                        className="w-full h-1.5 accent-arvdoul-purple bg-gray-700/60 rounded-lg cursor-pointer"
+                        className="w-full h-1.5 accent-arvdoul-purple bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)] rounded-lg cursor-pointer"
                         aria-label={`${t.name} volume`}
                       />
-                      <span className="text-[10px] font-mono tabular-nums text-gray-400 w-12 text-right">
+                      <span className="text-[10px] font-mono tabular-nums text-arv-ink-muted w-12 text-right">
                         {t.volume > 0 ? `+${t.volume}` : t.volume} dB
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-gray-500 w-6">Pan</span>
+                      <span className="text-[10px] text-arv-ink-secondary w-6">Pan</span>
                       <input
                         type="range"
                         min="-50"
@@ -329,10 +329,10 @@ export default function MultiTrackConsole({
                         step="1"
                         value={t.pan}
                         onChange={(e) => updateTrackPan(t.id, e.target.value)}
-                        className="w-full h-1.5 accent-arvdoul-indigo bg-gray-700/60 rounded-lg cursor-pointer"
+                        className="w-full h-1.5 accent-arvdoul-indigo bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)] rounded-lg cursor-pointer"
                         aria-label={`${t.name} pan`}
                       />
-                      <span className="text-[10px] font-mono tabular-nums text-gray-400 w-8 text-right">
+                      <span className="text-[10px] font-mono tabular-nums text-arv-ink-muted w-8 text-right">
                         {t.pan === 0 ? 'C' : t.pan > 0 ? `R${t.pan}` : `L${Math.abs(t.pan)}`}
                       </span>
                     </div>
@@ -347,15 +347,15 @@ export default function MultiTrackConsole({
           <div style={{ minWidth: `${Math.round(600 * zoom)}px` }}>
             <div className={cn(
               "h-12 border-b border-inherit flex items-end relative select-none cursor-pointer",
-              isDark ? "bg-[#060B24]" : "bg-gray-100/70"
+              isDark ? "bg-arv-canvas-elevated" : "bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)]"
             )}>
               {rulerTicks.map((tick) => (
                 <div
                   key={tick}
-                  className={cn("absolute bottom-0 border-l pl-1.5 pb-1.5", isDark ? "border-white/20" : "border-slate-300")}
+                  className={cn("absolute bottom-0 border-l pl-1.5 pb-1.5", isDark ? "border-white/20" : "border-arv-line")}
                   style={{ left: `${(tick / duration) * 100}%` }}
                 >
-                  <span className={cn("text-[10px] font-mono tabular-nums", isDark ? "text-gray-400" : "text-slate-600")}>{formatSeconds(tick)}</span>
+                  <span className={cn("text-[10px] font-mono tabular-nums", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>{formatSeconds(tick)}</span>
                 </div>
               ))}
 
@@ -364,7 +364,7 @@ export default function MultiTrackConsole({
                   className="absolute top-0 bottom-0 z-30 pointer-events-none"
                   style={{ left: `${(currentTime / duration) * 100}%` }}
                 >
-                  <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient text-white text-[9px] font-mono tabular-nums font-bold -translate-x-1/2 shadow-lg">
+                  <div className="px-2 py-0.5 rounded-full bg-arvdoul-gradient text-onmedia text-[9px] font-mono tabular-nums font-bold -translate-x-1/2 shadow-lg">
                     {formatSeconds(currentTime)}
                   </div>
                 </div>
@@ -380,7 +380,7 @@ export default function MultiTrackConsole({
               )}
 
               {tracks.length === 0 && (
-                <div className="h-36 flex items-center justify-center text-xs text-gray-500">
+                <div className="h-36 flex items-center justify-center text-xs text-arv-ink-secondary">
                   Timeline is empty — there is no audio in this session yet.
                 </div>
               )}
@@ -390,17 +390,17 @@ export default function MultiTrackConsole({
                   key={t.id}
                   className={cn(
                     "h-36 relative flex items-center overflow-hidden transition-colors",
-                    isDark ? "bg-[#020514]/60 hover:bg-[#060B24]/40" : "bg-gray-50/30 hover:bg-gray-100/40"
+                    isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_40%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_40%,transparent)]"
                   )}
                 >
                   <div className="absolute inset-0 grid grid-cols-8 pointer-events-none opacity-10">
                     {Array.from({ length: 8 }).map((_, i) => (
-                      <div key={i} className={cn("border-r", isDark ? "border-white" : "border-slate-400")} />
+                      <div key={i} className={cn("border-r", isDark ? "border-white" : "border-arv-line")} />
                     ))}
                   </div>
 
                   {t.clips.length === 0 && (
-                    <span className={cn("pl-4 text-xs", isDark ? "text-gray-500" : "text-slate-400")}>Empty track</span>
+                    <span className={cn("pl-4 text-xs", isDark ? "text-arv-ink-secondary" : "text-arv-ink-muted")}>Empty track</span>
                   )}
 
                   {t.clips.map((clip) => {
@@ -440,7 +440,7 @@ export default function MultiTrackConsole({
                       >
                         <div className={cn(
                           "flex items-center justify-between gap-2 text-[11px] font-bold z-10",
-                          isDark ? "text-white" : "text-slate-900"
+                          isDark ? "text-onmedia" : "text-arv-ink"
                         )}>
                           <span className="truncate">{clip.name}</span>
                           <span className="text-[10px] font-mono tabular-nums opacity-80 shrink-0">{clip.duration.toFixed(1)}s</span>
@@ -460,7 +460,7 @@ export default function MultiTrackConsole({
                             })}
                           </div>
                         ) : (
-                          <span className={cn("text-[10px] z-10", isDark ? "text-gray-300/70" : "text-slate-600")}>
+                          <span className={cn("text-[10px] z-10", isDark ? "text-[color-mix(in_srgb,var(--arv-text-muted)_70%,transparent)]" : "text-arv-ink-secondary")}>
                             Waveform unavailable
                           </span>
                         )}

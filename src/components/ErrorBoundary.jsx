@@ -38,7 +38,7 @@ export class ErrorBoundary extends React.Component {
     }
     return (
       fallback || (
-        <div className="p-4 text-red-500">
+        <div className="p-4 text-[var(--arv-error)]">
           Something went wrong.
         </div>
       )

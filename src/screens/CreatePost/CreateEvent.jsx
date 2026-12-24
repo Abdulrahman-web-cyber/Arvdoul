@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Calendar, CheckCircle2, Eye, EyeOff, Globe, MapPin, Save, Upload, Video, X } from 'lucide-react';
 import 'react-datepicker/dist/react-datepicker.css';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner';
+import LocationProviderNotice from '../../components/Shared/LocationProviderNotice.jsx';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAuth } from '../../context/AuthContext';
 import { getAuthService } from '../../services/authService';
@@ -113,28 +114,28 @@ const EventPreview = React.memo(({ eventData }) => {
           className="w-full h-40 object-cover rounded-xl"
         />
       )}
-      <h3 className="font-bold text-lg text-slate-900 dark:text-slate-100">
+      <h3 className="font-bold text-lg text-arv-ink dark:text-arv-ink">
         {name || 'Untitled Event'}
       </h3>
       {date && (
-        <p className="text-xs font-medium text-arvdoul-indigo dark:text-[#A5B4FC] flex items-center gap-1.5 tabular-nums">
+        <p className="text-xs font-medium text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] flex items-center gap-1.5 tabular-nums">
           <Calendar className="w-3.5 h-3.5" />
           <span>{new Date(date).toLocaleString()}</span>
         </p>
       )}
       {location && (
-        <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink flex items-center gap-1.5">
           <MapPin className="w-3.5 h-3.5 shrink-0" />
           <span>{location}</span>
         </p>
       )}
       {description && (
-        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+        <p className="text-sm text-arv-ink-secondary dark:text-arv-ink leading-relaxed line-clamp-3">
           {description}
         </p>
       )}
       {rsvpEnabled && (
-        <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+        <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
           RSVP enabled {capacity ? `· ${capacity} spots` : '· Unlimited capacity'}
         </p>
       )}
@@ -204,7 +205,7 @@ export default function CreateEvent() {
     loading: locationLoading,
     open: locationShow,
     setOpen: setLocationShow,
-  } = useLocationSearch(locationQuery);
+  } = useLocationSearch(locationQuery, { enabled: eventType !== 'digital' });
 
   const handleLocationSelect = useCallback(
     (item) => {
@@ -416,10 +417,10 @@ export default function CreateEvent() {
       {/* Studio Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Create Event
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Schedule gatherings, locations, and guest RSVPs
           </p>
         </div>
@@ -430,7 +431,7 @@ export default function CreateEvent() {
             onClick={() => setPreviewOpen((v) => !v)}
             aria-pressed={previewOpen}
             aria-label={previewOpen ? 'Switch to event editor' : 'Preview event'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             {previewOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             <span>{previewOpen ? 'Edit' : 'Preview'}</span>
@@ -440,7 +441,7 @@ export default function CreateEvent() {
             type="button"
             onClick={saveDraft}
             disabled={autoSaveStatus === 'saving'}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             {autoSaveStatus === 'saving' ? (
@@ -458,7 +459,7 @@ export default function CreateEvent() {
         <div>
           <label
             htmlFor="event-name-input"
-            className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
+            className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block tabular-nums"
           >
             Event Name ({content.length}/{MAX_NAME_LENGTH})
           </label>
@@ -479,13 +480,13 @@ export default function CreateEvent() {
             <label
               id="event-date-label"
               htmlFor="event-date-picker"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
+              className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block"
             >
               Start Date &amp; Time
             </label>
             <Suspense
               fallback={
-                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-[#0F1B44] rounded-xl border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-arv-ink-secondary dark:text-arv-ink-secondary bg-arv-surface-inset dark:bg-arv-surface-raised rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
                   Loading start picker...
                 </div>
               }
@@ -503,7 +504,7 @@ export default function CreateEvent() {
               />
             </Suspense>
             {event.date && !isDateValid && (
-              <p className="text-xs text-rose-500 mt-1" role="alert">Event start date must be in the future.</p>
+              <p className="text-xs text-[var(--arv-error)] mt-1" role="alert">Event start date must be in the future.</p>
             )}
           </div>
 
@@ -511,13 +512,13 @@ export default function CreateEvent() {
             <label
               id="event-end-date-label"
               htmlFor="event-end-date-picker"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
+              className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block"
             >
               End Date &amp; Time (Optional)
             </label>
             <Suspense
               fallback={
-                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-[#0F1B44] rounded-xl border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="min-h-[44px] px-3.5 flex items-center text-xs text-arv-ink-secondary dark:text-arv-ink-secondary bg-arv-surface-inset dark:bg-arv-surface-raised rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
                   Loading end picker...
                 </div>
               }
@@ -536,13 +537,13 @@ export default function CreateEvent() {
               />
             </Suspense>
             {event.endDate && !isEndDateValid && (
-              <p className="text-xs text-rose-500 mt-1" role="alert">End date must be after start date.</p>
+              <p className="text-xs text-[var(--arv-error)] mt-1" role="alert">End date must be after start date.</p>
             )}
           </div>
         </div>
 
         <div>
-          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block">
+          <span className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block">
             Event Format
           </span>
           <div className="grid grid-cols-3 gap-2">
@@ -562,8 +563,8 @@ export default function CreateEvent() {
                   style={active ? { background: BRAND_GRADIENT } : undefined}
                   className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                     active
-                      ? 'border-transparent text-white shadow-sm'
-                      : 'border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#0F1B44] text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-[#142254]'
+                      ? 'border-transparent text-onmedia shadow-sm'
+                      : 'border-arv-line dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -578,7 +579,7 @@ export default function CreateEvent() {
           <div className="relative">
             <label
               htmlFor="event-location-input"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
+              className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block tabular-nums"
             >
               {eventType === 'digital' ? 'Stream / Meeting Link' : 'Location'} ({(event.location || '').length}/{MAX_LOCATION_LENGTH})
             </label>
@@ -609,14 +610,15 @@ export default function CreateEvent() {
                 </div>
               )}
             </div>
+            {eventType !== 'digital' && <LocationProviderNotice />}
             {locationShow && locationSuggestions.length > 0 && (
-              <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-slate-200 dark:border-white/[0.09] bg-white dark:bg-[#0D1638] shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.08]">
+              <div className="absolute z-20 mt-1.5 w-full rounded-xl border border-arv-line dark:border-white/[0.09] bg-white dark:bg-arv-surface-raised shadow-xl max-h-48 overflow-y-auto divide-y divide-[var(--arv-border-subtle)] dark:divide-white/[0.08]">
                 {locationSuggestions.map((item, idx) => (
                   <button
                     key={`${item.lat}-${item.lon}-${idx}`}
                     type="button"
                     onMouseDown={() => handleLocationSelect(item)}
-                    className="w-full min-h-[44px] text-left px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#132252] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple"
+                    className="w-full min-h-[44px] text-left px-3.5 py-2.5 text-xs text-arv-ink dark:text-arv-ink hover:bg-[var(--arv-surface-hover)] dark:hover:bg-arv-surface-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple"
                   >
                     {item.displayName}
                   </button>
@@ -628,7 +630,7 @@ export default function CreateEvent() {
           <div>
             <label
               htmlFor="event-timezone-select"
-              className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
+              className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block"
             >
               Timezone
             </label>
@@ -650,7 +652,7 @@ export default function CreateEvent() {
         <div>
           <label
             htmlFor="event-description-input"
-            className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block tabular-nums"
+            className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block tabular-nums"
           >
             Description ({description.length}/{MAX_DESCRIPTION_LENGTH})
           </label>
@@ -668,7 +670,7 @@ export default function CreateEvent() {
         <div>
           <label
             htmlFor="event-cover-url"
-            className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block"
+            className="text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink mb-1.5 block"
           >
             Cover Image
           </label>
@@ -677,7 +679,7 @@ export default function CreateEvent() {
               type="button"
               onClick={() => coverInputRef.current?.click()}
               disabled={uploadingCover}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-xs font-semibold text-arvdoul-indigo dark:text-[#A5B4FC] hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-xs font-semibold text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-arvdoul-purple disabled:opacity-50"
             >
               {uploadingCover ? <LoadingSpinner size="xs" /> : <Upload className="w-4 h-4" />}
               <span>{uploadingCover ? 'Uploading...' : 'Upload Cover'}</span>
@@ -708,7 +710,7 @@ export default function CreateEvent() {
                   type="button"
                   aria-label="Clear cover image"
                   onClick={handleClearCover}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-onmedia"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -717,17 +719,17 @@ export default function CreateEvent() {
           </div>
 
           {coverUrlError && (
-            <p className="text-xs text-rose-500 mt-1.5" role="alert">{coverUrlError}</p>
+            <p className="text-xs text-[var(--arv-error)] mt-1.5" role="alert">{coverUrlError}</p>
           )}
 
           {event.coverImage && !coverUrlError && (
-            <div className="mt-2.5 relative w-full h-32 rounded-xl overflow-hidden border border-slate-200/80 dark:border-white/10">
+            <div className="mt-2.5 relative w-full h-32 rounded-xl overflow-hidden border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/10">
               <LazyImage src={event.coverImage} alt="Event cover preview" className="w-full h-full object-cover" />
             </div>
           )}
 
           {uploadingCover && (
-            <div className="mt-2.5 w-full bg-slate-200 dark:bg-[#0F1B44] rounded-full h-1.5 overflow-hidden">
+            <div className="mt-2.5 w-full bg-arv-surface-secondary dark:bg-arv-surface-raised rounded-full h-1.5 overflow-hidden">
               <div
                 className="h-1.5 rounded-full transition-all duration-300"
                 style={{ width: `${Math.min(uploadProgress || 0, 100)}%`, background: BRAND_GRADIENT }}
@@ -739,14 +741,14 @@ export default function CreateEvent() {
         <div className="flex flex-col sm:flex-row sm:items-start gap-3 pt-1">
           <label
             htmlFor="event-rsvp-checkbox"
-            className="flex items-center gap-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer min-h-[44px]"
+            className="flex items-center gap-2.5 text-sm font-medium text-arv-ink dark:text-arv-ink cursor-pointer min-h-[44px]"
           >
             <input
               id="event-rsvp-checkbox"
               type="checkbox"
               checked={rsvpEnabled}
               onChange={handleRsvpToggle}
-              className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="w-4 h-4 rounded accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             />
             <span>Enable RSVP registration</span>
           </label>
@@ -764,7 +766,7 @@ export default function CreateEvent() {
                 className={INPUT_CLASS}
               />
               {capacityError && (
-                <p className="text-xs text-rose-500 mt-1" role="alert">{capacityError}</p>
+                <p className="text-xs text-[var(--arv-error)] mt-1" role="alert">{capacityError}</p>
               )}
             </div>
           )}
@@ -772,7 +774,7 @@ export default function CreateEvent() {
 
         <div
           aria-live="polite"
-          className="flex items-center justify-end gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+          className="flex items-center justify-end gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums"
         >
           {autoSaveStatus === 'saving' && (
             <>
@@ -782,7 +784,7 @@ export default function CreateEvent() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

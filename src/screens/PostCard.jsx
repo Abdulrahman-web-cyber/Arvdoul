@@ -75,7 +75,7 @@ const POSTCARD_CSS = `
   --pc-border:rgba(255,255,255,.14);--pc-hairline:rgba(255,255,255,.09);
   --pc-inset:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05);--pc-shadow:0 16px 36px -18px rgba(0,0,0,.68);
   --pc-surface:rgba(255,255,255,.06);--pc-surface-hover:rgba(255,255,255,.1);--pc-surface-press:rgba(255,255,255,.14);
-  --pc-sheet:rgba(14,21,58,.92);--pc-scrim:rgba(1,3,12,.62);--pc-solid:#080F2E;--pc-warn:#F5C451;--pc-save:#6EB1FF}
+  --pc-sheet:rgba(14,21,58,.92);--pc-scrim:rgba(1,3,12,.62);--pc-solid:var(--arv-surface-raised);--pc-warn:#F5C451;--pc-save:#6EB1FF}
 [data-pc-theme="light"]{
   --pc-text:#111827;--pc-text2:rgba(15,23,42,.66);--pc-text3:rgba(15,23,42,.48);--pc-link:#0B55E0;
   --pc-card:linear-gradient(155deg,rgba(255,255,255,.92) 0%,rgba(244,247,253,.84) 100%);
@@ -773,7 +773,7 @@ const CardShareSheet = React.memo(({ url, content, onClose, onShared, onShareRol
             <button type="button" className="pc-list-item" onClick={downloadMedia} disabled={busy}><Download aria-hidden="true" /><span>Download media</span></button>
           )}
           {allowStory && (
-            <button type="button" className="pc-list-item" onClick={addToStory} disabled={busy}><PlusCircle aria-hidden="true" /><span>Add to story</span></button>
+            <button type="button" className="pc-list-item" onClick={addToStory} disabled={busy}><PlusCircle aria-hidden="true" /><span>Add to Vibe</span></button>
           )}
           {isCreator && allowPromote && (
             <button type="button" className="pc-list-item" onClick={promotePost} disabled={busy}><TrendingUp aria-hidden="true" /><span>Promote post</span></button>
@@ -2697,7 +2697,7 @@ function PostCardContent({
             <div className="pc-sub">
               <Users aria-hidden="true" />
               <span>
-                with {post.identityMeta.collaborators.slice(0, 3).map((c) => (typeof c === 'string' ? c : c.displayName || c.username || 'Collaborator')).join(', ')}
+                with {post.identityMeta.collaborators.slice(0, 3).map((c) => (typeof c === 'string' ? c : resolveActorName([c.displayName, c.username], c.id || c.uid))).join(', ')}
               </span>
             </div>
           )}

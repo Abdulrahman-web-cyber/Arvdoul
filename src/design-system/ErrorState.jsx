@@ -21,7 +21,7 @@ export default function ErrorState({ title, message, onRetry, retryLabel = 'Retr
       role="alert"
       className={`flex flex-col items-center justify-center text-center px-6 py-14 ${className}`}
     >
-      <div aria-hidden="true" className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-red-500/25 bg-red-500/10 text-red-500 dark:text-red-400">
+      <div aria-hidden="true" className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]">
         <AlertTriangle className="h-6 w-6" />
       </div>
       <h3 className="arv-type-component">{title}</h3>

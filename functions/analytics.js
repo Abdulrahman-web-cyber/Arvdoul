@@ -12,6 +12,7 @@
 //   * totals are written to the same `counter_shards` layout the client's
 //     CountersManager reads, so `getUserAnalytics` needs no change.
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { getUserIdFromContext } = require('./auth');
 const { createPostAccess } = require('./postAccess');
@@ -50,7 +51,7 @@ async function incrementShardedCounter(docPath, field, amount = 1, transaction =
 }
 exports.incrementShardedCounter = incrementShardedCounter;
 
-exports.trackProfileView = functions.https.onCall(async (data, context) => {
+exports.trackProfileView = functions.https.onCall(callableOptions(), async (data, context) => {
   const viewerId = getUserIdFromContext(context);
   const { profileOwnerId } = data || {};
   if (!profileOwnerId || typeof profileOwnerId !== 'string') {
@@ -152,7 +153,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
   //     CountersManager reads, so `getPostAnalytics` needs no change.
   const MAX_POST_VIEWS_PER_MINUTE = 240;
 
-  exports.recordPostView = functions.https.onCall(async (data, context) => {
+  exports.recordPostView = functions.https.onCall(callableOptions(), async (data, context) => {
     const viewerId = getUserIdFromContext(context);
     const { postId } = data || {};
     if (!postId || typeof postId !== 'string') {
@@ -237,7 +238,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
     return { success: true, counted };
   });
 
-  exports.getPostSeparatedAnalytics = functions.https.onCall(async (data, context) => {
+  exports.getPostSeparatedAnalytics = functions.https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     const { postId } = data || {};
     if (!postId || typeof postId !== 'string') {
@@ -341,7 +342,7 @@ exports.trackProfileView = functions.https.onCall(async (data, context) => {
     };
   });
 
-  exports.getCreatorEarningsLedger = functions.https.onCall(async (data, context) => {
+  exports.getCreatorEarningsLedger = functions.https.onCall(callableOptions(), async (data, context) => {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'getCreatorEarningsLedger', 60, 60000);
 

@@ -6,6 +6,9 @@ import {
   getReputationBand,
   getInfluenceBand,
   getContributionBand,
+  REPUTATION_BANDS,
+  INFLUENCE_BANDS,
+  CONTRIBUTION_BANDS,
 } from './levelSystemService.js';
 import { readStandingScore } from './profileReadModel.js';
 import { getUserService } from './userService.js';
@@ -46,15 +49,28 @@ class ReputationService {
       const infScore = readStandingScore(data.influenceScore, data.influence);
       const conScore = readStandingScore(data.contributionScore, data.contribution);
 
-      const dimension = (score, bandFn) => (
-        score === null
-          ? { score: null, band: null, color: null, description: null, available: false }
-          : { score, band: bandFn(score).label, color: bandFn(score).color, description: bandFn(score).description, available: true }
-      );
+      const dimension = (score, bandFn, bands) => {
+        if (score === null) {
+          return { score: null, band: null, color: null, description: null, available: false };
+        }
+        const band = bandFn(score);
+        const bandIndex = bands.findIndex((entry) => entry.label === band.label);
+        const nextBand = bandIndex > 0 ? bands[bandIndex - 1] : null;
+        return {
+          score,
+          band: band.label,
+          color: band.color,
+          description: band.description || null,
+          min: band.minScore,
+          max: nextBand ? nextBand.minScore - 1 : 100,
+          nextBand: nextBand ? nextBand.label : 'Maximum Trust',
+          available: true,
+        };
+      };
 
-      const reputation = dimension(repScore, getReputationBand);
-      const influence = dimension(infScore, getInfluenceBand);
-      const contribution = dimension(conScore, getContributionBand);
+      const reputation = dimension(repScore, getReputationBand, REPUTATION_BANDS);
+      const influence = dimension(infScore, getInfluenceBand, INFLUENCE_BANDS);
+      const contribution = dimension(conScore, getContributionBand, CONTRIBUTION_BANDS);
 
       // Trust factors (audit items safe for display). Only positive, evidence-backed
       // signals; never a synthetic "Good Standing" placeholder.

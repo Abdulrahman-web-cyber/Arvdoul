@@ -325,7 +325,7 @@ is denied), N1093 (wallet reads the real creator cash balance), N1094 (invite jo
 uses an atomic conditional commit) and N1095 (only pending join requests consume the
 queue cap).
 
-Verification: targeted suites pass; final full Jest run is 417/417 suites (3,976 passed,
+Verification: targeted suites pass; final full Jest run is 432/432 suites (4,200 passed,
 5 skipped), ESLint has 0 errors, `npm run build` passes, `npx tsc --noEmit` passes,
 and `npm run check:edge` type-checks all 7 Supabase Edge entrypoints. No
 emulator-backed rules run or deployment was possible in this container.

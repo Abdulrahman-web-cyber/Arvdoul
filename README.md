@@ -18,7 +18,7 @@ current CI**.
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 3,976 unit/integration/a11y tests across 417 suites
+npm test             # 4,200 unit/integration/a11y tests across 432 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)

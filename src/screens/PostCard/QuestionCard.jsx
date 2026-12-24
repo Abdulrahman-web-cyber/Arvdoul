@@ -256,7 +256,7 @@ const AnswerItem = React.memo(({
       layout
       className={cn(
         "p-3 rounded-xl border transition-all",
-        isBest && "bg-yellow-500/10 border-yellow-500/50 shadow-md"
+        isBest && "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)] shadow-md"
       )}
       style={{
         backgroundColor: isBest ? 'rgba(234,179,8,0.1)' : (tokens.cardBg || 'transparent'),
@@ -279,7 +279,7 @@ const AnswerItem = React.memo(({
               </span>
             )}
             {isBest && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-500">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--arv-warning)]">
                 · <Star className="w-3 h-3" /> Best Answer
               </span>
             )}
@@ -298,10 +298,10 @@ const AnswerItem = React.memo(({
                 autoFocus
               />
               <div className="flex gap-2">
-                <button type="button" onClick={handleEdit} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-emerald-600 text-white hover:opacity-90 transition">
+                <button type="button" onClick={handleEdit} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-[var(--arv-success)] text-onmedia hover:opacity-90 transition">
                   <Save className="w-3.5 h-3.5" /> Save
                 </button>
-                <button type="button" onClick={() => setIsEditing(false)} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-slate-600 text-white hover:opacity-90 transition">
+                <button type="button" onClick={() => setIsEditing(false)} className="min-h-[44px] flex items-center gap-1.5 text-xs font-semibold px-4 rounded-xl bg-[var(--arv-bg-dark-accent)] text-onmedia hover:opacity-90 transition">
                   <X className="w-3.5 h-3.5" /> Cancel
                 </button>
               </div>
@@ -316,7 +316,7 @@ const AnswerItem = React.memo(({
         <button
           type="button"
           onClick={() => handleVote('up')}
-          className={cn("min-h-[44px] px-2 flex items-center gap-1 text-xs transition tabular-nums", userVote === 'up' ? 'text-green-500' : 'text-gray-500 dark:text-gray-400 hover:text-green-500')}
+          className={cn("min-h-[44px] px-2 flex items-center gap-1 text-xs transition tabular-nums", userVote === 'up' ? 'text-[var(--arv-success)]' : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-[var(--arv-success)]')}
           aria-label="Upvote"
         >
           <ThumbsUp className="w-3.5 h-3.5" /> {optimisticUpvotes === null ? '—' : optimisticUpvotes}
@@ -324,17 +324,17 @@ const AnswerItem = React.memo(({
         <button
           type="button"
           onClick={() => handleVote('down')}
-          className={cn("min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-xs transition", userVote === 'down' ? 'text-red-500' : 'text-gray-500 dark:text-gray-400 hover:text-red-500')}
+          className={cn("min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-xs transition", userVote === 'down' ? 'text-[var(--arv-error)]' : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-[var(--arv-error)]')}
           aria-label="Downvote"
         >
           <ThumbsDown className="w-3.5 h-3.5" />
         </button>
         {isAnswerAuthor && !isEditing && (
           <>
-            <button type="button" onClick={() => setIsEditing(true)} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-yellow-500 transition" aria-label="Edit">
+            <button type="button" onClick={() => setIsEditing(true)} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-[var(--arv-warning)] transition" aria-label="Edit">
               <Edit3 className="w-3.5 h-3.5" />
             </button>
-            <button type="button" onClick={handleDelete} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Delete">
+            <button type="button" onClick={handleDelete} className="min-h-[44px] min-w-[44px] flex items-center justify-center text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-[var(--arv-error)] transition" aria-label="Delete">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </>
@@ -350,7 +350,7 @@ const AnswerItem = React.memo(({
             <Star className="w-3.5 h-3.5" /> {markingBest ? 'Marking…' : 'Mark Best'}
           </button>
         )}
-        <button type="button" onClick={() => onReport(answer.id)} className="ml-auto min-h-[44px] min-w-[44px] flex items-center justify-center text-gray-500 dark:text-gray-400 hover:text-red-500 transition" aria-label="Report">
+        <button type="button" onClick={() => onReport(answer.id)} className="ml-auto min-h-[44px] min-w-[44px] flex items-center justify-center text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-[var(--arv-error)] transition" aria-label="Report">
           <Flag className="w-3.5 h-3.5" />
         </button>
       </div>
@@ -479,7 +479,7 @@ const QuestionCard = React.memo(({
   // Guard after hooks
   if (!question) {
     return (
-      <div className="px-4 py-3 rounded-2xl border border-red-500/30 bg-red-500/10 text-red-400 text-sm flex items-center gap-2">
+      <div className="px-4 py-3 rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] text-sm flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 shrink-0" />
         <span>Question data unavailable</span>
       </div>
@@ -501,7 +501,7 @@ const QuestionCard = React.memo(({
         <button
           type="button"
           onClick={() => setShowComposer(true)}
-          className="mt-3 min-h-[44px] px-5 rounded-xl text-xs font-semibold text-white transition active:scale-95"
+          className="mt-3 min-h-[44px] px-5 rounded-xl text-xs font-semibold text-onmedia transition active:scale-95"
           style={{ background: brandButtonGradient, boxShadow: buttonDepthShadow }}
         >
           Write an answer
@@ -533,14 +533,14 @@ const QuestionCard = React.memo(({
                   <Lock className="w-3.5 h-3.5" /> Closed
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                <span className="inline-flex items-center gap-1 text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                   <CheckCircle className="w-3.5 h-3.5" /> Open
                 </span>
               )}
               {bountyAmount > 0 && !actualClosed && (
                 <>
                   <span aria-hidden="true" style={{ color: tokens.textSecondary }}>·</span>
-                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                  <span className="inline-flex items-center gap-1 text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                     <Coins className="w-3.5 h-3.5" /> {bountyAmount} bounty
                   </span>
                 </>
@@ -592,7 +592,7 @@ const QuestionCard = React.memo(({
                   value={answerText}
                   onChange={(e) => setAnswerText(e.target.value)}
                   placeholder="Share your expertise..."
-                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                  className="w-full rounded-xl border px-4 py-3 text-sm placeholder:text-arv-ink-muted resize-none focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                   style={{ borderColor: tokens.border, backgroundColor: tokens.cardBgAlt, color: tokens.text }}
                   rows={4}
                   aria-label="Write your answer"
@@ -602,7 +602,7 @@ const QuestionCard = React.memo(({
                     type="button"
                     onClick={submitAnswer}
                     disabled={isSubmitting || !answerText.trim()}
-                    className="min-h-[44px] flex items-center gap-2 px-5 rounded-xl text-white text-sm font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
+                    className="min-h-[44px] flex items-center gap-2 px-5 rounded-xl text-onmedia text-sm font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
                     style={{ background: brandButtonGradient, boxShadow: buttonDepthShadow }}
                     aria-label="Post answer"
                   >

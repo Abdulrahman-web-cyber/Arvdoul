@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { WifiOff, Wifi, RefreshCw, Clock, CheckCircle2, ArrowLeft, GitMerge } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
 import { subscribeSyncStatus, syncQueue } from '../offline/syncEngine.js';
 import { cn } from '../lib/utils';
@@ -16,8 +17,10 @@ const formatTime = (ts) => {
 export default function OfflineStatusScreen() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
-  const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
+  const { tier: materialTier } = useAdaptiveMaterial();
+  const { hasTopAppBar } = useLayoutChrome();
   const [status, setStatus] = useState({ isOnline: true, isSyncing: false, pendingCount: 0, lastSyncTime: null });
+  const [syncError, setSyncError] = useState(null);
 
   useEffect(() => subscribeSyncStatus(setStatus), []);
 
@@ -27,27 +30,23 @@ export default function OfflineStatusScreen() {
   return (
     <div
       data-material-tier={materialTier}
-      className={cn(
-        'min-h-screen flex flex-col px-4 py-6 transition-colors',
-        isDark ? 'text-white' : 'text-slate-900'
-      )}
+      className="arv-page flex min-h-[100dvh] flex-col px-4 py-6 text-arv-ink transition-colors"
       style={{ background: brandCanvasBackground(isDark) }}
       aria-label="Connection and sync status"
       role="main"
     >
       <div className="max-w-md w-full mx-auto">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          className={cn(
-            'min-w-[44px] min-h-[44px] px-3 rounded-xl inline-flex items-center gap-2 text-sm font-semibold border transition-colors cursor-pointer',
-            isDark ? 'bg-white/5 border-white/10 hover:bg-white/10 text-white' : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-900'
-          )}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back</span>
-        </button>
+        {!hasTopAppBar && (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            aria-label="Go back"
+            className="arv-glass-c inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-2 rounded-xl px-3 text-sm font-semibold text-arv-ink transition-colors hover:text-arvdoul-purple"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back</span>
+          </button>
+        )}
       </div>
 
       <div className="flex-1 flex flex-col items-center justify-center max-w-md w-full mx-auto pb-16">
@@ -55,8 +54,8 @@ export default function OfflineStatusScreen() {
           className={cn(
             'w-20 h-20 rounded-3xl flex items-center justify-center mb-5 border shadow-lg',
             isOnline
-              ? (isDark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-600')
-              : (isDark ? 'bg-purple-500/15 border-purple-500/35 text-purple-400 animate-pulse' : 'bg-purple-50 border-purple-200 text-purple-600 animate-pulse')
+              ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]' : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]')
+              : (isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_35%,transparent)] text-[var(--arv-brand-violet)] animate-pulse' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] animate-pulse')
           )}
         >
           <Icon className="w-10 h-10" aria-hidden="true" />
@@ -65,27 +64,21 @@ export default function OfflineStatusScreen() {
         <h1 className="text-2xl font-black tracking-tight mb-2">
           {isOnline ? "You're online" : "You're offline"}
         </h1>
-        <p className={cn('text-sm mb-6 text-center', isDark ? 'text-slate-400' : 'text-slate-600')}>
+        <p className="mb-6 text-center text-sm text-arv-ink-secondary">
           {isOnline
             ? 'Pending changes sync automatically.'
             : 'Queued changes will sync when your connection returns.'}
         </p>
 
         <div
-          className={cn(
-            'rounded-3xl border p-5 w-full shadow-xl space-y-3',
-            blurEnabled && 'backdrop-blur-xl',
-            isDark
-              ? (blurEnabled ? 'bg-[#080F2E]/85 border-white/10' : 'bg-[#080F2E] border-white/10')
-              : 'bg-white border-slate-200/90'
-          )}
+          className="arv-glass-c w-full space-y-3 rounded-3xl p-5"
           aria-live="polite"
         >
           <div className="flex items-center gap-3">
             {pendingCount > 0 ? (
               <RefreshCw className={`w-4 h-4 text-arvdoul-purple ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-500" aria-hidden="true" />
+              <CheckCircle2 className="w-4 h-4 text-[var(--arv-success)]" aria-hidden="true" />
             )}
             <span className="font-semibold text-sm">
               {pendingCount > 0
@@ -95,7 +88,7 @@ export default function OfflineStatusScreen() {
           </div>
           <div className="flex items-center gap-3">
             <Clock className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
-            <span className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>
+            <span className="text-xs text-arv-ink-muted">
               {isSyncing ? 'Syncing…' : `Last synced: ${formatTime(lastSyncTime)}`}
             </span>
           </div>
@@ -104,25 +97,32 @@ export default function OfflineStatusScreen() {
             {isOnline && pendingCount > 0 && !isSyncing && (
               <button
                 type="button"
-                onClick={() => syncQueue().catch((e) => {
-                  __log.warn('Manual sync drain failed', e?.message);
-                })}
-                className="w-full min-h-[44px] rounded-2xl text-white px-4 py-2.5 text-sm font-bold shadow-md hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer"
+                onClick={async () => {
+                  setSyncError(null);
+                  try {
+                    await syncQueue();
+                  } catch (e) {
+                    __log.warn('Manual sync drain failed', e?.message);
+                    setSyncError('Sync could not start. Your changes are still queued on this device.');
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-2xl text-onmedia px-4 py-2.5 text-sm font-bold shadow-md hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Sync now
               </button>
             )}
 
+            {syncError && (
+              <p role="alert" className="text-center text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
+                {syncError}
+              </p>
+            )}
+
             <button
               type="button"
               onClick={() => navigate('/conflicts')}
-              className={cn(
-                'w-full min-h-[44px] rounded-2xl border px-4 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer',
-                isDark
-                  ? 'bg-white/5 border-white/10 hover:bg-white/10 text-slate-200'
-                  : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
-              )}
+              className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-arv-line bg-arv-surface-inset px-4 py-2.5 text-xs font-bold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
             >
               <GitMerge className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
               <span>Inspect Pending Operations</span>

@@ -18,6 +18,7 @@
 // `backfillPostPrivacy` is admin-only for the one-off sweep over legacy data.
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { getUserIdFromContext, assertAdmin } = require('./auth');
 const { checkRateLimit } = require('./rateLimit');
@@ -93,7 +94,7 @@ async function propagateForAuthor(authorId, isPrivate, maxPosts = MAX_POSTS_PER_
 // The caller rewrites the denormalised flag on their OWN posts. A malicious
 // client cannot use this to hide another author's content because the target is
 // always the caller's uid and the value is read from the caller's own user doc.
-exports.propagatePostPrivacy = functions.https.onCall(async (data, context) => {
+exports.propagatePostPrivacy = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'propagatePostPrivacy', MAX_PROPAGATION_CALLS_PER_MINUTE, PRIVACY_PROPAGATION_WINDOW_MS);
 
@@ -107,7 +108,7 @@ exports.propagatePostPrivacy = functions.https.onCall(async (data, context) => {
 // become readable again. Admin-only; paged so it can be re-run.
 exports.backfillPostPrivacy = functions
   .runWith({ timeoutSeconds: 540, memory: '512MB' })
-  .https.onCall(async (data, context) => {
+  .https.onCall(callableOptions(), async (data, context) => {
     await assertAdmin(context);
     const limit = Math.min(Number(data?.limit) || MAX_BACKFILL_USERS_PER_RUN, MAX_BACKFILL_USERS_PER_RUN);
     const users = await db.collection('users').orderBy('__name__').limit(limit).get();

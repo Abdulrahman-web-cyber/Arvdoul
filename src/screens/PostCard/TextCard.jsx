@@ -105,9 +105,9 @@ const STYLES = `
   --tc-panel:rgba(255,255,255,.045);--tc-panel-border:rgba(255,255,255,.09);
   --tc-code-bg:rgba(2,6,23,.50);--tc-code-border:rgba(255,255,255,.08);
   --tc-link:#7DBBFF;--tc-mention:#DDA8FF;--tc-tag:#AEBBFF;--tc-rule:rgba(255,255,255,.28);
-  --tc-btn-bg:rgba(255,255,255,.94);--tc-btn-fg:#03071B;
+  --tc-btn-bg:rgba(255,255,255,.94);--tc-btn-fg:var(--arv-canvas);
   --tc-focus:#6FB4FF;--tc-danger:#FFA3A3;--tc-accent:#6FB4FF;
-  --tc-solid:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02)),#0B1230;
+  --tc-solid:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.02)),var(--arv-surface-inset);
 }
 .arv-tc[data-theme="light"]{
   color-scheme:light;
@@ -125,7 +125,7 @@ const STYLES = `
   --tc-link:#0B5FD6;--tc-mention:#7A1FD1;--tc-tag:#3B3FD6;--tc-rule:rgba(17,24,39,.25);
   --tc-btn-bg:#111827;--tc-btn-fg:#FFFFFF;
   --tc-focus:#0066CC;--tc-danger:#B42318;--tc-accent:#0066CC;
-  --tc-solid:linear-gradient(180deg,rgba(255,255,255,.7),rgba(255,255,255,.5)),#F6F8FC;
+  --tc-solid:linear-gradient(180deg,rgba(255,255,255,.7),rgba(255,255,255,.5)),var(--arv-canvas);
 }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   .arv-tc[data-theme]{background:var(--tc-solid)}
@@ -1654,7 +1654,7 @@ function TextCardBody({ text, contentKey, tokens, isDark: isDarkProp, postId, on
             <div
               ref={proseRef}
               className="arv-tc__prose prose"
-              style={{ color: isDark ? '#FFFFFF' : '#111827' }}
+              style={{ color: 'var(--arv-text-primary)' }}
               onClick={handleProseClick}
               onKeyDown={handleProseKeyDown}
               // Sanitised by DOMPurify (final step of the markdown pipeline).

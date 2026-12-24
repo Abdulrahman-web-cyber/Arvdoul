@@ -60,21 +60,63 @@ body {
 
 .arv-surface-card {
   background: var(--arv-surface-raised);
+  color: var(--arv-text-primary);
   border: 1px solid var(--arv-border-subtle);
   box-shadow: var(--arv-shadow-sm);
 }
 
-.arv-surface-inset {
-  background: var(--arv-surface-inset);
+.arv-surface-secondary {
+  background: var(--arv-surface-secondary);
+  color: var(--arv-text-primary);
   border: 1px solid var(--arv-border-subtle);
 }
 
+.arv-surface-inset {
+  background: var(--arv-surface-inset);
+  color: var(--arv-text-primary);
+  border: 1px solid var(--arv-border-subtle);
+}
+
+.arv-surface-interactive {
+  background: var(--arv-surface-interactive);
+  color: var(--arv-text-primary);
+  border: 1px solid var(--arv-border-subtle);
+  transition: background-color var(--arv-duration-fast) var(--arv-ease-standard),
+    border-color var(--arv-duration-fast) var(--arv-ease-standard);
+}
+.arv-surface-interactive:hover { background: var(--arv-surface-hover); }
+.arv-surface-interactive:active { background: var(--arv-surface-pressed); }
+
+.arv-surface-selected {
+  background: var(--arv-surface-selected);
+  border-color: var(--arv-brand-violet);
+}
+
+.arv-media-overlay { background: var(--arv-media-overlay); }
+
+.arv-skeleton {
+  background: var(--arv-skeleton);
+  position: relative;
+  overflow: hidden;
+}
+.arv-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--arv-skeleton-shine), transparent);
+  transform: translateX(-100%);
+  animation: arv-skeleton-sweep 1.4s ease-in-out infinite;
+}
+@keyframes arv-skeleton-sweep { to { transform: translateX(100%); } }
+
 .arv-surface-overlay {
-  background: var(--arv-surface-overlay);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 40%, transparent 68%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-surface-overlay);
   border: 1px solid var(--arv-border-strong);
-  box-shadow: var(--arv-shadow-md);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--arv-material-d-highlight), inset 0 -1px 0 var(--arv-glass-undershine), var(--arv-shadow-md);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
 }
 
 html.arvdoul-lite-mode .arv-surface-overlay {
@@ -104,6 +146,14 @@ html.arvdoul-lite-mode .arv-surface-overlay {
 .arv-text-primary { color: var(--arv-text-primary); }
 .arv-text-secondary { color: var(--arv-text-secondary); }
 .arv-text-muted { color: var(--arv-text-muted); }
+.arv-text-disabled { color: var(--arv-text-disabled); }
+.arv-border-subtle { border-color: var(--arv-border-subtle); }
+.arv-border-strong { border-color: var(--arv-border-strong); }
+
+.arv-presence-online { background: var(--arv-online); }
+.arv-presence-offline { background: var(--arv-offline); }
+.arv-presence-away { background: var(--arv-away); }
+.arv-presence-busy { background: var(--arv-busy); }
 
 .arv-type-display,
 .arv-type-page,
@@ -117,11 +167,18 @@ html.arvdoul-lite-mode .arv-surface-overlay {
 .arv-type-page { font-size: clamp(1.65rem, 3.2vw, 1.875rem); line-height: 1.12; font-weight: 700; letter-spacing: -0.025em; }
 .arv-type-section { font-size: clamp(1.2rem, 2.2vw, 1.375rem); line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
 .arv-type-component { font-size: 1.125rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+.arv-type-card { font-size: 1rem; line-height: 1.35; font-weight: 600; letter-spacing: -0.005em; }
 .arv-type-body-large { font-size: 1.0625rem; line-height: 1.55; color: var(--arv-text-secondary); text-wrap: pretty; }
 .arv-type-body { font-size: 0.9375rem; line-height: 1.55; color: var(--arv-text-secondary); text-wrap: pretty; }
 .arv-type-secondary { font-size: 0.875rem; line-height: 1.45; color: var(--arv-text-secondary); }
 .arv-type-caption { font-size: 0.8125rem; line-height: 1.35; color: var(--arv-text-muted); }
 .arv-type-metadata { font-size: 0.75rem; line-height: 1.3; color: var(--arv-text-muted); letter-spacing: 0.01em; }
+.arv-type-label { font-size: 0.75rem; line-height: 1.2; font-weight: 600; letter-spacing: 0.01em; color: var(--arv-text-secondary); }
+.arv-type-button { font-size: 0.875rem; line-height: 1.2; font-weight: 600; }
+.arv-type-badge { font-size: 0.6875rem; line-height: 1.2; font-weight: 600; letter-spacing: 0.01em; }
+.arv-type-counter { font-size: 0.75rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.arv-type-timestamp { font-size: 0.75rem; line-height: 1.3; color: var(--arv-text-muted); font-variant-numeric: tabular-nums; }
+.arv-type-metric { font-size: clamp(1.5rem, 3vw, 1.75rem); line-height: 1.05; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .arv-type-mono { font-family: var(--arv-font-mono); font-variant-numeric: tabular-nums; }
 
 .arv-focus-ring:focus-visible {
@@ -157,16 +214,6 @@ html.arvdoul-lite-mode .arv-surface-overlay {
   background: radial-gradient(ellipse 110% 55% at 50% -8%, var(--arv-ambient) 0%, transparent 66%);
 }
 
-/* Reference surface migration for legacy root/card utilities. These are
- * layout-level surfaces, not content imagery; keeping them on the semantic
- * roles prevents a screen from silently using the old flat navy. */
-html.dark .bg-\[\#03071B\],
-html.dark .dark\:bg-\[\#03071B\] { background-color: var(--arv-canvas) !important; }
-html:not(.dark) .bg-\[\#F6F8FC\] { background-color: var(--arv-canvas) !important; }
-html.dark .bg-\[\#080F2E\],
-html.dark .dark\:bg-\[\#080F2E\],
-html.dark .bg-\[\#080E2B\] { background-color: var(--arv-surface-raised) !important; }
-
 /* Indeterminate progress: never a fabricated percentage. */
 @keyframes arv-progress-slide {
   0% { transform: translateX(-110%); }
@@ -195,6 +242,7 @@ html, body, #root {
    * containing block exactly. */
   width: 100% !important;
   min-height: 100vh !important;
+  min-height: 100dvh !important;
   min-height: -webkit-fill-available !important;
   overflow-x: hidden !important;
   margin: 0;
@@ -209,7 +257,7 @@ body {
 
 /* Fix for iOS Safari */
 @supports (-webkit-touch-callout: none) {
-  .min-h-screen {
+  .min-h-\[100dvh\] {
     min-height: -webkit-fill-available !important;
   }
   
@@ -235,11 +283,15 @@ body {
 }
 
 /* Hide scrollbar but allow scrolling */
-.scrollbar-hide {
+.scrollbar-hide,
+.no-scrollbar,
+.scrollbar-none {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
-.scrollbar-hide::-webkit-scrollbar {
+.scrollbar-hide::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
   display: none;
 }
 
@@ -311,47 +363,59 @@ body {
  * Adaptive tiers: liquid (backdrop-filter blur + optical rim) -> frosted -> solid
  * ------------------------------------------------------------------------- */
 .arv-glass-a {
-  background: var(--arv-material-a-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-a-bg);
   border: 1px solid var(--arv-material-a-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-a-highlight), var(--arv-shadow-sm);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-  backdrop-filter: blur(16px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--arv-material-a-highlight), var(--arv-shadow-sm), inset 0 -1px 0 var(--arv-glass-undershine);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
 }
 .arv-glass-b {
-  background: var(--arv-material-b-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-b-bg);
   border: 1px solid var(--arv-material-b-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-b-highlight), var(--arv-shadow-sm);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--arv-material-b-highlight), var(--arv-shadow-sm), inset 0 -1px 0 var(--arv-glass-undershine);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
 }
 .arv-glass-c {
-  background: var(--arv-material-c-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-c-bg);
   border: 1px solid var(--arv-material-c-border);
-  box-shadow: inset 0 1px 0 var(--arv-material-c-highlight), var(--arv-shadow-sm);
-  -webkit-backdrop-filter: blur(14px) saturate(145%);
-  backdrop-filter: blur(14px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--arv-material-c-highlight), var(--arv-shadow-sm), inset 0 -1px 0 var(--arv-glass-undershine);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
 }
 .arv-glass-d {
-  background: var(--arv-material-d-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-d-bg);
   border: 1px solid var(--arv-material-d-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--arv-shadow-md);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--arv-shadow-md), inset 0 -1px 0 var(--arv-glass-undershine);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
 }
 .arv-glass-e {
-  background: var(--arv-material-e-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-e-bg);
   border: 1px solid var(--arv-material-e-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  color: #FFFFFF;
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 var(--arv-glass-undershine);
+  color: var(--arv-text-primary);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
 }
 .arv-glass-f {
-  background: var(--arv-material-f-bg);
+  background:
+    linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
+    var(--arv-material-f-bg);
   border: 1px solid var(--arv-material-f-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--arv-shadow-lg);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--arv-shadow-lg), inset 0 -1px 0 var(--arv-glass-undershine);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
 }
 
 html.arvdoul-lite-mode :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-e, .arv-glass-f),
@@ -374,24 +438,29 @@ html[data-material-tier="solid"] :where(.arv-glass-a, .arv-glass-b, .arv-glass-c
 }
 html.dark.arvdoul-lite-mode :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-f),
 html.dark[data-material-tier="solid"] :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-f) {
-  background: #080F2E;
-  border-color: rgba(255, 255, 255, 0.14);
+  background: var(--arv-surface-raised);
+  border-color: var(--arv-border-strong);
 }
 html:not(.dark).arvdoul-lite-mode :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-f),
 html:not(.dark)[data-material-tier="solid"] :where(.arv-glass-a, .arv-glass-b, .arv-glass-c, .arv-glass-d, .arv-glass-f) {
-  background: #FFFFFF;
-  border-color: rgba(15, 23, 42, 0.12);
+  background: var(--arv-surface-raised);
+  border-color: var(--arv-border-subtle);
 }
 
 /* ---------------------------------------------------------------------------
  * LOW-END / LITE MODE PERFORMANCE & CRISP SOLID SURFACES
  * Eliminates expensive GPU/software backdrop-filter compositing, continuous
  * idle pulse/shimmer animations, heavy multi-layer shadows, and washed-out
- * low-alpha overlays on #03071B / #F6F8FC.
+ * low-alpha overlays on var(--arv-canvas) / var(--arv-canvas).
  * ------------------------------------------------------------------------- */
 html.arvdoul-lite-mode [class*="backdrop-blur"] {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+/* Large decorative glow blobs are pure GPU fill-rate; on lite hardware they
+   cost more than they add, so keep the layout and drop the blur filter. */
+html.arvdoul-lite-mode :where(.blur-2xl, .blur-3xl, .blur-heavy) {
+  filter: none !important;
 }
 html.arvdoul-lite-mode .shimmer,
 html.arvdoul-lite-mode .animate-pulse,
@@ -402,17 +471,23 @@ html.arvdoul-lite-mode .animate-ping {
 html.arvdoul-lite-mode .animate-in {
   animation-duration: 0.01ms !important;
 }
+/* `transition-all` makes every hover recalculate layout/paint properties. On
+   constrained devices keep only the cheap paint properties that carry the UI. */
+html.arvdoul-lite-mode .transition-all {
+  transition-property: color, background-color, border-color, opacity, box-shadow !important;
+  transition-duration: 120ms !important;
+}
 
-/* Crisp dark-mode card/sheet elevations so translucent glass never melts into #03071B */
+/* Crisp dark-mode card/sheet elevations so translucent glass never melts into var(--arv-canvas) */
 html.dark.arvdoul-lite-mode :where(.bg-white\/\[0\.02\], .bg-white\/\[0\.025\], .bg-white\/\[0\.03\], .bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .dark\:bg-white\/\[0\.02\], .dark\:bg-white\/\[0\.025\], .dark\:bg-white\/\[0\.03\], .dark\:bg-white\/\[0\.04\], .dark\:bg-white\/\[0\.05\], .dark\:bg-white\/\[0\.06\], .dark\:bg-white\/5) {
-  background-color: #0B1435 !important;
+  background-color: var(--arv-surface-raised) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
 }
-html.dark.arvdoul-lite-mode :where(.bg-\[\#03071B\]\/70, .bg-\[\#03071B\]\/75, .bg-\[\#03071B\]\/80, .bg-\[\#03071B\]\/85, .bg-\[\#03071B\]\/90, .bg-\[\#03071B\]\/95, .dark\:bg-\[\#03071B\]\/70, .dark\:bg-\[\#03071B\]\/75, .dark\:bg-\[\#03071B\]\/80, .dark\:bg-\[\#03071B\]\/85, .dark\:bg-\[\#03071B\]\/90, .dark\:bg-\[\#03071B\]\/95) {
+html.dark.arvdoul-lite-mode :where(.bg-\[\var(--arv-canvas)\]\/70, .bg-\[\var(--arv-canvas)\]\/75, .bg-\[\var(--arv-canvas)\]\/80, .bg-\[\var(--arv-canvas)\]\/85, .bg-\[\var(--arv-canvas)\]\/90, .bg-\[\var(--arv-canvas)\]\/95, .dark\:bg-\[\var(--arv-canvas)\]\/70, .dark\:bg-\[\var(--arv-canvas)\]\/75, .dark\:bg-\[\var(--arv-canvas)\]\/80, .dark\:bg-\[\var(--arv-canvas)\]\/85, .dark\:bg-\[\var(--arv-canvas)\]\/90, .dark\:bg-\[\var(--arv-canvas)\]\/95) {
   background-color: #060D24 !important;
 }
-html.dark.arvdoul-lite-mode :where(.bg-\[\#050a24\]\/80, .bg-\[\#050a24\]\/90, .bg-\[\#050a24\]\/95, .bg-\[\#060A1E\]\/90, .bg-\[\#060A1E\]\/95, .bg-\[\#080E2B\]\/90, .bg-\[\#080F2E\]\/70, .bg-\[\#080F2E\]\/75, .bg-\[\#080F2E\]\/80, .bg-\[\#080F2E\]\/85, .bg-\[\#080F2E\]\/90, .bg-\[\#080F2E\]\/95, .dark\:bg-\[\#080F2E\]\/70, .dark\:bg-\[\#080F2E\]\/75, .dark\:bg-\[\#080F2E\]\/80, .dark\:bg-\[\#080F2E\]\/85, .dark\:bg-\[\#080F2E\]\/90, .dark\:bg-\[\#080F2E\]\/95) {
-  background-color: #0A1332 !important;
+html.dark.arvdoul-lite-mode :where(.bg-\[\#050a24\]\/80, .bg-\[\#050a24\]\/90, .bg-\[\#050a24\]\/95, .bg-\[\#060A1E\]\/90, .bg-\[\#060A1E\]\/95, .bg-\[\var(--arv-surface-raised)\]\/90, .bg-\[\var(--arv-surface-raised)\]\/70, .bg-\[\var(--arv-surface-raised)\]\/75, .bg-\[\var(--arv-surface-raised)\]\/80, .bg-\[\var(--arv-surface-raised)\]\/85, .bg-\[\var(--arv-surface-raised)\]\/90, .bg-\[\var(--arv-surface-raised)\]\/95, .dark\:bg-\[\var(--arv-surface-raised)\]\/70, .dark\:bg-\[\var(--arv-surface-raised)\]\/75, .dark\:bg-\[\var(--arv-surface-raised)\]\/80, .dark\:bg-\[\var(--arv-surface-raised)\]\/85, .dark\:bg-\[\var(--arv-surface-raised)\]\/90, .dark\:bg-\[\var(--arv-surface-raised)\]\/95) {
+  background-color: var(--arv-surface-inset) !important;
 }
 html.dark.arvdoul-lite-mode :where(.bg-black\/40, .bg-black\/50, .bg-black\/60) {
   background-color: rgba(3, 7, 27, 0.90) !important;
@@ -422,8 +497,8 @@ html.dark.arvdoul-lite-mode :where(.bg-black\/40, .bg-black\/50, .bg-black\/60) 
 html:not(.dark).arvdoul-lite-mode :where(.bg-white\/70, .bg-white\/75, .bg-white\/80, .bg-white\/85, .bg-white\/90, .bg-white\/95) {
   background-color: #FFFFFF !important;
 }
-html:not(.dark).arvdoul-lite-mode :where(.bg-\[\#F6F8FC\]\/80, .bg-\[\#F6F8FC\]\/85, .bg-\[\#F6F8FC\]\/90, .bg-\[\#F6F8FC\]\/95, .bg-slate-50\/80, .bg-slate-50\/90) {
-  background-color: #F6F8FC !important;
+html:not(.dark).arvdoul-lite-mode :where(.bg-\[\var(--arv-canvas)\]\/80, .bg-\[\var(--arv-canvas)\]\/85, .bg-\[\var(--arv-canvas)\]\/90, .bg-\[\var(--arv-canvas)\]\/95, .bg-slate-50\/80, .bg-slate-50\/90) {
+  background-color: var(--arv-canvas) !important;
 }
 
 /* Lightweight shadow elevation on low-end GPUs */
@@ -435,7 +510,7 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast {
   backdrop-filter: none !important;
 }
 html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-dark {
-  background: #080F2E !important;
+  background: var(--arv-surface-raised) !important;
   border-color: rgba(255, 255, 255, 0.16) !important;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
 }
@@ -575,11 +650,11 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
 
 /* ---------------------------------------------------------------------------
  * DARK THEME COMPOSER CONTROLS (Native Selects, TipTap Placeholder, DatePicker)
- * Prevents glaring white OS dropdowns / calendar popovers in #03071B dark UI.
+ * Prevents glaring white OS dropdowns / calendar popovers in var(--arv-canvas) dark UI.
  * ------------------------------------------------------------------------- */
 .dark select option,
 .dark select optgroup {
-  background-color: #0B1435;
+  background-color: var(--arv-surface-raised);
   color: #F1F5F9;
 }
 
@@ -596,7 +671,7 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
 }
 
 .dark .react-datepicker {
-  background-color: #0A1332 !important;
+  background-color: var(--arv-surface-inset) !important;
   border: 1px solid rgba(255, 255, 255, 0.09) !important;
   color: #F1F5F9 !important;
   border-radius: 16px !important;
@@ -606,7 +681,7 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
 }
 
 .dark .react-datepicker__header {
-  background-color: #0F1B44 !important;
+  background-color: var(--arv-surface-raised) !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 
@@ -649,7 +724,7 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
 }
 
 .dark .react-datepicker__time-container .react-datepicker__time {
-  background-color: #0A1332 !important;
+  background-color: var(--arv-surface-inset) !important;
 }
 
 .dark .react-datepicker__time-container .react-datepicker__time .react-datepicker__time-box ul.react-datepicker__time-list li.react-datepicker__time-list-item {
@@ -666,4 +741,100 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
 
 .dark .react-datepicker__navigation-icon::before {
   border-color: #94A3B8 !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * FORM CONTROL BASE
+ * Utility classes still win (they live in the later utilities layer), so a
+ * deliberately borderless search field or chat composer can opt out. Everything
+ * else inherits one field anatomy: 44px target, 12px radius, token surface and
+ * a visible focus ring.
+ * ------------------------------------------------------------------------- */
+@layer base {
+  /* :where() keeps this anatomy at zero specificity so per-field utilities
+     (`pl-10` for an icon, `py-2` for a compact control) can still win. Without
+     it the :not() chain outranked every utility and every field with a leading
+     icon rendered its placeholder under the icon. */
+  :where(input:not([data-arv-bare]):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden'])),
+  :where(textarea:not([data-arv-bare])),
+  :where(select:not([data-arv-bare])) {
+    min-height: var(--arv-size-input);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--arv-border-subtle);
+    border-radius: var(--arv-radius-md);
+    background-color: var(--arv-surface-input);
+    color: var(--arv-text-primary);
+    font: inherit;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    transition: border-color var(--arv-duration-fast) var(--arv-ease-standard),
+      background-color var(--arv-duration-fast) var(--arv-ease-standard);
+  }
+
+  textarea:not([data-arv-bare]) {
+    min-height: 6rem;
+    padding: 0.75rem;
+    resize: vertical;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--arv-text-muted);
+    opacity: 1;
+  }
+
+  input:not([data-arv-bare]):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):hover,
+  textarea:not([data-arv-bare]):hover,
+  select:not([data-arv-bare]):hover {
+    border-color: var(--arv-border-strong);
+  }
+
+  input:not([data-arv-bare]):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus-visible,
+  textarea:not([data-arv-bare]):focus-visible,
+  select:not([data-arv-bare]):focus-visible {
+    border-color: var(--arv-focus-ring);
+    outline: 2px solid var(--arv-focus-ring);
+    outline-offset: 2px;
+  }
+
+  input:disabled,
+  textarea:disabled,
+  select:disabled {
+    color: var(--arv-text-disabled);
+    background-color: var(--arv-surface-inset);
+    cursor: not-allowed;
+  }
+
+  input[aria-invalid='true'],
+  textarea[aria-invalid='true'],
+  select[aria-invalid='true'] {
+    border-color: var(--arv-error);
+  }
+
+  /* Compound fields (auth cards, chat composers) draw their own shell around
+     the control; keep the base anatomy from nesting a second box inside it. */
+  input[data-arv-bare],
+  textarea[data-arv-bare],
+  select[data-arv-bare] {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    font-size: inherit;
+    line-height: inherit;
+    outline: none;
+  }
+}
+
+/* Fixed consent banner: reserve scroll space so a short public page can still
+ * reach its footer instead of parking it under the banner. */
+body.arv-consent-open {
+  padding-bottom: 160px !important;
+}
+
+@media (max-width: 640px) {
+  body.arv-consent-open {
+    padding-bottom: 240px !important;
+  }
 }

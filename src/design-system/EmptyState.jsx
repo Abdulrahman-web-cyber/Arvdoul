@@ -55,7 +55,7 @@ export default function EmptyState({ title, description, icon, action, actionLab
       className={`flex flex-col items-center justify-center text-center px-6 py-14 ${className}`}
     >
       {renderedIcon && (
-        <div aria-hidden="true" className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--arv-border-subtle)] bg-[var(--arv-surface-inset)] text-arvdoul-purple dark:text-purple-300">
+        <div aria-hidden="true" className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-arv-line bg-arv-surface-inset text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
           {renderedIcon}
         </div>
       )}

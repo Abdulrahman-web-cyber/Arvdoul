@@ -3,7 +3,7 @@ import { logger as __log } from '../../utils/Logger.js';
 import DOMPurify from 'dompurify';
 import { v4 as uuidv4 } from 'uuid';
 import { LOCAL_POSTS_KEY } from '../../utils/localContentCache.js';
-import { pickDisplayName, deriveHandle } from '../../services/profileReadModel.js';
+import { resolveActorName, deriveHandle } from '../../services/profileReadModel.js';
 import {
   uploadComposerMedia,
   uploadAudioCoverIfNeeded,
@@ -340,12 +340,15 @@ export function buildOptimisticPostPayload({
       : null) ||
     null;
 
+  const normalizedSubType = current?.typeData?.video?.subType === 'reel'
+    ? 'spark'
+    : (current?.typeData?.video?.subType || 'spark');
   const post = {
     id: resolvedClientPostId,
     clientPostId: resolvedClientPostId,
     type: effectiveType,
     ...(effectiveType === 'video'
-      ? { subType: current?.typeData?.video?.subType || 'spark' }
+      ? { subType: normalizedSubType }
       : {}),
     content: effectiveText || sanitizedContent,
     contentJSON: sanitizedJSON,
@@ -354,7 +357,7 @@ export function buildOptimisticPostPayload({
     videoUrl: videoMedia?.url || current?.typeData?.video?.url || '',
     thumbnailUrl: firstMedia?.thumbnail || firstMedia?.url || '',
     authorId: uid,
-    authorName: pickDisplayName([userSnapshot?.displayName, userSnapshot?.name, userSnapshot?.username]),
+    authorName: resolveActorName([userSnapshot?.displayName, userSnapshot?.name, userSnapshot?.username], uid),
     authorUsername: deriveHandle(userSnapshot?.username) || deriveHandle(userSnapshot?.email) || '',
     authorPhoto: userSnapshot?.photoURL || userSnapshot?.photo || '',
     visibility: communityId ? 'community' : current?.visibility || 'public',
@@ -736,7 +739,7 @@ export async function executePostPublish({
     await notifyTaggedPostUsers({
       postId: editPostId,
       authorUid: userNow.uid,
-      authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
+      authorName: resolveActorName([userNow.displayName, userNow.name, userNow.username], userNow.uid),
       taggedUsers: resolvedTaggedUsers,
       content: effectiveText,
       isScheduled: editScheduled,
@@ -811,7 +814,8 @@ export async function executePostPublish({
       }
 
       const mergedTags = extractMergedHashtags(effectiveText, current.hashtags);
-      const sparkSubType = effectiveCurrent.typeData?.video?.subType || 'spark';
+      const rawSparkSubType = effectiveCurrent.typeData?.video?.subType || 'spark';
+      const sparkSubType = rawSparkSubType === 'reel' ? 'spark' : rawSparkSubType;
       const sparkDuration =
         Number(firstVideoItem?.duration || effectiveCurrent.typeData?.video?.duration || 0) || null;
       const controlMeta = buildControlMetadata(effectiveCurrent);
@@ -836,7 +840,7 @@ export async function executePostPublish({
           taggedUsers: resolvedTaggedUsers,
           visibility: current.visibility || 'public',
           subType: sparkSubType,
-          type: sparkSubType === 'reel' ? 'reel' : 'video',
+          type: 'video',
           duration: sparkDuration,
           allowDownload:
             controlMeta.distributionSettings?.allowDownloads !== false &&
@@ -889,7 +893,7 @@ export async function executePostPublish({
               ? firstVideoItem.thumbnailUrl
               : ''),
           authorId: userNow.uid,
-          authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
+          authorName: resolveActorName([userNow.displayName, userNow.name, userNow.username], userNow.uid),
           authorUsername: deriveHandle(userNow.username) || deriveHandle(userNow.email) || '',
           authorPhoto: userNow.photoURL || userNow.photo || '',
           visibility: current.visibility || 'public',
@@ -1026,7 +1030,7 @@ export async function executePostPublish({
         videoUrl: rawVideoUrl,
         thumbnailUrl: firstMedia?.thumbnail || firstMedia?.url || uploadedAudioCover || '',
         authorId: userNow.uid,
-        authorName: pickDisplayName([userNow.displayName, userNow.name, userNow.username]),
+        authorName: resolveActorName([userNow.displayName, userNow.name, userNow.username], userNow.uid),
         authorUsername: deriveHandle(userNow.username) || deriveHandle(userNow.email) || '',
         authorPhoto: userNow.photoURL || userNow.photo || '',
         visibility: communityId ? 'community' : current.visibility || 'public',

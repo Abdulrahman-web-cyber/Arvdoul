@@ -87,10 +87,10 @@ const IconButton = memo(({
       className={`
         ${sizeClasses[size]} rounded-lg flex items-center justify-center transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
         ${isActive
-          ? 'bg-arvdoul-gradient text-white shadow-lg'
+          ? 'bg-arvdoul-gradient text-onmedia shadow-lg'
           : isDark
-            ? 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white'
-            : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 hover:text-slate-900'
+            ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:bg-white/20 hover:text-onmedia'
+            : 'bg-arv-surface-inset text-arv-ink border border-arv-line hover:bg-[var(--arv-surface-pressed)] hover:text-arv-ink'
         }
         ${disabled ? 'opacity-30 cursor-not-allowed' : ''}
       `}
@@ -126,7 +126,7 @@ const Section = memo(({
 }) => {
     const { isDark } = useTheme();
   return (
-    <div className={`rounded-2xl ${isDark ? 'bg-white/5' : 'bg-black/[0.03]'} border ${isDark ? 'border-white/10' : 'border-gray-200'} overflow-hidden`}>
+    <div className={`rounded-2xl ${isDark ? 'bg-white/5' : 'bg-black/[0.03]'} border ${isDark ? 'border-white/10' : 'border-arv-line'} overflow-hidden`}>
       <button
         type="button"
         onClick={onToggle}
@@ -134,18 +134,18 @@ const Section = memo(({
         aria-expanded={expanded}
       >
         <div className="flex items-center gap-2">
-          {Icon && <Icon className={`w-4 h-4 ${isDark ? 'text-white/60' : 'text-slate-500'}`} />}
-          <span className={`text-sm font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>{title}</span>
+          {Icon && <Icon className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`} />}
+          <span className={`text-sm font-medium ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>{title}</span>
           {badge && (
-            <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-full tabular-nums ${isDark ? 'bg-arvdoul-purple/25 text-purple-200' : 'bg-arvdoul-purple/10 text-arvdoul-purple'}`}>
+            <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-full tabular-nums ${isDark ? 'bg-arvdoul-purple/25 text-[var(--arv-brand-violet)]' : 'bg-arvdoul-purple/10 text-arvdoul-purple'}`}>
               {badge}
             </span>
           )}
         </div>
         {expanded ? (
-          <ChevronUp className={`w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+          <ChevronUp className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
         ) : (
-          <ChevronDown className={`w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+          <ChevronDown className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
         )}
       </button>
       <AnimatePresence initial={false}>
@@ -232,12 +232,12 @@ const FontSelector = memo(({
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         aria-label={`Font family: ${fontFamily}`}
-        className={`min-h-[44px] w-full flex items-center justify-between p-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 border-white/10 hover:bg-white/15' : 'bg-slate-100 border-slate-200 hover:bg-slate-200/70'} border transition-colors`}
+        className={`min-h-[44px] w-full flex items-center justify-between p-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 border-white/10 hover:bg-white/15' : 'bg-arv-surface-inset border-arv-line hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)]'} border transition-colors`}
       >
-        <span className={`text-sm truncate ${isDark ? 'text-white' : 'text-slate-900'}`} style={{ fontFamily }}>
+        <span className={`text-sm truncate ${isDark ? 'text-onmedia' : 'text-arv-ink'}`} style={{ fontFamily }}>
           {fontFamily}
         </span>
-        <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''} ${isDark ? 'text-white/60' : 'text-slate-500'}`} />
+        <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''} ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`} />
       </button>
 
       {/* Font dropdown */}
@@ -247,19 +247,19 @@ const FontSelector = memo(({
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            className={`absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden ${isDark ? 'bg-[#0B1435] border-white/20' : 'bg-white border-slate-200'}`}
+            className={`absolute top-full left-0 right-0 mt-2 z-50 rounded-2xl border shadow-2xl overflow-hidden ${isDark ? 'bg-arv-surface-raised border-white/20' : 'bg-white border-arv-line'}`}
           >
             {/* Search */}
-            <div className={`p-2 border-b ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
+            <div className={`p-2 border-b ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
               <div className="relative">
-                <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+                <Search className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
                 <input
                   aria-label="Search fonts..."
                   type="text"
                   placeholder="Search fonts..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className={`min-h-[44px] w-full pl-9 pr-3 py-2 rounded-lg text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white placeholder-white/40' : 'bg-slate-100 text-slate-900 placeholder-slate-400'}`}
+                  className={`min-h-[44px] w-full pl-9 pr-3 py-2 rounded-lg text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-onmedia placeholder-white/40' : 'bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted'}`}
                 />
               </div>
             </div>
@@ -280,8 +280,8 @@ const FontSelector = memo(({
                   className={`
                     min-h-[44px] w-full px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-arvdoul-purple
                     ${fontFamily === font
-                      ? isDark ? 'bg-arvdoul-purple/20 text-purple-200 font-semibold' : 'bg-arvdoul-purple/10 text-arvdoul-purple font-semibold'
-                      : isDark ? 'text-white hover:bg-white/10' : 'text-slate-800 hover:bg-slate-100'
+                      ? isDark ? 'bg-arvdoul-purple/20 text-[var(--arv-brand-violet)] font-semibold' : 'bg-arvdoul-purple/10 text-arvdoul-purple font-semibold'
+                      : isDark ? 'text-onmedia hover:bg-white/10' : 'text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                     }
                   `}
                   style={{ fontFamily: font }}
@@ -385,7 +385,7 @@ const TextTool = memo(({
   }, [selectedText]);
 
   return (
-    <div className={`w-full space-y-3 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+    <div className={`w-full space-y-3 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
       {/* Quick Add Section */}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
@@ -397,7 +397,7 @@ const TextTool = memo(({
             onKeyDown={(e) => {
               if (e.key === "Enter") onQuickAdd();
             }}
-            className={`min-h-[44px] flex-1 px-4 py-2.5 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-sm transition-colors ${isDark ? 'bg-white/10 text-white placeholder-white/40 border-white/10' : 'bg-slate-100 text-slate-900 placeholder-slate-400 border-slate-200'}`}
+            className={`min-h-[44px] flex-1 px-4 py-2.5 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-sm transition-colors ${isDark ? 'bg-white/10 text-onmedia placeholder-white/40 border-white/10' : 'bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted border-arv-line'}`}
             aria-label="Quick text input"
           />
           <motion.button
@@ -406,13 +406,13 @@ const TextTool = memo(({
             whileTap={{ scale: 0.95 }}
             onClick={onQuickAdd}
             disabled={!quickText.trim()}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-arvdoul-gradient text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia text-sm font-bold flex items-center gap-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Plus className="w-4 h-4" />
             Add
           </motion.button>
         </div>
-        <p className={`text-xs text-center ${isDark ? 'text-white/40' : 'text-slate-500'}`}>or tap on the canvas to add text</p>
+        <p className={`text-xs text-center ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>or tap on the canvas to add text</p>
       </div>
 
       {/* Selected Text Editor */}
@@ -429,7 +429,7 @@ const TextTool = memo(({
               type="text"
               value={selectedText.text || ''}
               onChange={(e) => handleUpdate({ text: e.target.value })}
-              className={`min-h-[44px] w-full px-4 py-3 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-lg ${isDark ? 'bg-white/10 text-white border-white/10' : 'bg-slate-100 text-slate-900 border-slate-200'}`}
+              className={`min-h-[44px] w-full px-4 py-3 rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple focus-visible:border-arvdoul-purple text-lg ${isDark ? 'bg-white/10 text-onmedia border-white/10' : 'bg-arv-surface-inset text-arv-ink border-arv-line'}`}
               aria-label="Edit text content"
               placeholder="Enter text..."
             />
@@ -444,7 +444,7 @@ const TextTool = memo(({
           >
             {/* Font Family */}
             <div className="space-y-2">
-              <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Font Family</label>
+              <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Font Family</label>
               <FontSelector
                 fontFamily={selectedText.fontFamily || 'Poppins'}
                 onChange={(font) => handleUpdate({ fontFamily: font })}
@@ -454,8 +454,8 @@ const TextTool = memo(({
             {/* Font Size */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Size</label>
-                <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{selectedText.fontSize || 48}px</span>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Size</label>
+                <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>{selectedText.fontSize || 48}px</span>
               </div>
               <div className="flex items-center gap-2">
                 <input aria-label="Size"
@@ -471,7 +471,7 @@ const TextTool = memo(({
 
             {/* Text Styles */}
             <div className="space-y-2">
-              <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Style</label>
+              <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Style</label>
               <div className="flex items-center gap-2">
                 <IconButton
                   icon={Bold}
@@ -502,7 +502,7 @@ const TextTool = memo(({
 
             {/* Alignment */}
             <div className="space-y-2">
-              <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Alignment</label>
+              <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Alignment</label>
               <div className="flex items-center gap-2">
                 <IconButton
                   icon={AlignLeft}
@@ -533,7 +533,7 @@ const TextTool = memo(({
 
             {/* Color */}
             <div className="space-y-2">
-              <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Color</label>
+              <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Color</label>
               <div className="flex items-center gap-2 flex-wrap">
                 <input aria-label="Color"
                   type="color"
@@ -561,8 +561,8 @@ const TextTool = memo(({
             {/* Opacity */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Opacity</label>
-                <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{selectedText.opacity ?? 100}%</span>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Opacity</label>
+                <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>{selectedText.opacity ?? 100}%</span>
               </div>
               <input aria-label="Opacity"
                 type="range"
@@ -577,8 +577,8 @@ const TextTool = memo(({
             {/* Letter Spacing */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Letter Spacing</label>
-                <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{selectedText.letterSpacing ?? 0}px</span>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Letter Spacing</label>
+                <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>{selectedText.letterSpacing ?? 0}px</span>
               </div>
               <input aria-label="Letter Spacing"
                 type="range"
@@ -593,8 +593,8 @@ const TextTool = memo(({
             {/* Line Height */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Line Height</label>
-                <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>{(selectedText.lineHeight ?? 1.2).toFixed(1)}</span>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Line Height</label>
+                <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>{(selectedText.lineHeight ?? 1.2).toFixed(1)}</span>
               </div>
               <input aria-label="Line Height"
                 type="range"
@@ -610,13 +610,13 @@ const TextTool = memo(({
             {/* Rotation */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Rotation</label>
-                <span className={`text-xs tabular-nums ${isDark ? 'text-white/50' : 'text-slate-500'}`}>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Rotation</label>
+                <span className={`text-xs tabular-nums ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>
                   {Math.round(((selectedText.rotation || 0) * 180 / Math.PI))}°
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <RotateCw className={`w-4 h-4 ${isDark ? 'text-white/40' : 'text-slate-400'}`} />
+                <RotateCw className={`w-4 h-4 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-muted'}`} />
                 <input aria-label="Rotation"
                   type="range"
                   min={-180}
@@ -642,7 +642,7 @@ const TextTool = memo(({
             {/* Shadow */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Shadow</label>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Shadow</label>
                 <button
                   type="button"
                   onClick={() => handleUpdate({ shadowEnabled: !selectedText.shadowEnabled }, true)}
@@ -650,8 +650,8 @@ const TextTool = memo(({
                   className={`
                     min-h-[44px] min-w-[56px] px-3 py-1 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                     ${selectedText.shadowEnabled
-                      ? isDark ? 'bg-arvdoul-purple/25 text-purple-200 border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
-                      : isDark ? 'bg-white/10 text-white/60' : 'bg-slate-200 text-slate-600'
+                      ? isDark ? 'bg-arvdoul-purple/25 text-[var(--arv-brand-violet)] border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
+                      : isDark ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'
                     }
                   `}
                 >
@@ -662,35 +662,35 @@ const TextTool = memo(({
                 <>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>X</label>
+                      <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>X</label>
                       <input aria-label="Shadow X offset"
                         type="number"
                         value={selectedText.shadowX ?? 2}
                         onChange={(e) => handleUpdate({ shadowX: Number(e.target.value) })}
-                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-onmedia' : 'bg-arv-surface-inset text-arv-ink border border-arv-line'}`}
                       />
                     </div>
                     <div>
-                      <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>Y</label>
+                      <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>Y</label>
                       <input aria-label="Shadow Y offset"
                         type="number"
                         value={selectedText.shadowY ?? 2}
                         onChange={(e) => handleUpdate({ shadowY: Number(e.target.value) })}
-                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-onmedia' : 'bg-arv-surface-inset text-arv-ink border border-arv-line'}`}
                       />
                     </div>
                     <div>
-                      <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>Blur</label>
+                      <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>Blur</label>
                       <input aria-label="Blur"
                         type="number"
                         value={selectedText.shadowBlur ?? 4}
                         onChange={(e) => handleUpdate({ shadowBlur: Number(e.target.value) })}
-                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                        className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-onmedia' : 'bg-arv-surface-inset text-arv-ink border border-arv-line'}`}
                       />
                     </div>
                   </div>
                   <div>
-                    <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>Shadow Color</label>
+                    <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>Shadow Color</label>
                     <input aria-label="Shadow Color"
                       type="color"
                       value={selectedText.shadowColor?.replace(/rgba?\([^)]+\)/, '#000000') || '#000000'}
@@ -705,7 +705,7 @@ const TextTool = memo(({
             {/* Stroke */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={`text-xs ${isDark ? 'text-white/60' : 'text-gray-500'} font-medium`}>Stroke</label>
+                <label className={`text-xs ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'} font-medium`}>Stroke</label>
                 <button
                   type="button"
                   onClick={() => handleUpdate({ 
@@ -715,8 +715,8 @@ const TextTool = memo(({
                   className={`
                     min-h-[44px] min-w-[56px] px-3 py-1 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple
                     ${selectedText.strokeWidth > 0
-                      ? isDark ? 'bg-arvdoul-purple/25 text-purple-200 border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
-                      : isDark ? 'bg-white/10 text-white/60' : 'bg-slate-200 text-slate-600'
+                      ? isDark ? 'bg-arvdoul-purple/25 text-[var(--arv-brand-violet)] border border-arvdoul-purple/40' : 'bg-arvdoul-purple/10 text-arvdoul-purple border border-arvdoul-purple/30'
+                      : isDark ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'
                     }
                   `}
                 >
@@ -726,18 +726,18 @@ const TextTool = memo(({
               {selectedText.strokeWidth > 0 && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>Width</label>
+                    <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>Width</label>
                     <input aria-label="Width"
                       type="number"
                       min={1}
                       max={20}
                       value={selectedText.strokeWidth ?? 2}
                       onChange={(e) => handleUpdate({ strokeWidth: Number(e.target.value) })}
-                      className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-900 border border-slate-200'}`}
+                      className={`min-h-[44px] w-full px-2.5 py-1.5 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${isDark ? 'bg-white/10 text-onmedia' : 'bg-arv-surface-inset text-arv-ink border border-arv-line'}`}
                     />
                   </div>
                   <div>
-                    <label className={`text-[10px] ${isDark ? 'text-white/40' : 'text-slate-500'}`}>Color</label>
+                    <label className={`text-[10px] ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'}`}>Color</label>
                     <input aria-label="Color"
                       type="color"
                       value={selectedText.strokeColor || '#000000'}
@@ -756,7 +756,7 @@ const TextTool = memo(({
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => handleDeleteText?.(selectedText.id)}
-            className="min-h-[44px] w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition-colors font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] transition-colors font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <Trash2 className="w-4 h-4" />
             Delete Text
@@ -767,9 +767,9 @@ const TextTool = memo(({
       {/* No Selection State */}
       {!selectedText && (
         <div className="flex flex-col items-center justify-center py-8 text-center">
-          <Type className={`w-12 h-12 mb-3 ${isDark ? 'text-white/20' : 'text-slate-300'}`} />
-          <p className={`text-sm ${isDark ? 'text-white/50' : 'text-slate-600'}`}>No text selected</p>
-          <p className={`text-xs mt-1 ${isDark ? 'text-white/30' : 'text-slate-400'}`}>Add text or select existing text to edit</p>
+          <Type className={`w-12 h-12 mb-3 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_20%,transparent)]' : 'text-arv-ink-muted'}`} />
+          <p className={`text-sm ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]' : 'text-arv-ink-secondary'}`}>No text selected</p>
+          <p className={`text-xs mt-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)]' : 'text-arv-ink-muted'}`}>Add text or select existing text to edit</p>
         </div>
       )}
     </div>

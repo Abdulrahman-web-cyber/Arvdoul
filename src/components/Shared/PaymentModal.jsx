@@ -131,20 +131,20 @@ function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, on
             options={{ paymentRequest }}
             className="w-full"
           />
-          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-slate-400">
-            <span className="h-px flex-1 bg-slate-200 dark:bg-white/10" />
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-arv-ink-muted">
+            <span className="h-px flex-1 bg-arv-surface-secondary dark:bg-white/10" />
             <span>or pay with card</span>
-            <span className="h-px flex-1 bg-slate-200 dark:bg-white/10" />
+            <span className="h-px flex-1 bg-arv-surface-secondary dark:bg-white/10" />
           </div>
         </div>
       )}
       <div className={cn(
         "rounded-xl border p-4",
-        isDark ? "bg-white/[0.04] border-white/[0.12]" : "bg-slate-50 border-slate-200"
+        isDark ? "bg-white/[0.04] border-white/[0.12]" : "bg-arv-canvas-elevated border-arv-line"
       )}>
         <CardElement options={cardOptions} />
       </div>
-      <div className={cn("flex items-center gap-2 text-xs", isDark ? "text-slate-400" : "text-slate-600")}>
+      <div className={cn("flex items-center gap-2 text-xs", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
         <Lock className="w-3.5 h-3.5 shrink-0" />
         <span>Secured checkout — card details never touch Arvdoul servers.</span>
       </div>
@@ -155,7 +155,7 @@ function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, on
           disabled={processing}
           className={cn(
             "flex-1 min-h-[44px] py-3 rounded-xl font-semibold text-sm disabled:opacity-50 cursor-pointer",
-            isDark ? "bg-white/10 text-white hover:bg-white/15" : "bg-slate-100 text-slate-800 hover:bg-slate-200"
+            isDark ? "bg-white/10 text-onmedia hover:bg-white/15" : "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]"
           )}
         >
           Cancel
@@ -163,7 +163,7 @@ function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, on
         <button
           type="submit"
           disabled={processing || !stripe}
-          className="flex-1 min-h-[44px] py-3 rounded-xl text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+          className="flex-1 min-h-[44px] py-3 rounded-xl text-onmedia font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg cursor-pointer"
           style={{ background: BRAND_GRADIENT }}
         >
           {processing ? <Loader2 className="w-5 h-5 animate-spin" /> : <CreditCard className="w-5 h-5" />}
@@ -206,7 +206,7 @@ export default function PaymentModal({ open, title, amountLabel, amountCents, cu
             transition={motionEnabled ? undefined : { duration: 0 }}
             className={cn(
               "w-full max-w-md rounded-2xl border p-6 shadow-2xl",
-              isDark ? "bg-[#0B1435] border-white/[0.14] text-white" : "bg-white border-slate-200 text-slate-900"
+              isDark ? "bg-arv-surface-raised border-white/[0.14] text-onmedia" : "bg-white border-arv-line text-arv-ink"
             )}
             onClick={(e) => e.stopPropagation()}
           >
@@ -218,7 +218,7 @@ export default function PaymentModal({ open, title, amountLabel, amountCents, cu
                 aria-label="Close"
                 className={cn(
                   "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full cursor-pointer",
-                  isDark ? "hover:bg-white/10 text-slate-400 hover:text-white" : "hover:bg-slate-100 text-slate-500 hover:text-slate-900"
+                  isDark ? "hover:bg-white/10 text-arv-ink-muted hover:text-onmedia" : "hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:text-arv-ink"
                 )}
               >
                 <X className="w-5 h-5" />
@@ -227,19 +227,19 @@ export default function PaymentModal({ open, title, amountLabel, amountCents, cu
 
             {!PUBLISHABLE_KEY ? (
               <div className="text-center py-4 space-y-4">
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] flex items-center justify-center">
                   <Coins className="w-6 h-6" />
                 </div>
                 <div className="space-y-1.5">
-                  <p className="text-amber-500 font-bold text-base">Card checkout unavailable right now</p>
-                  <p className={cn("text-sm leading-relaxed", isDark ? "text-slate-300" : "text-slate-600")}>
+                  <p className="text-[var(--arv-warning)] font-bold text-base">Card checkout unavailable right now</p>
+                  <p className={cn("text-sm leading-relaxed", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
                     Coins are purchased credits used for gifts, tips and post boosts. Advertising placements never mint coins or XP.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full min-h-[44px] py-2.5 rounded-xl text-sm font-bold text-white cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 rounded-xl text-sm font-bold text-onmedia cursor-pointer"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   Got it

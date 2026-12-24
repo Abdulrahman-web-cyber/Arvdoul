@@ -1,10 +1,7 @@
 // src/screens/CreatePost/useLocationSearch.js
 import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-const LOCATION_CACHE = new Map();
-const LOCATION_CACHE_TTL_MS = 10 * 60 * 1000;
-const LOCATION_CACHE_MAX = 60;
+import { searchLocations } from '../../utils/nominatimClient.js';
 
 export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled = true } = {}) {
   const [suggestions, setSuggestions] = useState([]);
@@ -31,16 +28,6 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
       return;
     }
 
-    const cacheKey = `${trimmed.toLowerCase()}::${limit}`;
-    const cached = LOCATION_CACHE.get(cacheKey);
-    if (cached && Date.now() - cached.at < LOCATION_CACHE_TTL_MS && reloadTick === 0) {
-      setSuggestions(cached.items);
-      setLoading(false);
-      setError(null);
-      setOpen(true);
-      return;
-    }
-
     const controller = new AbortController();
     abortRef.current = controller;
     let cancelled = false;
@@ -54,35 +41,12 @@ export function useLocationSearch(query, { debounceMs = 350, limit = 5, enabled 
         controller.abort();
       }, 7000);
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(trimmed)}&format=json&addressdetails=1&limit=${limit}`,
-          {
-            headers: {
-              Accept: 'application/json',
-              'Accept-Language': 'en',
-            },
-            signal: controller.signal,
-          }
-        );
-        if (!res.ok) {
-          throw new Error(
-            res.status === 429
-              ? 'Location search rate-limited. Please wait a moment.'
-              : `Location service returned ${res.status}`
-          );
-        }
-        const data = await res.json();
+        const mapped = await searchLocations(trimmed, {
+          limit,
+          signal: controller.signal,
+          force: reloadTick > 0,
+        });
         if (!controller.signal.aborted) {
-          const mapped = (Array.isArray(data) ? data : []).map((d) => ({
-            displayName: d.display_name,
-            lat: parseFloat(d.lat),
-            lon: parseFloat(d.lon),
-          }));
-          if (LOCATION_CACHE.size >= LOCATION_CACHE_MAX) {
-            const oldestKey = LOCATION_CACHE.keys().next().value;
-            if (oldestKey) LOCATION_CACHE.delete(oldestKey);
-          }
-          LOCATION_CACHE.set(cacheKey, { items: mapped, at: Date.now() });
           setSuggestions(mapped);
           setOpen(true);
         }

@@ -5,6 +5,7 @@
 import { svcLogger } from './ServiceKit.js';
 import { coinsToUsd } from '../shared/levelConfig.cjs';
 import { getFirestoreInstance } from '../firebase/firebase.js';
+import { resolveActorName } from './profileReadModel.js';
 import localforage from 'localforage';
 
 const log = svcLogger('marketplaceService');
@@ -222,7 +223,7 @@ class MarketplaceService {
       creatorId: creator.uid,
       creator: {
         id: creator?.uid || null,
-        name: creator?.displayName || '',
+        name: resolveActorName([creator?.displayName, creator?.username], creator?.uid),
         username: creator?.username ? `@${creator.username}` : null,
         avatar: creator?.photoURL || null,
         badge: null

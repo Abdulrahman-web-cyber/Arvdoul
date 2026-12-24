@@ -52,10 +52,10 @@ export default function ThemeToggle({ variant = "default" }) {
         "focus:outline-none focus:ring-2 focus:ring-primary/50 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
         variant === "icon" ? "w-10 h-10" : "px-3 py-2",
         variant === "icon"
-          ? "hover:bg-gray-100 dark:hover:bg-white/10"
-          : "border hover:bg-gray-100 dark:hover:bg-white/10",
-        variant === "icon" ? "" : "border-gray-300 dark:border-gray-700",
-        "text-gray-700 dark:text-gray-300",
+          ? "hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10"
+          : "border hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10",
+        variant === "icon" ? "" : "border-arv-line dark:border-arv-line",
+        "text-arv-ink dark:text-arv-ink",
       )}
       aria-label={`Toggle theme, current: ${label}`}
       type="button"

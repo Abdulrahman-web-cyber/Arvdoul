@@ -17,8 +17,8 @@
  * in-app SWUpdateBanner posts SKIP_WAITING, so "Update available" is reachable.
  */
 
-const CACHE_NAME = 'arvdoul-v5';
-const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/logo/logo-light.png', '/logo/logo-dark.png', '/assets/default-profile.png'];
+const CACHE_NAME = 'arvdoul-v6';
+const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/assets/default-profile.png'];
 
 /** Only a same-origin path may become a notification target. */
 function safeNotificationUrl(value) {

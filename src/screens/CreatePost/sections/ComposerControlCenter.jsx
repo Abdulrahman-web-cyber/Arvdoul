@@ -66,17 +66,17 @@ function LivePostPreviewCard({ state, user }) {
     >
       <div className="absolute top-0 inset-x-0 h-[2px]" style={{ background: BRAND_GRADIENT }} />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-arv-ink-secondary dark:text-arv-ink-secondary">
           Feed Preview
         </span>
         <div className="flex items-center gap-1.5">
           {state.promotionIntent?.enabled && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/25">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)]">
               <Sparkles className="w-3 h-3" aria-hidden="true" />
               <span>Ad Draft</span>
             </span>
           )}
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-100 dark:bg-[#0F1B44] text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-arv-surface-inset dark:bg-arv-surface-raised text-arv-ink-secondary dark:text-arv-ink">
             <VisibilityIcon className="w-3 h-3" aria-hidden="true" />
             <span>{visibilityLabel}</span>
           </span>
@@ -88,14 +88,14 @@ function LivePostPreviewCard({ state, user }) {
         <LazyImage
           src={avatar}
           alt={authorName}
-          className="w-9 h-9 rounded-full object-cover shrink-0 border border-slate-200/80 dark:border-white/15"
+          className="w-9 h-9 rounded-full object-cover shrink-0 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/15"
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
-            <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{authorName}</span>
-            {user?.isVerified && <BadgeCheck className="w-3.5 h-3.5 text-sky-500 shrink-0" aria-hidden="true" />}
+            <span className="text-xs font-bold text-arv-ink dark:text-arv-ink truncate">{authorName}</span>
+            {user?.isVerified && <BadgeCheck className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+          <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
             {handle ? `@${handle}` : 'Arvdoul Citizen'} · {state.scheduledTime ? 'Scheduled' : 'Just now'}
           </p>
         </div>
@@ -103,7 +103,7 @@ function LivePostPreviewCard({ state, user }) {
 
       {/* Commercial / Partnership Disclosure */}
       {disclosure !== 'none' && (
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-sky-500/10 text-sky-600 dark:text-sky-300 border border-sky-500/20">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] text-[var(--arv-info)] dark:text-[var(--arv-info)] border border-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]">
           <Megaphone className="w-3 h-3 shrink-0" aria-hidden="true" />
           <span>
             {disclosure === 'paid_partnership'
@@ -117,7 +117,7 @@ function LivePostPreviewCard({ state, user }) {
 
       {/* Body text */}
       {plainText ? (
-        <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 line-clamp-4 whitespace-pre-line">
+        <p className="text-xs leading-relaxed text-arv-ink dark:text-arv-ink line-clamp-4 whitespace-pre-line">
           {plainText}
         </p>
       ) : null}
@@ -131,17 +131,17 @@ function LivePostPreviewCard({ state, user }) {
             return (
               <div
                 key={m.id || idx}
-                className="relative aspect-square rounded-xl overflow-hidden bg-slate-100 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/10 flex items-center justify-center"
+                className="relative aspect-square rounded-xl overflow-hidden bg-arv-surface-inset dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 flex items-center justify-center"
               >
                 {thumb ? (
                   <LazyImage src={thumb} alt={`Media ${idx + 1}`} className="w-full h-full object-cover" />
                 ) : isVideo ? (
-                  <Film className="w-5 h-5 text-slate-400" aria-hidden="true" />
+                  <Film className="w-5 h-5 text-arv-ink-muted" aria-hidden="true" />
                 ) : (
-                  <ImageIcon className="w-5 h-5 text-slate-400" aria-hidden="true" />
+                  <ImageIcon className="w-5 h-5 text-arv-ink-muted" aria-hidden="true" />
                 )}
                 {idx === 2 && mediaList.length > 3 && (
-                  <div className="absolute inset-0 bg-black/55 text-white text-xs font-bold flex items-center justify-center tabular-nums">
+                  <div className="absolute inset-0 bg-black/55 text-onmedia text-xs font-bold flex items-center justify-center tabular-nums">
                     +{mediaList.length - 3}
                   </div>
                 )}
@@ -153,15 +153,15 @@ function LivePostPreviewCard({ state, user }) {
 
       {/* Specialized post-type card preview */}
       {hasPoll && (
-        <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-            <BarChart2 className="w-3.5 h-3.5 shrink-0 text-arvdoul-indigo dark:text-[#A5B4FC]" aria-hidden="true" />
+        <div className="p-2.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-arv-ink dark:text-arv-ink">
+            <BarChart2 className="w-3.5 h-3.5 shrink-0 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" aria-hidden="true" />
             <span className="truncate">{state.typeData.poll.question || 'Poll options'}</span>
           </div>
           {state.typeData.poll.options.filter(Boolean).slice(0, 2).map((opt, i) => (
             <div
               key={i}
-              className="px-2.5 py-1 rounded-lg text-[11px] bg-white/80 dark:bg-[#132252] border border-slate-200/70 dark:border-white/[0.08] text-slate-600 dark:text-slate-300 truncate"
+              className="px-2.5 py-1 rounded-lg text-[11px] bg-white/80 dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] text-arv-ink-secondary dark:text-arv-ink truncate"
             >
               {opt}
             </div>
@@ -170,14 +170,14 @@ function LivePostPreviewCard({ state, user }) {
       )}
 
       {hasEvent && (
-        <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
-          <Calendar className="w-4 h-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <div className="p-2.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
+          <Calendar className="w-4 h-4 shrink-0 text-[var(--arv-warning)]" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+            <p className="font-semibold text-arv-ink dark:text-arv-ink truncate">
               {state.typeData.event.title || 'Community Event'}
             </p>
             {state.typeData.event.date && (
-              <p className="text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                 {new Date(state.typeData.event.date).toLocaleString()}
               </p>
             )}
@@ -186,18 +186,18 @@ function LivePostPreviewCard({ state, user }) {
       )}
 
       {hasLink && (
-        <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
-          <LinkIcon className="w-3.5 h-3.5 shrink-0 text-sky-500" aria-hidden="true" />
-          <span className="truncate text-slate-700 dark:text-slate-200">
+        <div className="p-2.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
+          <LinkIcon className="w-3.5 h-3.5 shrink-0 text-[var(--arv-info)]" aria-hidden="true" />
+          <span className="truncate text-arv-ink dark:text-arv-ink">
             {state.typeData.link.title || state.typeData.link.url}
           </span>
         </div>
       )}
 
       {hasAudio && (
-        <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#0F1B44] border border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
-          <Headphones className="w-3.5 h-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
-          <span className="truncate text-slate-700 dark:text-slate-200">
+        <div className="p-2.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-inset)_80%,transparent)] dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08] flex items-center gap-2 text-[11px]">
+          <Headphones className="w-3.5 h-3.5 shrink-0 text-[var(--arv-success)]" aria-hidden="true" />
+          <span className="truncate text-arv-ink dark:text-arv-ink">
             {state.typeData.audio.title || 'Audio Post'}
           </span>
         </div>
@@ -228,7 +228,7 @@ export default function ComposerControlCenter() {
       {/* Sticky 01..10 Jump Navigation */}
       <nav
         aria-label="Composer control center sections"
-        className="sticky top-[64px] z-10 -mx-1 overflow-x-auto rounded-2xl border border-[var(--arv-border-subtle)] bg-[var(--arv-canvas)] px-2 py-2"
+        className="sticky top-[64px] z-10 -mx-1 overflow-x-auto rounded-2xl border border-arv-line bg-arv-canvas px-2 py-2"
       >
         <div className="flex items-center gap-1.5 min-w-max">
           {COMPOSER_SECTIONS.map((sec) => {
@@ -240,8 +240,8 @@ export default function ComposerControlCenter() {
                 onClick={() => jumpToSection(sec.key)}
                 className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                   isActive
-                    ? 'text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#132252]'
+                    ? 'text-onmedia shadow-sm'
+                    : 'text-arv-ink-secondary dark:text-arv-ink hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)] dark:hover:bg-arv-surface-raised'
                 }`}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >

@@ -4,6 +4,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
+import { pickDisplayName, resolveActorName } from './profileReadModel.js';
 
 const log = svcLogger('spacesService');
 
@@ -235,7 +236,7 @@ class SpacesService {
       hostId: hostUser.uid,
       host: {
         id: hostUser.uid,
-        name: hostUser.displayName || '',
+        name: pickDisplayName([hostUser.displayName, hostUser.username], { fallback: null }),
         username: hostUser.username ? `@${hostUser.username}` : null,
         avatar: hostUser.photoURL || null,
         isVerified: hostUser.isVerified === true
@@ -244,7 +245,7 @@ class SpacesService {
       audienceCount: 1,
       listeners: [{
         id: hostUser.uid,
-        name: hostUser.displayName || '',
+        name: pickDisplayName([hostUser.displayName, hostUser.username], { fallback: null }),
         avatar: hostUser.photoURL || null,
       }],
       // The signaling rules resolve membership from this array, so the host
@@ -306,7 +307,7 @@ class SpacesService {
       const spaceRef = doc(firestore, 'spaces', spaceId);
       const handObject = {
         id: user.uid || user.id,
-        name: user.displayName || user.name || 'Participant',
+        name: resolveActorName([user.displayName, user.name], user.uid || user.id),
         avatar: user.photoURL || user.avatar || ''
       };
       if (isRaising) {
@@ -343,7 +344,7 @@ class SpacesService {
       }
       const listener = {
         id: user.uid,
-        name: user.displayName || user.username || '',
+        name: pickDisplayName([user.displayName, user.username], { fallback: null }),
         avatar: user.photoURL || null,
       };
       await runTransaction(firestore, async (tx) => {

@@ -14,7 +14,7 @@ import {
 } from '../utils/localContentCache.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { isPostExpired } from '../utils/postLifecycle.js';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { useTheme } from '../context/ThemeContext';
@@ -43,7 +43,7 @@ import { openDB } from 'idb';
 import InFeedStoriesModule from '../components/feed/InFeedStoriesModule';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
-import { pickDisplayName, deriveHandle } from '../services/profileReadModel';
+import { deriveHandle, resolveActorName } from '../services/profileReadModel';
 import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.jsx';
 import { FeedSkeleton } from '../components/UI/Skeleton.jsx';
 import { getAdaptiveTuning } from '../utils/deviceCapabilities.js';
@@ -526,8 +526,8 @@ function hydratePost(post) {
   // Honest identity: a missing name renders a neutral label, never the
   // invented person "Arvdoul User"; a missing handle stays empty so the card
   // omits the `@handle` rather than showing a synthetic `user_<uid>`.
-  const authorName = pickDisplayName([post.authorName, post.authorUsername]);
   const authorId = post.authorId || post.userId || '';
+  const authorName = resolveActorName([post.authorName, post.authorUsername], authorId);
   const hydrated = {
     ...post,
     authorName,
@@ -815,7 +815,7 @@ const PostWithTracking = React.memo(({
   return (
     <div ref={ref} id={`post-${post.id}`} className="w-full min-w-0">
       <ErrorBoundary
-        fallback={<div className="text-red-500 p-4 text-center">Failed to load post</div>}
+        fallback={<div className="text-[var(--arv-error)] p-4 text-center">Failed to load post</div>}
         onError={(error) => __log.error('[FeedCrash]', { postId: post.id, error: error.message })}
       >
         <MemoizedPostCard
@@ -857,18 +857,15 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
     FEED_CATEGORIES,
     activeFeedTab,
     setActiveFeedTab,
+    onRefresh,
+    refreshBusy,
   } = context;
 
   return (
     <div className="pt-2 pb-2 space-y-2">
       {/* Compact Collapsible Filter & Monetization Control Bar */}
       <div className="px-4">
-        <div className={cn(
-          "flex items-center justify-between gap-2 p-1.5 rounded-2xl border shadow-sm",
-          tuning.enableBackdropBlur
-            ? "bg-white/85 dark:bg-[#080F2E]/85 border-slate-200/80 dark:border-white/10 backdrop-blur-md"
-            : "bg-white dark:bg-[#080F2E] border-slate-200 dark:border-white/12"
-        )}>
+        <div className="arv-glass-c flex items-center justify-between gap-2 p-1.5 rounded-2xl">
           {/* Active Tab Indicator & Arrow Toggle Button */}
           <button
             type="button"
@@ -876,31 +873,44 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
               triggerHaptic('light');
               setIsFilterShelfOpen(prev => !prev);
             }}
-            className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-200 font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
+            className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-arvdoul-purple/10 dark:bg-arvdoul-purple/20 border border-arvdoul-purple/30 text-[var(--arv-brand-violet)] font-bold text-xs transition-all hover:border-arvdoul-purple/50 cursor-pointer"
           >
             <span className="truncate max-w-[130px]">{activeCategoryObj.label}</span>
             <motion.span
               animate={{ rotate: isFilterShelfOpen ? 180 : 0 }}
               transition={{ duration: tuning.enableComplexMotion ? 0.2 : 0 }}
-              className="text-arvdoul-purple dark:text-purple-300"
+              className="text-[var(--arv-brand-violet)]"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </motion.span>
           </button>
 
-          {/* Monetization Quick Stats: Coins */}
+          {/* Quick actions: refresh + coins live beside the feed selector, not
+              floating over the first post. */}
           <div className="flex items-center gap-1.5">
-            {/* Coins Balance */}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onRefresh?.();
+              }}
+              disabled={refreshBusy}
+              aria-label="Refresh feed"
+              title="Refresh feed"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border border-arv-line text-arv-ink-secondary transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <RefreshCw className={cn('w-4 h-4', refreshBusy && tuning.enableComplexMotion && 'animate-spin')} aria-hidden="true" />
+            </button>
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
                 navigate('/coins');
               }}
-              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold tabular-nums transition-colors cursor-pointer"
+              className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-xs font-bold tabular-nums transition-colors cursor-pointer"
               title="Arvdoul Golden Coins Balance"
             >
-              <Coins className="w-3.5 h-3.5 text-amber-500" />
+              <Coins className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
               <span>{userCoins === null ? '—' : userCoins.toLocaleString()}</span>
             </button>
           </div>
@@ -917,21 +927,16 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
               transition={{ duration: tuning.enableComplexMotion ? 0.22 : 0, ease: 'easeOut' }}
               className="overflow-hidden mt-2"
             >
-              <div className={cn(
-                "p-3 rounded-2xl border border-purple-500/20 shadow-lg space-y-2",
-                tuning.enableBackdropBlur
-                  ? "bg-white/95 dark:bg-[#080F2E]/95 backdrop-blur-xl"
-                  : "bg-white dark:bg-[#0B1435]"
-              )}>
-                <div className="flex items-center justify-between pb-1 border-b border-gray-100 dark:border-white/5">
-                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+              <div className="arv-glass-c p-3 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between pb-1 border-b border-arv-line">
+                  <span className="text-[11px] font-semibold text-arv-ink-muted">
                     Select Feed View
                   </span>
                   <button
                     type="button"
                     aria-label="Close feed view selector"
                     onClick={() => setIsFilterShelfOpen(false)}
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-400 hover:text-gray-600 dark:hover:text-white rounded-xl cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-arv-ink-muted hover:text-arv-ink rounded-xl cursor-pointer transition-colors"
                   >
                     <ChevronUp className="w-4 h-4" />
                   </button>
@@ -955,17 +960,17 @@ const HomeVirtuosoHeader = React.memo(({ context }) => {
                         className={cn(
                           "min-h-[44px] flex flex-col items-start justify-center p-2.5 rounded-xl text-left transition-all cursor-pointer",
                           isSelected
-                            ? "bg-arvdoul-gradient text-white shadow-md"
-                            : "bg-gray-50 dark:bg-white/5 border border-gray-200/60 dark:border-white/5 text-gray-700 dark:text-gray-300 hover:bg-purple-500/10"
+                            ? "bg-arvdoul-gradient text-onmedia shadow-md"
+                            : "bg-arv-surface-inset border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                         )}
                       >
                         <div className="flex items-center justify-between w-full">
                           <span className="text-xs font-bold">{cat.label}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                          {isSelected && <Check className="w-3.5 h-3.5 text-onmedia" />}
                         </div>
                         <span className={cn(
                           "text-[10px] mt-0.5 line-clamp-1",
-                          isSelected ? "text-purple-100" : "text-gray-500 dark:text-gray-400"
+                          isSelected ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)]" : "text-arv-ink-muted"
                         )}>
                           {cat.desc}
                         </span>
@@ -987,14 +992,14 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
   if (context.status === STATUS.ERROR && context.hasFeed) {
     return (
       <div className="flex flex-col items-center gap-2 py-6 px-4 text-center">
-        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+        <p className="text-xs font-medium text-arv-ink-muted">
           Could not load more posts
         </p>
         {typeof context.onRetryMore === 'function' && (
           <button
             type="button"
             onClick={context.onRetryMore}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-white bg-arvdoul-gradient shadow-sm hover:opacity-95 transition-opacity inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-onmedia bg-arvdoul-gradient shadow-sm hover:opacity-95 transition-opacity inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Tap to retry</span>
@@ -1007,7 +1012,7 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
     return (
       <div className="flex items-center justify-center gap-2 py-6">
         <LoadingSpinner size="md" color="purple" />
-        <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+        <span className="text-xs font-medium text-arv-ink-muted">
           Loading more posts...
         </span>
       </div>
@@ -1019,7 +1024,7 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
         <button
           type="button"
           onClick={context.onLoadMore}
-          className="min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-semibold text-arvdoul-purple dark:text-purple-200 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/25 transition-colors inline-flex items-center gap-2 cursor-pointer"
+          className="min-h-[44px] px-5 py-2.5 rounded-2xl text-xs font-semibold text-[var(--arv-brand-violet)] bg-[var(--arv-surface-selected)] hover:bg-[var(--arv-surface-hover)] border border-arv-line-strong transition-colors inline-flex items-center gap-2 cursor-pointer"
         >
           <ChevronDown className="w-4 h-4" aria-hidden="true" />
           <span>Load more posts</span>
@@ -1030,14 +1035,14 @@ const HomeVirtuosoFooter = React.memo(({ context }) => {
   if (context.isTrulyIdle && !context.hasMore) {
     return (
       <div className="flex flex-col items-center gap-2 py-8 px-4 text-center">
-        <p className="text-gray-500 dark:text-gray-400 text-sm font-medium">
+        <p className="text-arv-ink-secondary text-sm font-medium">
           You're all caught up
         </p>
         {typeof context.onRefresh === 'function' && (
           <button
             type="button"
             onClick={context.onRefresh}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-arvdoul-purple dark:text-purple-300 bg-purple-500/10 hover:bg-purple-500/15 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-[var(--arv-brand-violet)] bg-[var(--arv-surface-selected)] hover:bg-[var(--arv-surface-hover)] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Check for newer posts</span>
@@ -1054,8 +1059,14 @@ const HOME_VIRTUOSO_COMPONENTS = {
   Footer: HomeVirtuosoFooter,
 };
 
+// The feed owns its Virtuoso scroller, so the shell's scroll restoration cannot
+// see it. Keep one offset per history entry across Home unmounts.
+const HOME_SCROLL_POSITIONS = new Map();
+
 export default function HomeScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const navigationType = useNavigationType();
   const { theme } = useTheme();
   const { user, isAuthenticated, loading: authLoading, authInitialized } = useAuth();
   const isDark = theme === 'dark';
@@ -1085,7 +1096,14 @@ export default function HomeScreen() {
     }
   }, [user?.uid]);
 
-  const [activeFeedTab, setActiveFeedTab] = useState('foryou');
+  const [searchParams] = useSearchParams();
+  const requestedFeedTab = searchParams.get('tab');
+  const isKnownFeedTab = (tab) => ['foryou', 'following', 'discover', 'trending', 'media'].includes(tab);
+  const [activeFeedTab, setActiveFeedTab] = useState(() => (isKnownFeedTab(requestedFeedTab) ? requestedFeedTab : 'foryou'));
+
+  useEffect(() => {
+    if (isKnownFeedTab(requestedFeedTab)) setActiveFeedTab(requestedFeedTab);
+  }, [requestedFeedTab]);
 
   const [feedState, dispatchFeed] = useReducer(feedReducer, initialCacheUid, (uidSeed) => {
     const warm = uidSeed ? readWarmFeed(uidSeed, 'foryou') : null;
@@ -1253,6 +1271,42 @@ export default function HomeScreen() {
   const [scrollerRootEl, setScrollerRootEl] = useState(null);
   const scrollerReady = Boolean(scrollerRootEl);
 
+  useEffect(() => {
+    if (!scrollerRootEl) return undefined;
+    const positions = HOME_SCROLL_POSITIONS;
+    const key = location.key;
+    let latest = scrollerRootEl.scrollTop || 0;
+    const handleScroll = () => { latest = scrollerRootEl.scrollTop || 0; };
+    scrollerRootEl.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      positions.set(key, latest);
+      scrollerRootEl.removeEventListener('scroll', handleScroll);
+    };
+  }, [location.key, scrollerRootEl]);
+
+  useEffect(() => {
+    if (navigationType !== 'POP' || !scrollerRootEl) return undefined;
+    const target = HOME_SCROLL_POSITIONS.get(location.key);
+    if (!target || target <= 0) return undefined;
+    let cancelled = false;
+    let attempts = 0;
+    let timer = null;
+    const apply = () => {
+      if (cancelled || !scrollerRootEl) return;
+      scrollerRootEl.scrollTop = target;
+      if (Math.abs(scrollerRootEl.scrollTop - target) > 1 && attempts < 12) {
+        attempts += 1;
+        timer = setTimeout(apply, 150);
+      }
+    };
+    const frame = requestAnimationFrame(() => requestAnimationFrame(apply));
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
+    };
+  }, [location.key, navigationType, scrollerRootEl]);
+
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const onlineRefreshDebounceRef = useRef(null);
 
@@ -1417,11 +1471,19 @@ export default function HomeScreen() {
       if (!isPreload) {
         if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current);
         safetyTimeoutRef.current = setTimeout(() => {
-          if (mountedRef.current && requestId === requestIdRef.current && statusRef.current === STATUS.LOADING && feedRef.current.length === 0) {
+          if (!mountedRef.current || requestId !== requestIdRef.current) return;
+          if (statusRef.current === STATUS.LOADING && feedRef.current.length === 0) {
+            localAbortController.abort();
             setError('Loading timeout. Please check your connection.');
             setStatus(STATUS.ERROR);
             setFallbackMode(false);
             isLoadingRef.current = false;
+          } else if (statusRef.current === STATUS.LOADING_MORE) {
+            // A stalled next-page read must release the load lock and turn the
+            // footer into the retry state instead of spinning forever.
+            localAbortController.abort();
+            setError('Loading more posts timed out. Tap to retry.');
+            setStatus(STATUS.ERROR);
           }
         }, SAFETY_TIMEOUT_MS);
       }
@@ -2186,7 +2248,13 @@ export default function HomeScreen() {
       return undefined;
     }
     let cancelled = false;
+    let discoveryTimeout = null;
     const idleId = scheduleIdleTask(async () => {
+      // Side-rail data is an enhancement, never a reason to leave a spinner
+      // forever. A stalled service stops the skeleton after a bounded wait.
+      discoveryTimeout = setTimeout(() => {
+        if (!cancelled) setDiscoveryLoaded(true);
+      }, 4000);
       try {
         const [{ getRankingService }, spacesMod] = await Promise.all([
           import('../services/rankingService.js'),
@@ -2209,11 +2277,13 @@ export default function HomeScreen() {
       } catch (error) { logIgnored('src/screens/HomeScreen.jsx:2200')(error);
         // Non-fatal side rail failure
       } finally {
+        if (discoveryTimeout) clearTimeout(discoveryTimeout);
         if (!cancelled) setDiscoveryLoaded(true);
       }
     }, 1200);
     return () => {
       cancelled = true;
+      if (discoveryTimeout) clearTimeout(discoveryTimeout);
       cancelIdleTask(idleId);
     };
   }, [user?.uid]);
@@ -2241,7 +2311,7 @@ export default function HomeScreen() {
                   initial={{ opacity: 0, y: -20 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
-                  className="absolute top-0 left-1/2 -translate-x-1/2 z-50 bg-arvdoul-purple text-white px-4 py-1 rounded-full text-xs shadow-lg flex items-center gap-1"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 z-50 bg-arvdoul-purple text-onmedia px-4 py-1 rounded-full text-xs shadow-lg flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3 animate-spin" /> Refreshing...
                 </motion.div>
@@ -2255,7 +2325,7 @@ export default function HomeScreen() {
                   initial={{ opacity: 0, y: -20 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
-                  className="absolute top-12 left-1/2 -translate-x-1/2 z-50 min-h-[44px] cursor-pointer bg-arvdoul-gradient text-white py-2 px-5 rounded-2xl text-xs font-semibold shadow-lg backdrop-blur-sm"
+                  className="absolute top-12 left-1/2 -translate-x-1/2 z-50 min-h-[44px] cursor-pointer bg-arvdoul-gradient text-onmedia py-2 px-5 rounded-2xl text-xs font-semibold shadow-lg backdrop-blur-sm"
                   aria-live="polite"
                   aria-atomic="true"
                   onClick={insertNewPosts}
@@ -2264,27 +2334,33 @@ export default function HomeScreen() {
                 </motion.button>
               )}
             </AnimatePresence>
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={status === STATUS.REFRESHING || isInitialLoading}
-              aria-busy={status === STATUS.REFRESHING}
-              aria-label="Refresh feed"
-              title="Refresh feed"
-              className={cn(
-                "absolute top-12 right-3 z-40 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border border-white/15 text-white shadow-lg transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed",
-                tuning.enableBackdropBlur
-                  ? "bg-black/45 dark:bg-[#080F2E]/85 backdrop-blur-md hover:bg-black/65 dark:hover:bg-[#0E1844]"
-                  : "bg-[#080F2E] hover:bg-[#0E1844]"
-              )}
-            >
-              <RefreshCw className={cn("w-4 h-4", status === STATUS.REFRESHING && tuning.enableComplexMotion && "animate-spin")} />
-            </button>
           </div>
 
           {/* Feed container */}
           <div className="relative flex-1 min-h-0 w-full">
             <PullToRefresh pull={pull} threshold={threshold} isRefreshing={isRefreshing} />
+            {/* The Virtuoso header normally owns the feed selector. Empty,
+                error and initial-loading states replace Virtuoso, so keep the
+                selector visible above them instead of trapping the user. */}
+            {!hasFeed && (
+              <div className="shrink-0">
+                <HomeVirtuosoHeader
+                  context={{
+                    tuning,
+                    activeCategoryObj,
+                    isFilterShelfOpen,
+                    setIsFilterShelfOpen,
+                    userCoins,
+                    navigate,
+                    FEED_CATEGORIES,
+                    activeFeedTab,
+                    setActiveFeedTab,
+                    onRefresh: handleRefresh,
+                    refreshBusy: status === STATUS.REFRESHING || isInitialLoading,
+                  }}
+                />
+              </div>
+            )}
             {showErrorState ? (
               <div className="flex min-h-[60vh] items-center justify-center px-4">
                 <ErrorState
@@ -2323,8 +2399,8 @@ export default function HomeScreen() {
             <ErrorBoundary
               fallback={({ reset }) => (
                 <div className="text-center p-8">
-                  <p className="text-red-500 mb-4">Feed crashed</p>
-                  <button type="button" onClick={reset} className="min-h-[44px] px-5 py-2.5 bg-arvdoul-gradient text-white font-semibold rounded-2xl cursor-pointer">Retry</button>
+                  <p className="text-[var(--arv-error)] mb-4">Feed crashed</p>
+                  <button type="button" onClick={reset} className="min-h-[44px] px-5 py-2.5 bg-arvdoul-gradient text-onmedia font-semibold rounded-2xl cursor-pointer">Retry</button>
                 </div>
               )}
             >
@@ -2356,6 +2432,7 @@ export default function HomeScreen() {
                   error,
                   isTrulyIdle,
                   onRefresh: handleRefresh,
+                  refreshBusy: status === STATUS.REFRESHING || isInitialLoading,
                   onRetryMore: handleRetryLoadMore,
                   onLoadMore: () => loadFeedRef.current?.(false),
                 }}
@@ -2514,17 +2591,17 @@ export default function HomeScreen() {
           {/* Top Creators */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/10' : 'bg-arv-surface-raised border-arv-line shadow-sm'
           )}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-amber-500" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Top Creators</h2>
+                <Trophy className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-arv-ink">Top Creators</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/rankings')}
-                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-[var(--arv-brand-violet)] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Leaderboard</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2535,9 +2612,9 @@ export default function HomeScreen() {
               <div className="space-y-1.5">
                 {topCreators.map((entry) => {
                   const u = entry.user || {};
-                  const creatorName = pickDisplayName(
+                  const creatorName = resolveActorName(
                     [u.displayName, u.name],
-                    { fallback: entry.userId ? `user ${String(entry.userId).slice(0, 6)}` : 'Creator' }
+                    entry.userId
                   );
                   const creatorHandle = deriveHandle(u.username || u.email || creatorName);
                   const avatar = getSafeAvatarUrl(u.photoURL || u.avatar, creatorName, entry.userId);
@@ -2548,11 +2625,11 @@ export default function HomeScreen() {
                       onClick={() => entry.userId && navigate(`/profile/${entry.userId}`)}
                       className={cn(
                         'w-full min-h-[44px] flex items-center justify-between gap-2.5 p-2 rounded-xl text-left transition-colors cursor-pointer',
-                        isDark ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                        isDark ? 'hover:bg-[var(--arv-surface-hover)]' : 'hover:bg-[var(--arv-surface-hover)]'
                       )}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-5 text-xs font-bold tabular-nums text-slate-400 text-center shrink-0">
+                        <span className="w-5 text-xs font-bold tabular-nums text-arv-ink-muted text-center shrink-0">
                           {entry.rank}
                         </span>
                         <LazyImage
@@ -2561,13 +2638,13 @@ export default function HomeScreen() {
                           className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/10"
                         />
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold truncate text-slate-900 dark:text-white">{creatorName}</p>
+                          <p className="text-xs font-semibold truncate text-arv-ink">{creatorName}</p>
                           {creatorHandle && (
-                            <p className="text-[11px] truncate text-slate-500 dark:text-slate-400">@{creatorHandle}</p>
+                            <p className="text-[11px] truncate text-arv-ink-secondary">@{creatorHandle}</p>
                           )}
                         </div>
                       </div>
-                      <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                      <span className="text-[11px] font-semibold tabular-nums text-arv-ink-secondary shrink-0">
                         {entry.score == null ? '—' : Number(entry.score).toLocaleString()}
                       </span>
                     </button>
@@ -2575,7 +2652,7 @@ export default function HomeScreen() {
                 })}
               </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400 py-2">
+              <p className="text-xs text-arv-ink-secondary py-2">
                 {discoveryLoaded ? 'No creator rankings published yet.' : 'Loading creator rankings…'}
               </p>
             )}
@@ -2584,17 +2661,17 @@ export default function HomeScreen() {
           {/* Live Audio Spaces */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/10' : 'bg-arv-surface-raised border-arv-line shadow-sm'
           )}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Radio className="w-4 h-4 text-emerald-500" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Live Spaces</h2>
+                <Radio className="w-4 h-4 text-[var(--arv-success)]" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-arv-ink">Live Spaces</h2>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/spaces')}
-                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-[var(--arv-brand-violet)] hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>Open Spaces</span>
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
@@ -2610,18 +2687,18 @@ export default function HomeScreen() {
                     onClick={() => navigate('/spaces')}
                     className={cn(
                       'w-full min-h-[48px] flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors cursor-pointer',
-                      isDark ? 'bg-white/[0.03] border-white/10 hover:bg-white/10' : 'bg-slate-50 border-slate-200/70 hover:bg-slate-100'
+                      isDark ? 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]' : 'bg-arv-surface-inset border-arv-line hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate text-slate-900 dark:text-white">
+                      <p className="text-xs font-semibold truncate text-arv-ink">
                         {space.title || 'Untitled Space'}
                       </p>
-                      <p className="text-[11px] truncate text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] truncate text-arv-ink-secondary">
                         {space.host?.name || 'Host'} · {space.category || 'General'}
                       </p>
                     </div>
-                    <span className="text-[11px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <span className="text-[11px] font-semibold tabular-nums text-[var(--arv-success)] dark:text-[var(--arv-success)] shrink-0">
                       {space.audienceCount == null ? '—' : Number(space.audienceCount).toLocaleString()}
                     </span>
                   </button>
@@ -2629,14 +2706,14 @@ export default function HomeScreen() {
               </div>
             ) : (
               <div className="flex items-center justify-between gap-2 py-1">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary">
                   {discoveryLoaded ? 'No live audio rooms right now.' : 'Checking live audio rooms…'}
                 </p>
                 {discoveryLoaded && (
                   <button
                     type="button"
                     onClick={() => navigate('/spaces')}
-                    className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-arvdoul-purple dark:text-purple-300 hover:underline shrink-0 cursor-pointer"
+                    className="min-h-[44px] px-2.5 rounded-lg text-xs font-semibold text-[var(--arv-brand-violet)] hover:underline shrink-0 cursor-pointer"
                   >
                     Start one
                   </button>
@@ -2648,9 +2725,9 @@ export default function HomeScreen() {
           {/* Creator Suite */}
           <section className={cn(
             'rounded-2xl border p-4 space-y-3',
-            isDark ? 'bg-[#080F2E]/90 border-white/10' : 'bg-white border-slate-200/80 shadow-sm'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/10' : 'bg-arv-surface-raised border-arv-line shadow-sm'
           )}>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Creator Suite</h2>
+            <h2 className="text-sm font-bold text-arv-ink">Creator Suite</h2>
             <div className="grid grid-cols-2 gap-2">
               {[
                 { label: 'AI Studio', path: '/ai-studio', icon: Wand2 },
@@ -2667,11 +2744,11 @@ export default function HomeScreen() {
                     className={cn(
                       'min-h-[44px] flex items-center gap-2 p-2.5 rounded-xl border text-left text-xs font-semibold transition-colors cursor-pointer',
                       isDark
-                        ? 'bg-white/[0.03] border-white/10 text-slate-200 hover:bg-white/10'
-                        : 'bg-slate-50 border-slate-200/80 text-slate-800 hover:bg-slate-100'
+                        ? 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
+                        : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                     )}
                   >
-                    <Icon className="w-4 h-4 text-arvdoul-purple dark:text-purple-300 shrink-0" aria-hidden="true" />
+                    <Icon className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
                     <span className="truncate">{tool.label}</span>
                   </button>
                 );

@@ -59,12 +59,19 @@ function parseTargetHeight(quality) {
   return match ? Number(match[1]) : -1;
 }
 
+function isConstrainedPlayback() {
+  try {
+    const caps = getDeviceCapabilities();
+    return Boolean(caps.saveData || caps.networkQuality !== 'good' || isLiteModeEnabled());
+  } catch {
+    return false;
+  }
+}
+
 function resolveConstrainedAutoCap(levels = []) {
   if (!Array.isArray(levels) || levels.length === 0) return -1;
   try {
-    const caps = getDeviceCapabilities();
-    const constrained = Boolean(caps.saveData || caps.networkQuality === 'poor' || isLiteModeEnabled());
-    if (!constrained) return -1;
+    if (!isConstrainedPlayback()) return -1;
     let bestUnder480 = -1;
     let bestUnder480Height = -1;
     let lowestIdx = 0;
@@ -99,6 +106,7 @@ export function useHlsVideo({
 } = {}) {
   const hlsRef = useRef(null);
   const refreshAttemptsRef = useRef(0);
+  const mediaRecoveryAttemptsRef = useRef(0);
   const qualityRef = useRef(quality);
   qualityRef.current = quality;
 
@@ -228,6 +236,7 @@ export function useHlsVideo({
   // Resolve URL whenever the active Spark playback identity changes
   useEffect(() => {
     refreshAttemptsRef.current = 0;
+    mediaRecoveryAttemptsRef.current = 0;
     if (!enabled || !hasVideo) {
       setSrc('');
       setQualityLevels([]);
@@ -280,11 +289,18 @@ export function useHlsVideo({
             return;
           }
 
+          const constrainedPlayback = isConstrainedPlayback();
           hls = new Hls({
             enableWorker: true,
             lowLatencyMode: false,
             capLevelToPlayerSize: true,
-            backBufferLength: 30,
+            backBufferLength: constrainedPlayback ? 8 : 30,
+            maxBufferLength: constrainedPlayback ? 8 : 20,
+            maxMaxBufferLength: constrainedPlayback ? 16 : 40,
+            maxBufferSize: constrainedPlayback ? 20 * 1000 * 1000 : 60 * 1000 * 1000,
+            abrBandWidthFactor: constrainedPlayback ? 0.7 : 0.95,
+            fragLoadingMaxRetry: constrainedPlayback ? 3 : 6,
+            manifestLoadingMaxRetry: constrainedPlayback ? 2 : 4,
           });
           hlsRef.current = hls;
 
@@ -300,6 +316,7 @@ export function useHlsVideo({
               }))
               : [];
             setQualityLevels(levels);
+            mediaRecoveryAttemptsRef.current = 0;
             hls.autoLevelCapping = parseTargetHeight(qualityRef.current) <= 0 ? resolveConstrainedAutoCap(levels) : -1;
             setError(null);
             setErrorCode(null);
@@ -333,7 +350,8 @@ export function useHlsVideo({
               return;
             }
 
-            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttemptsRef.current < 2) {
+              mediaRecoveryAttemptsRef.current += 1;
               hls.recoverMediaError();
               return;
             }

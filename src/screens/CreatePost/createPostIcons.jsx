@@ -72,10 +72,10 @@ export const TextIcon = makeIconComponent((uid, className) => (
     <SquircleChassis uid={uid} />
     <rect x="22" y="22" width="76" height="76" rx="19" fill={`url(#well-${uid})`} />
     <rect x="31" y="36" width="42" height="9" rx="4.5" fill={`url(#brand-${uid})`} />
-    <circle cx="83" cy="40.5" r="4.5" fill="#7FE7FF" />
+    <circle cx="83" cy="40.5" r="4.5" fill="var(--arv-brand-cyan)" />
     <rect x="31" y="54" width="58" height="7.5" rx="3.75" fill="#DCE8FF" fillOpacity="0.88" />
     <rect x="31" y="69" width="46" height="7.5" rx="3.75" fill="#9BB8FF" fillOpacity="0.62" />
-    <rect x="81" y="67.5" width="3.5" height="10.5" rx="1.75" fill="#7FE7FF" />
+    <rect x="81" y="67.5" width="3.5" height="10.5" rx="1.75" fill="var(--arv-brand-cyan)" />
   </svg>
 ));
 
@@ -85,20 +85,20 @@ export const PhotoIcon = makeIconComponent((uid, className) => (
       <SharedSquircleDefs uid={uid} />
       <radialGradient id={`lens-${uid}`} cx="46%" cy="42%" r="58%">
         <stop offset="0%" stopColor="#EAFBFF" />
-        <stop offset="28%" stopColor="#7FE7FF" />
+        <stop offset="28%" stopColor="var(--arv-brand-cyan)" />
         <stop offset="60%" stopColor={tokens.color.brand.blue} />
         <stop offset="100%" stopColor="#050919" />
       </radialGradient>
       <radialGradient id={`pupil-${uid}`}>
         <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
-        <stop offset="35%" stopColor="#7FE7FF" stopOpacity="0.55" />
+        <stop offset="35%" stopColor="var(--arv-brand-cyan)" stopOpacity="0.55" />
         <stop offset="100%" stopColor="#040815" stopOpacity="0" />
       </radialGradient>
     </defs>
     <SquircleChassis uid={uid} />
     <rect x="22" y="22" width="76" height="76" rx="19" fill={`url(#well-${uid})`} />
     <rect x="33" y="28" width="20" height="4" rx="2" fill="#FFFFFF" fillOpacity="0.22" />
-    <circle cx="83" cy="31" r="3" fill="#7FE7FF" />
+    <circle cx="83" cy="31" r="3" fill="var(--arv-brand-cyan)" />
     <circle cx="60" cy="63" r="26" fill="#040815" stroke="#FFFFFF" strokeOpacity="0.14" strokeWidth="1.5" />
     <circle cx="60" cy="63" r="21" fill={`url(#lens-${uid})`} />
     <circle cx="60" cy="63" r="14" fill="none" stroke="#EAFBFF" strokeOpacity="0.28" strokeWidth="1.5" />
@@ -146,7 +146,7 @@ export const VibeIcon = makeIconComponent((uid, className) => (
     <defs>
       <SharedSquircleDefs uid={uid} />
       <radialGradient id={`aura-${uid}`} cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stopColor="#7FE7FF" stopOpacity="0.65" />
+        <stop offset="0%" stopColor="var(--arv-brand-cyan)" stopOpacity="0.65" />
         <stop offset="55%" stopColor={tokens.color.brand.indigo} stopOpacity="0.24" />
         <stop offset="100%" stopColor={tokens.color.brand.violet} stopOpacity="0" />
       </radialGradient>
@@ -165,7 +165,7 @@ export const VibeIcon = makeIconComponent((uid, className) => (
       strokeLinecap="round"
       transform="rotate(-35 60 60)"
     />
-    <circle cx="81" cy="48" r="3" fill="#7FE7FF" />
+    <circle cx="81" cy="48" r="3" fill="var(--arv-brand-cyan)" />
     <path
       d="M60 39 L64.8 55.2 L81 60 L64.8 64.8 L60 81 L55.2 64.8 L39 60 L55.2 55.2 Z"
       fill={`url(#brand-${uid})`}
@@ -191,7 +191,7 @@ export const PollIcon = makeIconComponent((uid, className) => (
       <rect x="53" y="34" width="14" height="46" rx="6" fill={`url(#brand-${uid})`} />
       <rect x="74" y="45" width="14" height="35" rx="6" fill={`url(#brand-${uid})`} />
       <circle cx="39" cy="61" r="2.2" fill="#EAFBFF" fillOpacity="0.85" />
-      <circle cx="60" cy="39" r="2.5" fill="#7FE7FF" />
+      <circle cx="60" cy="39" r="2.5" fill="var(--arv-brand-cyan)" />
       <circle cx="81" cy="50" r="2.2" fill="#EAFBFF" fillOpacity="0.85" />
     </g>
   </svg>
@@ -221,7 +221,7 @@ export const QuestionIcon = makeIconComponent((uid, className) => (
       strokeWidth="2.2"
       strokeLinecap="round"
     />
-    <circle cx="60" cy="79" r="5" fill="#7FE7FF" />
+    <circle cx="60" cy="79" r="5" fill="var(--arv-brand-cyan)" />
     <circle cx="60" cy="79" r="2.1" fill="#FFFFFF" />
   </svg>
 ));
@@ -255,7 +255,7 @@ export const LinkIcon = makeIconComponent((uid, className) => (
         strokeWidth="7.5"
       />
       <rect x="49" y="56.5" width="22" height="7" rx="3.5" fill="#070E23" />
-      <rect x="51" y="57.2" width="18" height="5.6" rx="2.8" fill="#7FE7FF" />
+      <rect x="51" y="57.2" width="18" height="5.6" rx="2.8" fill="var(--arv-brand-cyan)" />
     </g>
   </svg>
 ));
@@ -273,7 +273,7 @@ export const AudioIcon = makeIconComponent((uid, className) => (
       <rect x="56" y="32" width="8" height="56" rx="4" fill={`url(#brand-${uid})`} />
       <rect x="68.5" y="40" width="8" height="40" rx="4" fill={`url(#brand-${uid})`} />
       <rect x="81" y="51" width="8" height="18" rx="4" fill={`url(#brand-${uid})`} />
-      <circle cx="60" cy="36" r="2.2" fill="#7FE7FF" />
+      <circle cx="60" cy="36" r="2.2" fill="var(--arv-brand-cyan)" />
       <circle cx="47.5" cy="44" r="1.8" fill="#EAFBFF" fillOpacity="0.85" />
       <circle cx="72.5" cy="44" r="1.8" fill="#EAFBFF" fillOpacity="0.85" />
     </g>
@@ -289,7 +289,7 @@ export const EventIcon = makeIconComponent((uid, className) => (
     <rect x="22" y="26" width="76" height="72" rx="18" fill={`url(#well-${uid})`} />
     <rect x="22" y="26" width="76" height="20" rx="10" fill="#FFFFFF" fillOpacity="0.10" />
     <rect x="38" y="19" width="6" height="12" rx="3" fill="#EAFBFF" />
-    <rect x="76" y="19" width="6" height="12" rx="3" fill="#7FE7FF" />
+    <rect x="76" y="19" width="6" height="12" rx="3" fill="var(--arv-brand-cyan)" />
     <rect x="34" y="55" width="9" height="9" rx="3" fill={tokens.color.brand.violet} fillOpacity="0.8" />
     <rect x="48" y="55" width="9" height="9" rx="3" fill={tokens.color.brand.indigo} fillOpacity="0.8" />
     <rect x="63" y="55" width="9" height="9" rx="3" fill={tokens.color.brand.blue} fillOpacity="0.8" />

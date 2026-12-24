@@ -6,6 +6,7 @@
  */
 
 import { logger } from '../utils/Logger.js';
+import { CREATOR_VERIFICATION_REQUIREMENTS } from '../config/profileContracts.js';
 
 class SupportAutomationService {
   constructor() {
@@ -13,17 +14,22 @@ class SupportAutomationService {
       {
         patterns: [/\b(where\s+are\s+my\s+coins|coins\s+not\s+showing|balance\s+wrong)\b/i],
         category: 'billing_coins',
-        resolution: 'Coin balances refresh automatically after network confirmation. If your balance does not update within 2 minutes, navigate to Wallet > Refresh Balance or contact billing support.',
+        resolution: 'Coin balances refresh automatically after network confirmation. If your balance does not update within 2 minutes, open Wallet and tap the refresh icon, or contact billing support.',
       },
       {
         patterns: [/\b(reset\s+password|forgot\s+password|cant\s+log\s+in)\b/i],
         category: 'auth_recovery',
-        resolution: 'You can reset your account password securely by visiting the Login screen and clicking "Forgot Password" or by using your registered Passkey.',
+        resolution: 'You can reset your account password securely by visiting the Login screen and choosing "Forgot Password". A reset link is sent to your verified email address.',
       },
       {
         patterns: [/\b(verify\s+account|blue\s+badge|creator\s+verification)\b/i],
         category: 'creator_verification',
-        resolution: 'Creator verification requires: 1) Verified phone and email, 2) At least 1,000 followers, 3) 0 community strikes in the last 90 days. Apply in Settings > Creator Verification.',
+        resolution: `Creator verification requires ${[
+          CREATOR_VERIFICATION_REQUIREMENTS.REQUIRE_EMAIL_VERIFIED ? 'a verified email' : null,
+          CREATOR_VERIFICATION_REQUIREMENTS.REQUIRE_PHONE_VERIFIED ? 'a verified phone' : null,
+          `at least ${CREATOR_VERIFICATION_REQUIREMENTS.MIN_FOLLOWERS.toLocaleString()} followers`,
+          'no active community strikes',
+        ].filter(Boolean).join(', ')}. Apply from the verification badge on your own profile header, or from Menu > Creator Verification & Standing.`,
       },
     ];
   }

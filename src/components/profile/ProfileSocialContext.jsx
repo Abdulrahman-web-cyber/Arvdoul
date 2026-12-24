@@ -76,10 +76,10 @@ const ProfileSocialContext = memo(({
   return (
     <div
       className={cn(
-        "w-full rounded-2xl border backdrop-blur-xl overflow-hidden",
+        "w-full rounded-2xl border backdrop-blur overflow-hidden",
         isDark
           ? "border-white/[0.08] bg-white/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-          : "border-slate-200/90 bg-slate-200/75 shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
+          : "border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] bg-[color-mix(in_srgb,var(--arv-surface-secondary)_75%,transparent)] shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
       )}
     >
       <div className={cn("grid grid-cols-1 md:grid-cols-3", isDark ? "divide-y md:divide-y-0 md:divide-x divide-white/[0.08]" : "gap-px")}>
@@ -89,7 +89,7 @@ const ProfileSocialContext = memo(({
             onClick={() => onFriendClick?.()}
             className={cn(
               "flex items-center gap-3 px-4 py-3 transition-colors cursor-pointer group text-left w-full",
-              isDark ? "bg-transparent hover:bg-white/[0.04]" : "bg-white hover:bg-slate-50"
+              isDark ? "bg-transparent hover:bg-white/[0.04]" : "bg-white hover:bg-[var(--arv-surface-hover)]"
             )}
           >
             <div className="flex items-center -space-x-2 shrink-0">
@@ -97,32 +97,32 @@ const ProfileSocialContext = memo(({
                 friendsList.map((f, idx) => (
                   <div
                     key={f.id || f.uid || idx}
-                    className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-[#03071B] overflow-hidden bg-slate-800"
+                    className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-[var(--arv-canvas)] overflow-hidden bg-[var(--arv-bg-dark-elevated)]"
                     style={{ zIndex: 10 - idx }}
                   >
                     {f.photoURL ? (
                       <LazyImage src={f.photoURL} alt={f.displayName || 'Friend'} className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full bg-arvdoul-gradient flex items-center justify-center text-white text-[10px] font-bold">
+                      <div className="w-full h-full bg-arvdoul-gradient flex items-center justify-center text-onmedia text-[10px] font-bold">
                         {(f.displayName || f.name || 'U').charAt(0).toUpperCase()}
                       </div>
                     )}
                   </div>
                 ))
               ) : (
-                <div className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-[#03071B] bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
+                <div className="w-7 h-7 rounded-full ring-2 ring-white dark:ring-[var(--arv-canvas)] bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
                   <Users className="w-3.5 h-3.5" />
                 </div>
               )}
             </div>
 
             <div className="min-w-0">
-              <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors tabular-nums">
+              <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors tabular-nums">
                 {friendsCount > 0
                   ? `${friendsCountLabel} mutual ${friendsCount === 1 ? 'friend' : 'friends'}`
                   : 'No mutual friends'}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                 {friendsCount > 0 && friendNames
                   ? `Including ${friendNames}${friendsCount > 2 ? ` & ${friendsCount - 2} more` : ''}`
                   : 'Connect through common creators'}
@@ -139,21 +139,21 @@ const ProfileSocialContext = memo(({
               aria-expanded={communitiesCount > 1 ? communitiesExpanded : undefined}
               className={cn(
                 "flex items-center gap-3 px-4 py-3 transition-colors cursor-pointer group text-left w-full",
-                isDark ? "bg-transparent hover:bg-white/[0.04]" : "bg-white hover:bg-slate-50"
+                isDark ? "bg-transparent hover:bg-white/[0.04]" : "bg-white hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               <div className={cn(
                 "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
-                isDark ? "bg-white/[0.06] text-purple-300" : "bg-purple-50 text-arvdoul-purple"
+                isDark ? "bg-white/[0.06] text-[var(--arv-brand-violet)]" : "bg-[var(--arv-surface-selected)] text-arvdoul-purple"
               )}>
                 <Users className="w-3.5 h-3.5" />
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
+                <div className="text-xs font-semibold truncate group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">
                   {communitiesCount} shared {communitiesCount === 1 ? 'community' : 'communities'}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                   {communitiesSnippet}
                 </div>
               </div>
@@ -162,7 +162,7 @@ const ProfileSocialContext = memo(({
                   className={cn(
                     "w-3.5 h-3.5 shrink-0 transition-transform",
                     communitiesExpanded && "rotate-180",
-                    isDark ? "text-slate-400" : "text-slate-500"
+                    isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary"
                   )}
                   aria-hidden="true"
                 />
@@ -177,7 +177,7 @@ const ProfileSocialContext = memo(({
             >
               <div className={cn(
                 "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
-                isDark ? "bg-white/[0.06] text-purple-300" : "bg-purple-50 text-arvdoul-purple"
+                isDark ? "bg-white/[0.06] text-[var(--arv-brand-violet)]" : "bg-[var(--arv-surface-selected)] text-arvdoul-purple"
               )}>
                 <Users className="w-3.5 h-3.5" />
               </div>
@@ -186,7 +186,7 @@ const ProfileSocialContext = memo(({
                 <div className="text-xs font-semibold truncate">
                   {communitiesCount} shared {communitiesCount === 1 ? 'community' : 'communities'}
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                   {communitiesSnippet}
                 </div>
               </div>
@@ -205,10 +205,10 @@ const ProfileSocialContext = memo(({
             <div className={cn(
               "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
               mutualFollow || followsYou
-                ? (isDark ? "bg-emerald-500/15 text-emerald-400" : "bg-emerald-50 text-emerald-600")
+                ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)]")
                 : isFollowing
-                ? (isDark ? "bg-purple-500/15 text-purple-300" : "bg-purple-50 text-arvdoul-purple")
-                : (isDark ? "bg-white/[0.06] text-slate-400" : "bg-slate-100 text-slate-500")
+                ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)]" : "bg-[var(--arv-surface-selected)] text-arvdoul-purple")
+                : (isDark ? "bg-white/[0.06] text-arv-ink-muted" : "bg-arv-surface-inset text-arv-ink-secondary")
             )}>
               <UserCheck className="w-3.5 h-3.5" />
             </div>
@@ -217,10 +217,10 @@ const ProfileSocialContext = memo(({
               <div className={cn(
                 "text-xs font-semibold truncate",
                 mutualFollow || followsYou
-                  ? "text-emerald-600 dark:text-emerald-400"
+                  ? "text-[var(--arv-success)] dark:text-[var(--arv-success)]"
                   : isFollowing
-                  ? "text-arvdoul-purple dark:text-purple-300"
-                  : "text-slate-700 dark:text-slate-200"
+                  ? "text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]"
+                  : "text-arv-ink dark:text-arv-ink"
               )}>
                 {mutualFollow
                   ? 'Mutual Connection'
@@ -230,7 +230,7 @@ const ProfileSocialContext = memo(({
                   ? 'Following'
                   : 'Not Connected'}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
                 {mutualFollow
                   ? 'You follow each other'
                   : followsYou
@@ -248,7 +248,7 @@ const ProfileSocialContext = memo(({
         <div
           className={cn(
             "border-t px-4 py-2.5 flex flex-wrap gap-2",
-            isDark ? "border-white/[0.08] bg-white/[0.02]" : "border-slate-200/80 bg-white/90"
+            isDark ? "border-white/[0.08] bg-white/[0.02]" : "border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] bg-white/90"
           )}
         >
           {sharedCommunities.map((comm, idx) => {
@@ -262,8 +262,8 @@ const ProfileSocialContext = memo(({
                 className={cn(
                   "min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer",
                   isDark
-                    ? "bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.1] text-slate-200"
-                    : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800"
+                    ? "bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.1] text-arv-ink-muted"
+                    : "bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink"
                 )}
               >
                 {label}

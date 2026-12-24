@@ -71,9 +71,7 @@ export default function ProfilePublicScreen() {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const { blurEnabled } = useAdaptiveMaterial();
-  const stateCardDarkClass = blurEnabled
-    ? "bg-white/[0.03] backdrop-blur-2xl border-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-    : "bg-[#0B1435] border-white/[0.14]";
+  const stateCardClass = 'arv-glass-c';
 
   // Read state authoritatively from Profile Store
   const storeProfile = useProfileStore((state) => state.profile);
@@ -878,25 +876,22 @@ export default function ProfilePublicScreen() {
 
   if (!loading && relationshipError) {
     return (
-      <div className={cn(
-        "min-h-[70vh] flex items-center justify-center p-4",
-        isDark ? "text-white" : "text-slate-900"
-      )}>
+      <div className="min-h-[70vh] flex items-center justify-center p-4 text-arv-ink">
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? stateCardDarkClass : "bg-white border-slate-200"
+          stateCardClass
         )}>
-          <div className="w-16 h-16 mx-auto rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />
           </div>
           <h2 className="font-display text-xl font-bold">Profile Access Could Not Be Verified</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-arv-ink-secondary">
             Arvdoul could not verify the relationship and safety settings for this profile. Its contents and actions are withheld until that check succeeds.
           </p>
           <button
             type="button"
             onClick={handleRefreshPublicProfile}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
+            className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-onmedia bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
             <span>Retry verification</span>
@@ -908,33 +903,30 @@ export default function ProfilePublicScreen() {
 
   if (capabilities?.isBlocking) {
     return (
-      <div className={cn(
-        "min-h-[70vh] flex items-center justify-center p-4",
-        isDark ? "text-white" : "text-slate-900"
-      )}>
+      <div className="min-h-[70vh] flex items-center justify-center p-4 text-arv-ink">
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? stateCardDarkClass : "bg-white border-slate-200"
+          stateCardClass
         )}>
-          <div className="w-16 h-16 mx-auto rounded-full bg-red-500/10 text-red-500 flex items-center justify-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] flex items-center justify-center">
             <UserX className="w-8 h-8" />
           </div>
           <h2 className="font-display text-xl font-bold">You have blocked this profile</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
             You cannot view content or interact with {effectiveProfile?.username ? `@${effectiveProfile.username}` : 'this citizen'} while they are blocked.
           </p>
           <div className="pt-2 flex justify-center gap-3">
             <button
               type="button"
               onClick={handleSafeBack}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
             </button>
             <button
               type="button"
               onClick={handleUnblock}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-red-600 hover:bg-red-700 shadow-md transition-opacity cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-onmedia bg-[var(--arv-error)] hover:bg-[var(--arv-error)] shadow-md transition-opacity cursor-pointer"
             >
               Unblock Profile
             </button>
@@ -946,26 +938,23 @@ export default function ProfilePublicScreen() {
 
   if (capabilities?.isBlockedBy) {
     return (
-      <div className={cn(
-        "min-h-[70vh] flex items-center justify-center p-4",
-        isDark ? "text-white" : "text-slate-900"
-      )}>
+      <div className="min-h-[70vh] flex items-center justify-center p-4 text-arv-ink">
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? stateCardDarkClass : "bg-white border-slate-200"
+          stateCardClass
         )}>
-          <div className="w-16 h-16 mx-auto rounded-full bg-slate-500/10 text-slate-500 flex items-center justify-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_10%,transparent)] text-arv-ink-secondary flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />
           </div>
           <h2 className="font-display text-xl font-bold">Profile Unavailable</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-arv-ink-secondary">
             This account is currently unavailable or restricted.
           </p>
           <div className="pt-2 flex justify-center">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Back to Home
             </button>
@@ -977,13 +966,10 @@ export default function ProfilePublicScreen() {
 
   if (!loading && (!effectiveProfile || (storeError && !profileData?.username))) {
     return (
-      <div className={cn(
-        "min-h-[70vh] flex items-center justify-center p-4",
-        isDark ? "text-white" : "text-slate-900"
-      )}>
+      <div className="min-h-[70vh] flex items-center justify-center p-4 text-arv-ink">
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? stateCardDarkClass : "bg-white border-slate-200"
+          stateCardClass
         )}>
           <div className="w-16 h-16 mx-auto rounded-full bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
             {storeError ? <ShieldAlert className="w-8 h-8" /> : <UserX className="w-8 h-8" />}
@@ -991,14 +977,14 @@ export default function ProfilePublicScreen() {
           <h2 className="font-display text-xl font-bold">
             {storeError ? 'Could Not Load Profile' : 'Creator Profile Not Found'}
           </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
             {storeError || 'This account may have been renamed, removed, or is not yet available on Arvdoul.'}
           </p>
           <div className="pt-2 flex justify-center gap-3">
             <button
               type="button"
               onClick={handleSafeBack}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
             </button>
@@ -1006,7 +992,7 @@ export default function ProfilePublicScreen() {
               <button
                 type="button"
                 onClick={handleRefreshPublicProfile}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-onmedia bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity inline-flex items-center gap-2 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Retry</span>
@@ -1015,7 +1001,7 @@ export default function ProfilePublicScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/')}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm text-onmedia bg-arvdoul-gradient hover:opacity-90 shadow-md transition-opacity cursor-pointer"
               >
                 Discover Creators
               </button>
@@ -1028,26 +1014,23 @@ export default function ProfilePublicScreen() {
 
   if (!loading && capabilities?.canViewProfile === false) {
     return (
-      <div className={cn(
-        "min-h-[70vh] flex items-center justify-center p-4",
-        isDark ? "text-white" : "text-slate-900"
-      )}>
+      <div className="min-h-[70vh] flex items-center justify-center p-4 text-arv-ink">
         <div className={cn(
           "max-w-md w-full p-8 rounded-2xl border text-center space-y-4 shadow-xl",
-          isDark ? stateCardDarkClass : "bg-white border-slate-200"
+          stateCardClass
         )}>
-          <div className="w-16 h-16 mx-auto rounded-full bg-slate-500/10 text-slate-500 flex items-center justify-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_10%,transparent)] text-arv-ink-secondary flex items-center justify-center">
             <ShieldAlert className="w-8 h-8" />
           </div>
           <h2 className="font-display text-xl font-bold">Profile Unavailable</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-arv-ink-secondary">
             This account is currently unavailable or restricted.
           </p>
           <div className="pt-2 flex justify-center">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-slate-200 dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               Back to Home
             </button>
@@ -1063,20 +1046,13 @@ export default function ProfilePublicScreen() {
 
   return (
     <ErrorBoundary>
-      <div className={cn(
-        "w-full overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom,0px))] transition-colors duration-200",
-        isDark
-          ? "text-white selection:bg-purple-500/30"
-          : "text-slate-900 selection:bg-purple-500/20"
-      )}>
+      <div className="w-full overflow-x-clip pb-[calc(5rem+env(safe-area-inset-bottom,0px))] text-arv-ink transition-colors duration-200 selection:bg-[color-mix(in_srgb,var(--arv-surface-selected)_25%,transparent)]">
         {/* Inline load failure banner */}
         {storeError && (
           <div className="w-full max-w-[1160px] mx-auto px-1 sm:px-2 pt-2">
             <div className={cn(
               "flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl border text-xs font-semibold",
-              isDark
-                ? "bg-red-500/10 border-red-500/25 text-red-300"
-                : "bg-red-50 border-red-200 text-red-700"
+              "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]"
             )}>
               <span className="truncate">{storeError}</span>
               <button
@@ -1084,7 +1060,7 @@ export default function ProfilePublicScreen() {
                 onClick={handleRefreshPublicProfile}
                 className={cn(
                   "min-h-[40px] px-3.5 py-1.5 rounded-xl font-bold transition-colors shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  isDark ? "bg-white/10 hover:bg-white/15 text-white" : "bg-white hover:bg-slate-100 text-red-700 border border-red-200"
+                  "bg-arv-surface-raised text-[var(--arv-error)] hover:bg-[var(--arv-surface-hover)] border border-[var(--arv-error)] dark:border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] dark:text-[var(--arv-error)]"
                 )}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -1197,15 +1173,16 @@ export default function ProfilePublicScreen() {
               return (
                 <div className={cn(
                   "rounded-[24px] p-8 sm:p-12 text-center border space-y-4 my-2",
-                  blurEnabled && "backdrop-blur-xl",
-                  isDark ? (blurEnabled ? "bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-[#0B1435] border-white/[0.12]") : "bg-white border-slate-200/90 shadow-sm"
+                  blurEnabled && "backdrop-blur",
+                  "bg-arv-surface-raised border-arv-line shadow-sm",
+                  blurEnabled && "backdrop-blur"
                 )}>
                   <div className="w-14 h-14 mx-auto rounded-full bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
                     <Lock className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">This Account is Private</h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    <h3 className="font-display text-lg font-bold text-arv-ink">This Account is Private</h3>
+                    <p className="text-sm text-arv-ink-secondary max-w-md mx-auto">
                       {canFollowPrivateTarget
                         ? `Follow ${effectiveProfile?.username ? `@${effectiveProfile.username}` : (effectiveProfile?.displayName || 'this citizen')} to view their media gallery, highlights, and activity feed.`
                         : `Send a friend request to ${effectiveProfile?.username ? `@${effectiveProfile.username}` : (effectiveProfile?.displayName || 'this citizen')} to view their media gallery, highlights, and activity feed.`}
@@ -1217,7 +1194,7 @@ export default function ProfilePublicScreen() {
                         type="button"
                         disabled={followLoading}
                         onClick={handleFollowToggle}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl font-bold text-sm text-white bg-arvdoul-gradient hover:brightness-110 shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[44px] px-6 py-2.5 rounded-xl font-bold text-sm text-onmedia bg-arvdoul-gradient hover:brightness-110 shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <UserPlus className="w-4 h-4" />
                         <span>{requestStatus === 'pending' ? 'Requested' : 'Follow to View'}</span>
@@ -1228,7 +1205,7 @@ export default function ProfilePublicScreen() {
                           type="button"
                           disabled={friendRequestLoading || friendshipStatus === 'friends'}
                           onClick={friendshipStatus === 'pending' ? handleCancelFriendRequest : handleFriendRequestToggle}
-                          className="min-h-[44px] px-6 py-2.5 rounded-xl font-bold text-sm text-white bg-arvdoul-gradient hover:brightness-110 shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          className="min-h-[44px] px-6 py-2.5 rounded-xl font-bold text-sm text-onmedia bg-arvdoul-gradient hover:brightness-110 shadow-md transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <UserPlus className="w-4 h-4" />
                           <span>
@@ -1248,7 +1225,7 @@ export default function ProfilePublicScreen() {
                             onClick={handleDeclineFriendRequest}
                             className={cn(
                               "min-h-[44px] px-5 py-2.5 rounded-xl border font-bold text-sm transition-colors cursor-pointer disabled:opacity-60",
-                              isDark ? "bg-white/[0.04] hover:bg-white/[0.09] border-white/15 text-slate-200" : "bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700"
+                              "bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink"
                             )}
                           >
                             Decline
@@ -1418,13 +1395,13 @@ export default function ProfilePublicScreen() {
               {storePostsError && posts.length === 0 ? (
                 <div className={cn(
                   "rounded-[24px] p-6 border text-center space-y-3",
-                  isDark ? "bg-white/[0.025] border-white/[0.08]" : "bg-white border-slate-200"
+                  "bg-arv-surface-raised border-arv-line"
                 )}>
                   <p className="text-sm font-semibold">We couldn&apos;t load posts for this profile.</p>
                   <button
                     type="button"
                     onClick={() => reloadTargetPosts(targetUid, { limit: 12, force: true })}
-                    className="min-h-[44px] px-5 py-2 rounded-xl font-semibold text-sm text-white bg-arvdoul-gradient inline-flex items-center gap-2 cursor-pointer"
+                    className="min-h-[44px] px-5 py-2 rounded-xl font-semibold text-sm text-onmedia bg-arvdoul-gradient inline-flex items-center gap-2 cursor-pointer"
                   >
                     <RefreshCw className="w-4 h-4" />
                     <span>Retry posts</span>
@@ -1484,18 +1461,16 @@ export default function ProfilePublicScreen() {
                         <div
                           className={cn(
                             "h-full rounded-[24px] border px-4 py-4 sm:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors",
-                            blurEnabled && "backdrop-blur-xl",
-                            isDark
-                              ? (blurEnabled ? "bg-white/[0.025] border-amber-400/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-[#0B1435] border-amber-400/25 text-white")
-                              : "bg-white/85 border-amber-200/90 text-slate-900 shadow-xs"
+                            blurEnabled && "backdrop-blur",
+                            "bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-arv-ink shadow-xs"
                           )}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-500 flex items-center justify-center shrink-0">
+                            <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-[var(--arv-warning)] flex items-center justify-center shrink-0">
                               <Coins className="w-4 h-4" aria-hidden="true" />
                             </div>
                             <div className="min-w-0">
-                              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-500 dark:text-amber-400 truncate">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--arv-warning)] dark:text-[var(--arv-warning)] truncate">
                                 Arvdoul Patronage
                               </p>
                               {canSeeEconomy && effectiveProfile?.coins != null ? (
@@ -1503,7 +1478,7 @@ export default function ProfilePublicScreen() {
                                   {Number(effectiveProfile.coins).toLocaleString()} <span className="font-normal text-xs opacity-75">Coins</span>
                                 </p>
                               ) : (
-                                <p className={cn("text-xs leading-snug line-clamp-2", isDark ? "text-slate-400" : "text-slate-600")}>
+                                <p className="text-xs leading-snug line-clamp-2 text-arv-ink-secondary">
                                   {effectiveProfile?.tipMessage || 'Send Arvdoul Coins to support this citizen'}
                                 </p>
                               )}
@@ -1516,9 +1491,7 @@ export default function ProfilePublicScreen() {
                               onClick={() => setShowTipModal(true)}
                               className={cn(
                                 "min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                                isDark
-                                  ? "bg-amber-500/15 border-amber-400/30 text-amber-200 hover:bg-amber-500/25"
-                                  : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                                "bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] dark:text-[var(--arv-warning)]"
                               )}
                             >
                               <Gift className="w-3.5 h-3.5" aria-hidden="true" />

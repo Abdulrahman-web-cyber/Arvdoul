@@ -101,24 +101,24 @@ export default function AdminAccessScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#03071B] text-gray-900 dark:text-white p-4 sm:p-8">
+    <div className="min-h-[100dvh] bg-arv-canvas-elevated dark:bg-arv-canvas text-arv-ink dark:text-onmedia p-4 sm:p-8">
       <div className="max-w-4xl mx-auto space-y-6">
         
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-3 rounded-xl bg-violet-500/10 text-violet-500">
+            <div className="p-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] text-[var(--arv-brand-violet)]">
               <Shield className="w-6 h-6" />
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Admin & Owner Access</h1>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Manage platform administration and bootstrap ownership</p>
+              <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Manage platform administration and bootstrap ownership</p>
             </div>
           </div>
-          <button
+          <button type="button"
             onClick={loadStatus}
             disabled={loading}
-            className="p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 transition-all text-gray-600 dark:text-gray-300"
+            className="p-2.5 rounded-xl border border-arv-line dark:border-arv-line hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-selected)] transition-all text-arv-ink-secondary dark:text-arv-ink"
             title="Refresh status"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -126,16 +126,16 @@ export default function AdminAccessScreen() {
         </div>
 
         {/* Current status card */}
-        <div className="p-6 rounded-2xl bg-white dark:bg-[#080F2E] border border-gray-200/80 dark:border-gray-800 shadow-sm space-y-4">
+        <div className="p-6 rounded-2xl bg-white dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-arv-line shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold">Your Status</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Account: {user?.email || user?.uid || 'Not signed in'}</p>
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">Account: {user?.email || user?.uid || 'Not signed in'}</p>
             </div>
             <div className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
               isAdmin
-                ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
-                : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
+                ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] border border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]'
+                : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]'
             }`}>
               {isAdmin ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
               {isAdmin ? 'Admin Active' : 'Non-Admin'}
@@ -143,14 +143,14 @@ export default function AdminAccessScreen() {
           </div>
 
           {!isAdmin && (
-            <div className="pt-2 border-t border-gray-100 dark:border-gray-800/60">
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                If your email is configured in <code className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-xs">OWNER_EMAILS</code> and your email is verified, click below to claim platform ownership.
+            <div className="pt-2 border-t border-arv-line dark:border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)]">
+              <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary mb-4">
+                If your email is configured in <code className="px-1.5 py-0.5 rounded bg-arv-surface-inset text-xs">OWNER_EMAILS</code> and your email is verified, click below to claim platform ownership.
               </p>
-              <button
+              <button type="button"
                 onClick={handleClaimOwnership}
                 disabled={claiming}
-                className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-medium text-sm transition-all flex items-center gap-2 disabled:opacity-60"
+                className="px-5 py-2.5 rounded-xl bg-[var(--arv-brand-violet)] hover:bg-[var(--arv-brand-violet)] text-onmedia font-medium text-sm transition-all flex items-center gap-2 disabled:opacity-60"
               >
                 <Key className="w-4 h-4" />
                 {claiming ? 'Claiming Ownership...' : 'Claim Ownership'}
@@ -163,37 +163,37 @@ export default function AdminAccessScreen() {
         {isAdmin && (
           <>
             {/* Grant Admin Form */}
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#080F2E] border border-gray-200/80 dark:border-gray-800 shadow-sm space-y-4">
+            <div className="p-6 rounded-2xl bg-white dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-arv-line shadow-sm space-y-4">
               <h2 className="text-base font-semibold flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-violet-500" />
+                <UserCheck className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                 Grant Admin Access
               </h2>
               <form onSubmit={handleGrant} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">User UID</label>
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">User UID</label>
                   <input aria-label="User UID"
                     type="text"
                     required
                     value={targetUid}
                     onChange={(e) => setTargetUid(e.target.value)}
                     placeholder="e.g. 5xYk8..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-[#04081D] border border-gray-200 dark:border-gray-800 text-sm focus:outline-none focus:border-violet-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-arv-canvas-elevated dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line text-sm focus:outline-none focus:border-[var(--arv-brand-violet)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Reason (optional)</label>
+                  <label className="block text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">Reason (optional)</label>
                   <input aria-label="Reason (optional)"
                     type="text"
                     value={grantReason}
                     onChange={(e) => setGrantReason(e.target.value)}
                     placeholder="e.g. Senior moderator"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-[#04081D] border border-gray-200 dark:border-gray-800 text-sm focus:outline-none focus:border-violet-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-arv-canvas-elevated dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line text-sm focus:outline-none focus:border-[var(--arv-brand-violet)]"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={submittingGrant}
-                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-medium text-sm transition-all disabled:opacity-60"
+                  className="px-5 py-2.5 rounded-xl bg-[var(--arv-brand-violet)] hover:bg-[var(--arv-brand-violet)] text-onmedia font-medium text-sm transition-all disabled:opacity-60"
                 >
                   {submittingGrant ? 'Granting...' : 'Grant Admin'}
                 </button>
@@ -201,25 +201,25 @@ export default function AdminAccessScreen() {
             </div>
 
             {/* Admin Roster */}
-            <div className="p-6 rounded-2xl bg-white dark:bg-[#080F2E] border border-gray-200/80 dark:border-gray-800 shadow-sm space-y-4">
+            <div className="p-6 rounded-2xl bg-white dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-arv-line shadow-sm space-y-4">
               <h2 className="text-base font-semibold flex items-center gap-2">
-                <Shield className="w-4 h-4 text-violet-500" />
+                <Shield className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                 Active Admin Roster
               </h2>
               {adminsList.length === 0 ? (
-                <p className="text-sm text-gray-500">No other admins enumerated or access restricted.</p>
+                <p className="text-sm text-arv-ink-secondary">No other admins enumerated or access restricted.</p>
               ) : (
-                <div className="divide-y divide-gray-100 dark:divide-gray-800/60">
+                <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)]">
                   {adminsList.map((adm) => (
                     <div key={adm.uid} className="py-3 flex items-center justify-between">
                       <div>
                         <div className="text-sm font-mono font-medium">{adm.uid}</div>
-                        {adm.reason && <div className="text-xs text-gray-500">{adm.reason}</div>}
+                        {adm.reason && <div className="text-xs text-arv-ink-secondary">{adm.reason}</div>}
                       </div>
                       {adm.uid !== user?.uid && (
-                        <button
+                        <button type="button"
                           onClick={() => handleRevoke(adm.uid)}
-                          className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/40 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-medium flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-lg border border-[var(--arv-error)] dark:border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-xs font-medium flex items-center gap-1"
                         >
                           <UserX className="w-3.5 h-3.5" />
                           Revoke

@@ -303,10 +303,16 @@ jobs:
           src/__tests__/swUpdateFlow.test.js
           src/__tests__/lazyChunkAndNotificationPagingGuard.test.js
           src/__tests__/callableAuthGate.test.js
+          src/__tests__/appCheckCallableCoverageGuard.test.js
+          src/__tests__/frontendInventoryCoverageGuard.test.js
+          src/__tests__/frontendComponentInventoryGuard.test.js
+          src/__tests__/surfaceTokenDriftGuard.test.js
+          src/__tests__/firebaseEmulatorWiringGuard.test.js
           src/__tests__/accountSecurityHardening.test.js
           src/__tests__/deployIntegrity.test.js
           src/__tests__/functionsInventoryGuard.test.js
           src/__tests__/adminAuditGuard.test.js
+          src/__tests__/adminFailureStateGuard.test.js
           src/__tests__/sharedConfigSync.test.js
           src/__tests__/firestoreRulesCompile.test.js
           src/__tests__/firestoreRulesCoverage.test.js
@@ -422,6 +428,11 @@ jobs:
           src/__tests__/callableRoutingCoverage.test.js
           src/__tests__/userServiceContract.test.js
           src/__tests__/designTokenDriftGuard.test.js
+          src/__tests__/liquidGlassTokenUsageGuard.test.js
+          src/__tests__/publicAndDiscoveryUiPolish.test.js
+          src/__tests__/buttonTypeGuard.test.js
+          src/__tests__/routeHeadingTitle.test.js
+          src/__tests__/top20FrontendPolish.test.js
           src/__tests__/brandVioletRgbaRatchetGuard.test.js
           src/__tests__/avatarPaletteConsistency.test.js
           src/__tests__/designSystemPrimitives.test.jsx
@@ -442,8 +453,10 @@ jobs:
           src/__tests__/brandHexRatchetGuard.test.js
           src/__tests__/sharedStatePrimitivesGuard.test.js
           src/__tests__/storyExpiryGuard.test.js
+          src/__tests__/storyFanoutFallbackGuard.test.js
           src/__tests__/serviceLoggingHygieneGuard.test.js
           src/__tests__/nativeDialogGuard.test.js
+          src/__tests__/dialogA11y.test.jsx
           src/__tests__/imageLoadingGuard.test.js
           src/__tests__/functionsLoggingGuard.test.js
           src/__tests__/reportRoutingParity.test.js

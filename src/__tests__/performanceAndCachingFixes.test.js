@@ -138,4 +138,174 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
     expect(chatSrc).toMatch(/30000\s*:\s*15000/);
     expect(msgSrc).toMatch(/maxTypingWatch\s*=.*\?\s*4\s*:\s*10/);
   });
+
+  test('HLS media-error recovery is bounded instead of retrying forever', () => {
+    const hls = read('src/hooks/useHlsVideo.js');
+    expect(hls).toMatch(/mediaRecoveryAttemptsRef/);
+    expect(hls).toMatch(/MEDIA_ERROR\s*&&\s*mediaRecoveryAttemptsRef\.current\s*<\s*2/);
+  });
+
+  test('media prefetch reads the real adaptive capability names', async () => {
+    const src = read('src/utils/mediaCache.js');
+    expect(src).toMatch(/isLiteModeEnabled\(\)/);
+    expect(src).toMatch(/networkQuality\s*===\s*['"]good['"]/);
+    expect(src).not.toMatch(/caps\?\.liteMode/);
+    expect(src).not.toMatch(/caps\?\.slowNetwork/);
+
+    const { shouldAutoPrefetchMedia } = await import('../utils/mediaCache.js');
+    expect(shouldAutoPrefetchMedia('never')).toBe(false);
+  });
+
+  test('Sparks autoplay honors Save-Data/Lite Mode/constrained-network tuning', () => {
+    const feed = read('src/components/Videos/VideoFeed.jsx');
+    expect(feed).toMatch(/autoplayVideo\s*\}/);
+    expect(feed).toMatch(/&& autoplayVideo/);
+    const adaptive = read('src/hooks/useAdaptiveMaterial.js');
+    expect(adaptive).toContain('autoplayVideo: tuning.autoplayVideo');
+  });
+
+  test('HLS playback shrinks buffers and retries on constrained devices/networks', () => {
+    const hls = read('src/hooks/useHlsVideo.js');
+    expect(hls).toMatch(/function isConstrainedPlayback\(\)/);
+    expect(hls).toMatch(/backBufferLength:\s*constrainedPlayback\s*\?\s*8\s*:\s*30/);
+    expect(hls).toMatch(/maxBufferLength:\s*constrainedPlayback\s*\?\s*8\s*:\s*20/);
+    expect(hls).toMatch(/maxBufferSize:\s*constrainedPlayback\s*\?\s*20\s*\*\s*1000\s*\*\s*1000/);
+    expect(hls).toMatch(/abrBandWidthFactor:\s*constrainedPlayback/);
+  });
+
+  test('Social share preview and critical origins are declared in the shell', () => {
+    const html = read('index.html');
+    expect(html).toMatch(/property="og:image" content="https:\/\/arvdoul-8057b\.web\.app\/icons\/icon-512\.png"/);
+    expect(html).toContain('name="twitter:image"');
+    expect(html).toContain('rel="preconnect" href="https://firestore.googleapis.com"');
+    expect(html).toContain('rel="preconnect" href="https://identitytoolkit.googleapis.com"');
+  });
+
+  test('The document starts with the doctype before any comment', () => {
+    const html = read('index.html');
+    expect(html.trimStart().startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('viewport-fit=cover');
+  });
+
+  test('Theme-color is synced by the pre-paint script', () => {
+    const html = read('index.html');
+    expect(html).toContain("var meta = document.querySelector('meta[name=\"theme-color\"]');");
+    expect(html).toContain("if (meta) meta.setAttribute('content', bg);");
+  });
+
+  test('System theme is resolved before the first theme commit', () => {
+    const provider = read('src/context/ThemeProvider.jsx');
+    expect(provider).toMatch(/const \[systemTheme, setSystemTheme\] = useState\(\(\) => \{/);
+    expect(provider).toContain("matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'");
+  });
+
+  test('Adaptive material classes are applied before the first React commit', () => {
+    const main = read('src/main.jsx');
+    const syncAt = main.indexOf('syncAdaptiveDocumentAttributes();');
+    const renderAt = main.indexOf('root.render(');
+    expect(syncAt).toBeGreaterThan(-1);
+    expect(renderAt).toBeGreaterThan(syncAt);
+  });
+
+  test('Background route prefetch backs off on 3g and low-end devices', () => {
+    const prefetch = read('src/utils/routePrefetcher.js');
+    expect(prefetch).toContain("effectiveType === '3g'");
+    expect(prefetch).toContain('tuning.isLowEndDevice');
+    expect(prefetch).toContain('tuning.isLiteMode');
+  });
+
+  test('The entry graph is preloaded, without route-only heavy vendors', () => {
+    const vite = read('vite.config.js');
+    expect(vite).not.toMatch(/modulePreload:\s*false/);
+    expect(vite).toMatch(/modulePreload:\s*\{/);
+    expect(vite).toMatch(/resolveDependencies/);
+    expect(vite).toMatch(/konva-vendor/);
+    expect(vite).toMatch(/ImageEditor/);
+  });
+
+  test('Lite mode restricts transition-all to cheap paint properties', () => {
+    const css = read('src/styles/tailwind.css');
+    expect(css).toMatch(/html\.arvdoul-lite-mode\s+\.transition-all\s*\{[^}]*transition-property:\s*color,/);
+    expect(css).toMatch(/html\.arvdoul-lite-mode\s+\.transition-all\s*\{[^}]*transition-duration:\s*120ms/);
+  });
+
+  test('Lite mode removes large decorative blur filters as well as backdrop blur', () => {
+    const css = read('src/styles/tailwind.css');
+    expect(css).toMatch(/html\.arvdoul-lite-mode\s+:where\(\.blur-2xl,\s*\.blur-3xl,\s*\.blur-heavy\)\s*\{\s*filter:\s*none/);
+  });
+
+  test('Audio card display clock reads the latest time without resetting its interval', () => {
+    const audio = read('src/screens/PostCard/AudioCard.jsx');
+    expect(audio).toContain('currentTimeRef.current = currentTime');
+    expect(audio).toMatch(/setDisplayTime\(currentTimeRef\.current\)/);
+    expect(audio).toMatch(/\}, \[\]\);\n+\s{2}\/\/ Smart preload/);
+  });
+
+  test('Live elapsed clock ticks in an isolated label, not the whole screen', () => {
+    const live = read('src/screens/LiveScreen.jsx');
+    expect(live).toContain('const LiveElapsed = memo');
+    expect(live).not.toContain('setDuration');
+    expect(live).not.toContain('durationRef');
+    expect(live).toMatch(/<LiveElapsed startedAt=\{myStream\?\.startedAt\}/);
+  });
+
+  test('Vibes progress clock does not re-render the full viewer at 10Hz', () => {
+    const stories = read('src/screens/StoriesScreen.jsx');
+    expect(stories).not.toContain('setStoryProgress');
+    expect(stories).toContain('storyProgressRef');
+    expect(stories).toContain('currentProgressFillRef');
+    expect(stories).toMatch(/currentProgressFillRef\.current\.style\.width/);
+  });
+
+  test('Vibes countdown ticker is isolated and keeps one stable deadline', () => {
+    const stories = read('src/screens/StoriesScreen.jsx');
+    expect(stories).toContain('const CountdownSticker = memo');
+    expect(stories).not.toContain('setCountdownNow');
+    expect(stories).toMatch(/const \[endsAt\] = useState\(\(\) => data\.endsAt \|\|/);
+    expect(stories).toMatch(/<CountdownSticker sticker=\{countdownSticker\}/);
+  });
+
+  test('Vibes scroll persistence writes at lifecycle boundaries, not on every scroll tick', () => {
+    const stories = read('src/screens/StoriesScreen.jsx');
+    expect(stories).not.toMatch(/addEventListener\(['"]scroll['"]/);
+    expect(stories).toMatch(/addEventListener\(['"]pagehide['"],\s*writeScroll/);
+    expect(stories).toMatch(/visibilityState\s*===\s*['"]hidden['"]/);
+  });
+
+  test('Hot screens avoid whole-store subscriptions that repaint on unrelated state', () => {
+    expect(read('src/hooks/useAnalytics.js')).not.toMatch(/useAnalyticsStore\(\)/);
+    expect(read('src/screens/Profile/CreatorDashboardScreen.jsx')).not.toMatch(/useAnalyticsStore\(\)/);
+    expect(read('src/screens/Profile/ConnectionsScreen.jsx')).not.toMatch(/useProfileStore\(\)/);
+    expect(read('src/screens/Profile/AboutScreen.jsx')).not.toMatch(/useProfileStore\(\)/);
+  });
+
+  test('Spark player subscriptions are narrowed to the fields each surface reads', () => {
+    const card = read('src/components/Videos/VideoCard.jsx');
+    const screen = read('src/screens/VideosScreen.jsx');
+    expect(card).toMatch(/useVideoStore\(useShallow/);
+    expect(card).not.toMatch(/useVideoStore\(\)/);
+    expect(screen).toMatch(/useVideoStore\(useShallow/);
+    expect(screen).not.toMatch(/useVideoStore\(\)/);
+  });
+
+  test('author standing and inbox hydration never pay for follower counter shards', () => {
+    expect(read('src/hooks/useAuthorStanding.js')).toMatch(/withCounts:\s*false/);
+    for (const file of ['src/screens/MessagingScreen.jsx', 'src/screens/ChatScreen.jsx']) {
+      expect(read(file)).not.toMatch(/hydrateProfiles\([^)]*withCounts:\s*true/);
+    }
+  });
+
+  test('VideoCard isolates 4Hz video time updates so playback does not repaint the whole player', () => {
+    const card = read('src/components/Videos/VideoCard.jsx');
+    const scrubberStart = card.indexOf('const VideoProgressScrubber');
+    const scrubber = card.slice(scrubberStart);
+    const cardBody = card.slice(0, scrubberStart);
+
+    expect(scrubberStart).toBeGreaterThan(-1);
+    expect(card).not.toMatch(/onTimeUpdate=/);
+    expect(cardBody).not.toMatch(/setProgress|setBuffered|setCurrentTime/);
+    expect(scrubber).toMatch(/addEventListener\(['"]timeupdate['"]/);
+    expect(scrubber).toMatch(/removeEventListener\(['"]timeupdate['"]/);
+    expect(scrubber).toMatch(/requestAnimationFrame/);
+  });
 });

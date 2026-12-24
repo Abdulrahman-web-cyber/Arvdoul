@@ -17,11 +17,11 @@ const STYLES = `
   --plc-opt-bg:rgba(255,255,255,0.06);--plc-opt-hover:rgba(255,255,255,0.11);--plc-opt-border:rgba(255,255,255,0.13);
   --plc-track:rgba(255,255,255,0.11);
   --plc-shadow:0 16px 32px -22px rgba(0,0,0,0.68),0 2px 8px -3px rgba(0,0,0,0.32);
-  --plc-inset:inset 0 1px 1px rgba(255,255,255,0.24),inset 0 -10px 18px -16px rgba(5,91,251,0.32);
-  --plc-rim:linear-gradient(140deg,rgba(255,255,255,0.44),rgba(255,255,255,0.10) 28%,rgba(255,255,255,0.03) 56%,rgba(5,91,251,0.40));
+  --plc-inset:inset 0 1px 1px rgba(255,255,255,0.24),inset 0 -10px 18px -16px rgba(8,51,207,0.32);
+  --plc-rim:linear-gradient(140deg,rgba(255,255,255,0.44),rgba(255,255,255,0.10) 28%,rgba(255,255,255,0.03) 56%,rgba(8,51,207,0.40));
   --plc-layers:
     radial-gradient(120% 65% at 12% -12%,rgba(255,255,255,0.24) 0%,rgba(255,255,255,0.05) 36%,transparent 60%),
-    radial-gradient(70% 55% at 104% 108%,rgba(5,91,251,0.18) 0%,transparent 64%),
+    radial-gradient(70% 55% at 104% 108%,rgba(8,51,207,0.18) 0%,transparent 64%),
     linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.01));
   position:relative;isolation:isolate;box-sizing:border-box;width:100%;min-width:0;padding:15px 16px;border-radius:20px;
   display:flex;flex-direction:column;gap:12px;color:var(--plc-tx);font-family:inherit;
@@ -35,11 +35,11 @@ const STYLES = `
   --plc-opt-bg:rgba(15,23,42,0.045);--plc-opt-hover:rgba(15,23,42,0.075);--plc-opt-border:rgba(15,23,42,0.11);
   --plc-track:rgba(15,23,42,0.10);
   --plc-shadow:0 14px 28px -20px rgba(40,50,130,0.28),0 1px 3px -1px rgba(30,40,110,0.09);
-  --plc-inset:inset 0 1px 1px #FFFFFF,inset 0 -10px 16px -14px rgba(5,91,251,0.15);
-  --plc-rim:linear-gradient(140deg,#FFFFFF,rgba(255,255,255,0.58) 28%,rgba(68,49,247,0.10) 56%,rgba(5,91,251,0.28));
+  --plc-inset:inset 0 1px 1px #FFFFFF,inset 0 -10px 16px -14px rgba(8,51,207,0.15);
+  --plc-rim:linear-gradient(140deg,#FFFFFF,rgba(255,255,255,0.58) 28%,rgba(79,25,237,0.10) 56%,rgba(8,51,207,0.28));
   --plc-layers:
     radial-gradient(120% 65% at 12% -12%,rgba(255,255,255,0.92) 0%,rgba(255,255,255,0.42) 36%,transparent 60%),
-    radial-gradient(70% 55% at 104% 108%,rgba(5,91,251,0.10) 0%,transparent 64%),
+    radial-gradient(70% 55% at 104% 108%,rgba(8,51,207,0.10) 0%,transparent 64%),
     linear-gradient(180deg,rgba(255,255,255,0.34),rgba(255,255,255,0.05))}
 @supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
   .plc{border-color:transparent}

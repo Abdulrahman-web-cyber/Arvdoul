@@ -5,6 +5,7 @@
 // were loosened). Prediction-market wagering is intentionally not implemented:
 // it was a coin value sink with no settlement engine (see votePoll below).
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { checkRateLimit } = require('./rateLimit');
 const { getUserIdFromContext } = require('./auth');
@@ -15,7 +16,7 @@ const { createPostAccess } = require('./postAccess');
 const db = admin.firestore();
 const postAccess = createPostAccess({ db });
 
-exports.votePoll = functions.https.onCall(async (data, context) => {
+exports.votePoll = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'votePoll', 30, 60000);
@@ -162,7 +163,7 @@ exports.votePoll = functions.https.onCall(async (data, context) => {
 // incremented the option count without recording a vote (double-vote / re-tap
 // inflation). Voting is now a callable: eligibility, expiry, option validation
 // and one-vote-per-viewer dedupe all happen server-side.
-exports.votePostPoll = functions.https.onCall(async (data, context) => {
+exports.votePostPoll = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'votePostPoll', 30, 60000);
@@ -302,7 +303,7 @@ exports.votePostPoll = functions.https.onCall(async (data, context) => {
 
 // Returns only the authenticated caller's own vote receipts from the
 // server-only `poll_votes` collection (`${uid}_${pollId}`).
-exports.getMyPollVotes = functions.https.onCall(async (data, context) => {
+exports.getMyPollVotes = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     await checkRateLimit(uid, 'getMyPollVotes', 60, 60000);

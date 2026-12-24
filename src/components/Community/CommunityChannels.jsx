@@ -10,6 +10,7 @@ import { getCommunityService } from '../../services/communityService';
 import { useAuth } from '../../context/AuthContext';
 import LazyImage from '../Shared/LazyImage';
 import { logIgnored } from '../../utils/logIgnored';
+import { resolveActorName } from '../../services/profileReadModel.js';
 
 const PAGE_SIZE = 40;
 
@@ -232,7 +233,7 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
 
   if (loadingChannels) {
     return (
-      <div className="flex items-center justify-center py-12 text-gray-500">
+      <div className="flex items-center justify-center py-12 text-arv-ink-secondary">
         <Loader2 className="w-5 h-5 animate-spin mr-2" aria-hidden="true" />
         Loading channels…
       </div>
@@ -241,9 +242,9 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
 
   if (!channels.length) {
     return (
-      <div className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-6 border border-gray-200/60 dark:border-gray-700/60">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Channels</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+      <div className="bg-[var(--arv-surface-overlay)] backdrop-blur rounded-2xl p-6 border border-arv-line">
+        <h2 className="text-xl font-bold text-arv-ink mb-2">Channels</h2>
+        <p className="text-sm text-arv-ink-secondary">
           {canManage
             ? 'No channels yet. Create the first one for your community.'
             : 'This community has no channels yet.'}
@@ -257,13 +258,13 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
               maxLength={60}
               aria-label="New channel name"
               placeholder="Channel name"
-              className="flex-1 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
+              className="flex-1 px-3 py-2 text-sm rounded-lg border border-arv-line-strong bg-[var(--arv-surface-input)] text-arv-ink"
             />
             <button
               type="button"
               onClick={handleCreateChannel}
               disabled={creatingChannel || !newChannelName.trim()}
-              className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-arvdoul-gradient text-onmedia text-sm font-medium disabled:opacity-50"
             >
               {creatingChannel ? 'Creating…' : 'Create'}
             </button>
@@ -275,16 +276,16 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4">
-      <aside className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl p-3 border border-gray-200/60 dark:border-gray-700/60">
-        <h2 className="px-2 py-1 text-xs font-bold uppercase tracking-wider text-gray-500">Channels</h2>
+      <aside className="bg-[var(--arv-surface-overlay)] backdrop-blur rounded-2xl p-3 border border-arv-line">
+        <h2 className="px-2 py-1 text-xs font-bold uppercase tracking-wider text-arv-ink-secondary">Channels</h2>
         <button
           type="button"
           onClick={handleToggleCommunityMute}
           aria-pressed={muteState.communityMuted}
           className={`w-full mb-2 flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium ${
             muteState.communityMuted
-              ? 'text-red-500 bg-red-50 dark:bg-red-900/20'
-              : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+              ? 'text-[var(--arv-error)] bg-[var(--arv-surface-hover)]'
+              : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'
           }`}
         >
           {muteState.communityMuted
@@ -303,8 +304,8 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                   aria-current={isActive ? 'true' : undefined}
                   className={`flex-1 flex items-center gap-2 px-2 py-2 rounded-lg text-sm text-left truncate ${
                     isActive
-                      ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-medium'
-                      : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      ? 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] font-medium'
+                      : 'text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                   }`}
                 >
                   {channel.type === 'announcements'
@@ -319,7 +320,7 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                     type="button"
                     onClick={() => handleDeleteChannel(channel.id)}
                     aria-label={`Delete channel ${channel.name}`}
-                    className="p-1 text-gray-400 hover:text-red-500"
+                    className="p-1 text-arv-ink-muted hover:text-[var(--arv-error)]"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -330,7 +331,7 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
         </ul>
 
         {canManage && (
-          <div className="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700 space-y-2">
+          <div className="mt-3 pt-3 border-t border-arv-line space-y-2">
             <input
               type="text"
               value={newChannelName}
@@ -338,13 +339,13 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
               maxLength={60}
               aria-label="New channel name"
               placeholder="New channel"
-              className="w-full px-2 py-1.5 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
+              className="w-full px-2 py-1.5 text-sm rounded-lg border border-arv-line-strong bg-[var(--arv-surface-input)] text-arv-ink"
             />
             <button
               type="button"
               onClick={handleCreateChannel}
               disabled={creatingChannel || !newChannelName.trim()}
-              className="w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-600 text-white text-sm disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-arvdoul-gradient text-onmedia text-sm disabled:opacity-50"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               {creatingChannel ? 'Creating…' : 'Add channel'}
@@ -353,14 +354,14 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
         )}
       </aside>
 
-      <section className="bg-white/80 dark:bg-gray-800/70 backdrop-blur-xl rounded-2xl border border-gray-200/60 dark:border-gray-700/60 flex flex-col min-h-[420px]">
-        <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+      <section className="bg-[var(--arv-surface-overlay)] backdrop-blur rounded-2xl border border-arv-line flex flex-col min-h-[420px]">
+        <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-arv-line">
           <div className="min-w-0">
-            <h3 className="font-semibold text-gray-900 dark:text-white truncate">
+            <h3 className="font-semibold text-arv-ink truncate">
               {activeChannel ? activeChannel.name : 'Select a channel'}
             </h3>
             {activeChannel?.description && (
-              <p className="text-xs text-gray-500 truncate">{activeChannel.description}</p>
+              <p className="text-xs text-arv-ink-secondary truncate">{activeChannel.description}</p>
             )}
           </div>
           {activeChannel && (
@@ -368,7 +369,7 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
               type="button"
               onClick={handleToggleChannelMute}
               aria-label={channelMuted ? 'Unmute channel' : 'Mute channel'}
-              className={`p-2 rounded-lg ${channelMuted ? 'text-red-500 bg-red-50 dark:bg-red-900/20' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+              className={`p-2 rounded-lg ${channelMuted ? 'text-[var(--arv-error)] bg-[var(--arv-surface-hover)]' : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]'}`}
             >
               {channelMuted
                 ? <VolumeX className="w-4 h-4" aria-hidden="true" />
@@ -383,36 +384,36 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
               type="button"
               onClick={() => loadMessages(activeChannelId, { beforeId: messages[0]?.id })}
               disabled={loadingOlder || !messages[0]?.id}
-              className="w-full text-xs text-indigo-600 dark:text-indigo-400 py-1 disabled:opacity-50"
+              className="w-full text-xs text-[var(--arv-info)] dark:text-[var(--arv-info)] py-1 disabled:opacity-50"
             >
               {loadingOlder ? 'Loading…' : 'Load older messages'}
             </button>
           )}
           {loadingMessages ? (
-            <div className="flex items-center justify-center py-8 text-gray-500">
+            <div className="flex items-center justify-center py-8 text-arv-ink-secondary">
               <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden="true" />
               Loading messages…
             </div>
           ) : messages.length === 0 ? (
-            <p className="text-sm text-gray-500 text-center py-8">
+            <p className="text-sm text-arv-ink-secondary text-center py-8">
               No messages in this channel yet.
             </p>
           ) : (
             messages.map((message) => (
               <article key={message.id} className="flex gap-2">
-                <div className="w-8 h-8 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                <div className="w-8 h-8 shrink-0 rounded-full bg-arv-surface-secondary dark:bg-[var(--arv-bg-dark-glass)] overflow-hidden">
                   {message.senderPhoto ? (
                     <LazyImage src={message.senderPhoto} alt="" className="w-full h-full object-cover" />
                   ) : null}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
-                      {message.senderName || 'Member'}
+                    <span className="text-sm font-medium text-arv-ink truncate">
+                      {resolveActorName([message.senderName], message.senderId)}
                     </span>
-                    <span className="text-[11px] text-gray-400">{formatTime(message.createdAt)}</span>
+                    <span className="text-xs text-arv-ink-muted">{formatTime(message.createdAt)}</span>
                     {message.isPinned ? (
-                      <Pin className="w-3 h-3 text-purple-500" aria-label="Pinned" />
+                      <Pin className="w-3 h-3 text-[var(--arv-brand-violet)]" aria-label="Pinned" />
                     ) : null}
                     {(canManage || message.senderId === user?.uid) ? (
                       <span className="flex items-center gap-1">
@@ -421,7 +422,7 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                             type="button"
                             onClick={() => handleModerateMessage(message, message.isPinned ? 'unpin' : 'pin')}
                             aria-label={message.isPinned ? 'Unpin message' : 'Pin message'}
-                            className="p-1 rounded text-gray-400 hover:text-purple-500"
+                            className="p-1 rounded text-arv-ink-muted hover:text-[var(--arv-brand-violet)]"
                           >
                             <Pin className="w-3 h-3" />
                           </button>
@@ -430,14 +431,14 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                           type="button"
                           onClick={() => handleModerateMessage(message, 'delete')}
                           aria-label="Delete message"
-                          className="p-1 rounded text-gray-400 hover:text-red-500"
+                          className="p-1 rounded text-arv-ink-muted hover:text-[var(--arv-error)]"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
+                  <p className="text-sm text-arv-ink whitespace-pre-wrap break-words">
                     {message.content}
                   </p>
                 </div>
@@ -446,9 +447,9 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
           )}
         </div>
 
-        <footer className="p-3 border-t border-gray-200 dark:border-gray-700">
+        <footer className="p-3 border-t border-arv-line">
           {readOnly ? (
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-arv-ink-secondary">
               Only community leaders and moderators can post in this channel.
             </p>
           ) : (
@@ -462,14 +463,14 @@ const CommunityChannels = ({ communityId, canManage = false, initialChannelId = 
                 aria-label={`Message ${activeChannel?.name || 'channel'}`}
                 placeholder={activeChannel ? `Message #${activeChannel.name}` : 'Select a channel'}
                 disabled={!activeChannelId || sending}
-                className="flex-1 px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white disabled:opacity-50"
+                className="flex-1 px-3 py-2 text-sm rounded-lg border border-arv-line-strong bg-[var(--arv-surface-input)] text-arv-ink disabled:opacity-50"
               />
               <button
                 type="button"
                 onClick={handleSend}
                 disabled={!draft.trim() || sending || !activeChannelId}
                 aria-label="Send message"
-                className="p-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50"
+                className="p-2 rounded-lg bg-arvdoul-gradient text-onmedia disabled:opacity-50"
               >
                 {sending
                   ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

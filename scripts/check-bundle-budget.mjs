@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 /**
  * Fail a production build when a single JS chunk or the total JS payload grows
- * past the measured budget. This is a regression fence, not a claim that the
- * current editor chunk is small enough; lowering the budget requires splitting
- * the chunk, not raising the number.
+ * past the measured budget. This is a regression fence: lowering it requires
+ * splitting the chunk, not raising the number.
  */
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const MAX_CHUNK_BYTES = 750 * 1024;
-const MAX_TOTAL_BYTES = 11 * 1024 * 1024;
+const MAX_CHUNK_BYTES = 650 * 1024;
+const MAX_TOTAL_BYTES = 10.25 * 1024 * 1024;
 const assetsDir = join(process.cwd(), 'dist', 'assets');
 
 let entries;

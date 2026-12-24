@@ -49,11 +49,11 @@ the free-tier and callable-routing issues are resolved. It is not a
 | N1110 | High | Calls are disabled by default because TURN/SFU is not provisioned. | Keep `messaging.calls=false` until coturn and `TURN_STATIC_AUTH_SECRET` are configured and smoke-tested. | `turnCredentials.test.js`; manual smoke test. |
 | N1111 | High | No confirmed company, TIN, NDPC registration, Paystack KYB, AdSense approval, support rota, backups or on-call. | Checklist below; do not use a relative’s company without a written assignment/licence. | Manual/legal review. |
 | N1112 | Medium | One 50 MB video is 5% of Supabase Free; 100 users × 10 videos can exceed 1 GB. | Model storage before video cohorts; use Supabase Pro or an external object store/CDN. | `docs/ENVIRONMENT.md` §6. |
-| N1113 | Medium | Nominatim and MyMemory are called directly from the browser; Nominatim expects an identifiable app and ~1 request/second; MyMemory sends post text to a third party. | Add a caching/rate-limited proxy or replace; disclose the processor. | Manual provider review. |
+| N1113 | Medium | Nominatim and MyMemory are still called directly from the browser; MyMemory sends post text to a third party. Nominatim is now globally paced at 1.1 s, cached for 10 minutes and disclosed in the UI, but the viewer IP is still exposed. | Add a server proxy if the privacy requirement demands it; keep the notice. | `nominatimClient.test.js`; provider review. |
 | N1114 | Low | SendGrid code is legacy; Firebase Auth already sends verification/reset email. | Use Firebase Auth templates for launch; do not deploy SendGrid. | `docs/ENVIRONMENT.md` §6. |
 | N1115 | Medium | `firebase.json` still declares `functions/`; an operator can accidentally deploy a second backend. | CI deploy is scoped to rules/indexes/Hosting; remove the block when the last callable migrates. | `ciDeployGate.test.js`. |
-| N1116 | Low | The sitemap still uses the Firebase app origin and is hand-written (N1073). | Generate from public routes and the canonical domain. | `sitemapPublicRoutesGuard.test.js`. |
-| N1117 | Low | The entry is 372 KiB and 506 chunks total 10.58 MiB; ImageEditor is 714 KiB (N1071). | Split ImageEditor, selective preload, dependency audit. | `bundleBudgetGuard.test.js`. |
+| N1116 | Low | The sitemap and document-head canonical/og:url now follow `SITE_ORIGIN`; the checked-in default remains the Firebase app origin. | Set `SITE_ORIGIN` at deploy time once the canonical domain is live. | `sitemapPublicRoutesGuard.test.js`. |
+| N1117 | Low | The entry is 342.1 KiB and 299 chunks total 10,188.8 KiB; ImageEditor is 191.2 KiB after replacing its dynamic icon namespace with named imports (N1071). | Dependency audit and route-level payload budgets remain; selective preload is done. | `bundleBudgetGuard.test.js`. |
 | N1118 | High | No deployed monitoring, alert routing, backup/restore drill or on-call. | Deploy `healthCheck`/`systemMetrics`, alert routes, backups and a restore drill. | Manual ops review. |
 
 ## Launch blockers (must be true before public registration)
@@ -174,7 +174,7 @@ https://paystack.com/, Google AdSense https://support.google.com/adsense/.
   30.75% functions / 35.7% lines, above the 32/28/28/33 floors.
 - ESLint crash-bug gate: 0 errors. `npm run check:edge`: 7/7 Edge entrypoints
   type-check cleanly, 11 Edge pure-logic tests pass. `npm run build`: clean;
-  bundle budget passes at 10,584.7 KiB total JS.
+  bundle budget passes at 10,188.8 KiB total JS (650 KiB per chunk / 10.25 MiB total ceiling).
 - **Not verified in this container:** a deployed Supabase project, Firebase
   Functions deployment, App Check enforcement, Paystack/Stripe checkout, TURN
   relay, Firestore emulator journeys, browser/device UI, load test, backup

@@ -30,15 +30,13 @@ const GlassCard = memo(({
   disabled = false,
   ...props
 }) => {
-  const { isDark, glass, spring } = useTheme();
+  const { glass, spring } = useTheme();
   const { motionEnabled, blurEnabled, tier } = useAdaptiveMaterial();
 
   // Generate glass classes (crisp elevated opaque cards on low-end / Lite Mode)
   const glassClass = useMemo(() => {
     if (!blurEnabled || tier !== 'liquid') {
-      return isDark
-        ? 'bg-[#080F2E] border border-white/12 text-white'
-        : 'bg-white border border-slate-200/90 text-slate-900';
+      return 'bg-arv-surface-raised border border-arv-line text-arv-ink';
     }
     const levelClass = MATERIAL_CLASS_MAP[String(materialLevel).toLowerCase()];
     if (levelClass) return levelClass;
@@ -49,17 +47,15 @@ const GlassCard = memo(({
       xl: glass.ultra,
     };
     return sizeMap[size] || glass.medium;
-  }, [size, materialLevel, glass, blurEnabled, tier, isDark]);
+  }, [size, materialLevel, glass, blurEnabled, tier]);
 
   // Physical liquid glass elevation + optical rim highlight
   const shadowClass = useMemo(() => {
     if (!blurEnabled || tier !== 'liquid') {
-      return isDark ? 'shadow-md shadow-black/40' : 'shadow-sm shadow-slate-900/10';
+      return 'shadow-[var(--arv-shadow-sm)]';
     }
-    return isDark
-      ? 'shadow-md shadow-black/25 ring-1 ring-inset ring-white/[0.08]'
-      : 'shadow-sm shadow-slate-900/8 ring-1 ring-inset ring-white/70';
-  }, [isDark, blurEnabled, tier]);
+    return 'shadow-[var(--arv-shadow-md)] ring-1 ring-inset ring-[var(--arv-border-subtle)]';
+  }, [blurEnabled, tier]);
 
   // Animation variants
   const motionProps = useMemo(() => (motionEnabled ? {
@@ -82,8 +78,9 @@ const GlassCard = memo(({
       className={`
         ${glassClass}
         ${shadowClass}
-        rounded-3xl
+        rounded-[var(--arv-radius-xl)]
         ${hoverable ? 'cursor-pointer' : ''}
+        ${onClick ? 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--arv-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--arv-canvas)]' : ''}
         ${disabled ? 'opacity-50 cursor-not-allowed' : ''}
         ${className}
       `}

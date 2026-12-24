@@ -165,7 +165,8 @@ const canRunLive = Boolean(emulatorHost);
     const paths = [
       ['avatars/owner1/a.jpg', 'image/jpeg'],
       ['posts/owner1/p.jpg', 'image/jpeg'],
-      ['stories/owner1/s.jpg', 'image/jpeg'],
+      ['stories/owner1/private/story1/s.jpg', 'image/jpeg'],
+      ['stories/owner1/audience/story1/a.jpg', 'image/jpeg'],
       ['videos/owner1/v.mp4', 'video/mp4'],
       ['sounds/owner1/s.mp3', 'audio/mpeg'],
       ['comments/owner1/v.webm', 'audio/webm'],

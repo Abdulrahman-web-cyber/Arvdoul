@@ -1,7 +1,8 @@
 // src/screens/Advertising/CampaignBuilderScreen.jsx
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { ArrowLeft, Wallet } from 'lucide-react';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext.jsx';
 import advertisingService from '../../services/advertisingService.js';
@@ -18,6 +19,7 @@ import {
 
 export default function CampaignBuilderScreen() {
   const navigate = useNavigate();
+  const { hasTopAppBar } = useLayoutChrome();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
 
@@ -155,49 +157,53 @@ export default function CampaignBuilderScreen() {
   const lowBalance = adAccount && Number(adAccount.balanceCents || 0) < 100;
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas text-arv-ink dark:text-onmedia px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Back to Advertising Center"
-              onClick={() => navigate('/ads')}
-              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
-            >
-              <Icons.ArrowLeft className="w-4 h-4" />
-            </button>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-                Create Ad Campaign
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Spark-preserving promotion &amp; independent campaign builder
-              </p>
-            </div>
+            {!hasTopAppBar && (
+              <button
+                type="button"
+                aria-label="Back to Advertising Center"
+                onClick={() => navigate('/ads')}
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-arv-line dark:border-white/15 flex items-center justify-center hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            {!hasTopAppBar && (
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+                  Create Ad Campaign
+                </h1>
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
+                  Spark-preserving promotion &amp; independent campaign builder
+                </p>
+              </div>
+            )}
           </div>
 
           {adAccount && (
             <button
               type="button"
               onClick={() => navigate('/ads/billing')}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold tabular-nums flex items-center gap-2"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold tabular-nums flex items-center gap-2"
             >
-              <Icons.Wallet className="w-3.5 h-3.5 text-arvdoul-purple" />
+              <Wallet className="w-3.5 h-3.5 text-arvdoul-purple" />
               <span>Balance: ${(Number(adAccount.balanceCents || 0) / 100).toFixed(2)}</span>
             </button>
           )}
         </div>
 
         {lowBalance && (
-          <div className="p-3.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="text-amber-800 dark:text-amber-200 font-medium">
+          <div className="p-3.5 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span className="text-[var(--arv-warning)] dark:text-[var(--arv-warning)] font-medium">
               Your Ad Account balance is below $1.00. You can draft or submit now, and fund your account before activation.
             </span>
             <button
               type="button"
               onClick={() => navigate('/ads/billing')}
-              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-semibold"
+              className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-[var(--arv-warning)] text-onmedia font-semibold"
             >
               Fund Ad Account
             </button>
@@ -231,11 +237,11 @@ export default function CampaignBuilderScreen() {
                   className={`p-3 rounded-xl border text-left transition-colors ${
                     promotionKind === k.id
                       ? 'border-arvdoul-purple bg-arvdoul-purple/10'
-                      : 'border-slate-200 dark:border-white/10'
+                      : 'border-arv-line dark:border-white/10'
                   }`}
                 >
                   <span className="text-xs font-semibold block">{k.label}</span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5">
+                  <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary block mt-0.5">
                     {k.desc}
                   </span>
                 </button>
@@ -304,11 +310,11 @@ export default function CampaignBuilderScreen() {
                   className={`p-2.5 rounded-xl border text-left transition-colors ${
                     objective === obj.id
                       ? 'border-arvdoul-purple bg-arvdoul-purple/10'
-                      : 'border-slate-200 dark:border-white/10'
+                      : 'border-arv-line dark:border-white/10'
                   }`}
                 >
                   <span className="text-xs font-semibold block">{obj.label}</span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">{obj.desc}</span>
+                  <span className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">{obj.desc}</span>
                 </button>
               ))}
             </div>
@@ -321,8 +327,8 @@ export default function CampaignBuilderScreen() {
                   onClick={() => togglePlacement(pl.id)}
                   className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
                     placements.includes(pl.id)
-                      ? 'bg-arvdoul-purple text-white border-arvdoul-purple'
-                      : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                      ? 'bg-arvdoul-purple text-onmedia border-arvdoul-purple'
+                      : 'border-arv-line dark:border-white/10 text-arv-ink dark:text-arv-ink'
                   }`}
                 >
                   {pl.label}
@@ -404,25 +410,25 @@ export default function CampaignBuilderScreen() {
             </div>
 
             {/* Live Campaign Preview */}
-            <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-[#060B24]/90 space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="p-3.5 rounded-2xl border border-arv-line dark:border-white/10 bg-white/70 dark:bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_90%,transparent)] space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
                 <span className="font-semibold text-arvdoul-purple">
                   {isCreatorPostPromotion ? 'Live Sponsored Preview' : 'Live Ad Preview'}
                 </span>
                 <span>{placements.join(' · ')}</span>
               </div>
-              <p className="text-sm font-bold text-slate-900 dark:text-white">{previewHeadline}</p>
-              <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{previewBody}</p>
+              <p className="text-sm font-bold text-arv-ink dark:text-onmedia">{previewHeadline}</p>
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink line-clamp-2">{previewBody}</p>
               {previewMedia && (
                 <LazyImage
                   src={previewMedia}
                   alt={previewHeadline}
-                  className="w-full max-h-48 object-cover rounded-xl border border-slate-200/70 dark:border-white/10"
+                  className="w-full max-h-48 object-cover rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10"
                 />
               )}
               <div className="flex justify-end">
                 <span
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white"
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-onmedia"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {ctaLabel.trim() || 'Learn More'}
@@ -555,14 +561,14 @@ export default function CampaignBuilderScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads')}
-              className="min-h-[44px] px-5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold"
+              className="min-h-[44px] px-5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="min-h-[44px] px-6 py-2 rounded-xl text-white text-sm font-semibold shadow-lg disabled:opacity-50"
+              className="min-h-[44px] px-6 py-2 rounded-xl text-onmedia text-sm font-semibold shadow-lg disabled:opacity-50"
               style={{ background: BRAND_GRADIENT }}
             >
               {submitting ? 'Creating Campaign...' : submitNow ? 'Create & Submit Campaign' : 'Save Draft'}

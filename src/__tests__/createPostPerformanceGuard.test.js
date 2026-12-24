@@ -35,7 +35,7 @@ describe('Create Post lazy loading', () => {
     const files = [
       path.join(root, 'src/screens/CreatePost.jsx'),
       ...fs.readdirSync(dir)
-        .filter((f) => f.endsWith('.jsx') && f !== 'ImageEditor.jsx')
+        .filter((f) => f.endsWith('.jsx'))
         .map((f) => path.join(dir, f)),
       ...fs.readdirSync(path.join(dir, 'sections'))
         .filter((f) => f.endsWith('.jsx'))

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { tokens } from '../../design-system/tokens.js';
 
 /* ───────────────────────── constants ───────────────────────── */
 
@@ -36,7 +37,7 @@ const ANALYTICS_FLUSH_MS = 5000;
 /* ───────────────────────── scoped styles (injected once) ───────────────────────── */
 
 const STYLE_ID = 'arvdoul-imagecard-styles';
-const DARK_VARS = '--ic-ph:rgba(255,255,255,.05);--ic-fg:#fff;--ic-fg2:rgba(255,255,255,.70);--ic-border:rgba(255,255,255,.08);--ic-panel:rgba(10,16,40,.78);--ic-solid:#0B1230;';
+const DARK_VARS = '--ic-ph:rgba(255,255,255,.05);--ic-fg:#fff;--ic-fg2:rgba(255,255,255,.70);--ic-border:rgba(255,255,255,.08);--ic-panel:rgba(10,16,40,.78);--ic-solid:var(--arv-surface-inset);';
 const STYLES = `
 .arv-ic{--ic-ph:rgba(17,24,39,.06);--ic-fg:#111827;--ic-fg2:rgba(0,0,0,.60);--ic-border:rgba(0,0,0,.08);--ic-panel:rgba(255,255,255,.80);--ic-solid:#E9EDF5;
   position:relative;box-sizing:border-box;width:100%;border-radius:20px;overflow:hidden;background:var(--ic-ph);isolation:isolate;-webkit-tap-highlight-color:transparent;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -82,7 +83,7 @@ const STYLES = `
 .arv-ic-sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 .arv-ic-fallback{padding:16px;border-radius:20px;background:var(--ic-ph);color:var(--ic-fg2);font:14px/1.4 Inter,system-ui,sans-serif;text-align:center}
 .arv-ic-viewer{position:fixed;inset:0;z-index:1000;color:#fff;font-family:Inter,ui-sans-serif,system-ui,sans-serif;overscroll-behavior:contain}
-.arv-ic-backdrop{position:absolute;inset:0;background:#03071B}
+.arv-ic-backdrop{position:absolute;inset:0;background:var(--arv-canvas)}
 .arv-ic-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:zoom-in}
 .arv-ic-stage[data-zoomed="true"]{cursor:grab}
 .arv-ic-vimg{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;user-select:none;will-change:transform}
@@ -634,7 +635,7 @@ function ViewerImage({ slide, label, imgRef, scale, x, y, srcSetGenerator, onLoa
       )}
       {L.status !== 'loaded' && !L.failed && (
         <div className="arv-ic-vstate" role="status">
-          <span className="arv-ic-spin" style={{ borderColor: 'rgba(255,255,255,.7)', borderRightColor: 'transparent' }} aria-hidden="true" />
+          <span className="arv-ic-spin" style={{ borderColor: 'var(--arv-text-on-media-muted)', borderRightColor: 'transparent' }} aria-hidden="true" />
           <span className="arv-ic-sr">{L.retrying ? 'Retrying photo' : 'Loading photo'}</span>
         </div>
       )}
@@ -866,7 +867,7 @@ function Viewer({ slide, label, index, total, onClose, onStep, canStep, actions,
       exit={{ opacity: 0 }}
       transition={fade}
     >
-      <motion.div className="arv-ic-backdrop" style={{ opacity: backdropOpacity }} aria-hidden="true" />
+      <motion.div className="arv-ic-backdrop" style={{ opacity: backdropOpacity, backgroundColor: tokens.color.bg.darkDeep }} aria-hidden="true" />
       <div
         ref={stageRef}
         className="arv-ic-stage"

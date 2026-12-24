@@ -70,6 +70,16 @@ const TIERS = Object.entries(SUBSCRIPTION_TIERS).map(([id, cfg]) => {
   };
 });
 
+function formatSubscriptionDate(value, options) {
+  if (!value) return null;
+  const date = typeof value?.toDate === 'function'
+    ? value.toDate()
+    : typeof value?.seconds === 'number'
+      ? new Date(value.seconds * 1000)
+      : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(undefined, options);
+}
+
 export default function SubscriptionScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -219,8 +229,8 @@ export default function SubscriptionScreen() {
   return (
     <div
       className={cn(
-        'min-h-screen pb-24 pt-4 px-4 transition-colors',
-        isDark ? 'text-white' : 'text-slate-900'
+        'min-h-[100dvh] pb-24 pt-4 px-4 transition-colors',
+        isDark ? 'text-onmedia' : 'text-arv-ink'
       )}
       style={backgroundStyle}
     >
@@ -233,18 +243,18 @@ export default function SubscriptionScreen() {
       >
         <h1 className={cn(
           'text-3xl font-display font-bold mb-2',
-          isDark ? 'text-white' : 'text-slate-900'
+          isDark ? 'text-onmedia' : 'text-arv-ink'
         )}>
           Choose Your Plan
         </h1>
-        <p className={isDark ? 'text-slate-400' : 'text-slate-600'}>
+        <p className={isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}>
           Monthly coin memberships backed by verified Stripe billing
         </p>
       </motion.div>
 
       {/* Feature Flag Pause Banner */}
       {!coinPurchasesEnabled && (
-        <div className="max-w-4xl mx-auto mb-6 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2">
+        <div className="max-w-4xl mx-auto mb-6 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] px-4 py-3 text-xs font-medium text-[var(--arv-warning)] dark:text-[var(--arv-warning)] flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>New membership checkouts are temporarily paused by platform controls. Active renewals and coin balances remain unaffected.</span>
         </div>
@@ -256,10 +266,10 @@ export default function SubscriptionScreen() {
         billingHistory?.subscription?.lastFailedInvoice) && (
         <div
           role="alert"
-          className="max-w-4xl mx-auto mb-6 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3.5 text-xs text-rose-700 dark:text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="max-w-4xl mx-auto mb-6 rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] px-4 py-3.5 text-xs text-[var(--arv-error)] dark:text-[var(--arv-error)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-[var(--arv-error)] shrink-0 mt-0.5" />
             <div>
               <p className="font-bold">
                 Membership billing requires attention ({billingHistory.subscription.status || 'payment failed'})
@@ -269,10 +279,10 @@ export default function SubscriptionScreen() {
                   ? `Invoice #${billingHistory.subscription.lastFailedInvoice} failed renewal.`
                   : 'Your latest subscription invoice could not be settled.'}{' '}
                 {billingHistory.subscription.lastPaymentFailedAt
-                  ? `Recorded ${new Date(billingHistory.subscription.lastPaymentFailedAt).toLocaleDateString()}. `
+                  ? `Recorded ${formatSubscriptionDate(billingHistory.subscription.lastPaymentFailedAt) || 'recently'}. `
                   : ''}
                 {graceInfo.inGracePeriod && graceInfo.gracePeriodEndsAt
-                  ? `Grace access continues until ${new Date(graceInfo.gracePeriodEndsAt).toLocaleString()}. `
+                  ? `Grace access continues until ${formatSubscriptionDate(graceInfo.gracePeriodEndsAt, { dateStyle: 'medium', timeStyle: 'short' }) || 'the grace period ends'}. `
                   : ''}
                 Update your payment method in billing or cancel auto-renewal to stop retries.
               </p>
@@ -280,7 +290,7 @@ export default function SubscriptionScreen() {
           </div>
           <Link
             to="/wallet"
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold inline-flex items-center justify-center shrink-0 whitespace-nowrap"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia font-semibold inline-flex items-center justify-center shrink-0 whitespace-nowrap"
           >
             Inspect Billing
           </Link>
@@ -297,29 +307,29 @@ export default function SubscriptionScreen() {
         >
           <div className={cn(
             'p-4 rounded-2xl border flex items-center justify-between gap-3',
-            blurEnabled && 'backdrop-blur-xl',
+            blurEnabled && 'backdrop-blur',
             isDark
-              ? (blurEnabled ? 'bg-[#080F2E]/85 border-white/10 text-white' : 'bg-[#080F2E] border-white/12 text-white')
-              : 'bg-white border-slate-200/90 text-slate-900 shadow-sm'
+              ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_85%,transparent)] border-white/10 text-onmedia' : 'bg-arv-surface-raised border-white/12 text-onmedia')
+              : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-sm'
           )}>
             <div>
-              <p className={cn('text-xs uppercase tracking-wider font-semibold', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <p className={cn('text-xs uppercase tracking-wider font-semibold', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Current Plan
               </p>
-              <p className={cn('font-bold text-base', isDark ? 'text-white' : 'text-slate-900')}>
+              <p className={cn('font-bold text-base', isDark ? 'text-onmedia' : 'text-arv-ink')}>
                 {TIERS.find((t) => t.id === currentSubscription)?.name || currentSubscription}
               </p>
-              {subDetails?.currentPeriodEnd && (
-                <p className={cn('text-xs mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              {formatSubscriptionDate(subDetails?.currentPeriodEnd) && (
+                <p className={cn('text-xs mt-0.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   {subDetails?.cancelAtPeriodEnd ? 'Ends ' : 'Renews '}
-                  {new Date(subDetails.currentPeriodEnd).toLocaleDateString()}
+                  {formatSubscriptionDate(subDetails.currentPeriodEnd)}
                 </p>
               )}
             </div>
             <button
               type="button"
               onClick={handleManage}
-              className="text-sky-500 hover:underline text-sm font-semibold cursor-pointer min-h-[44px] px-2"
+              className="text-[var(--arv-info)] hover:underline text-sm font-semibold cursor-pointer min-h-[44px] px-2"
             >
               {showManage ? 'Close' : 'Manage'}
             </button>
@@ -328,10 +338,10 @@ export default function SubscriptionScreen() {
             <div className={cn(
               'mt-3 p-3.5 rounded-xl border flex items-center justify-between gap-3',
               isDark
-                ? 'bg-[#080F2E]/70 border-white/10 text-slate-300'
-                : 'bg-white border-slate-200 text-slate-700 shadow-sm'
+                ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_70%,transparent)] border-white/10 text-arv-ink-muted'
+                : 'bg-white border-arv-line text-arv-ink shadow-sm'
             )}>
-              <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+              <p className={cn('text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 {subDetails?.cancelAtPeriodEnd
                   ? 'Cancellation scheduled. Your benefits remain active until the end of this period.'
                   : 'Your plan renews automatically. Cancel anytime.'}
@@ -340,7 +350,7 @@ export default function SubscriptionScreen() {
                 type="button"
                 onClick={handleCancel}
                 disabled={loading === 'cancel' || Boolean(subDetails?.cancelAtPeriodEnd)}
-                className="min-h-[44px] px-3 py-1.5 rounded-lg bg-red-500/10 text-red-500 text-xs font-semibold border border-red-500/30 hover:bg-red-500/20 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+                className="min-h-[44px] px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] text-[var(--arv-error)] text-xs font-semibold border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
               >
                 {subDetails?.cancelAtPeriodEnd
                   ? 'Cancellation scheduled'
@@ -363,14 +373,14 @@ export default function SubscriptionScreen() {
               transition={motionEnabled ? { delay: index * 0.08 } : { duration: 0 }}
               className={cn(
                 'relative rounded-3xl p-6 border flex flex-col justify-between transition-all',
-                blurEnabled && 'backdrop-blur-xl',
+                blurEnabled && 'backdrop-blur',
                 tier.popular
                   ? isDark
-                    ? (blurEnabled ? 'border-purple-500/60 bg-[#080F2E]/90 shadow-xl' : 'border-purple-500/70 bg-[#080F2E] shadow-lg')
-                    : 'border-purple-500/70 bg-white shadow-lg'
+                    ? (blurEnabled ? 'border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] shadow-xl' : 'border-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] bg-arv-surface-raised shadow-lg')
+                    : 'border-[color-mix(in_srgb,var(--arv-brand-violet)_70%,transparent)] bg-white shadow-lg'
                   : isDark
-                    ? (blurEnabled ? 'border-white/[0.08] bg-[#080F2E]/70' : 'border-white/12 bg-[#080F2E]')
-                    : 'border-slate-200/90 bg-white shadow-sm'
+                    ? (blurEnabled ? 'border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-surface-raised)_70%,transparent)]' : 'border-white/12 bg-arv-surface-raised')
+                    : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] bg-white shadow-sm'
               )}
             >
               <div>
@@ -378,7 +388,7 @@ export default function SubscriptionScreen() {
                 {tier.popular && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2">
                     <span
-                      className="text-white text-[11px] font-bold tracking-wider px-3.5 py-1 rounded-full shadow-md whitespace-nowrap"
+                      className="text-onmedia text-[11px] font-bold tracking-wider px-3.5 py-1 rounded-full shadow-md whitespace-nowrap"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       MOST POPULAR
@@ -390,24 +400,24 @@ export default function SubscriptionScreen() {
                 <div className="text-center mb-5 mt-1">
                   <h3 className={cn(
                     'text-xl font-bold mb-1',
-                    isDark ? 'text-white' : 'text-slate-900'
+                    isDark ? 'text-onmedia' : 'text-arv-ink'
                   )}>
                     {tier.name}
                   </h3>
                   <div className="flex items-baseline justify-center gap-1">
                     <span className={cn(
                       'text-4xl font-display font-bold tabular-nums',
-                      isDark ? 'text-white' : 'text-slate-900'
+                      isDark ? 'text-onmedia' : 'text-arv-ink'
                     )}>
                       {tier.price}
                     </span>
-                    <span className={cn('text-sm', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    <span className={cn('text-sm', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                       {tier.period}
                     </span>
                   </div>
                   <p className={cn(
                     'text-sm mt-2 leading-relaxed',
-                    isDark ? 'text-slate-400' : 'text-slate-600'
+                    isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
                   )}>
                     {tier.description}
                   </p>
@@ -420,7 +430,7 @@ export default function SubscriptionScreen() {
                       <svg
                         className={cn(
                           'w-5 h-5 flex-shrink-0',
-                          tier.popular ? 'text-purple-500' : 'text-sky-500'
+                          tier.popular ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-info)]'
                         )}
                         fill="currentColor"
                         viewBox="0 0 20 20"
@@ -430,7 +440,7 @@ export default function SubscriptionScreen() {
                       </svg>
                       <span className={cn(
                         'text-sm',
-                        isDark ? 'text-slate-300' : 'text-slate-700'
+                        isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
                       )}>
                         {feature}
                       </span>
@@ -450,12 +460,12 @@ export default function SubscriptionScreen() {
                 className={cn(
                   'w-full min-h-[46px] py-3 px-4 rounded-2xl font-semibold text-sm transition-all duration-200 cursor-pointer disabled:opacity-50',
                   isCurrent
-                    ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 cursor-default'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] cursor-default'
                     : tier.popular
-                      ? 'text-white shadow-lg hover:brightness-110'
+                      ? 'text-onmedia shadow-lg hover:brightness-110'
                       : isDark
-                        ? 'bg-white/[0.08] border border-white/10 text-white hover:bg-white/[0.14]'
-                        : 'bg-slate-100 border border-slate-200 text-slate-900 hover:bg-slate-200',
+                        ? 'bg-white/[0.08] border border-white/10 text-onmedia hover:bg-white/[0.14]'
+                        : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]',
                   loading === tier.id && 'opacity-50 cursor-wait'
                 )}
               >
@@ -479,26 +489,26 @@ export default function SubscriptionScreen() {
         <section aria-labelledby="sub-invoices-heading" className="max-w-4xl mx-auto mt-8">
           <div className={cn(
             'rounded-2xl border p-5',
-            isDark ? 'bg-[#080F2E] border-white/[0.11]' : 'bg-white border-slate-200/90 shadow-sm'
+            isDark ? 'bg-arv-surface-raised border-white/[0.11]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           )}>
             <h2 id="sub-invoices-heading" className="text-sm font-bold flex items-center gap-2 mb-3">
-              <Receipt className="w-4 h-4 text-sky-500 shrink-0" />
+              <Receipt className="w-4 h-4 text-[var(--arv-info)] shrink-0" />
               <span>Membership Invoices</span>
             </h2>
             {(billingHistory.subscriptionInvoices || []).length === 0 ? (
-              <p className={cn('text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+              <p className={cn('text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 No membership invoices recorded for this account yet.
               </p>
             ) : (
-              <div className={cn('divide-y', isDark ? 'divide-white/[0.07]' : 'divide-slate-100')}>
+              <div className={cn('divide-y', isDark ? 'divide-white/[0.07]' : 'divide-[var(--arv-border-subtle)]')}>
                 {billingHistory.subscriptionInvoices.map((inv) => (
                   <div key={inv.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <p className="font-semibold capitalize truncate">
                         {inv.tier || 'Pro'} · {String(inv.billingReason || 'subscription').replace(/_/g, ' ')}
                       </p>
-                      <p className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                        #{inv.invoiceId} · {inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—'}
+                      <p className={cn('text-[11px] font-mono tabular-nums', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
+                        #{inv.invoiceId} · {formatSubscriptionDate(inv.createdAt) || '—'}
                       </p>
                     </div>
                     <div className="text-right shrink-0 font-mono tabular-nums">
@@ -506,7 +516,7 @@ export default function SubscriptionScreen() {
                         {formatMoneyMinor(inv.grossCents, inv.currency || 'USD')}
                       </span>
                       {Number(inv.taxCents || 0) > 0 && (
-                        <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        <span className="text-[10px] text-arv-ink-secondary dark:text-arv-ink-secondary">
                           incl. ${(inv.taxCents / 100).toFixed(2)} tax
                         </span>
                       )}
@@ -526,11 +536,11 @@ export default function SubscriptionScreen() {
         transition={motionEnabled ? { delay: 0.35 } : { duration: 0 }}
         className={cn(
           'text-center text-sm mt-8',
-          isDark ? 'text-slate-400' : 'text-slate-600'
+          isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
         )}
       >
         Questions?{' '}
-        <Link to="/help" className="text-sky-500 hover:underline font-medium">
+        <Link to="/help" className="text-[var(--arv-info)] hover:underline font-medium">
           Contact Support
         </Link>
       </motion.p>

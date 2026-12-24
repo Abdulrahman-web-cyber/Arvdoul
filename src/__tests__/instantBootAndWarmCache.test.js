@@ -363,8 +363,8 @@ describe('Source contracts: one branded splash, non-blocking fallback, block pur
     expect(read('src/components/Videos/VideoFeed.jsx')).toContain('<SparksSkeleton');
 
     const skeletonModule = read('src/components/UI/Skeleton.jsx');
-    expect(skeletonModule).toContain('#03071B');
-    expect(skeletonModule).toContain('#F6F8FC');
+    expect(skeletonModule).toContain('var(--arv-canvas)');
+    expect(skeletonModule).toContain('arv-page');
 
     // No external react-loading-skeleton bloat anywhere in primary screens
     const files = [

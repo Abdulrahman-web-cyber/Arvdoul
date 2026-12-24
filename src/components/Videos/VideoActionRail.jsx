@@ -40,9 +40,9 @@ const VideoActionRail = memo(({
 
   const circleClass = isDark
     ? 'bg-white/10 border-white/10 hover:bg-white/15'
-    : 'bg-slate-100 border-slate-200 hover:bg-slate-200/80 shadow-sm';
-  const iconColor = isDark ? 'text-white' : 'text-slate-800';
-  const countColor = isDark ? 'text-white' : 'text-slate-800';
+    : 'bg-arv-surface-inset border-arv-line hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_80%,transparent)] shadow-sm';
+  const iconColor = isDark ? 'text-onmedia' : 'text-arv-ink';
+  const countColor = isDark ? 'text-onmedia' : 'text-arv-ink';
   const btnFocus = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-2xl';
 
   return (
@@ -56,15 +56,15 @@ const VideoActionRail = memo(({
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
-          blurEnabled ? 'backdrop-blur-md' : ''
+          blurEnabled ? 'backdrop-blur' : ''
         } ${
           isLiked
-            ? 'bg-red-500/15 border-red-500/40'
+            ? 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)]'
             : circleClass
         }`}>
           <Heart
             className={`w-6 h-6 transition-all ${
-              isLiked ? 'text-red-500 fill-red-500 scale-110' : iconColor
+              isLiked ? 'text-[var(--arv-error)] fill-[var(--arv-error)] scale-110' : iconColor
             }`}
           />
         </div>
@@ -79,7 +79,7 @@ const VideoActionRail = memo(({
         aria-label="Comment on video"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <MessageCircle className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold tabular-nums ${countColor}`}>{formatViewCount(comments)}</span>
@@ -93,7 +93,7 @@ const VideoActionRail = memo(({
         aria-label="Share Spark"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <Share2 className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold tabular-nums ${countColor}`}>{formatViewCount(shares)}</span>
@@ -108,15 +108,15 @@ const VideoActionRail = memo(({
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
         <div className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
-          blurEnabled ? 'backdrop-blur-md' : ''
+          blurEnabled ? 'backdrop-blur' : ''
         } ${
           isSaved
-            ? 'bg-amber-500/15 border-amber-500/40'
+            ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)]'
             : circleClass
         }`}>
           <Bookmark
             className={`w-6 h-6 ${
-              isSaved ? 'text-amber-500 fill-amber-500' : iconColor
+              isSaved ? 'text-[var(--arv-warning)] fill-[var(--arv-warning)]' : iconColor
             }`}
           />
         </div>
@@ -134,12 +134,12 @@ const VideoActionRail = memo(({
           aria-label="Send coin gift or tip"
           className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
         >
-          <div className={`w-12 h-12 rounded-full border bg-amber-500/15 border-amber-500/35 hover:bg-amber-500/25 flex items-center justify-center transition-colors ${
-            blurEnabled ? 'backdrop-blur-md' : ''
+          <div className={`w-12 h-12 rounded-full border bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] flex items-center justify-center transition-colors ${
+            blurEnabled ? 'backdrop-blur' : ''
           }`}>
-            <Gift className="w-6 h-6 text-amber-500" />
+            <Gift className="w-6 h-6 text-[var(--arv-warning)]" />
           </div>
-          <span className={`text-xs font-semibold tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-700'}`}>
+          <span className={`text-xs font-semibold tabular-nums ${isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]'}`}>
             {gifts == null ? 'Gift' : formatViewCount(gifts)}
           </span>
         </motion.button>
@@ -153,7 +153,7 @@ const VideoActionRail = memo(({
         aria-label="More options"
         className={`flex flex-col items-center gap-1.5 p-2 ${btnFocus}`}
       >
-        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur-md' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
+        <div className={`w-12 h-12 rounded-full ${blurEnabled ? 'backdrop-blur' : ''} border flex items-center justify-center transition-colors ${circleClass}`}>
           <MoreHorizontal className={`w-6 h-6 ${iconColor}`} />
         </div>
         <span className={`text-xs font-semibold ${countColor}`}>More</span>

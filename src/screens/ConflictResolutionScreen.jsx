@@ -16,9 +16,11 @@ import { useState, useEffect, useCallback } from "react";
 import { ArrowLeft, GitMerge, Check, ShieldAlert, RefreshCw, Trash2, Loader2, Smartphone } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { BRAND_GRADIENT, brandCanvasBackground } from '../design-system/tokens.js';
+import ErrorState from '../design-system/ErrorState.jsx';
 import { offlineQueue } from '../utils/OfflineQueue.js';
-import { cn } from '../lib/utils';
+import { syncQueue } from '../offline/syncEngine.js';
 import { toast } from 'sonner';
 
 /** Human summary of an operation payload — real fields only. */
@@ -36,11 +38,15 @@ function summarizePayload(op) {
 export const ConflictResolutionScreen = () => {
   const navigate = useNavigate();
   const { isDark } = useTheme();
+  const { hasTopAppBar } = useLayoutChrome();
 
   const [conflicts, setConflicts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
   const loadConflicts = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const pending = await offlineQueue.getPending();
       setConflicts(
@@ -59,6 +65,7 @@ export const ConflictResolutionScreen = () => {
     } catch (err) {
       __log.warn('Failed to load pending operations:', err);
       setConflicts([]);
+      setLoadError('The pending-change queue could not be read on this device. Nothing was discarded.');
     } finally {
       setLoading(false);
     }
@@ -76,12 +83,19 @@ export const ConflictResolutionScreen = () => {
       try {
         await offlineQueue.remove(conflict.opId);
         toast.success('Local change discarded');
-      } catch {
+      } catch (err) {
+        __log.warn('Failed to discard queued change:', err);
         toast.error('Failed to discard the queued change');
         return;
       }
     } else {
-      toast.info('Kept locally — will sync automatically when back online');
+      try {
+        await syncQueue();
+        toast.success('Local change kept — retrying the sync now');
+      } catch (err) {
+        __log.warn('Retry sync from conflict screen failed:', err);
+        toast.info('Kept locally — will sync automatically when back online');
+      }
     }
 
     setConflicts((prev) =>
@@ -98,56 +112,58 @@ export const ConflictResolutionScreen = () => {
   return (
     <div
       id="conflict-resolution-screen"
-      className={cn(
-        'min-h-screen transition-colors pb-24',
-        isDark ? 'text-white' : 'text-slate-900'
-      )}
+      className="arv-page min-h-[100dvh] pb-24 text-arv-ink transition-colors"
       style={{ background: brandCanvasBackground(isDark) }}
     >
       <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6">
         {/* Header */}
-        <div className={cn(
-          'flex items-center justify-between border-b pb-4',
-          isDark ? 'border-white/10' : 'border-slate-200'
-        )}>
-          <button
-            type="button"
-            id="btn-back-from-conflict"
-            onClick={() => navigate(-1)}
-            className={cn(
-              'min-h-[44px] px-3 rounded-xl flex items-center gap-2 text-sm font-semibold transition-colors cursor-pointer',
-              isDark ? 'text-slate-300 hover:text-white hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            )}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
-          </button>
-          <div className="flex items-center gap-2 text-arvdoul-purple font-semibold text-sm">
-            <GitMerge className="w-4 h-4" />
+        <div className="flex items-center justify-between border-b border-arv-line pb-4">
+          {!hasTopAppBar && (
+            <button
+              type="button"
+              id="btn-back-from-conflict"
+              onClick={() => navigate(-1)}
+              className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl px-3 text-sm font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Back</span>
+            </button>
+          )}
+          <div className="flex items-center gap-2 text-sm font-semibold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
+            <GitMerge className="w-4 h-4" aria-hidden="true" />
             <span>Sync Conflict Manager</span>
           </div>
         </div>
 
         <div>
           <h1 className="text-2xl font-black tracking-tight">Resolve Version Collisions</h1>
-          <p className={cn('text-sm mt-1', isDark ? 'text-slate-400' : 'text-slate-600')}>
+          <p className="mt-1 text-sm text-arv-ink-secondary">
             Changes made while offline that have not reached the server yet. Review each one and decide whether to keep it or discard it.
           </p>
         </div>
 
         {loading && (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="w-7 h-7 animate-spin text-arvdoul-purple" />
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-arv-ink-muted" role="status">
+            <Loader2 className="w-7 h-7 animate-spin text-arvdoul-purple" aria-hidden="true" />
+            <span className="sr-only">Loading pending changes</span>
           </div>
         )}
 
-        {!loading && conflicts.length === 0 && (
+        {!loading && loadError && (
+          <ErrorState
+            title="Could not read pending changes"
+            message={loadError}
+            onRetry={loadConflicts}
+          />
+        )}
+
+        {!loading && !loadError && conflicts.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mb-4">
-              <Check className="w-6 h-6 text-emerald-500" />
+            <div className="w-14 h-14 rounded-full bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] flex items-center justify-center mb-4">
+              <Check className="w-6 h-6 text-[var(--arv-success)]" />
             </div>
             <p className="font-bold mb-1">No sync conflicts detected</p>
-            <p className={cn('text-sm max-w-sm', isDark ? 'text-slate-400' : 'text-slate-600')}>
+            <p className="max-w-sm text-sm text-arv-ink-secondary">
               All local changes are in sync with the server. This screen only shows real unsynced operations from your device.
             </p>
           </div>
@@ -157,37 +173,28 @@ export const ConflictResolutionScreen = () => {
           <div
             key={conflict.id}
             id={`conflict-card-${conflict.id}`}
-            className={cn(
-              'border rounded-3xl p-5 space-y-4',
-              isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200 shadow-sm'
-            )}
+            className="arv-glass-c space-y-4 rounded-3xl p-5"
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-mono uppercase tracking-wider text-arvdoul-purple font-semibold">
                 {conflict.entityType} — queued {conflict.localData.updatedAt}
               </span>
               {conflict.resolved && (
-                <span className="inline-flex items-center gap-1 text-xs text-emerald-500 font-semibold bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+                <span className="inline-flex items-center gap-1 text-xs text-[var(--arv-success)] font-semibold bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] px-2.5 py-1 rounded-full">
                   <Check className="w-3 h-3" /> Resolved ({conflict.resolution})
                 </span>
               )}
             </div>
 
-            <div className={cn(
-              'border rounded-2xl p-4 space-y-3',
-              isDark ? 'bg-black/30 border-white/10' : 'bg-slate-50 border-slate-200'
-            )}>
-              <div className={cn('flex items-center justify-between text-xs', isDark ? 'text-slate-400' : 'text-slate-600')}>
+            <div className="space-y-3 rounded-2xl border border-arv-line bg-arv-surface-inset p-4">
+              <div className="flex items-center justify-between text-xs text-arv-ink-muted">
                 <span className="font-semibold text-arvdoul-purple inline-flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
                   Local unsynced change
                 </span>
                 <span className="font-mono tabular-nums">{conflict.localData.attempts} attempt(s)</span>
               </div>
-              <p className={cn(
-                'text-sm p-3 rounded-xl border break-words',
-                isDark ? 'text-slate-200 bg-[#03071B]/60 border-white/[0.08]' : 'text-slate-800 bg-white border-slate-200'
-              )}>
+              <p className="break-words rounded-xl border border-arv-line bg-arv-surface-raised p-3 text-sm text-arv-ink">
                 {conflict.localData.summary}
               </p>
               {!conflict.resolved && (
@@ -196,7 +203,7 @@ export const ConflictResolutionScreen = () => {
                     type="button"
                     id={`btn-keep-local-${conflict.id}`}
                     onClick={() => handleResolve(conflict.id, 'Keep')}
-                    className="flex-1 min-h-[44px] py-2.5 px-4 text-white rounded-xl text-xs font-bold transition-opacity hover:opacity-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-h-[44px] py-2.5 px-4 text-onmedia rounded-xl text-xs font-bold transition-opacity hover:opacity-95 flex items-center justify-center gap-1.5 cursor-pointer"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Keep &amp; Retry Sync
@@ -205,24 +212,16 @@ export const ConflictResolutionScreen = () => {
                     type="button"
                     id={`btn-discard-${conflict.id}`}
                     onClick={() => handleResolve(conflict.id, 'Discard')}
-                    className={cn(
-                      'flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer border',
-                      isDark
-                        ? 'bg-white/5 border-white/10 hover:bg-rose-500/20 hover:border-rose-500/35 text-rose-300'
-                        : 'bg-white border-slate-200 hover:bg-rose-50 hover:border-rose-300 text-rose-600'
-                    )}
+                    className="flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-arv-line bg-arv-surface-inset px-4 py-2.5 text-xs font-bold text-[var(--arv-error)] transition-colors hover:border-[color-mix(in_srgb,var(--arv-error)_60%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:text-[var(--arv-error)]"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Discard Local Change
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Discard Local Change
                   </button>
                 </div>
               )}
             </div>
 
-            <div className={cn(
-              'flex items-start gap-2 text-xs border rounded-xl p-3',
-              isDark ? 'text-slate-400 bg-black/20 border-white/[0.06]' : 'text-slate-600 bg-slate-50 border-slate-200'
-            )}>
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+            <div className="flex items-start gap-2 rounded-xl border border-arv-line bg-arv-surface-inset p-3 text-xs text-arv-ink-muted">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[var(--arv-warning)]" aria-hidden="true" />
               <span>
                 The server has no record of this change yet. Keeping it queues it for the next automatic sync; discarding removes it from this device only.
               </span>
@@ -236,7 +235,7 @@ export const ConflictResolutionScreen = () => {
               type="button"
               id="btn-complete-conflict-resolution"
               onClick={() => navigate('/home')}
-              className="min-h-[44px] px-6 py-2.5 text-white font-bold rounded-xl text-sm transition-opacity hover:opacity-95 shadow-lg cursor-pointer"
+              className="min-h-[44px] px-6 py-2.5 text-onmedia font-bold rounded-xl text-sm transition-opacity hover:opacity-95 shadow-lg cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Done &amp; Return to Feed

@@ -236,7 +236,13 @@ describe('firestore.rules content-moderation ownership (regression guards)', () 
     // `adminResolveSupportTicket` is the only writer and records the audit row.
     expect(body).toMatch(/allow update, delete: if false;/);
     expect(body).not.toMatch(/allow update: if isAdmin\(\);/);
-    expect(body).toMatch(/allow create: if isSignedIn\(\) && request\.resource\.data\.userId == uid\(\)/);
+    expect(body).toMatch(/allow create: if isSignedIn\(\)[\s\S]*request\.resource\.data\.userId == uid\(\)/);
+    // The create shape is pinned: a member may not inject a forged agent reply
+    // into their own ticket (the admin queue reads messages[] as trusted).
+    expect(body).toContain("request.resource.data.messages.size() == 1");
+    expect(body).toContain("request.resource.data.messages[0].sender == 'user'");
+    expect(body).toContain('request.resource.data.subject.size() <= 200');
+    expect(body).toContain('request.resource.data.messages[0].text.size() <= 4000');
   });
 });
 

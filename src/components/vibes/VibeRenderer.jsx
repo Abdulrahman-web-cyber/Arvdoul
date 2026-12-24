@@ -304,16 +304,16 @@ export const VibeRenderer = memo(function VibeRenderer({
     return (
       <div
         className={cn(
-          'relative w-full h-full flex flex-col items-center justify-center px-6 text-center bg-[#060918] text-white',
+          'relative w-full h-full flex flex-col items-center justify-center px-6 text-center bg-[var(--arv-bg-dark-elevated)] text-onmedia',
           className
         )}
         role="status"
       >
         <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mb-3">
-          <AlertCircle className="w-7 h-7 text-white/80" aria-hidden="true" />
+          <AlertCircle className="w-7 h-7 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" aria-hidden="true" />
         </div>
-        <p className="text-white font-semibold mb-1">Vibe unavailable</p>
-        <p className="text-white/65 text-sm max-w-xs">
+        <p className="text-onmedia font-semibold mb-1">Vibe unavailable</p>
+        <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] text-sm max-w-xs">
           {mediaLoadError
             ? 'This media could not be loaded right now.'
             : 'This Vibe has expired or is no longer available.'}
@@ -327,7 +327,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                 setMediaLoadError(false);
                 setRetryNonce((n) => n + 1);
               }}
-              className="min-h-[44px] px-5 py-2 rounded-full bg-white text-slate-950 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-full bg-white text-onaccent text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
               <span>Retry</span>
@@ -340,7 +340,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                 e.stopPropagation();
                 onCloseUnavailable();
               }}
-              className="min-h-[44px] px-5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-onmedia text-sm font-semibold cursor-pointer"
             >
               Close
             </button>
@@ -360,7 +360,7 @@ export const VibeRenderer = memo(function VibeRenderer({
   return (
     <div
       className={cn(
-        'relative w-full h-full flex items-center justify-center overflow-hidden bg-[#060918]',
+        'relative w-full h-full flex items-center justify-center overflow-hidden bg-arv-surface-inset',
         className
       )}
       style={type === 'text' || type === 'audio' || (type === 'event' && !mediaUrl) ? { background: textBg } : undefined}
@@ -381,8 +381,8 @@ export const VibeRenderer = memo(function VibeRenderer({
             <RichText
               text={vibe?.caption ?? vibe?.content ?? ''}
               stopPropagation
-              mentionClassName="font-extrabold text-sky-200 underline-offset-2 hover:underline"
-              hashtagClassName="font-extrabold text-purple-200 underline-offset-2 hover:underline"
+              mentionClassName="font-extrabold text-[var(--arv-info)] underline-offset-2 hover:underline"
+              hashtagClassName="font-extrabold text-[var(--arv-brand-violet)] underline-offset-2 hover:underline"
             />
           </p>
         </div>
@@ -449,23 +449,23 @@ export const VibeRenderer = memo(function VibeRenderer({
             className="hidden"
           />
           <div className={cn(
-            'w-24 h-24 rounded-3xl bg-white/15 border border-white/25 backdrop-blur-xl flex items-center justify-center shadow-xl',
+            'w-24 h-24 rounded-3xl bg-white/15 border border-white/25 backdrop-blur flex items-center justify-center shadow-xl',
             !isPaused && !effectiveMuted && 'ring-2 ring-white/40 animate-pulse'
           )}>
-            <Music className="w-10 h-10 text-white" aria-hidden="true" />
+            <Music className="w-10 h-10 text-onmedia" aria-hidden="true" />
           </div>
           {(vibe?.caption || vibe?.content) && (
             <p className="text-lg font-bold max-w-xs break-words" style={{ color: textColor }}>
               <RichText
                 text={vibe?.caption || vibe?.content}
                 stopPropagation
-                mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline"
-                hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline"
+                mentionClassName="font-semibold text-[var(--arv-info)] underline-offset-2 hover:underline"
+                hashtagClassName="font-semibold text-[var(--arv-brand-violet)] underline-offset-2 hover:underline"
               />
             </p>
           )}
           <span
-            className="text-xs font-semibold px-3 py-1 rounded-full bg-black/25 backdrop-blur-md text-white/90 border border-white/15"
+            className="text-xs font-semibold px-3 py-1 rounded-full bg-black/25 backdrop-blur text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] border border-white/15"
           >
             {effectiveMuted ? 'Muted — tap speaker to listen' : isPaused ? 'Paused' : 'Playing Audio Vibe'}
           </span>
@@ -489,8 +489,8 @@ export const VibeRenderer = memo(function VibeRenderer({
             </>
           )}
           <div className="relative z-10 w-full max-w-sm mx-auto px-5">
-            <div className="rounded-3xl bg-black/55 backdrop-blur-2xl border border-white/20 p-5 text-white shadow-2xl space-y-3.5 text-left">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-white">
+            <div className="rounded-3xl bg-black/55 backdrop-blur border border-white/20 p-5 text-onmedia shadow-2xl space-y-3.5 text-left">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-onmedia">
                 <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Event Vibe</span>
               </div>
@@ -500,16 +500,16 @@ export const VibeRenderer = memo(function VibeRenderer({
               </h3>
 
               {(resolvedEventStartsAt || resolvedEventLocation) && (
-                <div className="space-y-1.5 text-xs text-white/85 font-medium">
+                <div className="space-y-1.5 text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] font-medium">
                   {resolvedEventStartsAt && (
                     <div className="flex items-center gap-2">
-                      <Calendar className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
+                      <Calendar className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{resolvedEventStartsAt}</span>
                     </div>
                   )}
                   {resolvedEventLocation && (
                     <div className="flex items-center gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-rose-300 shrink-0" aria-hidden="true" />
+                      <MapPin className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{resolvedEventLocation}</span>
                     </div>
                   )}
@@ -517,12 +517,12 @@ export const VibeRenderer = memo(function VibeRenderer({
               )}
 
               {resolvedEventDescription && (
-                <p className="text-xs sm:text-sm text-white/80 leading-relaxed break-words">
+                <p className="text-xs sm:text-sm text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] leading-relaxed break-words">
                   <RichText
                     text={resolvedEventDescription}
                     stopPropagation
-                    mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline"
-                    hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline"
+                    mentionClassName="font-semibold text-[var(--arv-info)] underline-offset-2 hover:underline"
+                    hashtagClassName="font-semibold text-[var(--arv-brand-violet)] underline-offset-2 hover:underline"
                   />
                 </p>
               )}
@@ -533,7 +533,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full min-h-[42px] px-4 py-2.5 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shadow-lg"
+                  className="w-full min-h-[42px] px-4 py-2.5 rounded-2xl text-xs font-bold text-onmedia flex items-center justify-center gap-1.5 shadow-lg"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <span>{resolvedEventCtaText}</span>
@@ -541,7 +541,7 @@ export const VibeRenderer = memo(function VibeRenderer({
                 </a>
               ) : (
                 <div
-                  className="w-full min-h-[40px] px-4 py-2 rounded-2xl bg-white/15 border border-white/20 text-xs font-bold text-white flex items-center justify-center"
+                  className="w-full min-h-[40px] px-4 py-2 rounded-2xl bg-white/15 border border-white/20 text-xs font-bold text-onmedia flex items-center justify-center"
                 >
                   {resolvedEventCtaText}
                 </div>
@@ -685,8 +685,8 @@ export const VibeRenderer = memo(function VibeRenderer({
           className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none"
           aria-live="polite"
         >
-          <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center">
-            <Loader2 className="w-5 h-5 text-white animate-spin" aria-label="Loading Vibe media" />
+          <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur border border-white/20 flex items-center justify-center">
+            <Loader2 className="w-5 h-5 text-onmedia animate-spin" aria-label="Loading Vibe media" />
           </div>
         </div>
       )}
@@ -700,9 +700,9 @@ export const VibeRenderer = memo(function VibeRenderer({
           {textOverlays.map((overlay) => {
             const bgClass =
               overlay.bgStyle === 'solid'
-                ? 'bg-slate-950/90 px-3.5 py-2 rounded-2xl shadow-lg border border-white/15'
+                ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark)_90%,transparent)] px-3.5 py-2 rounded-2xl shadow-lg border border-white/15'
                 : overlay.bgStyle === 'pill'
-                  ? 'bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/20 shadow-md'
+                  ? 'bg-black/60 backdrop-blur px-3.5 py-1.5 rounded-full border border-white/20 shadow-md'
                   : 'drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] px-2';
 
             return (
@@ -724,8 +724,8 @@ export const VibeRenderer = memo(function VibeRenderer({
                 <RichText
                   text={overlay.text}
                   stopPropagation
-                  mentionClassName="font-bold text-sky-300 underline-offset-2 hover:underline pointer-events-auto"
-                  hashtagClassName="font-bold text-purple-300 underline-offset-2 hover:underline pointer-events-auto"
+                  mentionClassName="font-bold text-[var(--arv-info)] underline-offset-2 hover:underline pointer-events-auto"
+                  hashtagClassName="font-bold text-[var(--arv-brand-violet)] underline-offset-2 hover:underline pointer-events-auto"
                 />
               </div>
             );
@@ -741,12 +741,12 @@ export const VibeRenderer = memo(function VibeRenderer({
             hideChrome ? 'opacity-0' : 'opacity-100'
           )}
         >
-          <div className="bg-black/60 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/10 text-white text-xs sm:text-sm max-w-full break-words">
+          <div className="bg-black/60 backdrop-blur px-3.5 py-2 rounded-xl border border-white/10 text-onmedia text-xs sm:text-sm max-w-full break-words">
             <RichText
               text={vibe?.caption || vibe?.content}
               stopPropagation
-              mentionClassName="font-semibold text-sky-300 underline-offset-2 hover:underline pointer-events-auto"
-              hashtagClassName="font-semibold text-purple-300 underline-offset-2 hover:underline pointer-events-auto"
+              mentionClassName="font-semibold text-[var(--arv-info)] underline-offset-2 hover:underline pointer-events-auto"
+              hashtagClassName="font-semibold text-[var(--arv-brand-violet)] underline-offset-2 hover:underline pointer-events-auto"
             />
           </div>
         </div>

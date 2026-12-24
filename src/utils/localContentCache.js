@@ -417,7 +417,6 @@ export function writeWarmProfile(userId, profile) {
     bio: typeof profile.bio === 'string' ? profile.bio : '',
     tagline: typeof profile.tagline === 'string' ? profile.tagline : '',
     heraldicMotto: typeof profile.heraldicMotto === 'string' ? profile.heraldicMotto : '',
-    crestAura: profile.crestAura || null,
     location: typeof profile.location === 'string' ? profile.location : '',
     locationPrivacy: profile.locationPrivacy || 'public',
     website: typeof profile.website === 'string' ? profile.website : (typeof profile.websiteUrl === 'string' ? profile.websiteUrl : ''),

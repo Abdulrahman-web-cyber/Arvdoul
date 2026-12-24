@@ -29,7 +29,7 @@ export default function AdminNavHeader({
   const { pathname } = useLocation();
 
   return (
-    <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-20">
+    <header className="bg-arv-surface-raised border-b border-arv-line sticky top-0 z-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           {showBack && pathname !== '/admin' && (
@@ -37,23 +37,23 @@ export default function AdminNavHeader({
               type="button"
               onClick={() => navigate(backTo)}
               aria-label="Back to Admin"
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 cursor-pointer"
+              className="p-2 rounded-lg text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] transition shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-              <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <div className="flex items-center gap-2 text-xs font-medium text-arv-ink-secondary">
+              <Shield className="w-3.5 h-3.5 text-arv-ink-muted shrink-0" />
               <span>Admin</span>
               <span aria-hidden="true">/</span>
-              <span className="text-slate-900 dark:text-slate-200 truncate">{title}</span>
+              <span className="text-arv-ink truncate">{title}</span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight truncate mt-0.5">
+            <h1 className="text-lg sm:text-xl font-bold text-arv-ink tracking-tight truncate mt-0.5">
               {title}
             </h1>
             {subtitle && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              <p className="text-xs text-arv-ink-secondary truncate mt-0.5">
                 {subtitle}
               </p>
             )}
@@ -69,7 +69,7 @@ export default function AdminNavHeader({
 
       <nav
         aria-label="Admin sections"
-        className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-5 overflow-x-auto border-t border-slate-100 dark:border-slate-800/80 scrollbar-none"
+        className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-5 overflow-x-auto border-t border-arv-line scrollbar-none"
       >
         {ADMIN_NAV_ITEMS.map((item) => {
           const isActive = pathname === item.path;
@@ -80,8 +80,8 @@ export default function AdminNavHeader({
               onClick={() => navigate(item.path)}
               className={`py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                 isActive
-                  ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'border-[var(--arv-brand-violet)] text-arv-ink font-semibold'
+                  : 'border-transparent text-arv-ink-secondary hover:text-arv-ink'
               }`}
             >
               {item.label}

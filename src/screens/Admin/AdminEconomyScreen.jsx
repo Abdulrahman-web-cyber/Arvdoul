@@ -71,9 +71,9 @@ const asCoins = (value) => {
 };
 
 const RECON_STATUS_STYLE = {
-  healthy: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
-  warning: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30',
-  critical: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30',
+  healthy: 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)]',
+  warning: 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)]',
+  critical: 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]',
 };
 
 const AdminEconomyScreen = () => {
@@ -524,7 +524,7 @@ const AdminEconomyScreen = () => {
   }
 
   return (
-    <div id="admin-economy-screen" className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-slate-100">
+    <div id="admin-economy-screen" className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas text-arv-ink">
       <AdminNavHeader
         title="Financial Command Center"
         subtitle={callerRoles.length > 0 ? `Roles: ${callerRoles.join(', ')} · P&L, liabilities, risk controls & reconciliation` : 'P&L separation, deferred liabilities, unit economics, risk controls & reconciliation'}
@@ -535,7 +535,7 @@ const AdminEconomyScreen = () => {
               type="button"
               onClick={handleRunReconciliation}
               disabled={runningRecon || !canOperateControls}
-              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-onmedia rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
               style={{ background: BRAND_GRADIENT }}
             >
               <Scale className={`w-3.5 h-3.5 ${runningRecon ? 'animate-pulse' : ''}`} />
@@ -546,7 +546,7 @@ const AdminEconomyScreen = () => {
               type="button"
               onClick={loadData}
               disabled={refreshing}
-              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-arv-surface-raised border border-arv-line hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] rounded-xl transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>Sync Data</span>
@@ -556,7 +556,7 @@ const AdminEconomyScreen = () => {
       />
 
       {/* Economy sub-tabs */}
-      <div className="bg-white dark:bg-[#080F2E] border-b border-slate-200 dark:border-white/10">
+      <div className="bg-arv-surface-raised border-b border-arv-line">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex gap-6 overflow-x-auto no-scrollbar">
           {[
             { id: 'overview', label: 'P&L, Cash & Liabilities' },
@@ -581,13 +581,13 @@ const AdminEconomyScreen = () => {
               onClick={() => setActiveTab(tab.id)}
               className={`min-h-[44px] py-3 text-xs font-semibold border-b-2 flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === tab.id
-                  ? 'border-arvdoul-purple text-arvdoul-purple dark:text-purple-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
+                  : 'border-transparent text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink'
               }`}
             >
               <span>{tab.label}</span>
               {tab.badge != null && (
-                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                   {tab.badge}
                 </span>
               )}
@@ -600,7 +600,7 @@ const AdminEconomyScreen = () => {
         {activeTab === 'overview' && (
           <div className="space-y-6">
             {healthError && (
-              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300 flex items-center gap-2">
+              <div className="rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] px-4 py-3 text-xs font-medium text-[var(--arv-warning)] dark:text-[var(--arv-warning)] flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{healthError}</span>
               </div>
@@ -613,66 +613,66 @@ const AdminEconomyScreen = () => {
                   <h2 className="text-sm font-bold tracking-tight">
                     Treasury P&amp;L Separation {healthReport?.measuredWindowRows != null ? `(Latest ${healthReport.measuredWindowRows.toLocaleString()} Ledger Rows)` : ''}
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary">
                     Cash top-ups sit in deferred liabilities until spent; recognized revenue excludes top-up cash to prevent double-counting.
                   </p>
                 </div>
                 {healthReport?.measuredWindowTruncated && (
-                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)]">
                     Capped at latest 1,000 ledger rows
                   </span>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Gross Cash Inflow</span>
-                    <DollarSign className="w-4 h-4 text-sky-500" />
+                    <span className="text-xs font-medium text-arv-ink-secondary">Gross Cash Inflow</span>
+                    <DollarSign className="w-4 h-4 text-[var(--arv-info)]" />
                   </div>
                   <div className="text-2xl font-bold tabular-nums">
                     {asCentsUsd(pnl?.cashInflowGrossCents)}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                     Coins {asCentsUsd(pnl?.coinPurchasesGrossCents)} · Subs {asCentsUsd(pnl?.subscriptionGrossCents)} · Ads {asCentsUsd(pnl?.adDepositsGrossCents)}
                   </p>
                 </div>
 
-                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Recognized Platform Revenue</span>
-                    <TrendingUp className="w-4 h-4 text-emerald-500" />
+                    <span className="text-xs font-medium text-arv-ink-secondary">Recognized Platform Revenue</span>
+                    <TrendingUp className="w-4 h-4 text-[var(--arv-success)]" />
                   </div>
-                  <div className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <div className="text-2xl font-bold tabular-nums text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                     {asCentsUsd(pnl?.recognizedPlatformRevenueCents)}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                     Ads {asCentsUsd(pnl?.recognizedAdPlatformNetCents)} · 20% Fees {asCentsUsd(pnl?.recognizedCreatorSettlementPlatformFeeCents)} · Boosts {asCentsUsd(pnl?.recognizedCoinServiceRedemptionCents)}
                   </p>
                 </div>
 
-                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Contribution Margin</span>
-                    <ShieldCheck className="w-4 h-4 text-purple-500" />
+                    <span className="text-xs font-medium text-arv-ink-secondary">Contribution Margin</span>
+                    <ShieldCheck className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                   </div>
                   <div className="text-2xl font-bold tabular-nums">
                     {asCentsUsd(pnl?.contributionMarginCents, { signed: true })}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                     After {asCentsUsd(pnl?.netDisputeLossCents)} reversals &amp; {asCentsUsd(pnl?.netDisputeFeesCents)} dispute fees
                   </p>
                 </div>
 
-                <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+                <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Est. Net Operating Profit</span>
-                    <Activity className="w-4 h-4 text-indigo-500" />
+                    <span className="text-xs font-medium text-arv-ink-secondary">Est. Net Operating Profit</span>
+                    <Activity className="w-4 h-4 text-[var(--arv-info)]" />
                   </div>
                   <div className="text-2xl font-bold tabular-nums">
                     {asCentsUsd(pnl?.estimatedNetOperatingProfitCents, { signed: true })}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                     Includes {asCentsUsd(pnl?.modeledInfraCostCents)} modeled infra est.
                   </p>
                 </div>
@@ -681,23 +681,23 @@ const AdminEconomyScreen = () => {
 
             {/* Balance Sheet Liabilities & Circulation */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div id="card-circulating-coins" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+              <div id="card-circulating-coins" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Circulating Coins</span>
-                  <Coins className="w-4 h-4 text-amber-500" />
+                  <span className="text-xs font-medium text-arv-ink-secondary">Circulating Coins</span>
+                  <Coins className="w-4 h-4 text-[var(--arv-warning)]" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
                   {asCoins(liabilities?.totalWalletCoins ?? metrics.circulatingCoins)}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                   Allocated: {asCoins(liabilities?.unspentAllocatedCoins)} · Unallocated: {asCoins(liabilities?.unallocatedCoins)}
                 </p>
               </div>
 
-              <div id="card-treasury-balance" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+              <div id="card-treasury-balance" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Unspent Coin Reserve</span>
-                  <DollarSign className="w-4 h-4 text-emerald-500" />
+                  <span className="text-xs font-medium text-arv-ink-secondary">Unspent Coin Reserve</span>
+                  <DollarSign className="w-4 h-4 text-[var(--arv-success)]" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
                   {liabilities?.unspentCoinBackingMinor != null
@@ -706,54 +706,54 @@ const AdminEconomyScreen = () => {
                       ? '—'
                       : `$${metrics.treasuryReserveUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                   Max 80% creator exposure: {asCentsUsd(liabilities?.maxCreatorShareOnUnspentMinor)}
                 </p>
               </div>
 
-              <div id="card-pending-payouts" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+              <div id="card-pending-payouts" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Awaiting Payouts</span>
-                  <Clock className="w-4 h-4 text-blue-500" />
+                  <span className="text-xs font-medium text-arv-ink-secondary">Awaiting Payouts</span>
+                  <Clock className="w-4 h-4 text-[var(--arv-info)]" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
                   {metrics.pendingCreatorPayoutCount === null ? '—' : metrics.pendingCreatorPayoutCount}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                   Available: {asCentsUsd(liabilities?.creatorAvailableMinor)} · Pending: {asCentsUsd(liabilities?.creatorPendingMinor ?? metrics.pendingCreatorPayoutMinor)}
                 </p>
               </div>
 
-              <div id="card-monthly-volume" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+              <div id="card-monthly-volume" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Advertiser Prepaid Liability</span>
-                  <Wallet className="w-4 h-4 text-purple-500" />
+                  <span className="text-xs font-medium text-arv-ink-secondary">Advertiser Prepaid Liability</span>
+                  <Wallet className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                 </div>
                 <div className="text-2xl font-bold tabular-nums">
                   {asCentsUsd(liabilities?.advertiserPrepaidBalancesCents)}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                   Reserved: {asCentsUsd(liabilities?.advertiserReservedCents)} · Free: {asCentsUsd(liabilities?.advertiserUnreservedCents)} · 30d Coin Vol: {asCoins(metrics.monthlyVolumeCoins)}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div id="tokenomics-health-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10">
+              <div id="tokenomics-health-panel" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line">
                 <div className="flex items-center justify-between mb-4 gap-2">
                   <h3 className="text-base font-semibold flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-blue-500" />
+                    <ShieldCheck className="w-4 h-4 text-[var(--arv-info)]" />
                     <span>Measured Economics vs Modeled Infra</span>
                   </h3>
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-arv-surface-inset dark:bg-arv-surface-inset text-arv-ink-secondary">
                     Unit Floors Enforced
                   </span>
                 </div>
-                <div className="divide-y divide-slate-100 dark:divide-white/10 text-xs">
+                <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10 text-xs">
                   <div className="flex items-center justify-between py-3">
                     <div>
                       <p className="font-medium text-sm">Stripe Processing &amp; Risk Reserves</p>
-                      <p className="text-slate-500 dark:text-slate-400">Deducted before coin allocation backing</p>
+                      <p className="text-arv-ink-secondary">Deducted before coin allocation backing</p>
                     </div>
                     <span className="font-mono font-semibold tabular-nums">
                       {asCentsUsd(pnl?.stripeProcessingFeesCents)} fees · {asCentsUsd(pnl?.riskReservesAllocatedCents)} rsv
@@ -763,9 +763,9 @@ const AdminEconomyScreen = () => {
                   <div className="flex items-center justify-between py-3">
                     <div>
                       <p className="font-medium text-sm">Subscription Recognized Margin</p>
-                      <p className="text-slate-500 dark:text-slate-400">Gross minus fees, reserve &amp; coin backing liability</p>
+                      <p className="text-arv-ink-secondary">Gross minus fees, reserve &amp; coin backing liability</p>
                     </div>
-                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    <span className="font-mono font-semibold text-[var(--arv-success)] dark:text-[var(--arv-success)] tabular-nums">
                       {asCentsUsd(pnl?.recognizedSubscriptionMarginCents)}
                     </span>
                   </div>
@@ -773,7 +773,7 @@ const AdminEconomyScreen = () => {
                   <div className="flex items-center justify-between py-3">
                     <div>
                       <p className="font-medium text-sm">Creator Cash Payables (Lifetime / Paid)</p>
-                      <p className="text-slate-500 dark:text-slate-400">Held: {asCentsUsd(liabilities?.creatorHeldMinor)} · 30d Paid: {asCentsUsd(metrics.paidCreatorPayoutMinor)}</p>
+                      <p className="text-arv-ink-secondary">Held: {asCentsUsd(liabilities?.creatorHeldMinor)} · 30d Paid: {asCentsUsd(metrics.paidCreatorPayoutMinor)}</p>
                     </div>
                     <span className="font-mono font-semibold tabular-nums">
                       {asCentsUsd(liabilities?.creatorLifetimeEarnedMinor)} / {asCentsUsd(liabilities?.creatorPaidMinor)}
@@ -784,38 +784,38 @@ const AdminEconomyScreen = () => {
                     <div>
                       <p className="font-medium text-sm flex items-center gap-2">
                         <span>Variable Infra Overhead</span>
-                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 font-semibold">
+                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] font-semibold">
                           Modeled Estimate
                         </span>
                       </p>
-                      <p className="text-slate-500 dark:text-slate-400">
+                      <p className="text-arv-ink-secondary">
                         {pnl?.adEventCount ?? '—'} ad events · {pnl?.monetizationOpCount ?? '—'} ledger ops (GCP/Mux invoices not connected)
                       </p>
                     </div>
-                    <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                    <span className="font-mono font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] tabular-nums">
                       {asCentsUsd(pnl?.modeledInfraCostCents)}
                     </span>
                   </div>
 
                   <div className="pt-3 space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-arv-ink-secondary">
                       Recognized Revenue by Stream ({healthReport?.measuredWindowRows ?? 0} rows)
                     </p>
                     <div className="grid grid-cols-2 gap-2 tabular-nums">
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                        <span className="text-slate-500 dark:text-slate-400 block">Ad Delivery Net ({pnl?.streams?.ads?.count ?? 0})</span>
+                      <div className="p-2.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                        <span className="text-arv-ink-secondary block">Ad Delivery Net ({pnl?.streams?.ads?.count ?? 0})</span>
                         <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.ads?.recognizedNetCents ?? pnl?.recognizedAdPlatformNetCents)}</span>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                        <span className="text-slate-500 dark:text-slate-400 block">20% Creator Fees ({pnl?.streams?.creatorSettlements?.count ?? 0})</span>
+                      <div className="p-2.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                        <span className="text-arv-ink-secondary block">20% Creator Fees ({pnl?.streams?.creatorSettlements?.count ?? 0})</span>
                         <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.creatorSettlements?.recognizedPlatformFeeCents ?? pnl?.recognizedCreatorSettlementPlatformFeeCents)}</span>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                        <span className="text-slate-500 dark:text-slate-400 block">Boosts &amp; Services ({pnl?.streams?.coinServiceRedemptions?.count ?? 0})</span>
+                      <div className="p-2.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                        <span className="text-arv-ink-secondary block">Boosts &amp; Services ({pnl?.streams?.coinServiceRedemptions?.count ?? 0})</span>
                         <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.coinServiceRedemptions?.recognizedCents ?? pnl?.recognizedCoinServiceRedemptionCents)}</span>
                       </div>
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                        <span className="text-slate-500 dark:text-slate-400 block">Subscriptions Net ({pnl?.streams?.subscriptions?.count ?? 0})</span>
+                      <div className="p-2.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                        <span className="text-arv-ink-secondary block">Subscriptions Net ({pnl?.streams?.subscriptions?.count ?? 0})</span>
                         <span className="font-mono font-semibold text-sm block mt-0.5">{asCentsUsd(pnl?.streams?.subscriptions?.recognizedMarginCents ?? pnl?.recognizedSubscriptionMarginCents)}</span>
                       </div>
                     </div>
@@ -823,11 +823,11 @@ const AdminEconomyScreen = () => {
                 </div>
               </div>
 
-              <div id="liquidity-operations-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 flex flex-col justify-between">
+              <div id="liquidity-operations-panel" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <h3 className="text-base font-semibold flex items-center gap-2">
-                      <Scale className="w-4 h-4 text-purple-500" />
+                      <Scale className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                       <span>Reconciliation &amp; Risk Posture</span>
                     </h3>
                     {latestRecon?.status && (
@@ -836,28 +836,28 @@ const AdminEconomyScreen = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
+                  <p className="text-xs text-arv-ink-secondary mb-4 leading-relaxed">
                     Latest daily ledger parity check{latestRecon?.createdAt ? ` (${new Date(latestRecon.createdAt).toLocaleString()})` : ''}.
                     Min ad impression floor: {asCentsUsd(risk?.minAdImpressionCents)} · Stripe dispute fee: {asCentsUsd(risk?.stripeDisputeFeeCents)}.
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4 text-xs">
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Open Payment Issues</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Open Payment Issues</span>
                       <span className="text-base font-bold tabular-nums mt-0.5 block">
                         {risk?.openPaymentExceptions == null
                           ? '—'
                           : `${risk.openPaymentExceptions}${risk.openPaymentExceptionsTruncated ? '+' : ''}`}
                       </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Negative Margin Rows</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Negative Margin Rows</span>
                       <span className="text-base font-bold tabular-nums mt-0.5 block">
                         {pnl?.negativeMarginRowCount ?? '—'}
                       </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Active Payout Holds</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Active Payout Holds</span>
                       <span className="text-base font-bold tabular-nums mt-0.5 block">
                         {risk?.payoutHoldsCount ?? latestRecon?.metrics?.payoutHoldsCount ?? '—'}
                       </span>
@@ -869,7 +869,7 @@ const AdminEconomyScreen = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab('reconciliation')}
-                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-semibold rounded-xl transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-arv-surface-inset dark:bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] text-xs font-semibold rounded-xl transition cursor-pointer"
                   >
                     <span>Inspect Reconciliation, Fraud Flags &amp; Kill Switches</span>
                     <ChevronRight className="w-4 h-4" />
@@ -877,7 +877,7 @@ const AdminEconomyScreen = () => {
                   <button
                     type="button"
                     onClick={() => navigate('/admin/audit-logs')}
-                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-semibold rounded-xl transition cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between p-3 bg-arv-surface-inset dark:bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] text-xs font-semibold rounded-xl transition cursor-pointer"
                   >
                     <span>Open Immutable Audit Trail</span>
                     <ChevronRight className="w-4 h-4" />
@@ -888,22 +888,22 @@ const AdminEconomyScreen = () => {
 
             {/* Checkpointed Cumulative Historical P&L Rollup & Commission Policy */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-3">
+              <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold flex items-center gap-2">
-                      <Database className="w-4 h-4 text-indigo-500" />
+                      <Database className="w-4 h-4 text-[var(--arv-info)]" />
                       <span>Cumulative Checkpointed Historical Rollup</span>
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-arv-ink-secondary">
                       Cursor-checkpointed accumulation beyond the 1,000-row live window without double-counting.
                     </p>
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-lg text-[11px] font-bold uppercase ${
                       historicalRollup?.isComplete
-                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)]'
+                        : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
                     }`}
                   >
                     {historicalRollup
@@ -915,20 +915,20 @@ const AdminEconomyScreen = () => {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Processed Rows</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Processed Rows</span>
                     <span className="text-base font-bold block mt-0.5">
                       {historicalRollup ? historicalRollup.processedRowCount.toLocaleString() : '0'}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Lifetime Revenue</span>
-                    <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Lifetime Revenue</span>
+                    <span className="text-base font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)] block mt-0.5">
                       {asCentsUsd(cumulativePnl?.recognizedPlatformRevenueCents)}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Lifetime Net Profit</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Lifetime Net Profit</span>
                     <span className="text-base font-bold block mt-0.5">
                       {asCentsUsd(cumulativePnl?.estimatedNetOperatingProfitCents, { signed: true })}
                     </span>
@@ -936,7 +936,7 @@ const AdminEconomyScreen = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="text-arv-ink-secondary">
                     {historicalRollup?.updatedAt
                       ? `Last checkpoint: ${new Date(historicalRollup.updatedAt).toLocaleString()}`
                       : 'Run rollup sync to build lifetime cumulative ledger metrics.'}
@@ -946,30 +946,30 @@ const AdminEconomyScreen = () => {
                     type="button"
                     onClick={handleAdvanceRollup}
                     disabled={advancingRollup}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
                   >
                     {advancingRollup ? 'Syncing…' : 'Sync Historical Rollup'}
                   </button>
                 </div>
               </div>
 
-              <div className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-3">
+              <div className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-purple-500" />
+                      <Layers className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                       <span>Creator Commission Policy &amp; Reserves</span>
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-arv-ink-secondary">
                       Snapshotted per transaction on <code className="font-mono">creator_earnings_ledger</code> (v{COMMISSION_POLICIES.post_gift.policyVersion}).
                     </p>
                   </div>
                 </div>
                 <div className="space-y-2 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line flex items-center justify-between gap-3">
                     <div>
                       <span className="font-semibold block">Gifts, Tips, Spark PPV &amp; Marketplace</span>
-                      <span className="text-slate-500 dark:text-slate-400">
+                      <span className="text-arv-ink-secondary">
                         Calculated on eligible net settlement (after Stripe fee &amp; 6% reserve)
                       </span>
                     </div>
@@ -977,10 +977,10 @@ const AdminEconomyScreen = () => {
                       {Math.round(COMMISSION_POLICIES.post_gift.creatorRate * 100)}% / {Math.round(COMMISSION_POLICIES.post_gift.platformRate * 100)}%
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line flex items-center justify-between gap-3">
                     <div>
                       <span className="font-semibold block">Creator Ad Revenue Share</span>
-                      <span className="text-slate-500 dark:text-slate-400">
+                      <span className="text-arv-ink-secondary">
                         Up to 35% of billed ad spend, strictly capped after platform processing &amp; serving floor
                       </span>
                     </div>
@@ -994,39 +994,39 @@ const AdminEconomyScreen = () => {
 
             {/* Modeled Mux Media Cost Telemetry */}
             {mediaCosts && (
-              <section id="media-cost-telemetry-panel" className="bg-white dark:bg-[#080F2E] p-5 rounded-2xl border border-slate-200 dark:border-white/10 space-y-4">
+              <section id="media-cost-telemetry-panel" className="bg-arv-surface-raised p-5 rounded-2xl border border-arv-line space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-bold flex items-center gap-2">
-                      <Film className="w-4 h-4 text-sky-500" />
+                      <Film className="w-4 h-4 text-[var(--arv-info)]" />
                       <span>Media Cost Telemetry (Modeled Mux Estimate)</span>
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-arv-ink-secondary">
                       Derived from tracked <code className="font-mono">media_cost_ledger</code> asset events ({mediaCosts.costBasis}). Live GCP/Mux billing invoices are not connected.
                     </p>
                   </div>
-                  <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                  <span className="text-xs font-mono font-bold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] tabular-nums">
                     {asCentsUsd(mediaCosts.totalEstimatedCostCents)} modeled
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Tracked Events</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Tracked Events</span>
                     <span className="text-base font-bold block mt-0.5">{asCoins(mediaCosts.totalEvents)}</span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Ready / Deleted</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Ready / Deleted</span>
                     <span className="text-base font-bold block mt-0.5">
                       {asCoins(mediaCosts.assetsReadyCount)} / {asCoins(mediaCosts.assetsDeletedCount)}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Transcoded Duration</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Transcoded Duration</span>
                     <span className="text-base font-bold block mt-0.5">{asCoins(mediaCosts.totalTranscodedSeconds)}s</span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                    <span className="text-slate-500 dark:text-slate-400 block">Tracked Storage</span>
+                  <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                    <span className="text-arv-ink-secondary block">Tracked Storage</span>
                     <span className="text-base font-bold block mt-0.5">
                       {unknownNumber(mediaCosts.totalTrackedStorageBytes) == null ? '—' : `${(Number(mediaCosts.totalTrackedStorageBytes) / (1024 * 1024)).toFixed(1)} MB`}
                     </span>
@@ -1039,7 +1039,7 @@ const AdminEconomyScreen = () => {
 
         {activeTab === 'simulator' && (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs font-medium text-indigo-800 dark:text-indigo-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-2xl border border-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] px-4 py-3 text-xs font-medium text-[var(--arv-info)] dark:text-[var(--arv-info)] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 shrink-0" />
                 <span>
@@ -1052,22 +1052,22 @@ const AdminEconomyScreen = () => {
                   setSimInputs({ ...DEFAULT_SIMULATION_INPUTS });
                   setSimPolicyPreset('live');
                 }}
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-white/80 dark:bg-white/10 text-xs font-semibold hover:bg-white dark:hover:bg-white/20 transition cursor-pointer"
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-arv-surface-inset dark:bg-arv-surface-inset text-xs font-semibold hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] transition cursor-pointer"
               >
                 Reset Defaults
               </button>
             </div>
 
             {/* Read-only commercial policy comparison toggle (never mutates live production rates) */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold">Commission Split Comparison Preset (Simulation Only)</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary">
                     Compare the live production rates (80/20 redemption · up to 35/65 ad share) against the §6.1 target margin proposal (70/30 redemption · 45/55 ad share). Live production rates remain untouched.
                   </p>
                 </div>
-                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-arv-surface-inset dark:bg-arv-surface-inset text-arv-ink-secondary">
                   Modeled Redemption Share: {Math.round((simulation.inputs?.creatorShareOnRedemptionRate ?? 0.8) * 100)}/{Math.round((1 - (simulation.inputs?.creatorShareOnRedemptionRate ?? 0.8)) * 100)} · Ad Share: {Math.round((simulation.inputs?.adCreatorShareBps ?? 2000) / 100)}/{Math.round(100 - (simulation.inputs?.adCreatorShareBps ?? 2000) / 100)}
                 </span>
               </div>
@@ -1082,8 +1082,8 @@ const AdminEconomyScreen = () => {
                       onClick={() => setSimPolicyPreset(preset.id)}
                       className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                         active
-                          ? 'bg-arvdoul-purple/15 border-arvdoul-purple text-arvdoul-purple dark:text-purple-300'
-                          : 'bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                          ? 'bg-arvdoul-purple/15 border-arvdoul-purple text-arvdoul-purple dark:text-[var(--arv-brand-violet)]'
+                          : 'bg-arv-surface-inset dark:bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)]'
                       }`}
                     >
                       {preset.label}
@@ -1094,7 +1094,7 @@ const AdminEconomyScreen = () => {
             </section>
 
             {/* Configurable Scenario Assumptions */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-4">
               <h2 className="text-sm font-bold">Model Assumptions (Monthly Cohort)</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 {[
@@ -1108,7 +1108,7 @@ const AdminEconomyScreen = () => {
                   { key: 'monthlyFixedInfraCents', label: 'Monthly Fixed Infra (cents)', step: 10000, min: 0 },
                 ].map((field) => (
                   <label key={field.key} className="block space-y-1">
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">{field.label}</span>
+                    <span className="text-arv-ink-secondary font-medium">{field.label}</span>
                     <input
                       type="number"
                       step={field.step}
@@ -1122,7 +1122,7 @@ const AdminEconomyScreen = () => {
                           [field.key]: Number.isFinite(raw) ? raw : 0,
                         }));
                       }}
-                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                      className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line font-mono text-xs focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                     />
                   </label>
                 ))}
@@ -1132,46 +1132,46 @@ const AdminEconomyScreen = () => {
             {/* Low / Base / High Output Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               {[
-                { key: 'low', title: 'Conservative (Low)', subtitle: '0.70x volume · 0.85x ad yield · 1.5x risk', tone: 'border-amber-500/30' },
-                { key: 'base', title: 'Expected Baseline (Base)', subtitle: '1.00x modeled assumptions', tone: 'border-purple-500/40' },
-                { key: 'high', title: 'Growth Case (High)', subtitle: '1.35x volume · 1.15x ad yield · 0.85x risk', tone: 'border-emerald-500/35' },
+                { key: 'low', title: 'Conservative (Low)', subtitle: '0.70x volume · 0.85x ad yield · 1.5x risk', tone: 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)]' },
+                { key: 'base', title: 'Expected Baseline (Base)', subtitle: '1.00x modeled assumptions', tone: 'border-arv-line-strong' },
+                { key: 'high', title: 'Growth Case (High)', subtitle: '1.35x volume · 1.15x ad yield · 0.85x risk', tone: 'border-[color-mix(in_srgb,var(--arv-success)_35%,transparent)]' },
               ].map(({ key, title, subtitle, tone }) => {
                 const sc = simulation.scenarios[key];
                 return (
-                  <div key={key} className={`bg-white dark:bg-[#080F2E] rounded-2xl border ${tone} p-5 space-y-3`}>
+                  <div key={key} className={`bg-arv-surface-raised rounded-2xl border ${tone} p-5 space-y-3`}>
                     <div>
                       <h3 className="text-sm font-bold">{title}</h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{subtitle}</p>
+                      <p className="text-[11px] text-arv-ink-secondary">{subtitle}</p>
                     </div>
-                    <div className="space-y-1.5 text-xs tabular-nums divide-y divide-slate-100 dark:divide-white/10">
+                    <div className="space-y-1.5 text-xs tabular-nums divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                       <div className="flex justify-between py-1">
-                        <span className="text-slate-500 dark:text-slate-400">Cash Receipts / GTV</span>
+                        <span className="text-arv-ink-secondary">Cash Receipts / GTV</span>
                         <span className="font-mono font-semibold">{asCentsUsd(sc.grossCashReceiptsCents)} / {asCentsUsd(sc.grossTransactionVolumeCents)}</span>
                       </div>
                       <div className="flex justify-between py-1">
-                        <span className="text-slate-500 dark:text-slate-400">Recognized Revenue</span>
-                        <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{asCentsUsd(sc.recognizedPlatformRevenueCents)}</span>
+                        <span className="text-arv-ink-secondary">Recognized Revenue</span>
+                        <span className="font-mono font-semibold text-[var(--arv-success)] dark:text-[var(--arv-success)]">{asCentsUsd(sc.recognizedPlatformRevenueCents)}</span>
                       </div>
                       <div className="flex justify-between py-1">
-                        <span className="text-slate-500 dark:text-slate-400">Creator Payables</span>
+                        <span className="text-arv-ink-secondary">Creator Payables</span>
                         <span className="font-mono font-semibold">{asCentsUsd(sc.creatorPayablesCents)}</span>
                       </div>
                       <div className="flex justify-between py-1">
-                        <span className="text-slate-500 dark:text-slate-400">Operating &amp; Risk Costs</span>
+                        <span className="text-arv-ink-secondary">Operating &amp; Risk Costs</span>
                         <span className="font-mono font-semibold">{asCentsUsd(sc.totalOperatingCostCents)}</span>
                       </div>
                       <div className="flex justify-between py-1">
-                        <span className="text-slate-500 dark:text-slate-400">Contribution Margin</span>
+                        <span className="text-arv-ink-secondary">Contribution Margin</span>
                         <span className="font-mono font-semibold">{asCentsUsd(sc.contributionMarginCents, { signed: true })}</span>
                       </div>
                       <div className="flex justify-between py-1.5">
                         <span className="font-semibold">Net Operating Profit</span>
-                        <span className={`font-mono font-bold ${sc.netOperatingProfitCents >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                        <span className={`font-mono font-bold ${sc.netOperatingProfitCents >= 0 ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-[var(--arv-error)]'}`}>
                           {asCentsUsd(sc.netOperatingProfitCents, { signed: true })} ({(sc.operatingMarginBps / 100).toFixed(1)}%)
                         </span>
                       </div>
                       <div className="flex justify-between pt-1.5">
-                        <span className="text-slate-500 dark:text-slate-400">Break-Even MAU</span>
+                        <span className="text-arv-ink-secondary">Break-Even MAU</span>
                         <span className="font-mono font-semibold">{sc.breakEvenMau != null ? sc.breakEvenMau.toLocaleString() : 'N/A'}</span>
                       </div>
                     </div>
@@ -1181,19 +1181,19 @@ const AdminEconomyScreen = () => {
             </div>
 
             {/* Sensitivity Shocks */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-3">
               <h3 className="text-sm font-bold">Unit Sensitivity Analysis (Delta vs Base Case)</h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs tabular-nums">
                 {simulation.sensitivity.map((item) => (
-                  <div key={item.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
+                  <div key={item.id} className="p-3.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
                     <span className="font-semibold block">{item.label}</span>
                     <div className="mt-1.5 flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">Revenue Δ</span>
+                      <span className="text-arv-ink-secondary">Revenue Δ</span>
                       <span className="font-mono font-semibold">{asCentsUsd(item.revenueDeltaCents, { signed: true })}</span>
                     </div>
                     <div className="mt-1 flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">Profit Δ</span>
-                      <span className={`font-mono font-bold ${item.profitDeltaCents >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                      <span className="text-arv-ink-secondary">Profit Δ</span>
+                      <span className={`font-mono font-bold ${item.profitDeltaCents >= 0 ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]' : 'text-[var(--arv-error)]'}`}>
                         {asCentsUsd(item.profitDeltaCents, { signed: true })}
                       </span>
                     </div>
@@ -1207,21 +1207,21 @@ const AdminEconomyScreen = () => {
         {activeTab === 'reconciliation' && (
           <div className="space-y-6">
             {/* Emergency Monetization Kill Switches */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
-                    <Power className="w-4 h-4 text-rose-500" />
+                    <Power className="w-4 h-4 text-[var(--arv-error)]" />
                     <span>Emergency Monetization Kill Switches</span>
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary">
                     Server-enforced governed controls written to <code className="font-mono">feature_flags</code> and audited to <code className="font-mono">moderation_logs</code>.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigate('/admin/flags')}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold flex items-center gap-1.5 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] cursor-pointer"
                 >
                   <span>All Feature Flags</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -1229,7 +1229,7 @@ const AdminEconomyScreen = () => {
               </div>
 
               {killSwitches.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary">
                   {loading ? 'Loading kill switches…' : 'Kill switch status unavailable.'}
                 </p>
               ) : (
@@ -1237,20 +1237,20 @@ const AdminEconomyScreen = () => {
                   {killSwitches.map((sw) => (
                     <div
                       key={sw.name}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] flex items-center justify-between gap-4"
+                      className="p-4 rounded-xl border border-arv-line bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] dark:bg-arv-surface-inset flex items-center justify-between gap-4"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-xs font-bold truncate">{sw.name}</span>
                           <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
                             sw.enabled
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                              ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)]'
+                              : 'bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]'
                           }`}>
                             {sw.enabled ? 'Active' : 'Paused'}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                        <p className="text-xs text-arv-ink-secondary mt-1 leading-snug">
                           {sw.description}
                         </p>
                       </div>
@@ -1260,8 +1260,8 @@ const AdminEconomyScreen = () => {
                         onClick={() => handleToggleKillSwitch(sw.name, sw.enabled)}
                         className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
                           sw.enabled
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            ? 'bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia'
+                            : 'bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia'
                         }`}
                       >
                         {togglingFlag === sw.name ? 'Saving…' : sw.enabled ? 'Pause' : 'Resume'}
@@ -1273,14 +1273,14 @@ const AdminEconomyScreen = () => {
             </section>
 
             {/* Latest Reconciliation & Anomalies */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-amber-500" />
+                    <ShieldAlert className="w-4 h-4 text-[var(--arv-warning)]" />
                     <span>Latest Automated Reconciliation</span>
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary">
                     Verifies wallet sum vs <code className="font-mono">system/coin_supply</code>, negative balances, payment reconciliation exceptions, and unit-profitability rows.
                   </p>
                 </div>
@@ -1288,7 +1288,7 @@ const AdminEconomyScreen = () => {
                   type="button"
                   onClick={handleRunReconciliation}
                   disabled={runningRecon}
-                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia cursor-pointer disabled:opacity-50"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {runningRecon ? 'Running Check…' : 'Run Check Now'}
@@ -1296,30 +1296,30 @@ const AdminEconomyScreen = () => {
               </div>
 
               {reconError && (
-                <p className="text-xs text-rose-500">{reconError}</p>
+                <p className="text-xs text-[var(--arv-error)]">{reconError}</p>
               )}
 
               {latestRecon ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Status</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Status</span>
                       <span className="font-bold uppercase mt-0.5 block">{latestRecon.status}</span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Supply vs Wallet</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Supply vs Wallet</span>
                       <span className="font-bold tabular-nums mt-0.5 block">
                         {asCoins(latestRecon.metrics?.systemCoinSupplyCoins)} / {asCoins(latestRecon.metrics?.totalWalletCoins)}
                       </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Negative Balances</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Negative Balances</span>
                       <span className="font-bold tabular-nums mt-0.5 block">
                         {latestRecon.metrics?.negativeBalanceCount ?? '—'}
                       </span>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Open Payment Issues</span>
+                    <div className="p-3 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Open Payment Issues</span>
                       <span className="font-bold tabular-nums mt-0.5 block">
                         {latestRecon.metrics?.openPaymentReconciliationCount ?? '—'}
                       </span>
@@ -1327,7 +1327,7 @@ const AdminEconomyScreen = () => {
                   </div>
 
                   {latestAnomalies.length === 0 ? (
-                    <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    <div className="p-4 rounded-xl bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-success)_25%,transparent)] flex items-center gap-2.5 text-xs font-medium text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>All ledger parity, negative-balance, and unit-margin checks passed in the latest reconciliation.</span>
                     </div>
@@ -1338,8 +1338,8 @@ const AdminEconomyScreen = () => {
                           key={`${anom.code}-${idx}`}
                           className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
                             anom.severity === 'critical'
-                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
-                              : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                              ? 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]'
+                              : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
                           }`}
                         >
                           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1353,27 +1353,27 @@ const AdminEconomyScreen = () => {
                   )}
                 </div>
               ) : (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary">
                   No reconciliation run recorded yet. Click &ldquo;Run Check Now&rdquo; to generate the baseline snapshot.
                 </p>
               )}
 
               {reconciliations.length > 0 && (
-                <div className="pt-3 border-t border-slate-100 dark:border-white/10 space-y-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="pt-3 border-t border-arv-line space-y-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-arv-ink-secondary">
                     Recent Runs
                   </h3>
-                  <div className="divide-y divide-slate-100 dark:divide-white/10">
+                  <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                     {reconciliations.map((r) => (
                       <div key={r.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
                         <div className="min-w-0">
                           <span className="font-mono font-semibold">{r.id}</span>
-                          <span className="text-slate-500 dark:text-slate-400 ml-2">
+                          <span className="text-arv-ink-secondary ml-2">
                             {r.triggeredBy} · {r.createdAt ? new Date(r.createdAt).toLocaleString() : r.dateKey}
                           </span>
                         </div>
                         <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                          <span className="text-slate-500 dark:text-slate-400">
+                          <span className="text-arv-ink-secondary">
                             {Array.isArray(r.anomalies) ? `${r.anomalies.length} anomalies` : '0 anomalies'}
                           </span>
                           <span className={`px-2 py-0.5 rounded border text-[11px] font-bold uppercase ${RECON_STATUS_STYLE[r.status] || RECON_STATUS_STYLE.warning}`}>
@@ -1388,42 +1388,42 @@ const AdminEconomyScreen = () => {
             </section>
 
             {/* Reconciliation Findings Triage */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
-                    <Wrench className="w-4 h-4 text-purple-500" />
+                    <Wrench className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                     <span>Reconciliation Findings Triage ({reconciliationFindings.length})</span>
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-arv-ink-secondary">
                     Persistent anomaly workflow with audited status transitions (<code className="font-mono">reconciliation_findings</code>).
                   </p>
                 </div>
               </div>
 
               {reconciliationFindings.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">No persistent reconciliation findings recorded.</p>
+                <p className="text-xs text-arv-ink-secondary">No persistent reconciliation findings recorded.</p>
               ) : (
                 <div className="space-y-3">
                   {reconciliationFindings.map((finding) => (
                     <div
                       key={finding.id}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] space-y-3 text-xs"
+                      className="p-4 rounded-xl border border-arv-line bg-[color-mix(in_srgb,var(--arv-surface-inset)_70%,transparent)] dark:bg-arv-surface-inset space-y-3 text-xs"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-mono font-bold uppercase">{finding.code}</span>
-                            <span className="font-mono uppercase text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            <span className="font-mono uppercase text-[11px] font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                               {finding.severity} · {finding.status}
                             </span>
                             {finding.dateKey && (
-                              <span className="text-slate-500 dark:text-slate-400 font-mono">{finding.dateKey}</span>
+                              <span className="text-arv-ink-secondary font-mono">{finding.dateKey}</span>
                             )}
                           </div>
-                          <p className="mt-1 text-slate-700 dark:text-slate-300">{finding.message}</p>
+                          <p className="mt-1 text-arv-ink-secondary">{finding.message}</p>
                           {finding.resolutionNote && (
-                            <p className="mt-1 text-slate-500 dark:text-slate-400">
+                            <p className="mt-1 text-arv-ink-secondary">
                               Latest note: {finding.resolutionNote} {finding.updatedBy ? `(${finding.updatedBy})` : ''}
                             </p>
                           )}
@@ -1439,7 +1439,7 @@ const AdminEconomyScreen = () => {
                             value={findingNotes[finding.id] ?? finding.resolutionNote ?? ''}
                             onChange={(e) => setFindingNotes((prev) => ({ ...prev, [finding.id]: e.target.value }))}
                             placeholder="Resolution / escalation note..."
-                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 text-xs outline-none"
+                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl border border-arv-line dark:border-white/12 bg-arv-surface-raised dark:bg-black/25 text-xs outline-none"
                           />
                           <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                             {['investigating', 'resolved', 'escalated'].map((nextStatus) => (
@@ -1448,7 +1448,7 @@ const AdminEconomyScreen = () => {
                                 type="button"
                                 disabled={triagingFindingId === finding.id || finding.status === nextStatus}
                                 onClick={() => handleUpdateFindingStatus(finding.id, nextStatus)}
-                                className="min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/15 font-semibold capitalize cursor-pointer disabled:opacity-45"
+                                className="min-h-[44px] px-3 py-2 rounded-xl border border-arv-line dark:border-white/15 bg-arv-surface-raised dark:bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] font-semibold capitalize cursor-pointer disabled:opacity-45"
                               >
                                 {nextStatus}
                               </button>
@@ -1463,17 +1463,17 @@ const AdminEconomyScreen = () => {
             </section>
 
             {/* Recent Fraud Flags */}
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-3">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-3">
               <h2 className="text-base font-bold">Recent Monetary Risk Flags</h2>
               {(risk?.recentFraudFlags || []).length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">No recent fraud flags recorded.</p>
+                <p className="text-xs text-arv-ink-secondary">No recent fraud flags recorded.</p>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-white/10">
+                <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                   {risk.recentFraudFlags.map((flag) => (
                     <div key={flag.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
                       <div className="min-w-0">
                         <span className="font-mono font-semibold">{flag.userId || flag.id}</span>
-                        <span className="text-slate-500 dark:text-slate-400 ml-2">{flag.reason || 'velocity_or_threshold'}</span>
+                        <span className="text-arv-ink-secondary ml-2">{flag.reason || 'velocity_or_threshold'}</span>
                       </div>
                       <span className="font-mono font-semibold tabular-nums shrink-0">
                         {asCoins(flag.amount)} coins
@@ -1491,10 +1491,10 @@ const AdminEconomyScreen = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold">Creator Payout Requests</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Review and disburse funds to verified creators</p>
+                <p className="text-xs text-arv-ink-secondary">Review and disburse funds to verified creators</p>
               </div>
 
-              <div className="flex items-center gap-1 bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 p-1 rounded-xl">
+              <div className="flex items-center gap-1 bg-arv-surface-raised border border-arv-line p-1 rounded-xl">
                 {['awaiting', 'paid', 'all'].map((status) => (
                   <button
                     key={status}
@@ -1502,8 +1502,8 @@ const AdminEconomyScreen = () => {
                     onClick={() => setPayoutFilter(status)}
                     className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
                       payoutFilter === status
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                        ? 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] shadow-xs'
+                        : 'text-arv-ink-secondary hover:text-arv-ink dark:hover:text-arv-ink'
                     }`}
                   >
                     {status}
@@ -1512,10 +1512,10 @@ const AdminEconomyScreen = () => {
               </div>
             </div>
 
-            <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
+            <div className="bg-arv-surface-raised rounded-2xl border border-arv-line overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 dark:bg-white/[0.03] text-xs uppercase font-semibold text-slate-500 border-b border-slate-200 dark:border-white/10">
+                  <thead className="bg-arv-surface-inset dark:bg-arv-surface-inset text-xs uppercase font-semibold text-arv-ink-secondary border-b border-arv-line">
                     <tr>
                       <th className="px-5 py-3.5">Creator</th>
                       <th className="px-5 py-3.5">Amount</th>
@@ -1525,10 +1525,10 @@ const AdminEconomyScreen = () => {
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                  <tbody className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                     {filteredPayouts.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">
+                        <td colSpan={6} className="px-5 py-12 text-center text-sm text-arv-ink-secondary">
                           {loading
                             ? 'Loading payout queue…'
                             : payoutsError
@@ -1538,20 +1538,20 @@ const AdminEconomyScreen = () => {
                       </tr>
                     )}
                     {filteredPayouts.map((payout) => (
-                      <tr key={payout.id} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.03] transition">
+                      <tr key={payout.id} className="hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_70%,transparent)] dark:hover:bg-[var(--arv-surface-hover)] transition">
                         <td className="px-5 py-3.5">
                           <div className="font-mono text-xs font-semibold">{payout.creatorId}</div>
-                          <div className="text-xs text-slate-500 font-mono">{payout.id}</div>
+                          <div className="text-xs text-arv-ink-secondary font-mono">{payout.id}</div>
                         </td>
                         <td className="px-5 py-3.5 tabular-nums">
                           <div className="font-semibold">{formatMoneyMinor(payout.amountMinor)}</div>
-                          <div className="text-xs text-slate-500">{payout.currency || 'USD'}</div>
+                          <div className="text-xs text-arv-ink-secondary">{payout.currency || 'USD'}</div>
                         </td>
                         <td className="px-5 py-3.5 text-xs">
                           <div className="font-medium">{payout.provider || 'stripe'}</div>
-                          <div className="text-slate-500 font-mono">{payout.destinationAccountId || '—'}</div>
+                          <div className="text-arv-ink-secondary font-mono">{payout.destinationAccountId || '—'}</div>
                         </td>
-                        <td className="px-5 py-3.5 text-xs text-slate-600 dark:text-slate-400">
+                        <td className="px-5 py-3.5 text-xs text-arv-ink-secondary dark:text-arv-ink-muted">
                           <span className="inline-flex items-center gap-1">
                             <ShieldCheck className="w-3.5 h-3.5" />
                             {payout.processingError ? 'Payment error' : 'Server-settled'}
@@ -1561,10 +1561,10 @@ const AdminEconomyScreen = () => {
                           <span
                             className={`text-xs font-semibold capitalize ${
                               payout.status === 'paid'
-                                ? 'text-emerald-600 dark:text-emerald-400'
+                                ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]'
                                 : payout.status === 'rejected'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-amber-600 dark:text-amber-400'
+                                  ? 'text-[var(--arv-error)] dark:text-[var(--arv-error)]'
+                                  : 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
                             }`}
                           >
                             {payout.status}
@@ -1576,20 +1576,20 @@ const AdminEconomyScreen = () => {
                               <button
                                 type="button"
                                 onClick={() => handleApprovePayout(payout.id)}
-                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRejectPayout(payout.id)}
-                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-white/10 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer"
                               >
                                 Reject
                               </button>
                             </div>
                           ) : (
-                            <span className="text-xs text-slate-400">Processed</span>
+                            <span className="text-xs text-arv-ink-muted">Processed</span>
                           )}
                         </td>
                       </tr>
@@ -1600,30 +1600,30 @@ const AdminEconomyScreen = () => {
             </div>
 
             {legacyPayouts.length > 0 && (
-              <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-amber-200 dark:border-amber-900/50 overflow-hidden">
-                <div className="px-5 py-4 border-b border-amber-200 dark:border-amber-900/50">
+              <div className="bg-arv-surface-raised rounded-2xl border border-[var(--arv-warning)] dark:border-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)] overflow-hidden">
+                <div className="px-5 py-4 border-b border-[var(--arv-warning)] dark:border-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)]">
                   <h3 className="text-sm font-semibold">Legacy coin withdrawal requests</h3>
-                  <p className="text-xs text-slate-500">Settle requests created before the cash-earnings payout migration.</p>
+                  <p className="text-xs text-arv-ink-secondary">Settle requests created before the cash-earnings payout migration.</p>
                 </div>
-                <div className="divide-y divide-slate-100 dark:divide-white/10">
+                <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                   {legacyPayouts.map((row) => (
                     <div key={row.id} className="px-5 py-3 flex items-center justify-between gap-4 text-sm">
                       <div>
                         <div className="font-mono text-xs font-semibold">{row.userId}</div>
-                        <div className="text-xs text-slate-500">{asCoins(row.amount)} coins · {row.id}</div>
+                        <div className="text-xs text-arv-ink-secondary">{asCoins(row.amount)} coins · {row.id}</div>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'approve')}
-                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition cursor-pointer"
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'reject')}
-                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 dark:bg-white/10 dark:hover:bg-red-950/50 dark:text-slate-300 rounded-lg transition cursor-pointer"
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer"
                         >
                           Reject
                         </button>
@@ -1638,13 +1638,13 @@ const AdminEconomyScreen = () => {
 
         {activeTab === 'inspector' && (
           <div className="space-y-6">
-            <section className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <section className="bg-arv-surface-raised rounded-2xl border border-arv-line p-5 space-y-4">
               <div>
                 <h2 className="text-base font-bold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-purple-500" />
+                  <Users className="w-4 h-4 text-[var(--arv-brand-violet)]" />
                   <span>User Finance Inspector &amp; Audited Coin Adjustments</span>
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary">
                   Inspect any citizen&rsquo;s wallet allocations, creator payables, tax jurisdiction status, and apply double-entry coin adjustments.
                 </p>
               </div>
@@ -1657,70 +1657,70 @@ const AdminEconomyScreen = () => {
                   value={inspectUidInput}
                   onChange={(e) => setInspectUidInput(e.target.value)}
                   placeholder="Enter exact Firebase UID..."
-                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-black/25 text-xs font-mono outline-none"
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/12 bg-arv-surface-inset dark:bg-black/25 text-xs font-mono outline-none"
                 />
                 <button
                   type="submit"
                   disabled={inspectingUser}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-onmedia cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   {inspectingUser ? 'Inspecting…' : 'Inspect User Finance'}
                 </button>
               </form>
 
               {inspectedFinance && (
-                <div className="space-y-5 pt-2 border-t border-slate-100 dark:border-white/10">
+                <div className="space-y-5 pt-2 border-t border-arv-line">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
                       <span className="text-sm font-bold block">
                         {inspectedFinance.user?.displayName || inspectedFinance.user?.username || inspectedFinance.user?.uid}
                       </span>
-                      <span className="font-mono text-slate-500 dark:text-slate-400">
+                      <span className="font-mono text-arv-ink-secondary">
                         UID: {inspectedFinance.user?.uid} · Status: {inspectedFinance.user?.accountStatus || 'active'}
                       </span>
                     </div>
                     {inspectedFinance.wallet?.payoutHold && (
-                      <span className="text-rose-500 font-semibold">
+                      <span className="text-[var(--arv-error)] font-semibold">
                         Payout Hold Active: {inspectedFinance.wallet?.disputeHoldReason || 'Under review'}
                       </span>
                     )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs tabular-nums">
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Total / Spendable Coins</span>
+                    <div className="p-3.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Total / Spendable Coins</span>
                       <span className="text-base font-bold block mt-0.5">
                         {asCoins(inspectedFinance.wallet?.coins)} / {asCoins(inspectedFinance.wallet?.spendableCoins)}
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                      <span className="text-arv-ink-secondary block mt-0.5">
                         Allocated: {asCoins(inspectedFinance.wallet?.activeAllocatedCoins)} ({asCentsUsd(inspectedFinance.wallet?.activeAllocatedMinor)})
                       </span>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Creator Available / Pending</span>
-                      <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                    <div className="p-3.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Creator Available / Pending</span>
+                      <span className="text-base font-bold text-[var(--arv-success)] dark:text-[var(--arv-success)] block mt-0.5">
                         {asCentsUsd(inspectedFinance.creatorBalance?.availableMinor)} / {asCentsUsd(inspectedFinance.creatorBalance?.pendingMinor)}
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                      <span className="text-arv-ink-secondary block mt-0.5">
                         Paid: {asCentsUsd(inspectedFinance.creatorBalance?.paidMinor)}
                       </span>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Payout &amp; Jurisdiction</span>
+                    <div className="p-3.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Payout &amp; Jurisdiction</span>
                       <span className="text-base font-bold block mt-0.5 capitalize">
                         {inspectedFinance.payoutSettings?.status || 'not_started'}
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                      <span className="text-arv-ink-secondary block mt-0.5">
                         {inspectedFinance.payoutSettings?.countryCode || '—'} · {inspectedFinance.payoutSettings?.taxDeclarationStatus || 'unverified'}
                       </span>
                     </div>
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/10">
-                      <span className="text-slate-500 dark:text-slate-400 block">Subscription</span>
+                    <div className="p-3.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-inset border border-arv-line dark:border-arv-line">
+                      <span className="text-arv-ink-secondary block">Subscription</span>
                       <span className="text-base font-bold block mt-0.5 capitalize">
                         {inspectedFinance.subscription ? `${inspectedFinance.subscription.tier || 'Pro'} (${inspectedFinance.subscription.status})` : 'None'}
                       </span>
-                      <span className="text-slate-500 dark:text-slate-400 block mt-0.5">
+                      <span className="text-arv-ink-secondary block mt-0.5">
                         Orders: {(inspectedFinance.recentOrders || []).length} · Payouts: {(inspectedFinance.recentPayouts || []).length}
                       </span>
                     </div>
@@ -1728,8 +1728,8 @@ const AdminEconomyScreen = () => {
 
                   {/* Audited Coin Balance Adjustment */}
                   {canAdjustCoins ? (
-                    <form onSubmit={handleAdjustUserCoins} className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 space-y-3">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    <form onSubmit={handleAdjustUserCoins} className="p-4 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_5%,transparent)] space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                         Audited Double-Entry Coin Adjustment
                       </h3>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -1745,7 +1745,7 @@ const AdminEconomyScreen = () => {
                             value={adjustForm.deltaCoins}
                             onChange={(e) => setAdjustForm((f) => ({ ...f, deltaCoins: e.target.value }))}
                             placeholder="e.g. 500 or -200"
-                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 font-mono outline-none"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-arv-line dark:border-white/12 bg-arv-surface-raised dark:bg-black/25 font-mono outline-none"
                           />
                         </label>
                         <label className="block space-y-1">
@@ -1754,7 +1754,7 @@ const AdminEconomyScreen = () => {
                             aria-label="Adjustment reason code"
                             value={adjustForm.reasonCode}
                             onChange={(e) => setAdjustForm((f) => ({ ...f, reasonCode: e.target.value }))}
-                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 outline-none"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-arv-line dark:border-white/12 bg-arv-surface-raised dark:bg-black/25 outline-none"
                           >
                             <option value="support_refund">support_refund</option>
                             <option value="promo_grant">promo_grant</option>
@@ -1772,7 +1772,7 @@ const AdminEconomyScreen = () => {
                             value={adjustForm.notes}
                             onChange={(e) => setAdjustForm((f) => ({ ...f, notes: e.target.value }))}
                             placeholder="Ticket ID & justification..."
-                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-black/25 outline-none"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-arv-line dark:border-white/12 bg-arv-surface-raised dark:bg-black/25 outline-none"
                           />
                         </label>
                       </div>
@@ -1780,14 +1780,14 @@ const AdminEconomyScreen = () => {
                         <button
                           type="submit"
                           disabled={adjustingCoins}
-                          className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-warning)] hover:bg-[var(--arv-warning)] text-onmedia text-xs font-bold cursor-pointer disabled:opacity-50"
                         >
                           {adjustingCoins ? 'Applying…' : 'Apply Audited Coin Adjustment'}
                         </button>
                       </div>
                     </form>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-arv-ink-secondary">
                       Coin balance adjustments require <code className="font-mono">financial_admin</code> or <code className="font-mono">super_admin</code> privileges.
                     </p>
                   )}
@@ -1795,10 +1795,10 @@ const AdminEconomyScreen = () => {
                   {/* Recent Transactions Snapshot */}
                   {(inspectedFinance.recentTransactions || []).length > 0 && (
                     <div className="space-y-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-arv-ink-secondary">
                         Recent Coin Ledger Entries ({inspectedFinance.recentTransactions.length})
                       </h4>
-                      <div className="divide-y divide-slate-100 dark:divide-white/10 text-xs">
+                      <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10 text-xs">
                         {inspectedFinance.recentTransactions.slice(0, 10).map((tx) => (
                           <div key={tx.id} className="py-2 flex items-center justify-between gap-2 tabular-nums">
                             <span className="truncate font-mono">
@@ -1823,7 +1823,7 @@ const AdminEconomyScreen = () => {
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold">Financial Event Ledger</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary">
                   Server-verified multi-collection ledger explorer with RBAC &amp; cursor pagination
                 </p>
               </div>
@@ -1838,7 +1838,7 @@ const AdminEconomyScreen = () => {
                     setLedgerCursorId(null);
                     handleLoadLedgerPage({ collectionName: nextCol, reset: true });
                   }}
-                  className="min-h-[44px] px-3 py-2 text-xs font-semibold bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 rounded-xl outline-none"
+                  className="min-h-[44px] px-3 py-2 text-xs font-semibold bg-arv-surface-raised border border-arv-line rounded-xl outline-none"
                 >
                   <option value="coin_transactions">Coin Transactions</option>
                   <option value="platform_revenue">Platform Revenue</option>
@@ -1853,7 +1853,7 @@ const AdminEconomyScreen = () => {
                   placeholder="Account / Creator UID..."
                   value={ledgerFilterUid}
                   onChange={(e) => setLedgerFilterUid(e.target.value)}
-                  className="w-40 min-h-[44px] px-3 py-2 text-xs font-mono bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 rounded-xl outline-none"
+                  className="w-40 min-h-[44px] px-3 py-2 text-xs font-mono bg-arv-surface-raised border border-arv-line rounded-xl outline-none"
                 />
                 <input
                   aria-label="Filter by status or type"
@@ -1861,35 +1861,35 @@ const AdminEconomyScreen = () => {
                   placeholder="Status / type..."
                   value={ledgerFilterStatus}
                   onChange={(e) => setLedgerFilterStatus(e.target.value)}
-                  className="w-36 min-h-[44px] px-3 py-2 text-xs bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 rounded-xl outline-none"
+                  className="w-36 min-h-[44px] px-3 py-2 text-xs bg-arv-surface-raised border border-arv-line rounded-xl outline-none"
                 />
                 <button
                   type="button"
                   disabled={ledgerLoading}
                   onClick={() => handleLoadLedgerPage({ collectionName: ledgerCollection, reset: true })}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia cursor-pointer disabled:opacity-50"
                 >
                   {ledgerLoading ? 'Loading…' : 'Query'}
                 </button>
                 <div className="relative w-full sm:w-56">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-arv-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     aria-label="Search loaded ledger rows"
                     type="text"
                     placeholder="Filter loaded rows..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#080F2E] border border-slate-200 dark:border-white/10 rounded-xl focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2 text-xs bg-arv-surface-raised border border-arv-line rounded-xl focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="bg-white dark:bg-[#080F2E] rounded-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
-              <div className="divide-y divide-slate-100 dark:divide-white/10">
+            <div className="bg-arv-surface-raised rounded-2xl border border-arv-line overflow-hidden">
+              <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/10">
                 {filteredTransactions.length === 0 && (
-                  <div className="p-12 text-center text-sm text-slate-500">
+                  <div className="p-12 text-center text-sm text-arv-ink-secondary">
                     {loading || ledgerLoading
                       ? 'Loading ledger…'
                       : transactionsError
@@ -1906,15 +1906,15 @@ const AdminEconomyScreen = () => {
                   const timestampStr = tx.createdAt ? new Date(tx.createdAt).toLocaleString() : '';
 
                   return (
-                    <div key={tx.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-slate-50/50 dark:hover:bg-white/[0.03] transition">
+                    <div key={tx.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_50%,transparent)] dark:hover:bg-[var(--arv-surface-hover)] transition">
                       <div className="flex items-center gap-3.5 min-w-0">
                         <div
                           className={`p-2 rounded-lg shrink-0 ${
                             tx.type === 'credit' || tx.type === 'coin_purchase' || tx.type === 'deposit'
-                              ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400'
+                              ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] dark:bg-[color-mix(in_srgb,var(--arv-success)_50%,transparent)] dark:text-[var(--arv-success)]'
                               : tx.type === 'debit' || tx.type === 'payout' || tx.type === 'spend'
-                                ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400'
-                                : 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400'
+                                ? 'bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_50%,transparent)] dark:text-[var(--arv-info)]'
+                                : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)] dark:text-[var(--arv-warning)]'
                           }`}
                         >
                           {tx.type === 'debit' || tx.type === 'payout' || tx.type === 'spend' ? (
@@ -1928,10 +1928,10 @@ const AdminEconomyScreen = () => {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-semibold text-sm capitalize">{entryLabel}</span>
-                            <span className="text-xs text-slate-400 font-mono">#{tx.id}</span>
+                            <span className="text-xs text-arv-ink-muted font-mono">#{tx.id}</span>
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                            Account <span className="font-mono font-medium text-slate-700 dark:text-slate-300">{actorId}</span>
+                          <p className="text-xs text-arv-ink-secondary mt-0.5 truncate">
+                            Account <span className="font-mono font-medium text-arv-ink-secondary">{actorId}</span>
                             {detailLabel ? ` · ${detailLabel}` : ''}
                             {timestampStr ? ` · ${timestampStr}` : ''}
                           </p>
@@ -1943,13 +1943,13 @@ const AdminEconomyScreen = () => {
                           <>
                             <div className="font-semibold text-sm font-mono">{asCentsUsd(minorAmount, { signed: true })}</div>
                             {coinAmount != null && (
-                              <div className="text-xs text-slate-500">{asCoins(coinAmount)} Coins</div>
+                              <div className="text-xs text-arv-ink-secondary">{asCoins(coinAmount)} Coins</div>
                             )}
                           </>
                         ) : (
                           <>
                             <div className="font-semibold text-sm">{asCoins(coinAmount)} Coins</div>
-                            <div className="text-xs text-slate-500">{asUsd(coinAmount)} USD</div>
+                            <div className="text-xs text-arv-ink-secondary">{asUsd(coinAmount)} USD</div>
                           </>
                         )}
                       </div>
@@ -1959,12 +1959,12 @@ const AdminEconomyScreen = () => {
               </div>
 
               {ledgerHasMore && (
-                <div className="p-4 border-t border-slate-100 dark:border-white/10 flex justify-center">
+                <div className="p-4 border-t border-arv-line flex justify-center">
                   <button
                     type="button"
                     disabled={ledgerLoading}
                     onClick={() => handleLoadLedgerPage({ collectionName: ledgerCollection, reset: false, cursor: ledgerCursorId })}
-                    className="min-h-[44px] px-5 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="min-h-[44px] px-5 py-2 rounded-xl border border-arv-line dark:border-white/15 bg-arv-surface-raised dark:bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-hover)] text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     {ledgerLoading ? 'Loading more…' : 'Load More Entries'}
                   </button>

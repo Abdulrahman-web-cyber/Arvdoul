@@ -31,7 +31,7 @@ export default function PullToRefresh({ pull = 0, threshold = 70, isRefreshing =
         initial={false}
         animate={{ opacity: visible ? 1 : 0, scale: isRefreshing ? 1 : 0.7 + 0.3 * progress }}
         transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-        className="mt-3 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur-md shadow-md shadow-black/25"
+        className="mt-3 flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-onmedia backdrop-blur shadow-md shadow-black/25"
       >
         {isRefreshing ? (
           <Loader2 className="h-4 w-4 animate-spin text-arvdoul-blue" />
@@ -39,7 +39,7 @@ export default function PullToRefresh({ pull = 0, threshold = 70, isRefreshing =
           <Check className="h-4 w-4 text-arvdoul-blue" />
         ) : (
           <ArrowDown
-            className="h-4 w-4 text-white/80 transition-transform"
+            className="h-4 w-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] transition-transform"
             style={{ transform: `rotate(${Math.round(progress * 180)}deg)` }}
           />
         )}

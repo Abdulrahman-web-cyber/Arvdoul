@@ -8,6 +8,7 @@ import { motion } from 'framer-motion';
 import { X, Video, Mic, Square, RefreshCw, Check, AlertCircle } from "lucide-react";
 import { formatTimecode } from '../constants';
 import { useTheme } from '../../../context/ThemeContext';
+import { useDialogA11y } from '../../../hooks/useDialogA11y.js';
 
 export default function RecordVoiceModal({
   isOpen,
@@ -23,6 +24,10 @@ export default function RecordVoiceModal({
   const [permissionError, setPermissionError] = useState(null);
 
   const [levels, setLevels] = useState(() => new Array(16).fill(0));
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: isOpen,
+    onClose: () => { if (!isRecording) onClose?.(); },
+  });
 
   const videoPreviewRef = useRef(null);
   const mediaRecorderRef = useRef(null);
@@ -232,45 +237,39 @@ export default function RecordVoiceModal({
     onClose();
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !isRecording) onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isRecording, onClose]);
-
   if (!isOpen) return null;
 
   const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple';
 
   return (
     <div
+      ref={dialogRef}
+      onKeyDown={handleKeyDown}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="record-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isRecording) onClose?.();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 arv-media-overlay"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.95 }}
         className={`w-full max-w-lg rounded-3xl border shadow-2xl p-6 relative overflow-hidden ${
-          isDark ? 'bg-[#03071B] border-white/15 text-white' : 'bg-white border-slate-200 text-slate-900'
+          isDark ? 'bg-arv-canvas border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
         }`}
       >
-        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+        <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
           <div className="flex items-center gap-2">
             {mode === 'record' ? (
-              <Video className="w-5 h-5 text-rose-500" />
+              <Video className="w-5 h-5 text-[var(--arv-error)]" />
             ) : (
-              <Mic className="w-5 h-5 text-cyan-400" />
+              <Mic className="w-5 h-5 text-[var(--arv-info)]" />
             )}
-            <h3 id="record-modal-title" className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <h3 id="record-modal-title" className={`text-base font-bold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
               {mode === 'record' ? 'Webcam / Camera Recording' : 'Studio Voiceover'}
             </h3>
           </div>
@@ -280,7 +279,7 @@ export default function RecordVoiceModal({
             disabled={isRecording}
             aria-label="Close"
             className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${focusRing} ${
-              isDark ? 'bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              isDark ? 'bg-white/10 hover:bg-white/20 text-arv-ink-muted hover:text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
             }`}
           >
             <X className="w-4 h-4" />
@@ -301,8 +300,8 @@ export default function RecordVoiceModal({
             <div className="flex flex-col items-center justify-center space-y-3">
               <div className={`w-20 h-20 rounded-full border flex items-center justify-center transition-colors ${
                 isRecording
-                  ? 'bg-rose-500/20 text-rose-400 border-rose-500/50'
-                  : 'bg-cyan-500/15 text-cyan-400 border-cyan-500/40'
+                  ? 'bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] border-[color-mix(in_srgb,var(--arv-error)_50%,transparent)]'
+                  : 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] text-[var(--arv-info)] border-[color-mix(in_srgb,var(--arv-info)_40%,transparent)]'
               }`}>
                 <Mic className="w-10 h-10" />
               </div>
@@ -310,7 +309,7 @@ export default function RecordVoiceModal({
                 {levels.map((level, i) => (
                   <div
                     key={i}
-                    className={`w-1 rounded-full transition-[height] duration-75 ${isRecording ? 'bg-rose-400' : 'bg-cyan-400'}`}
+                    className={`w-1 rounded-full transition-[height] duration-75 ${isRecording ? 'bg-[var(--arv-error)]' : 'bg-[var(--arv-info)]'}`}
                     style={{ height: `${Math.max(6, Math.round((level / 255) * 30))}px` }}
                   />
                 ))}
@@ -320,7 +319,7 @@ export default function RecordVoiceModal({
 
           {/* Time Counter Badge */}
           {isRecording && (
-            <div className="absolute top-3 left-3 flex items-center gap-2 px-3 py-1 bg-rose-600/95 rounded-full text-white text-xs font-mono tabular-nums font-bold shadow-lg">
+            <div className="absolute top-3 left-3 flex items-center gap-2 px-3 py-1 bg-[color-mix(in_srgb,var(--arv-error)_95%,transparent)] rounded-full text-onmedia text-xs font-mono tabular-nums font-bold shadow-lg">
               <div className="w-2 h-2 rounded-full bg-white" />
               <span>REC {formatTimecode(recordDuration)}</span>
             </div>
@@ -328,9 +327,9 @@ export default function RecordVoiceModal({
 
           {permissionError && (
             <div role="alert" className="absolute inset-0 bg-black/85 p-4 flex flex-col items-center justify-center text-center">
-              <AlertCircle className="w-8 h-8 text-amber-400 mb-2" />
-              <p className="text-xs text-gray-200 max-w-xs">{permissionError}</p>
-              <p className="text-[11px] text-gray-400 mt-1">Allow microphone access to record — no simulated audio is ever produced.</p>
+              <AlertCircle className="w-8 h-8 text-[var(--arv-warning)] mb-2" />
+              <p className="text-xs text-arv-ink-muted max-w-xs">{permissionError}</p>
+              <p className="text-[11px] text-arv-ink-muted mt-1">Allow microphone access to record — no simulated audio is ever produced.</p>
             </div>
           )}
         </div>
@@ -342,7 +341,7 @@ export default function RecordVoiceModal({
               <button
                 type="button"
                 onClick={startRecording}
-                className={`min-h-[44px] flex items-center gap-2 px-6 py-3 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/35 transition-all active:scale-95 ${focusRing}`}
+                className={`min-h-[44px] flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia font-bold text-xs shadow-lg shadow-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] transition-all active:scale-95 ${focusRing}`}
               >
                 <div className="w-3 h-3 rounded-full bg-white" />
                 <span>Start Recording</span>
@@ -351,9 +350,9 @@ export default function RecordVoiceModal({
               <button
                 type="button"
                 onClick={stopRecording}
-                className={`min-h-[44px] flex items-center gap-2 px-6 py-3 rounded-full bg-white text-slate-900 font-bold text-xs shadow-lg transition-all active:scale-95 ${focusRing}`}
+                className={`min-h-[44px] flex items-center gap-2 px-6 py-3 rounded-full bg-white text-onaccent font-bold text-xs shadow-lg transition-all active:scale-95 ${focusRing}`}
               >
-                <Square className="w-4 h-4 fill-slate-900" />
+                <Square className="w-4 h-4 fill-current" />
                 <span>Stop & Save</span>
               </button>
             )
@@ -367,7 +366,7 @@ export default function RecordVoiceModal({
                   setRecordDuration(0);
                 }}
                 className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-semibold ${focusRing} ${
-                  isDark ? 'bg-white/10 text-gray-300 hover:text-white' : 'bg-slate-100 text-slate-700 hover:text-slate-900'
+                  isDark ? 'bg-white/10 text-arv-ink-muted hover:text-onmedia' : 'bg-arv-surface-inset text-arv-ink hover:text-arv-ink'
                 }`}
               >
                 <RefreshCw className="w-4 h-4" />
@@ -377,7 +376,7 @@ export default function RecordVoiceModal({
               <button
                 type="button"
                 onClick={handleApplyToTimeline}
-                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-arvdoul-gradient text-white text-xs font-bold shadow-sm ${focusRing}`}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-arvdoul-gradient text-onmedia text-xs font-bold shadow-sm ${focusRing}`}
               >
                 <Check className="w-4 h-4" />
                 <span>Insert to Timeline</span>

@@ -18,6 +18,7 @@ import { cacheManager } from '../utils/CacheManager.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { offlineQueue } from '../utils/OfflineQueue.js';
 import { logger } from '../utils/Logger.js';
+import { pickDisplayName } from './profileReadModel.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
@@ -411,7 +412,10 @@ class UltimateLiveService {
       const rawGoal = Number(streamData?.coinGoal);
       const coinGoal = Number.isFinite(rawGoal) && rawGoal > 0 ? Math.min(100000, Math.round(rawGoal)) : 0;
 
-      const streamerName = userData.displayName || userData.username || streamData?.streamerName || null;
+      const streamerName = pickDisplayName(
+        [userData.displayName, userData.username, streamData?.streamerName],
+        { fallback: null }
+      );
       const streamerUsername = userData.username || null;
       const streamerAvatar = userData.photoURL || null;
       const streamerVerified = Boolean(userData.isVerified || userData.verified);
@@ -727,7 +731,7 @@ class UltimateLiveService {
             if (!p) return s;
             return {
               ...s,
-              streamerName: s.streamerName || p.displayName || p.username || null,
+              streamerName: pickDisplayName([s.streamerName, p.displayName, p.username], { fallback: null }),
               streamerUsername: s.streamerUsername || p.username || null,
               streamerAvatar: s.streamerAvatar || p.photoURL || null,
               streamerVerified: Boolean(s.streamerVerified || p.isVerified),
@@ -971,7 +975,7 @@ class UltimateLiveService {
             if (!p) return v;
             return {
               ...v,
-              displayName: p.displayName || p.username || null,
+              displayName: pickDisplayName([p.displayName, p.username], { fallback: null }),
               username: p.username || null,
               avatar: p.photoURL || null,
               isVerified: Boolean(p.isVerified),
@@ -1005,7 +1009,7 @@ class UltimateLiveService {
         userId,
         // Never fabricate an identity: an unresolved author stays null (the
         // render site resolves a real uid prefix), not a fake "Anonymous".
-        displayName: userData.displayName || userData.username || null,
+        displayName: pickDisplayName([userData.displayName, userData.username], { fallback: null }),
         avatar: userData.photoURL || null,
         content: String(comment || '').trim().slice(0, 500),
         createdAt: serverTimestamp(),

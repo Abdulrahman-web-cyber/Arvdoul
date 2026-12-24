@@ -21,11 +21,11 @@ import {
   getPayoutCountriesCatalog,
   validatePayoutJurisdiction,
   CREATOR_TAX_CLASSIFICATIONS,
-  TAX_DECLARATION_STATUSES,
 } from '../shared/jurisdictionCatalog.cjs';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { resolveCreatorFlag } from '../services/profileReadModel.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { logger } from '../utils/Logger.js';
 
@@ -67,6 +67,7 @@ export default function CreatorPayoutScreen() {
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
   const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
+  const { hasTopAppBar } = useLayoutChrome();
   const creatorPayoutsEnabled = useFeatureFlag('monetization.creator_payouts');
 
   const creatorLevel = userProfile?.level ?? user?.level ?? null;
@@ -308,7 +309,6 @@ export default function CreatorPayoutScreen() {
       const res = await callFunction(FUNCTIONS.UPDATE_CREATOR_TAX_PROFILE, {
         countryCode: taxForm.countryCode,
         classification: taxForm.classification,
-        taxFormStatus: taxForm.taxFormStatus,
         legalEntityName: taxForm.legalEntityName.trim(),
       });
       if (res?.success) {
@@ -411,26 +411,28 @@ export default function CreatorPayoutScreen() {
     <div
       data-material-tier={tier}
       className={cn(
-        "min-h-screen pb-24 transition-colors",
-        isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+        "min-h-[100dvh] pb-24 transition-colors",
+        'arv-page'
       )}
     >
       <main className="max-w-4xl mx-auto px-4 py-4 sm:py-6 space-y-6">
         {/* In-page utility bar (TopAppBar handles main app title and back navigation) */}
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
-              <Banknote className="w-5 h-5 text-emerald-500 shrink-0" />
-              <span>Creator Payouts</span>
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Monetization and direct revenue earnings</p>
-          </div>
+          {!hasTopAppBar && (
+            <div>
+              <h2 className="text-lg font-extrabold tracking-tight flex items-center gap-2 text-arv-ink dark:text-onmedia">
+                <Banknote className="w-5 h-5 text-[var(--arv-success)] shrink-0" />
+                <span>Creator Payouts</span>
+              </h2>
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">Monetization and direct revenue earnings</p>
+            </div>
+          )}
           <button
             type="button"
             onClick={loadData}
             className={cn(
               "min-h-[44px] px-3.5 py-2 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0",
-              isDark ? "border-white/[0.1] bg-[#080F2E] hover:bg-white/[0.06] text-slate-200" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              isDark ? "border-white/[0.1] bg-arv-surface-raised hover:bg-white/[0.06] text-arv-ink-muted" : "border-arv-line bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink"
             )}
           >
             <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
@@ -445,53 +447,53 @@ export default function CreatorPayoutScreen() {
             onClick={() => navigate('/wallet')}
             className={cn(
               'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-[#080F2E] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
+              isDark ? 'bg-arv-surface-raised border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)]'
             )}
           >
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Ledger 1</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white block truncate mt-0.5">Virtual Coins</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-arv-ink-secondary dark:text-arv-ink-secondary block">Ledger 1</span>
+            <span className="text-xs font-bold text-arv-ink dark:text-onmedia block truncate mt-0.5">Virtual Coins</span>
           </button>
           <div className={cn(
             'p-3 rounded-2xl border text-left',
-            isDark ? 'bg-purple-500/15 border-purple-500/40' : 'bg-purple-50 border-purple-300'
+            isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)]'
           )}>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-500 block">Active Ledger</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white block truncate mt-0.5">Creator Earnings</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)] block">Active Ledger</span>
+            <span className="text-xs font-bold text-arv-ink dark:text-onmedia block truncate mt-0.5">Creator Earnings</span>
           </div>
           <button
             type="button"
             onClick={() => navigate('/ads/billing')}
             className={cn(
               'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-[#080F2E] border-white/[0.08] hover:border-purple-500/40' : 'bg-white border-slate-200 hover:border-purple-300'
+              isDark ? 'bg-arv-surface-raised border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)]'
             )}
           >
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Ledger 3</span>
-            <span className="text-xs font-bold text-slate-900 dark:text-white block truncate mt-0.5">Ad Spend &amp; Billing</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-arv-ink-secondary dark:text-arv-ink-secondary block">Ledger 3</span>
+            <span className="text-xs font-bold text-arv-ink dark:text-onmedia block truncate mt-0.5">Ad Spend &amp; Billing</span>
           </button>
         </nav>
 
         {/* Earnings Card */}
         <div
-          className="relative overflow-hidden rounded-3xl p-6 sm:p-7 text-white shadow-xl"
+          className="relative overflow-hidden rounded-3xl p-6 sm:p-7 text-onmedia shadow-xl"
           style={{ background: BRAND_GRADIENT }}
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
             <div>
-              <span className="text-[11px] uppercase font-bold tracking-widest text-white/80">Available Creator Earnings</span>
+              <span className="text-[11px] uppercase font-bold tracking-widest text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Available Creator Earnings</span>
               <div className="flex items-baseline gap-2.5 mt-1 flex-wrap">
                 <h2 className="text-4xl font-extrabold tracking-tight tabular-nums">
                   ${estimatedUsd}
                 </h2>
-                <span className="text-base font-medium text-white/80">USD</span>
+                <span className="text-base font-medium text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">USD</span>
                 {Number(cashBalance?.pendingMinor || 0) > 0 && (
-                  <span className="text-xs font-semibold text-amber-200 ml-1 tabular-nums">
+                  <span className="text-xs font-semibold text-[var(--arv-warning)] ml-1 tabular-nums">
                     +${(Number(cashBalance.pendingMinor) / 100).toFixed(2)} pending release
                   </span>
                 )}
               </div>
-              <p className="text-xs text-white/80 mt-2 flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+              <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] mt-2 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[var(--arv-success)] shrink-0" />
                 <span>Server-verified ledger · payouts reviewed before settlement</span>
               </p>
             </div>
@@ -504,8 +506,8 @@ export default function CreatorPayoutScreen() {
                 className={cn(
                   "min-h-[44px] px-5 py-2.5 rounded-xl font-bold text-xs shadow-lg transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0",
                   eligibleForPayout && creatorPayoutsEnabled
-                    ? "bg-white text-indigo-950 hover:bg-slate-50 active:scale-95"
-                    : "bg-white/20 text-white/60 cursor-not-allowed"
+                    ? "bg-white text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)] active:scale-95"
+                    : "bg-white/20 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] cursor-not-allowed"
                 )}
               >
                 <DollarSign className="w-4 h-4" />
@@ -515,7 +517,7 @@ export default function CreatorPayoutScreen() {
           </div>
 
           {!creatorPayoutsEnabled && (
-            <div className="mt-4 rounded-xl border border-amber-300/40 bg-black/25 px-3.5 py-2.5 text-xs font-medium text-amber-100">
+            <div className="mt-4 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-black/25 px-3.5 py-2.5 text-xs font-medium text-[var(--arv-warning)]">
               Creator payout disbursements are temporarily paused for treasury review. Earnings continue accruing normally.
             </div>
           )}
@@ -528,7 +530,7 @@ export default function CreatorPayoutScreen() {
             </div>
             <div className="w-full h-2 rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-emerald-400 rounded-full transition-all duration-500"
+                className="h-full bg-[var(--arv-success)] rounded-full transition-all duration-500"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -538,16 +540,16 @@ export default function CreatorPayoutScreen() {
         {/* Payout Method Status & Country Jurisdiction */}
         <div className={cn(
           "rounded-2xl border p-5 transition-colors space-y-4",
-          isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+          isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
         )}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)] flex items-center justify-center shrink-0">
                 <CreditCard className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Payout Account</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <h3 className="font-bold text-sm text-arv-ink dark:text-onmedia">Payout Account</h3>
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                   {stripeConnected
                     ? `Stripe Express account connected & active (${selectedCountry})`
                     : 'Select your country of residence & connect Stripe Express'}
@@ -562,8 +564,8 @@ export default function CreatorPayoutScreen() {
               className={cn(
                 "min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 disabled:opacity-55 disabled:cursor-not-allowed",
                 stripeConnected
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                  : "text-white hover:opacity-95 active:scale-95"
+                  ? "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] dark:text-[var(--arv-success)] border border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]"
+                  : "text-onmedia hover:opacity-95 active:scale-95"
               )}
               style={!stripeConnected ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -585,11 +587,11 @@ export default function CreatorPayoutScreen() {
           {/* Payout Country Selector */}
           <div className={cn(
             "pt-4 border-t grid grid-cols-1 md:grid-cols-2 gap-3 items-start",
-            isDark ? "border-white/[0.08]" : "border-slate-200"
+            isDark ? "border-white/[0.08]" : "border-arv-line"
           )}>
             <div>
               <label htmlFor="payout-country-select" className="text-xs font-semibold flex items-center gap-1.5 mb-1.5">
-                <Globe className="w-3.5 h-3.5 text-sky-500" />
+                <Globe className="w-3.5 h-3.5 text-[var(--arv-info)]" />
                 <span>Payout Country / Jurisdiction</span>
               </label>
               <select
@@ -609,7 +611,7 @@ export default function CreatorPayoutScreen() {
                 }}
                 className={cn(
                   "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none",
-                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                  isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               >
                 <optgroup label="Supported Stripe Connect Jurisdictions">
@@ -631,8 +633,8 @@ export default function CreatorPayoutScreen() {
             <div className={cn(
               "p-3 rounded-xl border text-xs leading-relaxed",
               jurisdiction.allowed
-                ? (isDark ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-200" : "bg-emerald-50 border-emerald-200 text-emerald-800")
-                : (isDark ? "bg-amber-500/10 border-amber-500/30 text-amber-200" : "bg-amber-50 border-amber-200 text-amber-800")
+                ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_25%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]")
+                : (isDark ? "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)]" : "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[var(--arv-warning)] text-[var(--arv-warning)]")
             )}>
               <div className="font-semibold flex items-center gap-1.5">
                 {!jurisdiction.allowed && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
@@ -645,9 +647,9 @@ export default function CreatorPayoutScreen() {
           {onboardingUrl && !stripeConnected && (
             <div className={cn(
               "pt-4 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3",
-              isDark ? "border-white/[0.08]" : "border-slate-200"
+              isDark ? "border-white/[0.08]" : "border-arv-line"
             )}>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink">
                 Complete your Stripe Express verification, then tap Refresh above once finished.
               </p>
               <div className="flex items-center gap-2 shrink-0">
@@ -656,7 +658,7 @@ export default function CreatorPayoutScreen() {
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 hover:opacity-95"
+                  className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia inline-flex items-center gap-1.5 hover:opacity-95"
                 >
                   <span>Continue Stripe Onboarding</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -670,7 +672,7 @@ export default function CreatorPayoutScreen() {
                   aria-label="Copy Stripe onboarding link"
                   className={cn(
                     "min-h-[44px] min-w-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer",
-                    isDark ? "border-white/[0.12] bg-white/[0.05] text-slate-200" : "border-slate-200 bg-slate-50 text-slate-700"
+                    isDark ? "border-white/[0.12] bg-white/[0.05] text-arv-ink-muted" : "border-arv-line bg-arv-canvas-elevated text-arv-ink"
                   )}
                 >
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -683,15 +685,15 @@ export default function CreatorPayoutScreen() {
         {/* Creator Tax Declaration Profile */}
         <section className={cn(
           "rounded-2xl border p-5 space-y-4",
-          isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+          isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
         )}>
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
-              <h3 className="font-bold text-sm flex items-center gap-2 text-slate-900 dark:text-white">
-                <FileText className="w-4 h-4 text-sky-500" />
+              <h3 className="font-bold text-sm flex items-center gap-2 text-arv-ink dark:text-onmedia">
+                <FileText className="w-4 h-4 text-[var(--arv-info)]" />
                 <span>Creator Tax Classification &amp; Declaration</span>
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
                 Government TIN / SSN / EIN verification is collected exclusively inside Stripe Connect onboarding — Arvdoul never stores raw tax IDs.
               </p>
             </div>
@@ -699,14 +701,14 @@ export default function CreatorPayoutScreen() {
 
           <form onSubmit={handleSaveTaxProfile} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
             <label className="block space-y-1">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">Tax Residence Country</span>
+              <span className="font-semibold text-arv-ink-secondary dark:text-arv-ink">Tax Residence Country</span>
               <select
                 aria-label="Tax residence country"
                 value={taxForm.countryCode}
                 onChange={(e) => setTaxForm((f) => ({ ...f, countryCode: e.target.value }))}
                 className={cn(
                   "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
-                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                  isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               >
                 {[...countryCatalog.supported, ...countryCatalog.restricted].map((c) => (
@@ -718,14 +720,14 @@ export default function CreatorPayoutScreen() {
             </label>
 
             <label className="block space-y-1">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">Tax Classification</span>
+              <span className="font-semibold text-arv-ink-secondary dark:text-arv-ink">Tax Classification</span>
               <select
                 aria-label="Tax classification"
                 value={taxForm.classification}
                 onChange={(e) => setTaxForm((f) => ({ ...f, classification: e.target.value }))}
                 className={cn(
                   "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
-                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                  isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               >
                 {Object.values(CREATOR_TAX_CLASSIFICATIONS).map((cls) => (
@@ -734,30 +736,28 @@ export default function CreatorPayoutScreen() {
               </select>
             </label>
 
-            <label className="block space-y-1">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">Declaration Status</span>
-              <select
+            <div className="block space-y-1">
+              <span className="font-semibold text-arv-ink-secondary dark:text-arv-ink">Declaration Status</span>
+              <div
                 aria-label="Tax declaration status"
-                value={taxForm.taxFormStatus}
-                onChange={(e) => setTaxForm((f) => ({ ...f, taxFormStatus: e.target.value }))}
                 className={cn(
-                  "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
-                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                  "w-full min-h-[44px] px-3 py-2.5 rounded-xl border text-sm",
+                  isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               >
-                {TAX_DECLARATION_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st === 'w9_confirmed' ? 'W-9 Submitted on Stripe'
-                      : st === 'w8ben_confirmed' ? 'W-8BEN Submitted on Stripe'
-                      : st === 'declared' ? 'Self-Declared Profile'
-                      : 'Unverified'}
-                  </option>
-                ))}
-              </select>
-            </label>
+                {taxForm.taxFormStatus === 'w9_confirmed'
+                  ? 'W-9 submitted on Stripe'
+                  : taxForm.taxFormStatus === 'w8ben_confirmed'
+                    ? 'W-8BEN submitted on Stripe'
+                    : 'Self-declared profile'}
+              </div>
+              <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
+                Tax forms are confirmed by Stripe during onboarding; Arvdoul never stores raw tax IDs.
+              </p>
+            </div>
 
             <label className="block space-y-1">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">Legal Name / Business</span>
+              <span className="font-semibold text-arv-ink-secondary dark:text-arv-ink">Legal Name / Business</span>
               <input
                 aria-label="Legal name or business"
                 type="text"
@@ -767,7 +767,7 @@ export default function CreatorPayoutScreen() {
                 placeholder="Optional legal entity name"
                 className={cn(
                   "w-full min-h-[44px] px-3 py-2 rounded-xl border outline-none",
-                  isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                  isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               />
             </label>
@@ -777,7 +777,7 @@ export default function CreatorPayoutScreen() {
                 type="submit"
                 disabled={savingTaxProfile}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-onmedia inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {savingTaxProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{savingTaxProfile ? 'Saving…' : 'Save Tax Declaration'}</span>
@@ -790,30 +790,30 @@ export default function CreatorPayoutScreen() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className={cn(
             "rounded-2xl border p-4",
-            isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+            isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
           )}>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+            <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
               <span>Gifts &amp; Tips</span>
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <Sparkles className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
             </div>
-            <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {earnings.gifts == null ? '—' : earnings.gifts.toLocaleString()} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">Coins</span>
+            <p className="text-xl font-bold tabular-nums text-arv-ink dark:text-onmedia">
+              {earnings.gifts == null ? '—' : earnings.gifts.toLocaleString()} <span className="text-xs font-normal text-arv-ink-secondary dark:text-arv-ink-secondary">Coins</span>
             </p>
           </div>
 
           <div className={cn(
             "rounded-2xl border p-4",
-            isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+            isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
           )}>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+            <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
               <span>Ad Revenue Share</span>
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+              <TrendingUp className="w-3.5 h-3.5 text-[var(--arv-success)]" />
             </div>
-            <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {earnings.ads == null ? '—' : earnings.ads.toLocaleString()} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">Coins</span>
+            <p className="text-xl font-bold tabular-nums text-arv-ink dark:text-onmedia">
+              {earnings.ads == null ? '—' : earnings.ads.toLocaleString()} <span className="text-xs font-normal text-arv-ink-secondary dark:text-arv-ink-secondary">Coins</span>
             </p>
             {Number(ledgerSummary?.totalCashCents || 0) > 0 && (
-              <p className="text-[11px] font-semibold text-emerald-500 tabular-nums mt-0.5">
+              <p className="text-[11px] font-semibold text-[var(--arv-success)] tabular-nums mt-0.5">
                 +${(Number(ledgerSummary.totalCashCents) / 100).toFixed(2)} USD Rev-Share
               </p>
             )}
@@ -821,14 +821,14 @@ export default function CreatorPayoutScreen() {
 
           <div className={cn(
             "rounded-2xl border p-4",
-            isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+            isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
           )}>
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+            <div className="flex items-center justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-1">
               <span>Lifetime Withdrawn</span>
-              <Clock className="w-3.5 h-3.5 text-sky-500" />
+              <Clock className="w-3.5 h-3.5 text-[var(--arv-info)]" />
             </div>
-            <p className="text-xl font-bold tabular-nums text-slate-900 dark:text-white">
-              {ledgerSummary?.totalPaidCents == null ? '—' : `$${(Number(ledgerSummary.totalPaidCents) / 100).toFixed(2)}`} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">USD</span>
+            <p className="text-xl font-bold tabular-nums text-arv-ink dark:text-onmedia">
+              {ledgerSummary?.totalPaidCents == null ? '—' : `$${(Number(ledgerSummary.totalPaidCents) / 100).toFixed(2)}`} <span className="text-xs font-normal text-arv-ink-secondary dark:text-arv-ink-secondary">USD</span>
             </p>
           </div>
         </div>
@@ -836,11 +836,11 @@ export default function CreatorPayoutScreen() {
         {/* Payout History */}
         <div className={cn(
           "rounded-2xl border p-5",
-          isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+          isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
         )}>
           <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
             <h3 className="font-bold text-base flex items-center gap-2">
-              <Clock className="w-4 h-4 text-violet-500" />
+              <Clock className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               <span>Payout &amp; Withdrawal History</span>
             </h3>
             <button
@@ -849,7 +849,7 @@ export default function CreatorPayoutScreen() {
               disabled={payouts.length === 0 && ledgerEntries.length === 0}
               className={cn(
                 "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                isDark ? "border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-slate-200" : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+                isDark ? "border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] text-arv-ink-muted" : "border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink"
               )}
             >
               <Download className="w-3.5 h-3.5" />
@@ -859,23 +859,23 @@ export default function CreatorPayoutScreen() {
 
           {payouts.length === 0 ? (
             <div className="text-center py-10">
-              <Wallet className="w-10 h-10 text-arvdoul-text-secondary mx-auto mb-2 opacity-50" />
+              <Wallet className="w-10 h-10 arv-text-secondary mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">No withdrawals yet</p>
-              <p className="text-xs text-arvdoul-text-secondary mt-1">
+              <p className="text-xs arv-text-secondary mt-1">
                 When your available earnings reach ${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}, you can request a cash payout.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-white/5">
+            <div className="divide-y divide-[var(--arv-border-subtle)] dark:divide-white/5">
               {payouts.map((tx, idx) => (
                 <div key={tx.id || idx} className="py-3 flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                    <div className="w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)] flex items-center justify-center">
                       <ArrowUpRight className="w-4 h-4" />
                     </div>
                     <div>
                       <p className="text-sm font-semibold capitalize">{tx.reason || 'Creator Withdrawal'}</p>
-                      <p className="text-xs text-arvdoul-text-secondary">
+                      <p className="text-xs arv-text-secondary">
                         {tx.createdAt?.toDate ? tx.createdAt.toDate().toLocaleDateString() : '—'}
                       </p>
                     </div>
@@ -888,15 +888,15 @@ export default function CreatorPayoutScreen() {
                       // Never assert "Completed" for a withdrawal the ledger
                       // does not mark settled; an unknown state shows no badge.
                       const badge = state === 'completed' || state === 'settled'
-                        ? { text: 'Completed', cls: 'text-emerald-400 bg-emerald-500/10' }
+                        ? { text: 'Completed', cls: 'text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]' }
                         : state === 'pending' || state === 'processing' || state === 'pending_review'
-                          ? { text: 'Pending', cls: 'text-amber-400 bg-amber-500/10' }
+                          ? { text: 'Pending', cls: 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]' }
                           : state === 'failed' || state === 'rejected'
-                            ? { text: 'Failed', cls: 'text-red-400 bg-red-500/10' }
+                            ? { text: 'Failed', cls: 'text-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' }
                             : null;
                       return (
                         <>
-                          <p className="text-sm font-bold text-emerald-500">{label}</p>
+                          <p className="text-sm font-bold text-[var(--arv-success)]">{label}</p>
                           {badge && (
                             <span className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${badge.cls}`}>
                               {badge.text}
@@ -916,10 +916,10 @@ export default function CreatorPayoutScreen() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <section className={cn(
             "rounded-2xl border p-5 space-y-4",
-            isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+            isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
           )}>
             <h3 className="font-bold text-base flex items-center gap-2">
-              <Link2 className="w-4 h-4 text-purple-500" />
+              <Link2 className="w-4 h-4 text-[var(--arv-brand-violet)]" />
               Affiliate Links ({affiliateLinks.length})
             </h3>
             <form onSubmit={handleCreateAffiliateLink} className="space-y-2.5">
@@ -932,7 +932,7 @@ export default function CreatorPayoutScreen() {
                 placeholder="Product or partner label"
                 className={cn(
                   "w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                  isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                  isDark ? "bg-white/[0.04] border-white/[0.1] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                 )}
               />
               <div className="flex gap-2">
@@ -945,7 +945,7 @@ export default function CreatorPayoutScreen() {
                   placeholder="https://partner.example.com/item"
                   className={cn(
                     "flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                    isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-white/[0.04] border-white/[0.1] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
                 <input
@@ -957,7 +957,7 @@ export default function CreatorPayoutScreen() {
                   onChange={(e) => setAffiliateForm((f) => ({ ...f, commissionRatePct: e.target.value }))}
                   className={cn(
                     "w-20 min-h-[44px] px-3 py-2 rounded-xl border text-xs outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                    isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-white/[0.04] border-white/[0.1] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
               </div>
@@ -965,19 +965,19 @@ export default function CreatorPayoutScreen() {
                 type="submit"
                 disabled={creatingLink}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-onmedia flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {creatingLink && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{creatingLink ? 'Creating…' : 'Create Affiliate Link'}</span>
               </button>
             </form>
             {affiliateLinks.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+              <div className="space-y-2 pt-2 border-t border-arv-line dark:border-white/[0.06]">
                 {affiliateLinks.map((lnk) => (
-                  <div key={lnk.id} className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <div key={lnk.id} className="p-3 rounded-xl bg-arv-canvas-elevated dark:bg-white/[0.03] border border-arv-line dark:border-white/10 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <p className="font-semibold truncate">{lnk.label}</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                         {lnk.clicks ?? 0} clicks · {lnk.conversions ?? 0} conversions · {lnk.commissionRatePct ?? 10}%
                       </p>
                     </div>
@@ -988,7 +988,7 @@ export default function CreatorPayoutScreen() {
                         await copyToClipboard(lnk.destinationUrl);
                         toast.success('Affiliate URL copied');
                       }}
-                      className="min-h-[44px] min-w-[44px] p-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0 flex items-center justify-center"
+                      className="min-h-[44px] min-w-[44px] p-2 rounded-lg border border-arv-line dark:border-white/10 hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 cursor-pointer shrink-0 flex items-center justify-center"
                     >
                       <Copy className="w-3.5 h-3.5" />
                     </button>
@@ -1000,10 +1000,10 @@ export default function CreatorPayoutScreen() {
 
           <section className={cn(
             "rounded-2xl border p-5 space-y-4",
-            isDark ? "bg-[#080F2E] border-white/[0.08]" : "bg-white border-slate-200 shadow-sm"
+            isDark ? "bg-arv-surface-raised border-white/[0.08]" : "bg-white border-arv-line shadow-sm"
           )}>
             <h3 className="font-bold text-base flex items-center gap-2">
-              <Tag className="w-4 h-4 text-amber-500" />
+              <Tag className="w-4 h-4 text-[var(--arv-warning)]" />
               Promo Codes &amp; Ledger ({promoCodes.length})
             </h3>
             <form onSubmit={handleCreatePromoCode} className="space-y-2.5">
@@ -1017,7 +1017,7 @@ export default function CreatorPayoutScreen() {
                   placeholder="ARVDOUL20"
                   className={cn(
                     "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-mono uppercase outline-none",
-                    isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-white/[0.04] border-white/[0.1] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
                 <input
@@ -1028,7 +1028,7 @@ export default function CreatorPayoutScreen() {
                   placeholder="20% off first order"
                   className={cn(
                     "min-h-[44px] px-3.5 py-2 rounded-xl border text-xs outline-none",
-                    isDark ? "bg-white/[0.04] border-white/[0.1] text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-white/[0.04] border-white/[0.1] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
               </div>
@@ -1036,7 +1036,7 @@ export default function CreatorPayoutScreen() {
                 type="submit"
                 disabled={creatingPromo}
                 style={{ background: BRAND_GRADIENT }}
-                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-onmedia flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {creatingPromo && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{creatingPromo ? 'Creating…' : 'Create Promo Code'}</span>
@@ -1052,27 +1052,27 @@ export default function CreatorPayoutScreen() {
                       await copyToClipboard(pc.code);
                       toast.success(`Copied ${pc.code}`);
                     }}
-                    className="min-h-[44px] px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs font-mono font-bold text-amber-500 flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3 py-1.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] text-xs font-mono font-bold text-[var(--arv-warning)] flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>{pc.code}</span>
-                    {pc.discountText && <span className="font-sans font-normal text-slate-500 dark:text-slate-400">· {pc.discountText}</span>}
+                    {pc.discountText && <span className="font-sans font-normal text-arv-ink-secondary dark:text-arv-ink-secondary">· {pc.discountText}</span>}
                   </button>
                 ))}
               </div>
             )}
 
-            <div className="pt-3 border-t border-slate-100 dark:border-white/[0.06] space-y-2">
+            <div className="pt-3 border-t border-arv-line dark:border-white/[0.06] space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-500 dark:text-slate-400">Creator Earnings Ledger</span>
+                <span className="font-semibold text-arv-ink-secondary dark:text-arv-ink-secondary">Creator Earnings Ledger</span>
                 {ledgerSummary && (
-                  <span className="font-bold tabular-nums text-emerald-500">
+                  <span className="font-bold tabular-nums text-[var(--arv-success)]">
                     {ledgerSummary.totalGiftCoins != null ? `${ledgerSummary.totalGiftCoins.toLocaleString()} Coins` : '—'}
                     {ledgerSummary.totalCashCents ? ` · $${(ledgerSummary.totalCashCents / 100).toFixed(2)}` : ''}
                   </span>
                 )}
               </div>
               {ledgerEntries.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">No creator earnings ledger entries yet.</p>
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">No creator earnings ledger entries yet.</p>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {ledgerEntries.map((entry) => {
@@ -1085,9 +1085,9 @@ export default function CreatorPayoutScreen() {
                           ? `+$${(Number(entry.amountCents) / 100).toFixed(2)}`
                           : '—';
                     return (
-                      <div key={entry.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100 dark:border-white/10 flex items-center justify-between text-xs">
+                      <div key={entry.id} className="p-2.5 rounded-xl bg-arv-canvas-elevated dark:bg-white/[0.03] border border-arv-line dark:border-white/10 flex items-center justify-between text-xs">
                         <span className="capitalize truncate">{label}</span>
-                        <span className="font-bold tabular-nums text-emerald-500 shrink-0">
+                        <span className="font-bold tabular-nums text-[var(--arv-success)] shrink-0">
                           {amountLabel}
                         </span>
                       </div>
@@ -1111,17 +1111,17 @@ export default function CreatorPayoutScreen() {
               transition={motionEnabled ? undefined : { duration: 0 }}
               className={cn(
                 "w-full max-w-md rounded-2xl border p-6 shadow-2xl",
-                isDark ? "bg-[#080F2E] border-white/[0.12] text-white" : "bg-white border-slate-200 text-slate-900"
+                isDark ? "bg-arv-surface-raised border-white/[0.12] text-onmedia" : "bg-white border-arv-line text-arv-ink"
               )}
             >
               <h2 className="text-lg font-bold font-display mb-1">Request Creator Payout</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mb-4">
                 Request a payout from your available creator earnings to your connected Stripe account. PayPal is not supported.
               </p>
 
               <form onSubmit={handleRequestPayout} className="space-y-4">
                 {!stripeConnected && (
-                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-500 dark:text-amber-300">
+                  <div className="flex items-start gap-2 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] px-3 py-2.5 text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                     <CreditCard className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                     <span>Connect a Stripe payout account before you can withdraw.</span>
                   </div>
@@ -1140,11 +1140,11 @@ export default function CreatorPayoutScreen() {
                     placeholder={`Min: $${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}`}
                     className={cn(
                       "w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs border outline-none",
-                      isDark ? "bg-black/30 border-white/[0.12] text-white" : "bg-slate-50 border-slate-300 text-slate-900"
+                      isDark ? "bg-black/30 border-white/[0.12] text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                     )}
                   />
                   {withdrawAmount && (
-                    <p className="text-[11px] text-emerald-500 dark:text-emerald-400 mt-1">
+                    <p className="text-[11px] text-[var(--arv-success)] dark:text-[var(--arv-success)] mt-1">
                       Estimated payout: ${Number(withdrawAmount || 0).toFixed(2)} USD
                     </p>
                   )}
@@ -1156,7 +1156,7 @@ export default function CreatorPayoutScreen() {
                     onClick={() => setRequestModal(false)}
                     className={cn(
                       "flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold border cursor-pointer",
-                      isDark ? "border-white/[0.12] hover:bg-white/5" : "border-slate-200 hover:bg-slate-50"
+                      isDark ? "border-white/[0.12] hover:bg-white/5" : "border-arv-line hover:bg-[var(--arv-surface-hover)]"
                     )}
                   >
                     Cancel
@@ -1165,7 +1165,7 @@ export default function CreatorPayoutScreen() {
                     type="submit"
                     disabled={submitting}
                     style={{ background: BRAND_GRADIENT }}
-                    className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-white hover:brightness-110 active:scale-95 disabled:opacity-50 cursor-pointer"
+                    className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold text-onmedia hover:brightness-110 active:scale-95 disabled:opacity-50 cursor-pointer"
                   >
                     {submitting ? 'Processing...' : 'Confirm Withdrawal'}
                   </button>

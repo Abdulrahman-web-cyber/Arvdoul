@@ -112,7 +112,7 @@ Baseline `52334c9` → audit branch `audit/platform-wide-reliability`.
 - **N666** ephemeral auto-delete (needs server TTL + product decision).
 - **N667** digest/bulk notification destination (product decision).
 - **N668** hidden-author fail-open (documented trade-off).
-- **N670** story client fallback fan-out (dev-only path).
+- **N670** story client fallback fan-out — later fixed by `functions/storyFanout.js` (see defect register).
 
 ## N672 — Follow-request destination
 
@@ -437,3 +437,17 @@ Scope: (1) Authoritative O(1) `friendCount`, demand-driven cache-first Connectio
 - Connect real GCP BigQuery Billing Export / Mux usage invoice feeds if billed (rather than modeled `media_cost_ledger` estimates) actuals are desired.
 - Deploy updated `firestore.rules`, `firestore.indexes.json`, and `functions` manually outside this workspace (`firebase deploy --only firestore:rules,firestore:indexes,functions`).
 
+
+### Open-handle and timer teardown (test reliability)
+
+- `src/__tests__/vibesNationwideVisibility.test.js` imported `storyService`, which imports `settingsService`, which imports `QUEUE_DB` from `OfflineQueue`; the OfflineQueue module-scope singleton opens a `BroadcastChannel` `MessagePort` and kept the node test process alive. The suite now mocks `../utils/OfflineQueue.js`.
+- `UltimateStoryService.destroy()` now clears `_analyticsFlushTimer` and removes the stored `beforeunload` listener; a new test asserts both. The full suite now exits naturally with `0` (no `--forceExit`), removing the "worker failed to exit gracefully" warning.
+
+### Public shell, discovery and consent polish
+
+- `PublicPageLayout` now exposes a real mobile navigation disclosure (44px control, `aria-expanded`/`aria-controls`, closes on path change and Escape) and a `plain` mode for editorial pages. Desktop nav links mark the active page with `aria-current`.
+- `/about` moved to `plain` and an editorial hero: capability panel, platform commitments, and a trust/support CTA, all on shared `arv-glass-*` tiers.
+- Explore, search modal/suggestions/trending, Home feed selector, Settings sections, notification helper banner and `IncomingCallBanner` dropped one-off `blurEnabled`/raw backgrounds and use the shared material tokens.
+- `PermissionDenied` is themed with `brandCanvasBackground` + `arv-glass-f` instead of a hardcoded gray-950 screen.
+- The consent banner is a compact bar by default and only expands into the preference sheet on demand; reserved footer space dropped from 240/320px to 160/240px.
+- `publicAndDiscoveryUiPolish.test.js` (hard-failing `guards` job) pins these contracts.

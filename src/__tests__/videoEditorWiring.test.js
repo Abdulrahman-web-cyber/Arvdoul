@@ -107,6 +107,19 @@ describe('Video Studio dead props removed', () => {
     expect(screen).toMatch(/onLoadProject=\{handleLoadProject\}/);
   });
 
+  test('media duration probes never invent a fallback length', () => {
+    // An undecodable file used to become a 12s video / 25s audio clip, and a
+    // missing duration fell back to 10/30s. That fabricated timeline length is
+    // not the user's media; the editor must refuse the clip instead.
+    expect(screen).toContain('function isValidMediaDuration');
+    expect(screen).not.toContain('resolve(12)');
+    expect(screen).not.toContain('resolve(25)');
+    expect(screen).not.toMatch(/duration:\s*media\.duration\s*\|\|/);
+    expect(screen).not.toMatch(/duration:\s*audioData\.duration\s*\|\|/);
+    expect(screen).toContain('Could not read the audio duration');
+    expect(screen).toContain('Could not read the video duration');
+  });
+
   test('saving a project persists it, and no fake "saved" timer remains', () => {
     // "Save Project" claimed to persist but only pushed onto in-memory state,
     // and `isSaved` was flipped back by a 1200ms timer — a fabricated saved

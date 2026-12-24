@@ -1097,13 +1097,13 @@ describe('searchService - honest trending hashtags, never fabricated counts', ()
 });
 
 describe('UI/UX - a11y + states', () => {
-  test('useEscapeClose hook exists and is wired into key modals', () => {
+  test('Escape handling is wired into key modals', () => {
     const hook = fs.readFileSync(path.join(root, 'src/hooks/useEscapeClose.js'), 'utf8');
     expect(hook).toContain("e.key !== 'Escape'");
     for (const f of ['src/screens/Spaces/SpacesScreen.jsx', 'src/screens/Marketplace/MarketplaceScreen.jsx',
                      'src/screens/Sounds/SoundsScreen.jsx', 'src/screens/LiveScreen.jsx']) {
       const src = fs.readFileSync(path.join(root, f), 'utf8');
-      expect(src).toContain('useEscapeClose');
+      expect(src.includes('useEscapeClose') || src.includes('useDialogA11y')).toBe(true);
     }
   });
 
@@ -2424,7 +2424,7 @@ describe('Rewarded ads - real inventory only, no invented sponsor or reward', ()
     // "not available", never as a Level-1 floor that could unlock or mislabel.
     const wallet = read('src/services/walletService.js');
     expect(wallet).not.toContain('Number(userData.level) || 1');
-    expect(wallet).toContain('Number(userData.level) || null');
+    expect(wallet).toContain('resolveLevelValue(userData.level)');
 
     const live = read('src/services/liveService.js');
     expect(live).not.toContain('snap.data().level || 1');
@@ -2627,10 +2627,11 @@ describe('Wallet availability mirrors the server hold (lockedCoins)', () => {
 
   test('walletService derives availableCoins from lockedCoins, not a partial status sum', () => {
     const s = read('src/services/walletService.js');
-    expect(s).toContain('const lockedCoins = Number(balanceData.lockedCoins || 0)');
-    // Availability mirrors the server hold; an unknown balance stays null
-    // rather than advertising 0 spendable coins.
-    expect(s).toContain('const availableCoins = coins == null ? null : Math.max(0, coins - lockedCoins);');
+    expect(s).toContain('const lockedRaw = balanceData.lockedCoins;');
+    // Availability mirrors the server hold; an unknown balance or hold stays
+    // null rather than advertising 0 spendable coins.
+    expect(s).toContain('const availableCoins = coins == null || normalizedLocked == null');
+    expect(s).toContain(': Math.max(0, coins - normalizedLocked);');
     expect(s).toContain('availableCoins,');
     // `pending_review` requests lock coins too; omitting it over-reported balance.
     expect(s).toContain("['pending', 'pending_review', 'processing']");
@@ -2690,6 +2691,7 @@ describe('Messaging never claims E2EE the app cannot deliver', () => {
     // and no one holds a public key. A lock badge / "E2EE protected" label is
     // therefore a fabricated security claim.
     expect(read('src/screens/ChatScreen.jsx')).not.toContain('End-to-end encrypted');
+    expect(read('src/components/messaging/MessageBubble.jsx')).not.toContain('End-to-end encrypted');
     expect(read('src/screens/ConversationSettingsScreen.jsx')).not.toContain('E2EE');
     for (const rel of ['src/screens/ChatScreen.jsx', 'src/screens/ConversationSettingsScreen.jsx']) {
       expect(read(rel)).not.toContain('Verify Encryption Safety Code');
@@ -2930,9 +2932,15 @@ describe('MenuScreen and RankingsScreen use the read model, not a Citizen stub',
     // generic "Member"/"Citizen" word.
     expect(s).toContain('resolveActorName(');
     expect(s).toContain('pickHandle(');
-    // A missing balance must not claim an empty wallet.
-    expect(s).not.toMatch(/typeof activeUser\?\.coins === ['"]number['"] \? activeUser\.coins : 0/);
-    expect(s).toMatch(/typeof activeUser\?\.coins === ['"]number['"] \? activeUser\.coins : null/);
+    // A missing balance must not claim an empty wallet. Menu reads the
+    // authoritative monetization balance, not the world-readable users seed.
+    expect(s).not.toMatch(/activeUser\?\.coins\s*:\s*0/);
+    expect(s).toContain('const userCoins = typeof coinBalance === "number" ? coinBalance : null;');
+    expect(s).toContain('userCoins === null');
+    // An unknown level must stay unavailable, not become Level 1 / Citizen.
+    expect(s).not.toContain('Number.isFinite(profileLevel) ? profileLevel : 1');
+    expect(s).toContain('Level unavailable');
+    expect(s).not.toContain('|| "Citizen"} Tier');
   });
 
   test('RankingsScreen resolves identity through the read model', () => {
@@ -2963,7 +2971,8 @@ describe('Wallet/economy surfaces never fabricate an empty balance', () => {
   test('CoinsScreen renders an unknown balance as —, not 0', () => {
     const s = read('src/screens/CoinsScreen.jsx');
     expect(s).not.toContain("Number(bal?.coins ?? bal?.balance ?? 0)");
-    expect(s).toContain("balance === null ? '—' : balance.toLocaleString()");
+    expect(s).toContain("const value = typeof bal === 'number' ? bal : (bal?.coins ?? bal?.balance ?? null);");
+    expect(s).toContain('balance === null');
   });
 
   test('ProfileMetricsGrid renders an unknown coin count as —', () => {
@@ -3219,7 +3228,7 @@ describe('Profile/progression surfaces render unknown counts, not 0 (N155)', () 
     const s = read('src/services/walletService.js');
     // The balance is read from users_private/{uid} (N324), never the public doc.
     expect(s).not.toContain("Number(userData.coins || userData.coinBalance || 0)");
-    expect(s).toContain('const rawCoins = balanceData.coins ?? balanceData.coinBalance ?? null;');
+    expect(s).toContain('const coins = finiteOrNull(balanceData.coins ?? balanceData.coinBalance);');
   });
 
   test('PostOptionsDrawer does not derive a creator score from follower count', () => {
@@ -3577,7 +3586,7 @@ describe('Author identity is never fabricated across write + hydrate paths', () 
     const src = read('src/screens/CreatePost/postPublishPipeline.js');
     expect(src).not.toContain('"Arvdoul User"');
     expect(src).not.toContain('`user_${userNow.uid.slice(0, 8)}`');
-    expect(src).toContain('pickDisplayName([userNow.displayName, userNow.name, userNow.username])');
+    expect(src).toContain('resolveActorName([userNow.displayName, userNow.name, userNow.username], userNow.uid)');
     expect(src).toContain('deriveHandle(userNow.username) || deriveHandle(userNow.email)');
   });
 
@@ -3586,14 +3595,14 @@ describe('Author identity is never fabricated across write + hydrate paths', () 
     expect(src).not.toContain("'Arvdoul User'");
     expect(src).not.toContain('`user_${uid.slice(0, 8)}`');
     expect(src).not.toContain('`user_${postData.authorId?.slice(0,8)}`');
-    expect(src).toContain('pickDisplayName([me.displayName, auth?.currentUser?.displayName, me.username])');
+    expect(src).toContain('resolveActorName([me.displayName, auth?.currentUser?.displayName, me.username], uid)');
     expect(src).toContain("deriveHandle(me.username) || deriveHandle(me.email)");
   });
 
   test('HomeScreen.hydratePost never invents "Arvdoul User"', () => {
     const src = read('src/screens/HomeScreen.jsx');
     expect(src).not.toContain("'Arvdoul User'");
-    expect(src).toContain('pickDisplayName([post.authorName, post.authorUsername])');
+    expect(src).toContain('resolveActorName([post.authorName, post.authorUsername], authorId)');
   });
 
   test('commentService never mints User_<uid> / user_<uid> identities', () => {
@@ -3618,7 +3627,7 @@ describe('Author identity is never fabricated across write + hydrate paths', () 
     // shows the real uid prefix rather than a fabricated "Anonymous"/"User".
     const src = read('src/services/liveService.js');
     expect(src).not.toContain("|| 'Anonymous'");
-    expect(src).toContain('displayName: userData.displayName || userData.username || null');
+    expect(src).toContain('displayName: pickDisplayName([userData.displayName, userData.username], { fallback: null })');
   });
 
   test('LiveScreen resolves a real host name, never a "Streamer" placeholder', () => {
@@ -3662,6 +3671,7 @@ describe('firestoreService.createPost fails closed on identity', () => {
     // author. The service must require a real signed-in uid.
     expect(src).not.toContain('signInAnonymously');
     expect(src).not.toContain("currentUser = { uid: postData.authorId");
+    expect(src).not.toContain('|| postData.authorPhoto');
     expect(src).toContain('User not authenticated. Please sign in to publish.');
   });
 });
@@ -4297,6 +4307,15 @@ describe('N395 — named-user surfaces resolve identity through the read model',
     expect(s).toContain("pickDisplayName([userInfo?.displayName, userInfo?.name, userInfo?.username], { fallback: null })");
   });
 
+  test('VibeAudienceModal and ConversationSettings resolve a searched/member name', () => {
+    const audience = read('src/components/vibes/studio/VibeAudienceModal.jsx');
+    expect(audience).not.toContain("|| 'User'");
+    expect(audience).toContain('resolveActorName([u.displayName, u.name, u.username], id)');
+    const settings = read('src/screens/ConversationSettingsScreen.jsx');
+    expect(settings).not.toContain("directPeerProfile?.displayName || 'User'");
+    expect(settings).toContain('resolveActorName([directPeerProfile?.displayName, directPeerProfile?.username]');
+  });
+
   test('CommentsDrawer never labels a commenter or the viewer "User"', () => {
     const s = read('src/screens/CommentsDrawer.jsx');
     expect(s).not.toContain("comment.userName || 'User'");
@@ -4316,7 +4335,7 @@ describe('N396 — discovery shortcuts claim no ranking they do not compute', ()
     expect(s).not.toContain("'Top Creators'");
     // Cards are real controls wired to a handler.
     expect(s).toContain('onClick={() => onSelect?.(item.key)}');
-    expect(s).toContain('<SpotlightHubs isDark={isDark} onSelect={handleCategoryClick}');
+    expect(s).toContain('<SpotlightHubs onSelect={handleCategoryClick}');
   });
 });
 
@@ -4445,8 +4464,8 @@ describe('N402 — auth identity and remaining surfaces never assert a generic "
     const s = read('src/context/AuthContext.jsx');
     expect(s).not.toMatch(/\|\| 'User'/);
     expect(s).toContain('const resolvedDisplayName =');
-    expect(s).toContain('userProfile?.displayName ||');
-    expect(s).toContain('uidLabel;');
+    expect(s).toContain('!isPlaceholderProfileName(candidate)');
+    expect(s).toContain('|| uidLabel;');
   });
 
   test('authService never seeds "User" as a display name', () => {
@@ -4717,6 +4736,13 @@ describe('N415 — no residual fabricated identity defaults in read model / veri
   test('resolveAvatarUrl does not pass a literal "User" name', () => {
     const s = read('src/services/profileReadModel.js');
     expect(s).not.toContain("getSafeAvatarUrl(photoURL, displayName || 'User'");
+  });
+
+  test('avatar helpers do not default a display name to "User"', () => {
+    const s = read('src/utils/avatarUtils.js');
+    expect(s).not.toMatch(/displayName = 'User'/);
+    expect(s).not.toContain("return 'U';");
+    expect(read('src/services/userService.js')).not.toMatch(/displayName = 'User'/);
   });
 
   test('verification applications do not persist "Applicant"/"Creator"', () => {
@@ -5011,6 +5037,8 @@ describe('N425 — level perks and cosmetic-unlock copy only list honours-able b
     // capability; the real coin sinks are gifts, boosts, marketplace and polls.
     expect(coins).not.toContain('Premium Features');
     expect(coins).not.toContain('exclusive features');
+    // Prediction-market wagering was removed; coins do not back poll outcomes.
+    expect(coins).not.toContain('back your predictions');
   });
 
   test('the Settings cosmetic tracker lists only real unlocks', () => {
@@ -5019,7 +5047,10 @@ describe('N425 — level perks and cosmetic-unlock copy only list honours-able b
     expect(s).not.toContain('Custom Profile Accent');
     expect(s).not.toContain('Monarch Halo');
     expect(s).toContain('Top Creator Standing');
-    expect(s).toContain('Crest Radiance');
+    // Crest Radiance was a stored-only cosmetic: nothing rendered `crestAura`,
+    // so advertising it here was a fabricated unlock.
+    expect(s).not.toContain('Crest Radiance');
+    expect(read('src/screens/Profile/EditProfileScreen.jsx')).not.toContain('crestAura');
   });
 });
 

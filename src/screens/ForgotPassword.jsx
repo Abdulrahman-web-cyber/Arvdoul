@@ -6,14 +6,9 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext.jsx";
-import { useTheme } from "../context/ThemeContext.jsx";
 
 const EmailInput = React.memo(({ value, onChange, error, disabled = false, onValidationChange = () => {} }) => {
-  const { theme } = useTheme();
   const [isFocused, setIsFocused] = useState(false);
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
 
   const validateEmail = useCallback((email) => {
     if (!email) return false;
@@ -28,20 +23,26 @@ const EmailInput = React.memo(({ value, onChange, error, disabled = false, onVal
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <label className={`text-xs font-medium ${
-          error ? 'text-red-600 dark:text-red-400'
-          : isFocused || value ? 'text-indigo-600 dark:text-indigo-400'
-          : resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'
+          error ? 'text-[var(--arv-error)]'
+          : isFocused || value ? 'text-[var(--arv-brand-violet)]'
+          : 'text-arv-ink-secondary'
         }`}>
-          Email Address <span className="text-red-500">*</span>
+          Email Address <span className="text-[var(--arv-error)]">*</span>
         </label>
       </div>
       <div className="relative">
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-arv-ink-muted">
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
         </div>
-        <input aria-label="you@example.com"
+        <input
+          aria-label="Email Address"
+          aria-invalid={error ? 'true' : undefined}
+          autoComplete="email"
+          inputMode="email"
+          name="email"
+          spellCheck={false}
           type="email"
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -51,13 +52,11 @@ const EmailInput = React.memo(({ value, onChange, error, disabled = false, onVal
           placeholder="you@example.com"
           className={`w-full pl-10 pr-10 py-3.5 rounded-xl border transition-all duration-200 text-sm ${
             error
-              ? 'border-red-500 dark:border-red-400 bg-red-50 dark:bg-red-900/10'
+              ? 'border-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
               : isFocused
-              ? 'border-indigo-500 ring-2 ring-indigo-500/20'
-              : resolvedTheme === 'dark'
-              ? 'border-gray-700 bg-gray-800/50 hover:border-gray-600'
-              : 'border-gray-300 bg-white hover:border-gray-400'
-          } ${resolvedTheme === 'dark' ? 'text-white placeholder-gray-500' : 'text-gray-900 placeholder-gray-400'} ${
+              ? 'border-[var(--arv-brand-violet)] ring-2 ring-[var(--arv-focus-ring)]'
+              : 'border-arv-line bg-[var(--arv-surface-input)] hover:border-arv-line-strong'
+          } text-arv-ink placeholder:text-arv-ink-muted ${
             disabled ? 'opacity-50 cursor-not-allowed' : ''
           }`}
           autoFocus
@@ -67,9 +66,9 @@ const EmailInput = React.memo(({ value, onChange, error, disabled = false, onVal
             <motion.div
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
-              className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center"
+              className="w-5 h-5 rounded-full bg-[var(--arv-success)] flex items-center justify-center"
             >
-              <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
+              <svg className="w-3 h-3 text-onmedia" fill="currentColor" viewBox="0 0 20 20">
                 <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
               </svg>
             </motion.div>
@@ -79,11 +78,11 @@ const EmailInput = React.memo(({ value, onChange, error, disabled = false, onVal
       <AnimatePresence>
         {error && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-            <div className="flex items-center gap-2 p-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50">
-              <svg className="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+            <div role="alert" className="flex items-center gap-2 p-2 rounded-lg bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]">
+              <svg className="w-4 h-4 text-[var(--arv-error)]" fill="currentColor" viewBox="0 0 20 20">
                 <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
               </svg>
-              <span className="text-xs text-red-600 dark:text-red-400 font-medium">{error}</span>
+              <span className="text-xs text-[var(--arv-error)] font-medium">{error}</span>
             </div>
           </motion.div>
         )}
@@ -93,67 +92,61 @@ const EmailInput = React.memo(({ value, onChange, error, disabled = false, onVal
 });
 
 const SuccessCard = React.memo(({ email, onBack }) => {
-  const { theme } = useTheme();
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
       className="text-center"
+      role="status"
+      aria-live="polite"
     >
       <motion.div
         initial={{ scale: 0 }}
         animate={{ scale: 1 }}
         transition={{ type: "spring", delay: 0.1 }}
-        className="w-24 h-24 mx-auto mb-6 rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-2xl"
+        className="w-24 h-24 mx-auto mb-6 rounded-3xl bg-[var(--arv-success)] flex items-center justify-center shadow-2xl"
       >
-        <svg className="w-12 h-12 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg className="w-12 h-12 text-onmedia" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 4.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
         </svg>
       </motion.div>
-      <h2 className={`text-2xl font-bold mb-3 ${resolvedTheme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
+      <h2 className={`text-2xl font-bold mb-3 text-arv-ink`}>
         Check your inbox
       </h2>
-      <p className={`text-sm mb-2 ${resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+      <p className={`text-sm mb-2 text-arv-ink-secondary`}>
         We've sent a password reset link to
       </p>
-      <p className={`text-base font-semibold mb-6 ${resolvedTheme === 'dark' ? 'text-gray-200' : 'text-gray-800'}`}>
+      <p className={`text-base font-semibold mb-6 text-arv-ink`}>
         {email}
       </p>
-      <p className={`text-xs mb-8 ${resolvedTheme === 'dark' ? 'text-gray-500' : 'text-gray-500'}`}>
-        Didn't receive the email? Check your spam folder or <button onClick={onBack} className="text-indigo-600 dark:text-indigo-400 hover:underline">try again</button>.
+      <p className={`text-xs mb-8 text-arv-ink-muted`}>
+        Didn't receive the email? Check your spam folder or <button type="button" onClick={onBack} className="text-[var(--arv-brand-violet)] hover:underline">try again</button>.
       </p>
-      <button
+      <button type="button"
         onClick={onBack}
-        className={`w-full py-3 rounded-xl font-medium text-sm transition-all ${
-          resolvedTheme === 'dark'
-            ? 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-            : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-        }`}
+        className="w-full py-3 rounded-xl font-medium text-sm transition-all bg-[var(--arv-surface-hover)] text-arv-ink-secondary hover:bg-[var(--arv-surface-selected)]"
+      >
+        Use a different email
+      </button>
+      <Link
+        to="/login"
+        className="block w-full py-3 mt-2 rounded-xl font-medium text-sm text-center text-[var(--arv-brand-violet)] hover:underline"
       >
         Back to Login
-      </button>
+      </Link>
     </motion.div>
   );
 });
 
 export default function ForgotPasswordScreen() {
   const { sendPasswordResetEmail } = useAuth();
-  const { theme } = useTheme();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isEmailValid, setIsEmailValid] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [shakeCard, setShakeCard] = useState(false);
-
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
 
   const triggerShake = () => {
     setShakeCard(true);
@@ -201,7 +194,7 @@ export default function ForgotPasswordScreen() {
 
   if (isSubmitted) {
     return (
-      <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
+      <div className={`h-[100dvh] flex flex-col bg-arv-canvas`}>
         <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
           <div className="w-full max-w-md mx-auto">
             <motion.div
@@ -218,7 +211,7 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-[#03071B]' : 'bg-[#F6F8FC]'}`}>
+    <div className={`h-[100dvh] flex flex-col bg-arv-canvas`}>
       <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
         <div className="w-full max-w-md mx-auto">
           <motion.div
@@ -237,16 +230,16 @@ export default function ForgotPasswordScreen() {
                   initial={{ scale: 0, rotate: -180 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ type: "spring", delay: 0.1 }}
-                  className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-r from-red-500 to-orange-500 flex items-center justify-center shadow-lg"
+                  className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-arvdoul-gradient flex items-center justify-center shadow-lg"
                 >
-                  <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-10 h-10 text-onmedia" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                   </svg>
                 </motion.div>
-                <h1 className={`text-2xl font-bold mb-2 ${resolvedTheme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
+                <h1 className={`text-2xl font-bold mb-2 text-arv-ink`}>
                   Reset Password
                 </h1>
-                <p className={`text-sm ${resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+                <p className={`text-sm text-arv-ink-secondary`}>
                   Enter your email address and we'll send you a link to reset your password.
                 </p>
               </div>
@@ -267,10 +260,8 @@ export default function ForgotPasswordScreen() {
                   whileTap={!loading && isEmailValid ? { scale: 0.98 } : {}}
                   className={`w-full py-3.5 rounded-xl font-bold text-sm transition-all ${
                     !loading && isEmailValid
-                      ? 'bg-gradient-to-r from-red-600 to-orange-600 text-white shadow-lg hover:shadow-xl'
-                      : resolvedTheme === 'dark'
-                      ? 'bg-gray-800 text-gray-400 cursor-not-allowed'
-                      : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                      ? 'bg-arvdoul-gradient text-onmedia shadow-lg hover:shadow-xl'
+                      : 'bg-[var(--arv-surface-hover)] text-arv-ink-muted cursor-not-allowed'
                   }`}
                 >
                   {loading ? (
@@ -284,10 +275,10 @@ export default function ForgotPasswordScreen() {
                 </motion.button>
               </form>
 
-              <div className={`mt-6 pt-6 border-t ${resolvedTheme === 'dark' ? 'border-white/10' : 'border-gray-200'}`}>
+              <div className={`mt-6 pt-6 border-t border-arv-line`}>
                 <Link
                   to="/login"
-                  className="w-full flex items-center justify-center gap-2 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="w-full flex items-center justify-center gap-2 text-sm font-medium text-[var(--arv-brand-violet)] hover:underline"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -297,7 +288,7 @@ export default function ForgotPasswordScreen() {
               </div>
             </motion.div>
 
-            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-gray-500 dark:text-gray-600">
+            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-arv-ink-muted">
               <span>Encrypted in transit (TLS)</span>
               <span>•</span>
               <span>Protected by Firebase Auth</span>

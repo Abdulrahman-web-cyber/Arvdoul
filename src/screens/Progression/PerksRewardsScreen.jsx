@@ -136,8 +136,8 @@ export default function PerksRewardsScreen() {
 
   return (
     <div className={cn(
-      "min-h-screen pb-28 transition-colors duration-200 relative",
-      isDark ? "bg-[#03071B] text-white" : "bg-[#F6F8FC] text-slate-900"
+      "min-h-[100dvh] pb-28 transition-colors duration-200 relative",
+      'arv-page'
     )}>
       {/* Top Hairline Accent */}
       <span
@@ -151,19 +151,19 @@ export default function PerksRewardsScreen() {
         data-material-tier={tier}
         className={cn(
           "sticky top-0 z-20 border-b transition-colors",
-          blurEnabled ? "backdrop-blur-xl" : "",
+          blurEnabled ? "backdrop-blur" : "",
           isDark
-            ? (blurEnabled ? "bg-[#03071B]/90 border-white/[0.08]" : "bg-[#03071B] border-white/[0.08]")
-            : (blurEnabled ? "bg-[#F6F8FC]/90 border-slate-200" : "bg-[#F6F8FC] border-slate-200")
+            ? (blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/[0.08]" : "bg-arv-canvas border-white/[0.08]")
+            : (blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-arv-line" : "bg-arv-canvas border-arv-line")
         )}
       >
         <div className="max-w-4xl mx-auto px-4 pt-3 pb-2 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 text-xs">
-            <span className={cn("font-semibold", isDark ? "text-slate-200" : "text-slate-800")}>
+            <span className={cn("font-semibold", isDark ? "text-arv-ink-muted" : "text-arv-ink")}>
               Perks &amp; Rewards
             </span>
-            <span aria-hidden="true" className="text-slate-400">·</span>
-            <span className={cn("font-semibold tabular-nums", isDark ? "text-amber-400" : "text-amber-700")}>
+            <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+            <span className={cn("font-semibold tabular-nums", isDark ? "text-[var(--arv-warning)]" : "text-[var(--arv-warning)]")}>
               {userCoins == null ? '— Coins' : `${userCoins.toLocaleString()} Coins (${formatCoinsAsUsd(userCoins)})`}
             </span>
           </div>
@@ -174,7 +174,7 @@ export default function PerksRewardsScreen() {
               onClick={() => navigate('/levels')}
               className={cn(
                 "min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5",
-                isDark ? "border-white/15 hover:bg-white/[0.06] text-slate-200" : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                isDark ? "border-white/15 hover:bg-white/[0.06] text-arv-ink-muted" : "border-arv-line bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink"
               )}
             >
               <Compass className="w-3.5 h-3.5" aria-hidden="true" />
@@ -185,7 +185,7 @@ export default function PerksRewardsScreen() {
               onClick={() => navigate('/progress')}
               className={cn(
                 "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer",
-                isDark ? "border-white/15 hover:bg-white/[0.06] text-slate-200" : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+                isDark ? "border-white/15 hover:bg-white/[0.06] text-arv-ink-muted" : "border-arv-line bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink"
               )}
             >
               Level Progression
@@ -193,7 +193,7 @@ export default function PerksRewardsScreen() {
             <button
               type="button"
               onClick={() => navigate('/wallet')}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Coins Treasury
@@ -220,8 +220,8 @@ export default function PerksRewardsScreen() {
                 className={cn(
                   "relative min-h-[44px] px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer",
                   active
-                    ? isDark ? "text-white" : "text-slate-950"
-                    : isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-600 hover:text-slate-900"
+                    ? isDark ? "text-onmedia" : "text-arv-ink"
+                    : isDark ? "text-arv-ink-muted hover:text-arv-ink-muted" : "text-arv-ink-secondary hover:text-arv-ink"
                 )}
               >
                 <span>{label}</span>
@@ -239,12 +239,12 @@ export default function PerksRewardsScreen() {
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6">
         {loadError && (
-          <div className={cn("p-4 rounded-2xl border flex items-center justify-between gap-3", isDark ? "bg-rose-500/10 border-rose-400/25 text-rose-200" : "bg-rose-50 border-rose-200 text-rose-700")}>
+          <div className={cn("p-4 rounded-2xl border flex items-center justify-between gap-3", isDark ? "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)]" : "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[var(--arv-error)] text-[var(--arv-error)]")}>
             <span className="text-xs font-semibold">{loadError}</span>
             <button
               type="button"
               onClick={fetchLive}
-              className={cn("min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer", isDark ? "border-white/15 bg-white/10 text-white" : "border-rose-200 bg-white text-rose-700")}
+              className={cn("min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer", isDark ? "border-white/15 bg-white/10 text-onmedia" : "border-[var(--arv-error)] bg-white text-[var(--arv-error)]")}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry</span>
@@ -254,24 +254,24 @@ export default function PerksRewardsScreen() {
 
         {/* Hero Overview */}
         <section className={cn(
-          "rounded-3xl border p-6 sm:p-7 space-y-5 transition-colors backdrop-blur-xl",
+          "rounded-3xl border p-6 sm:p-7 space-y-5 transition-colors backdrop-blur",
           isDark
             ? "bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-            : "bg-white/90 border-slate-200/80 shadow-sm"
+            : "bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm"
         )}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 text-xs">
-                <span className={cn("w-7 h-7 rounded-lg border flex items-center justify-center shrink-0", isDark ? "bg-purple-500/15 border-purple-400/30 text-purple-300" : "bg-purple-50 border-purple-200 text-purple-700")}>
+                <span className={cn("w-7 h-7 rounded-lg border flex items-center justify-center shrink-0", isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]" : "bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]")}>
                   {hasStoredLevel ? <CitizenTierIcon tier={citizenTier?.tier} className="w-4 h-4" /> : <Compass className="w-4 h-4" aria-hidden="true" />}
                 </span>
-                <span className={cn("font-semibold", isDark ? "text-purple-400" : "text-purple-700")}>
+                <span className={cn("font-semibold", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]")}>
                   {hasStoredLevel ? `${citizenTier?.tier || '—'} Standing · Level ${currentLevel}` : 'Standing unavailable'}
                 </span>
                 {hasStoredLevel && prestige?.isPrestige && (
                   <>
-                    <span aria-hidden="true" className="text-slate-400">·</span>
-                    <span className={cn("font-semibold", isDark ? "text-amber-300" : "text-amber-700")}>
+                    <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                    <span className={cn("font-semibold", isDark ? "text-[var(--arv-warning)]" : "text-[var(--arv-warning)]")}>
                       Prestige {prestige?.prestigeRoman}
                     </span>
                   </>
@@ -280,7 +280,7 @@ export default function PerksRewardsScreen() {
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
                 {hasStoredLevel ? `${getRankTitle(currentLevel)} Rank Capabilities` : 'Rank Capabilities'}
               </h1>
-              <p className={cn("text-xs sm:text-sm max-w-lg", isDark ? "text-slate-400" : "text-slate-600")}>
+              <p className={cn("text-xs sm:text-sm max-w-lg", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
                 Your level unlocks creation tools, virtual gift sending, level-up coin grants, and civic poll participation.
               </p>
             </div>
@@ -288,37 +288,37 @@ export default function PerksRewardsScreen() {
             <div className="grid grid-cols-2 gap-3 shrink-0">
               <div className={cn(
                 "p-3.5 rounded-2xl border text-center space-y-0.5 min-w-[120px]",
-                isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line"
               )}>
-                <div className="text-[11px] font-medium text-slate-500">Treasury</div>
-                <div className={cn("text-lg font-bold flex items-center justify-center gap-1 tabular-nums", isDark ? "text-amber-400" : "text-amber-700")}>
+                <div className="text-[11px] font-medium text-arv-ink-secondary">Treasury</div>
+                <div className={cn("text-lg font-bold flex items-center justify-center gap-1 tabular-nums", isDark ? "text-[var(--arv-warning)]" : "text-[var(--arv-warning)]")}>
                   <Coins className="w-4 h-4 shrink-0" />
                   <span>{userCoins == null ? '—' : userCoins.toLocaleString()}</span>
                 </div>
-                <div className="text-[11px] text-slate-500 tabular-nums">
+                <div className="text-[11px] text-arv-ink-secondary tabular-nums">
                   {userCoins == null ? 'Balance unavailable' : formatCoinsAsUsd(userCoins)}
                 </div>
               </div>
 
               <div className={cn(
                 "p-3.5 rounded-2xl border text-center space-y-0.5 min-w-[120px]",
-                isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line"
               )}>
-                <div className="text-[11px] font-medium text-slate-500">Perks Earned</div>
-                <div className="text-lg font-bold text-emerald-500 flex items-center justify-center gap-1 tabular-nums">
+                <div className="text-[11px] font-medium text-arv-ink-secondary">Perks Earned</div>
+                <div className="text-lg font-bold text-[var(--arv-success)] flex items-center justify-center gap-1 tabular-nums">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>{unlockedPerks.length}</span>
                 </div>
-                <div className="text-[11px] text-slate-500 tabular-nums">of {LEVEL_PERKS.length} Total</div>
+                <div className="text-[11px] text-arv-ink-secondary tabular-nums">of {LEVEL_PERKS.length} Total</div>
               </div>
             </div>
           </div>
 
           {/* Stage Experience Bar */}
-          <div className={cn("pt-4 border-t space-y-2", isDark ? "border-white/[0.08]" : "border-slate-200")}>
+          <div className={cn("pt-4 border-t space-y-2", isDark ? "border-white/[0.08]" : "border-arv-line")}>
             <div className="flex items-center justify-between text-xs">
-              <span className={isDark ? "text-slate-400" : "text-slate-600"}>Stage Experience Progress</span>
-              <span className={cn("font-semibold tabular-nums", isDark ? "text-purple-400" : "text-purple-700")}>
+              <span className={isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary"}>Stage Experience Progress</span>
+              <span className={cn("font-semibold tabular-nums", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]")}>
                 {!hasExperience
                   ? '—'
                   : levelInfo.isMaxLevel
@@ -326,7 +326,7 @@ export default function PerksRewardsScreen() {
                     : `${levelInfo.xpToNext} XP to Level ${levelInfo.level + 1}`}
               </span>
             </div>
-            <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-slate-200")}>
+            <div className={cn("w-full h-2 rounded-full overflow-hidden", isDark ? "bg-white/[0.08]" : "bg-arv-surface-secondary")}>
               {hasExperience ? (
                 <div
                   className="h-full rounded-full transition-all duration-700"
@@ -346,19 +346,19 @@ export default function PerksRewardsScreen() {
         {(activeTab === 'all' || activeTab === 'gifts') && (
           <section className={cn(
             "rounded-3xl border p-5 sm:p-7 space-y-5",
-            isDark ? "bg-[#080F2E]/90 border-white/[0.08]" : "bg-white border-slate-200/80 shadow-sm"
+            isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]" : "bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm"
           )}>
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <div className="flex items-center gap-2">
-                  <Gift className="w-5 h-5 text-rose-500 shrink-0" />
+                  <Gift className="w-5 h-5 text-[var(--arv-error)] shrink-0" />
                   <h2 className="text-base sm:text-lg font-bold tracking-tight">
                     Virtual Gifts &amp; Creator Patronage
                   </h2>
                 </div>
-                <p className={cn("text-xs mt-1", isDark ? "text-slate-400" : "text-slate-600")}>
+                <p className={cn("text-xs mt-1", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
                   Share virtual gifts with friends and creators across Arvdoul. Sending gifts awards{' '}
-                  <span className={cn("font-semibold", isDark ? "text-purple-400" : "text-purple-700")}>
+                  <span className={cn("font-semibold", isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]")}>
                     +{XP_RULES.gift_received.xp} XP
                   </span>{' '}
                   to recipients.
@@ -370,7 +370,7 @@ export default function PerksRewardsScreen() {
                 onClick={() => navigate('/connections')}
                 className={cn(
                   "min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer border",
-                  isDark ? "bg-white/[0.05] hover:bg-white/10 border-white/10 text-white" : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800"
+                  isDark ? "bg-white/[0.05] hover:bg-white/10 border-white/10 text-onmedia" : "bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink"
                 )}
               >
                 <UserCheck className="w-3.5 h-3.5" />
@@ -387,20 +387,20 @@ export default function PerksRewardsScreen() {
                     className={cn(
                       "p-3 rounded-2xl border text-center transition-colors flex flex-col justify-between gap-2",
                       isDark
-                        ? "bg-[#03071B]/60 hover:bg-[#03071B] border-white/[0.08]"
-                        : "bg-slate-50 hover:bg-white border-slate-200"
+                        ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] hover:bg-arv-canvas border-white/[0.08]"
+                        : "bg-arv-canvas-elevated hover:bg-white border-arv-line"
                     )}
                   >
-                    <div className={cn("w-11 h-11 mx-auto rounded-2xl border flex items-center justify-center my-1", isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-white border-slate-200/80")}>
+                    <div className={cn("w-11 h-11 mx-auto rounded-2xl border flex items-center justify-center my-1", isDark ? "bg-white/[0.04] border-white/[0.08]" : "bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]")}>
                       <GiftCatalogIcon giftId={g.id} className="w-5 h-5" />
                     </div>
                     <div>
                       <h3 className="font-semibold text-xs">{g.name}</h3>
-                      <div className={cn("flex items-center justify-center gap-1 text-xs font-bold mt-0.5 tabular-nums", isDark ? "text-amber-400" : "text-amber-700")}>
+                      <div className={cn("flex items-center justify-center gap-1 text-xs font-bold mt-0.5 tabular-nums", isDark ? "text-[var(--arv-warning)]" : "text-[var(--arv-warning)]")}>
                         <Coins className="w-3 h-3 shrink-0" />
                         <span>{g.coins}</span>
                       </div>
-                      <div className="text-[11px] text-slate-500 tabular-nums">
+                      <div className="text-[11px] text-arv-ink-secondary tabular-nums">
                         {formatCoinsAsUsd(g.coins)}
                       </div>
                     </div>
@@ -411,10 +411,10 @@ export default function PerksRewardsScreen() {
                       className={cn(
                         "min-h-[44px] py-2 px-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer w-full flex items-center justify-center gap-1 whitespace-nowrap",
                         canAfford
-                          ? "bg-purple-600 hover:bg-purple-500 text-white"
+                          ? "bg-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-selected)] text-onmedia"
                           : isDark
-                            ? "bg-white/[0.08] text-slate-300 hover:bg-white/15"
-                            : "bg-slate-200 text-slate-700 hover:bg-slate-300"
+                            ? "bg-white/[0.08] text-arv-ink-muted hover:bg-white/15"
+                            : "bg-arv-surface-secondary text-arv-ink hover:bg-arv-surface-secondary"
                       )}
                     >
                       <Send className="w-3 h-3 shrink-0" />
@@ -431,17 +431,17 @@ export default function PerksRewardsScreen() {
         {(activeTab === 'all' || activeTab === 'perks') && (
           <section className={cn(
             "rounded-3xl border p-5 sm:p-7 space-y-5",
-            isDark ? "bg-[#080F2E]/90 border-white/[0.08]" : "bg-white border-slate-200/80 shadow-sm"
+            isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]" : "bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm"
           )}>
             <div>
               <div className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-indigo-400 shrink-0" />
+                <Zap className="w-5 h-5 text-[var(--arv-info)] shrink-0" />
                 <h2 className="text-base sm:text-lg font-bold tracking-tight">
                   Platform Capabilities &amp; Privilege Gates
                 </h2>
               </div>
-              <p className={cn("text-xs mt-1", isDark ? "text-slate-400" : "text-slate-600")}>
-                Functional gates that unlock tools: live streaming, creator withdrawals, profile highlights, and civic poll participation.
+              <p className={cn("text-xs mt-1", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
+                Capabilities and perks, with the level each becomes available. Items at Level 1 are available from your first day.
               </p>
             </div>
 
@@ -454,11 +454,11 @@ export default function PerksRewardsScreen() {
                     className={cn(
                       "p-4 rounded-2xl border flex items-start gap-3.5",
                       isUnlocked
-                        ? isDark ? "bg-purple-500/10 border-purple-500/25" : "bg-purple-50/40 border-purple-200"
-                        : isDark ? "bg-[#03071B]/50 border-white/[0.06] opacity-70" : "bg-slate-50 border-slate-200 opacity-75"
+                        ? isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)]" : "bg-[color-mix(in_srgb,var(--arv-surface-selected)_40%,transparent)] border-[var(--arv-brand-violet)]"
+                        : isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_50%,transparent)] border-white/[0.06] opacity-70" : "bg-arv-canvas-elevated border-arv-line opacity-75"
                     )}
                   >
-                    <div className={cn("p-2 rounded-xl border shrink-0", isDark ? "bg-white/[0.04] border-white/[0.08] text-purple-300" : "bg-white border-slate-200 text-purple-700")}>
+                    <div className={cn("p-2 rounded-xl border shrink-0", isDark ? "bg-white/[0.04] border-white/[0.08] text-[var(--arv-brand-violet)]" : "bg-white border-arv-line text-[var(--arv-brand-violet)]")}>
                       <PerkIcon minLevel={perk.minLevel} title={perk.title} className="w-4 h-4" />
                     </div>
 
@@ -468,19 +468,19 @@ export default function PerksRewardsScreen() {
                           {perk.title}
                         </h3>
                         {isUnlocked ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500 shrink-0">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--arv-success)] shrink-0">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Unlocked</span>
                           </span>
                         ) : (
-                          <span className={cn("inline-flex items-center gap-1 text-xs font-semibold tabular-nums shrink-0", isDark ? "text-amber-400" : "text-amber-700")}>
+                          <span className={cn("inline-flex items-center gap-1 text-xs font-semibold tabular-nums shrink-0", isDark ? "text-[var(--arv-warning)]" : "text-[var(--arv-warning)]")}>
                             <Lock className="w-3 h-3" />
                             <span>Lvl {perk.minLevel}</span>
                           </span>
                         )}
                       </div>
 
-                      <p className={cn("text-xs mt-1 line-clamp-2", isDark ? "text-slate-400" : "text-slate-600")}>
+                      <p className={cn("text-xs mt-1 line-clamp-2", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
                         {perk.description}
                       </p>
                     </div>
@@ -495,12 +495,12 @@ export default function PerksRewardsScreen() {
         {(activeTab === 'all' || activeTab === 'prestige') && (
           <section className={cn(
             "rounded-3xl border p-5 sm:p-7 space-y-5",
-            isDark ? "bg-[#080F2E]/90 border-white/[0.08]" : "bg-white border-slate-200/80 shadow-sm"
+            isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]" : "bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm"
           )}>
             <div className="flex items-center gap-2.5">
               <div className={cn(
                 "w-9 h-9 rounded-xl flex items-center justify-center border shrink-0",
-                isDark ? "bg-purple-500/15 text-purple-400 border-purple-500/25" : "bg-purple-50 text-purple-700 border-purple-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)] border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)]" : "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] border-[var(--arv-brand-violet)]"
               )}>
                 <Crown className="w-4 h-4" />
               </div>
@@ -508,7 +508,7 @@ export default function PerksRewardsScreen() {
                 <h2 className="text-base sm:text-lg font-bold tracking-tight">
                   Prestige &amp; Sovereign Nobility
                 </h2>
-                <p className={cn("text-xs mt-0.5", isDark ? "text-slate-400" : "text-slate-600")}>
+                <p className={cn("text-xs mt-0.5", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
                   Exceeding Level {MAX_LEVEL} unlocks Roman Numeral Prestige tiers (I through X), computed from your level.
                 </p>
               </div>
@@ -517,35 +517,35 @@ export default function PerksRewardsScreen() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className={cn(
                 "p-4 rounded-2xl border text-center space-y-1.5",
-                isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line"
               )}>
-                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-cyan-500/10 border-cyan-400/25 text-cyan-300" : "bg-cyan-50 border-cyan-200 text-cyan-700")}>
+                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_25%,transparent)] text-[var(--arv-info)]" : "bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] border-[var(--arv-info)] text-[var(--arv-info)]")}>
                   <Star className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <h3 className="font-bold text-xs sm:text-sm">Founding Citizen</h3>
-                <p className="text-xs text-slate-500">Level {MAX_LEVEL} · {ROYAL_ELIGIBILITY.king.minActiveDays} Active Days</p>
+                <p className="text-xs text-arv-ink-secondary">Level {MAX_LEVEL} · {ROYAL_ELIGIBILITY.king.minActiveDays} Active Days</p>
               </div>
 
               <div className={cn(
                 "p-4 rounded-2xl border text-center space-y-1.5",
-                isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line"
               )}>
-                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-purple-500/10 border-purple-400/25 text-purple-300" : "bg-purple-50 border-purple-200 text-purple-700")}>
+                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)] text-[var(--arv-brand-violet)]" : "bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]")}>
                   <Award className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <h3 className="font-bold text-xs sm:text-sm">Ducal Nobility</h3>
-                <p className="text-xs text-slate-500">Level {ROYAL_ELIGIBILITY.duke.minLevel} · High Reputation &amp; Contribution</p>
+                <p className="text-xs text-arv-ink-secondary">Level {ROYAL_ELIGIBILITY.duke.minLevel} · High Reputation &amp; Contribution</p>
               </div>
 
               <div className={cn(
                 "p-4 rounded-2xl border text-center space-y-1.5",
-                isDark ? "bg-[#03071B]/60 border-white/[0.08]" : "bg-slate-50 border-slate-200"
+                isDark ? "bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]" : "bg-arv-canvas-elevated border-arv-line"
               )}>
-                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-amber-500/15 border-amber-400/30 text-amber-300" : "bg-amber-50 border-amber-200 text-amber-600")}>
+                <div className={cn("w-10 h-10 mx-auto rounded-xl border flex items-center justify-center", isDark ? "bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)]" : "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[var(--arv-warning)] text-[var(--arv-warning)]")}>
                   <Crown className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <h3 className="font-bold text-xs sm:text-sm">Crown Sovereign</h3>
-                <p className="text-xs text-slate-500">Level {ROYAL_ELIGIBILITY.king.minLevel} · Impeccable Provenance</p>
+                <p className="text-xs text-arv-ink-secondary">Level {ROYAL_ELIGIBILITY.king.minLevel} · Impeccable Provenance</p>
               </div>
             </div>
 
@@ -555,7 +555,7 @@ export default function PerksRewardsScreen() {
                 onClick={() => navigate('/titles')}
                 className={cn(
                   "min-h-[44px] px-2 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer hover:underline",
-                  isDark ? "text-purple-400" : "text-purple-700"
+                  isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]"
                 )}
               >
                 <span>View All Titles &amp; Verified Provenance</span>

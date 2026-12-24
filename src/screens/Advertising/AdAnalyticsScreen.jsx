@@ -1,7 +1,7 @@
 // src/screens/Advertising/AdAnalyticsScreen.jsx
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { ArrowLeft, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import advertisingService from '../../services/advertisingService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
@@ -110,7 +110,7 @@ export default function AdAnalyticsScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas text-arv-ink dark:text-onmedia px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -118,15 +118,15 @@ export default function AdAnalyticsScreen() {
               type="button"
               aria-label="Back to Advertising Center"
               onClick={() => navigate('/ads')}
-              className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-white/15 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10"
+              className="min-h-[44px] min-w-[44px] rounded-xl border border-arv-line dark:border-white/15 flex items-center justify-center hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10"
             >
-              <Icons.ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
                 Paid Campaign Analytics
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Server-authoritative paid impressions, reach, CTR, CPM, CPC, and conversions
               </p>
             </div>
@@ -138,16 +138,16 @@ export default function AdAnalyticsScreen() {
                 <button
                   type="button"
                   onClick={handleExportCsv}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-1.5"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 flex items-center gap-1.5"
                 >
-                  <Icons.Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Export CSV</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleRecordTestConversion}
-                className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
+                className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia text-xs font-semibold"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Verify Conversion Pixel
@@ -161,9 +161,9 @@ export default function AdAnalyticsScreen() {
             Select Campaign
           </label>
           {loadingList ? (
-            <p className="text-xs text-slate-400">Loading campaigns...</p>
+            <p className="text-xs text-arv-ink-muted">Loading campaigns...</p>
           ) : campaigns.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               No campaigns available. Create a campaign first.
             </p>
           ) : (
@@ -200,7 +200,7 @@ export default function AdAnalyticsScreen() {
                 { label: 'Conversions', value: formatCountUnknown(summary.conversions) },
               ].map((stat) => (
                 <div key={stat.label} className={`${SURFACE_GLASS_CLASS} p-4`}>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">
                     {stat.label}
                   </span>
                   <span className="text-lg font-bold mt-1 block">{stat.value}</span>
@@ -211,13 +211,13 @@ export default function AdAnalyticsScreen() {
             <div className={`${SURFACE_GLASS_CLASS} p-5 space-y-3`}>
               <h2 className="text-sm font-semibold">Daily Delivery Breakdown</h2>
               {daily.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                   No daily paid delivery events recorded yet for this campaign.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400">
+                    <thead className="border-b border-arv-line dark:border-white/10 text-arv-ink-secondary dark:text-arv-ink-secondary">
                       <tr>
                         <th className="py-2 pr-4 font-medium">Date</th>
                         <th className="py-2 pr-4 font-medium text-right">Impressions</th>
@@ -226,7 +226,7 @@ export default function AdAnalyticsScreen() {
                         <th className="py-2 font-medium text-right">Spend</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200/60 dark:divide-white/5 tabular-nums">
+                    <tbody className="divide-y divide-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:divide-white/5 tabular-nums">
                       {daily.map((row) => (
                         <tr key={row.id || row.dateKey}>
                           <td className="py-2.5 pr-4 font-medium">{row.dateKey}</td>

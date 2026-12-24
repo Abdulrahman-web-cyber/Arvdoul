@@ -49,8 +49,8 @@ export const TopAppLoadingBanner = ({ isAnimating = true, label = null }) => {
       </div>
 
       {label && (
-        <div className="mt-2 px-3 py-1 rounded-full arv-surface-overlay text-[var(--arv-text-primary)] shadow-sm text-xs font-medium flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-violet-500 motion-safe:animate-pulse" />
+        <div className="mt-2 px-3 py-1 rounded-full arv-surface-overlay text-arv-ink shadow-sm text-xs font-medium flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--arv-brand-violet)] motion-safe:animate-pulse" />
           <span>{label}</span>
         </div>
       )}

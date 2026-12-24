@@ -41,13 +41,9 @@ const MOTION = Object.freeze({
 const NAVIGATION_PATHS = Object.freeze({
   home: "/home",
   sparks: "/sparks",
-  videos: "/videos",
   messages: "/messages",
   createPost: "/create-post",
   profile: "/profile",
-  vibes: "/vibes",
-  coins: "/coins",
-  notifications: "/notifications",
 });
 
 const NAV_ITEMS = Object.freeze([
@@ -67,7 +63,7 @@ const NAV_ITEMS = Object.freeze([
   },
   {
     id: "chat",
-    label: "Chat",
+    label: "Messages",
     path: NAVIGATION_PATHS.messages,
     icon: "chat",
     matchPaths: ["/messages/*", "/chat/*"],
@@ -84,22 +80,7 @@ const NAV_ITEMS = Object.freeze([
     label: "Profile",
     path: NAVIGATION_PATHS.profile,
     icon: "profile",
-    matchPaths: ["/profile", "/profile/*", "/user/*"],
-  },
-  {
-    id: "vibes",
-    label: "Vibes",
-    path: NAVIGATION_PATHS.vibes,
-    icon: "vibes",
-    matchPaths: ["/vibes", "/vibes/*", "/stories", "/stories/*"],
-  },
-  {
-    id: "alerts",
-    label: "Alerts",
-    path: NAVIGATION_PATHS.notifications,
-    icon: "alerts",
-    matchPaths: ["/notifications/*", "/alerts/*"],
-    badgeKey: "notifications",
+    matchPaths: ["/profile", "/profile/*", "/user/*", "/u/*"],
   },
 ]);
 
@@ -161,11 +142,11 @@ const NavBadge = memo(function NavBadge({ count, dark, reducedMotion }) {
       transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.45 }}
       className="
         absolute -right-[6px] -top-[6px] z-30 flex min-h-[20px] min-w-[20px]
-        items-center justify-center rounded-full px-[5px] text-[9px] font-bold
-        leading-none text-white border
+        items-center justify-center rounded-full px-[5px] text-[10px] font-bold
+        leading-none text-onmedia border
       "
       style={{
-        background: "linear-gradient(135deg,#FF375F 0%,#F43F5E 55%,#E11D48 100%)",
+        background: "var(--arv-error)",
         borderColor: dark ? "rgba(255,255,255,.24)" : "rgba(255,255,255,.9)",
         boxShadow: dark
           ? "0 4px 10px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.28)"
@@ -401,7 +382,7 @@ const VibesIcon = memo(function VibesIcon({ active, _dark }) {
       {/* Vibe Sparkle star */}
       <path
         d="M21 4.5L21.6 6.1L23.2 6.7L21.6 7.3L21 8.9L20.4 7.3L18.8 6.7L20.4 6.1L21 4.5Z"
-        fill={active ? "#A855F7" : "currentColor"}
+        fill={active ? tokens.color.brand.violet : "currentColor"}
         opacity={active ? 1 : 0.85}
       />
     </svg>
@@ -423,8 +404,8 @@ const CoinsIcon = memo(function CoinsIcon() {
 
 const NavigationIcon = memo(function NavigationIcon({ type, active, dark }) {
   const iconClass = active
-    ? dark ? "text-[#C084FC]" : "text-[#6D22D9]"
-    : dark ? "text-white/[0.90]" : "text-[#0F172A]/[0.86]";
+    ? dark ? "text-[var(--arv-brand-soft-violet)]" : "text-[var(--arv-brand-violet)]"
+    : "text-arv-ink-secondary group-hover:text-arv-ink";
 
   if (type === "home") return <span className={iconClass}><HomeIcon active={active} /></span>;
   if (type === "sparks" || type === "reels") return <span className={iconClass}><ReelsIcon active={active} /></span>;
@@ -499,11 +480,11 @@ const NavigationItem = memo(function NavigationItem({
               className={`w-[24px] h-[24px] rounded-full object-cover transition-transform duration-200 ${
                 active
                   ? "ring-2 ring-arvdoul-purple scale-105 shadow-sm shadow-black/20"
-                  : "ring-1 ring-slate-400/40 dark:ring-white/20 group-hover:ring-arvdoul-purple/60"
+                  : "ring-1 ring-[color-mix(in_srgb,var(--arv-focus-ring)_40%,transparent)] dark:ring-white/20 group-hover:ring-arvdoul-purple/60"
               }`}
             />
             {user?.isCreator && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#060816]" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--arv-warning)] border border-[var(--arv-canvas)]" />
             )}
           </div>
         ) : (
@@ -516,7 +497,7 @@ const NavigationItem = memo(function NavigationItem({
         <span
           className={[
             "relative z-10 -mt-[1px] h-[10px] whitespace-nowrap text-[9px] font-bold leading-[10px]",
-            dark ? "text-[#FFD34E]" : "text-[#B45309]",
+            dark ? "text-[var(--arv-brand-gold)]" : "text-[var(--arv-warning-light)]",
           ].join(" ")}
           aria-hidden="true"
         >
@@ -526,12 +507,9 @@ const NavigationItem = memo(function NavigationItem({
 
       <span
         className={[
-          "relative z-10 flex h-[16px] shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-[11.5px] leading-[16px] transition-colors duration-200",
+          "relative z-10 flex h-4 shrink-0 items-start justify-center whitespace-nowrap px-[2px] text-xs leading-4 transition-colors duration-200",
           item.id === "coins" ? "mt-[1px]" : "mt-[4px]",
-          active ? "font-semibold" : "font-medium",
-          active
-            ? dark ? "text-white" : "text-[#0F172A]"
-            : dark ? "text-white/[0.78] group-hover:text-white" : "text-[#111827]/[0.78] group-hover:text-[#0F172A]",
+          active ? "font-semibold text-arv-ink" : "font-medium text-arv-ink-secondary group-hover:text-arv-ink",
         ].join(" ")}
       >
         {labelText}
@@ -1038,14 +1016,7 @@ function BottomNav() {
       messages: normalizeCount(
         counts.messages ?? counts.message ?? counts.chat ?? counts.messagesUnread
       ),
-      vibes: normalizeCount(counts.vibes),
       profile: normalizeCount(counts.profile),
-      network: normalizeCount(
-        counts.network ?? counts.requests ?? counts.friendRequests ?? counts.networkRequests
-      ),
-      notifications: normalizeCount(
-        counts.notifications ?? counts.notification ?? counts.alerts ?? counts.notificationsUnread
-      ),
     };
   }, [unreadCounts]);
 
@@ -1099,7 +1070,7 @@ function BottomNav() {
             key="arvdoul-bottom-navigation"
             id="arvdoul-bottom-navigation"
             data-material-tier={tier}
-            className="pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden rounded-[22px] border"
+            className="pointer-events-auto absolute inset-x-0 bottom-0 h-[68px] overflow-hidden rounded-[var(--arv-radius-xl)] border"
             style={{
               isolation: "isolate",
               background: blurEnabled && tier === "liquid"
@@ -1109,8 +1080,8 @@ function BottomNav() {
               boxShadow: "var(--arv-shadow-md)",
               ...(blurEnabled && tier === "liquid"
                 ? {
-                    backdropFilter: "blur(16px) saturate(140%)",
-                    WebkitBackdropFilter: "blur(16px) saturate(140%)",
+                    backdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
+                    WebkitBackdropFilter: "blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate))",
                   }
                 : {}),
             }}
@@ -1120,7 +1091,7 @@ function BottomNav() {
               className="pointer-events-none absolute inset-x-8 top-0 h-px bg-white/20 dark:bg-white/10"
             />
                 {/* Content grid */}
-                <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(3,minmax(0,1fr))_68px_repeat(3,minmax(0,1fr))] items-start gap-0 px-[2px]">
+                <div className="relative z-20 grid h-[68px] w-full grid-cols-[repeat(2,minmax(0,1fr))_68px_repeat(2,minmax(0,1fr))] items-start gap-0 px-[2px]">
                   <NavigationItem
                     item={NAV_ITEMS[0]}
                     active={activeId === "home"}
@@ -1159,24 +1130,6 @@ function BottomNav() {
                     coinBalance={coinBalance}
                     dark={dark}
                     user={effectiveUser}
-                    reducedMotion={effectiveReducedMotion}
-                    onNavigate={navigateTo}
-                  />
-                  <NavigationItem
-                    item={NAV_ITEMS[5]}
-                    active={activeId === "vibes"}
-                    badgeCount={badges.vibes}
-                    coinBalance={coinBalance}
-                    dark={dark}
-                    reducedMotion={effectiveReducedMotion}
-                    onNavigate={navigateTo}
-                  />
-                  <NavigationItem
-                    item={NAV_ITEMS[6]}
-                    active={activeId === "alerts"}
-                    badgeCount={badges.notifications + badges.network}
-                    coinBalance={coinBalance}
-                    dark={dark}
                     reducedMotion={effectiveReducedMotion}
                     onNavigate={navigateTo}
                   />

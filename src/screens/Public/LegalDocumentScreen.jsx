@@ -21,7 +21,7 @@ const DOCUMENTS = {
       },
       {
         heading: '2. Content, Media, and Safety Processing',
-        body: 'Posts, Stories, Sparks videos, messages, and media attachments are governed by your chosen visibility scope (public, followers, or private). Media uploads are validated server-side and stored in access-controlled object storage buckets.',
+        body: 'Posts, Vibes, Sparks videos, messages, and media attachments are governed by your chosen visibility scope (public, followers, or private). Media uploads are validated server-side and stored in access-controlled object storage buckets.',
       },
       {
         heading: '3. Advertising & Third-Party Partners',
@@ -89,12 +89,12 @@ export default function LegalDocumentScreen({ docType = 'privacy' }) {
     >
       <div className="space-y-8">
         <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-500">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--arv-info)]">
             <FileText className="w-4 h-4" aria-hidden="true" />
             <span>Arvdoul Legal</span>
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight">{doc.title}</h1>
-          <p className={cn('text-sm sm:text-base leading-relaxed', isDark ? 'text-slate-300' : 'text-slate-600')}>
+          <p className={cn('text-sm sm:text-base leading-relaxed', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
             {doc.subtitle}
           </p>
         </div>
@@ -105,28 +105,28 @@ export default function LegalDocumentScreen({ docType = 'privacy' }) {
               key={section.heading}
               className={cn(
                 'rounded-2xl border p-5 sm:p-6 space-y-2',
-                isDark ? 'bg-[#03071B]/60 border-white/[0.08]' : 'bg-[#F6F8FC] border-slate-200'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]' : 'bg-arv-canvas border-arv-line'
               )}
             >
               <h2 className="text-base sm:text-lg font-bold">{section.heading}</h2>
-              <p className={cn('text-sm leading-relaxed', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <p className={cn('text-sm leading-relaxed', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 {section.body}
               </p>
             </section>
           ))}
         </div>
 
-        <section className={cn('rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4', isDark ? 'bg-[#03071B]/60 border-white/[0.08]' : 'bg-[#F6F8FC] border-slate-200')}>
+        <section className={cn('rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4', isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_60%,transparent)] border-white/[0.08]' : 'bg-arv-canvas border-arv-line')}>
           <div>
             <h2 className="text-sm font-bold">Advertising &amp; Cookie Consent Settings</h2>
-            <p className={cn('text-xs mt-1', isDark ? 'text-slate-400' : 'text-slate-600')}>
+            <p className={cn('text-xs mt-1', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
               Current state: {decision?.state || 'UNKNOWN'} · Review or change your choice anytime.
             </p>
           </div>
           <button
             type="button"
             onClick={openPreferences}
-            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia inline-flex items-center justify-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             style={{ background: BRAND_GRADIENT }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />

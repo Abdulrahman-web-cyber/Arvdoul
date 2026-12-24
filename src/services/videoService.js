@@ -10,7 +10,7 @@ import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
-import { pickDisplayName, deriveHandle } from './profileReadModel.js';
+import { deriveHandle, resolveActorName } from './profileReadModel.js';
 import { featureFlagService } from './featureFlagService.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { countersManager } from '../utils/CountersManager.js';
@@ -631,7 +631,7 @@ class UltimateVideoService {
     }
 
     const authorIsPrivate = userData.isPrivate === true;
-    const authorName = pickDisplayName([userData.displayName, currentUser.displayName]) || 'Member';
+    const authorName = resolveActorName([userData.displayName, currentUser.displayName], currentUser.uid);
     const authorPhoto = getSafeAvatarUrl(userData.photoURL || currentUser.photoURL, authorName, currentUser.uid);
     const safeContent = String(metadata.description || metadata.content || metadata.title || '').slice(0, 2200);
     const safeTitle = String(metadata.title || '').slice(0, 200);
@@ -911,9 +911,9 @@ class UltimateVideoService {
       title: item.title || item.content?.slice(0, 50) || '',
       description: item.description || item.content || '',
       creator: item.creator || {
-        name: pickDisplayName([item.authorName]),
+        name: resolveActorName([item.authorName], ownerId),
         username: deriveHandle(item.authorUsername) || '',
-        avatar: getSafeAvatarUrl(item.authorPhoto, pickDisplayName([item.authorName]), ownerId),
+        avatar: getSafeAvatarUrl(item.authorPhoto, resolveActorName([item.authorName], ownerId), ownerId),
         id: ownerId,
         isVerified: Boolean(item.authorVerified || item.verified),
       },
@@ -1892,9 +1892,9 @@ class UltimateVideoService {
           videoUrl: data.videoUrl || data.url || (Array.isArray(data.media) ? data.media.find(m => m.type === 'video')?.url : '') || '',
           thumbnail: data.thumbnail || data.thumbnailUrl || (Array.isArray(data.media) ? data.media.find(m => m.preview || m.thumbnailUrl)?.thumbnailUrl || data.media.find(m => m.preview)?.preview : '') || '',
           creator: data.creator || {
-            name: pickDisplayName([data.authorName]),
+            name: resolveActorName([data.authorName], data.authorId || data.userId),
             username: deriveHandle(data.authorUsername) || '',
-            avatar: getSafeAvatarUrl(data.authorPhoto, pickDisplayName([data.authorName]), data.authorId || data.userId),
+            avatar: getSafeAvatarUrl(data.authorPhoto, resolveActorName([data.authorName], data.authorId || data.userId), data.authorId || data.userId),
             id: data.authorId || data.userId,
           },
           authorId: data.authorId || data.userId || null,
@@ -2108,7 +2108,7 @@ class UltimateVideoService {
 
         const media = Array.isArray(source.media) ? source.media : [];
         const videoMedia = media.find((m) => m.type === 'video') || media[0] || {};
-        const creatorName = pickDisplayName([source.authorName]);
+        const creatorName = resolveActorName([source.authorName], source.authorId || source.userId);
         return {
           ...row,
           ...source,
@@ -2162,7 +2162,7 @@ class UltimateVideoService {
     if (!isSupported) errors.push(`Unsupported format: ${ext || mime}`);
     const duration = metadata.duration;
     if (!duration || duration < VIDEO_CONFIG.UPLOAD.MIN_DURATION) errors.push(`Video too short (min ${VIDEO_CONFIG.UPLOAD.MIN_DURATION}s)`);
-    if (videoType === VIDEO_CONFIG.VIDEO_TYPES.REEL && duration > VIDEO_CONFIG.REEL.MAX_DURATION) errors.push(`Reels cannot exceed ${VIDEO_CONFIG.REEL.MAX_DURATION}s`);
+    if (videoType === VIDEO_CONFIG.VIDEO_TYPES.REEL && duration > VIDEO_CONFIG.REEL.MAX_DURATION) errors.push(`Sparks cannot exceed ${VIDEO_CONFIG.REEL.MAX_DURATION}s`);
     else if (duration > VIDEO_CONFIG.UPLOAD.MAX_DURATION) errors.push(`Video too long (max ${VIDEO_CONFIG.UPLOAD.MAX_DURATION}s)`);
     return { valid: errors.length === 0, errors };
   }

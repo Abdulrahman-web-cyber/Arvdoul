@@ -18,13 +18,14 @@ import { resolveActorName } from '../../services/profileReadModel';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 
 const ROLE_BADGE_STYLES = {
-  owner: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-  admin: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
-  moderator: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
-  member: 'text-slate-400 bg-slate-500/10 border-slate-500/20',
-  contributor: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+  owner: 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]',
+  admin: 'text-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)]',
+  moderator: 'text-[var(--arv-info)] bg-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]',
+  member: 'text-arv-ink-muted bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-border-strong)_20%,transparent)]',
+  contributor: 'text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]',
 };
 
 const TABS = [
@@ -41,6 +42,7 @@ export default function CommunitySettingsScreen() {
   const { user } = useAuth();
   const { theme } = useTheme();
   const isDark = theme === 'dark' || theme === 'midnight';
+  const { hasTopAppBar } = useLayoutChrome();
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = useMemo(() => getCommunityService(), []);
 
@@ -354,23 +356,23 @@ export default function CommunitySettingsScreen() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#070B14] text-white flex flex-col items-center justify-center p-6">
-        <RefreshCw className="w-8 h-8 text-purple-500 animate-spin mb-3" />
-        <p className="text-sm text-slate-400">Loading community governance center…</p>
+      <div className="min-h-[100dvh] bg-arv-canvas text-arv-ink flex flex-col items-center justify-center p-6">
+        <RefreshCw className="w-8 h-8 text-[var(--arv-brand-violet)] animate-spin mb-3" />
+        <p className="text-sm text-arv-ink-muted">Loading community governance center…</p>
       </div>
     );
   }
 
   return (
     <div className={cn(
-      "min-h-screen pb-24 transition-colors",
-      isDark ? "bg-[#070B14] text-white" : "bg-slate-50 text-slate-900"
+      "min-h-[100dvh] pb-24 transition-colors",
+      isDark ? "bg-arv-canvas text-arv-ink" : "bg-arv-canvas-elevated text-arv-ink"
     )}>
       {/* Top Header */}
       <ScreenHeader
         title={`${community?.name || 'Community'} Administration`}
         subtitle={`${(community?.stats?.memberCount || members.length).toLocaleString()} members · ${community?.privacy || 'public'} · Role: ${myRole || '—'}`}
-        onBack={() => navigate(`/community/${communityId}`)}
+        onBack={hasTopAppBar ? undefined : () => navigate(`/community/${communityId}`)}
         backLabel="Back to community"
         actions={
           <button
@@ -379,7 +381,7 @@ export default function CommunitySettingsScreen() {
             aria-label="Refresh settings"
             className={cn(
               "flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl transition cursor-pointer",
-              isDark ? "hover:bg-white/10 text-slate-300" : "hover:bg-slate-200 text-slate-600"
+              isDark ? "hover:bg-white/10 text-arv-ink-muted" : "hover:bg-[var(--arv-surface-pressed)] text-arv-ink-secondary"
             )}
           >
             <RefreshCw className="w-4 h-4" />
@@ -392,10 +394,10 @@ export default function CommunitySettingsScreen() {
         data-material-tier={tier}
         className={cn(
           "border-b transition-colors",
-          blurEnabled ? "backdrop-blur-xl" : "",
+          blurEnabled ? "backdrop-blur" : "",
           isDark
-            ? (blurEnabled ? "bg-[#070B14]/85 border-white/10" : "bg-[#070B14] border-white/10")
-            : (blurEnabled ? "bg-white/85 border-slate-200" : "bg-white border-slate-200")
+            ? (blurEnabled ? "bg-[color-mix(in_srgb,var(--arv-canvas)_85%,transparent)] border-arv-line" : "bg-arv-canvas border-arv-line")
+            : (blurEnabled ? "bg-white/85 border-arv-line" : "bg-white border-arv-line")
         )}
       >
         <div className="max-w-5xl mx-auto px-4 flex items-center gap-2 sm:gap-4 overflow-x-auto scrollbar-none">
@@ -410,19 +412,19 @@ export default function CommunitySettingsScreen() {
                 className={cn(
                   "relative flex items-center gap-2 py-3 px-2 sm:px-3 text-xs sm:text-sm font-semibold transition shrink-0 cursor-pointer",
                   isActive
-                    ? (isDark ? "text-white" : "text-slate-900")
-                    : (isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-800")
+                    ? (isDark ? "text-onmedia" : "text-arv-ink")
+                    : (isDark ? "text-arv-ink-muted hover:text-arv-ink-muted" : "text-arv-ink-secondary hover:text-arv-ink")
                 )}
               >
-                <Icon className={cn("w-4 h-4", isActive ? "text-purple-500" : "opacity-70")} />
+                <Icon className={cn("w-4 h-4", isActive ? "text-[var(--arv-brand-violet)]" : "opacity-70")} />
                 <span>{tab.label}</span>
                 {tab.id === 'requests' && pendingRequests.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--arv-error)] text-onmedia text-[10px] font-bold">
                     {pendingRequests.length}
                   </span>
                 )}
                 {isActive && (
-                  <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-purple-500 rounded-full" />
+                  <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--arv-brand-violet)] rounded-full" />
                 )}
               </button>
             );
@@ -433,7 +435,7 @@ export default function CommunitySettingsScreen() {
       {/* Main Container */}
       <main className="max-w-5xl mx-auto px-4 py-6 space-y-6">
         {!canManage && (
-          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2.5">
+          <div className="p-4 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] text-xs flex items-center gap-2.5">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>You are viewing this panel with member read permissions. Administrative mutations require Owner or Admin privilege.</span>
           </div>
@@ -447,10 +449,10 @@ export default function CommunitySettingsScreen() {
             {/* Search & Filter Controls */}
             <div className={cn(
               "p-4 rounded-2xl border flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
               <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-arv-ink-muted" />
                 <input aria-label="Search members by name or ID…"
                   type="text"
                   value={searchMemberQuery}
@@ -458,13 +460,13 @@ export default function CommunitySettingsScreen() {
                   placeholder="Search members by name or ID…"
                   className={cn(
                     "w-full pl-9 pr-4 py-2 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition",
-                    isDark ? "bg-slate-900 border-white/10 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
               </div>
 
               {/* Segmented Role Filter Buttons */}
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1 rounded-xl bg-slate-800/40">
+              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none p-1 rounded-xl bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_40%,transparent)]">
                 {['all', 'admin', 'moderator', 'member'].map((role) => (
                   <button
                     key={role}
@@ -473,8 +475,8 @@ export default function CommunitySettingsScreen() {
                     className={cn(
                       "px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition cursor-pointer shrink-0",
                       selectedRoleFilter === role
-                        ? (isDark ? "bg-purple-600 text-white" : "bg-white text-slate-900 shadow-sm")
-                        : "text-slate-400 hover:text-white"
+                        ? (isDark ? "bg-[var(--arv-brand-violet)] text-onmedia" : "bg-white text-arv-ink shadow-sm")
+                        : "text-arv-ink-muted hover:text-onmedia"
                     )}
                   >
                     {role}
@@ -486,7 +488,7 @@ export default function CommunitySettingsScreen() {
             {/* Member List */}
             <div className={cn(
               "rounded-2xl border divide-y overflow-hidden shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10 divide-white/5" : "bg-white border-slate-200 divide-slate-100"
+              isDark ? "bg-arv-surface-inset border-white/10 divide-white/5" : "bg-white border-arv-line divide-[var(--arv-border-subtle)]"
             )}>
               {filteredMembers.length > 0 ? (
                 filteredMembers.map((member) => {
@@ -499,7 +501,7 @@ export default function CommunitySettingsScreen() {
                       key={member.id}
                       className={cn(
                         "p-3.5 sm:p-4 flex items-center justify-between gap-3 transition",
-                        isDark ? "hover:bg-white/[0.02]" : "hover:bg-slate-50"
+                        isDark ? "hover:bg-white/[0.02]" : "hover:bg-[var(--arv-surface-hover)]"
                       )}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -514,10 +516,10 @@ export default function CommunitySettingsScreen() {
                               {member.displayName}
                             </span>
                             {isSelf && (
-                              <span className="text-[10px] text-purple-400 font-mono">(You)</span>
+                              <span className="text-[10px] text-[var(--arv-brand-violet)] font-mono">(You)</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                          <div className="flex items-center gap-2 text-[11px] text-arv-ink-muted">
                             <span className={cn(
                               "px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wider",
                               ROLE_BADGE_STYLES[member.role] || ROLE_BADGE_STYLES.member
@@ -538,7 +540,7 @@ export default function CommunitySettingsScreen() {
                             onClick={() => setActiveActionMemberId(isActionOpen ? null : member.id)}
                             className={cn(
                               "p-2 rounded-xl border transition cursor-pointer",
-                              isDark ? "border-white/10 hover:bg-white/10 text-slate-300" : "border-slate-200 hover:bg-slate-100 text-slate-700"
+                              isDark ? "border-white/10 hover:bg-white/10 text-arv-ink-muted" : "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink"
                             )}
                             title="Member Actions"
                           >
@@ -549,16 +551,16 @@ export default function CommunitySettingsScreen() {
                           {isActionOpen && (
                             <div className={cn(
                               "absolute right-0 top-11 w-48 rounded-2xl border shadow-2xl p-1.5 z-50 space-y-1 animate-in fade-in zoom-in-95",
-                              isDark ? "bg-[#0F172A] border-white/15" : "bg-white border-slate-200"
+                              isDark ? "bg-arv-surface-raised border-arv-line" : "bg-white border-arv-line"
                             )}>
                               {member.role !== 'admin' && (
                                 <button
                                   type="button"
                                   onClick={() => handleAssignRole(member.id, 'admin')}
                                   disabled={actionLoading}
-                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-purple-600/20 hover:text-purple-300 transition text-slate-300"
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] hover:text-[var(--arv-brand-violet)] transition text-arv-ink-muted"
                                 >
-                                  <Shield className="w-3.5 h-3.5 text-purple-400" />
+                                  <Shield className="w-3.5 h-3.5 text-[var(--arv-brand-violet)]" />
                                   <span>Make Admin</span>
                                 </button>
                               )}
@@ -567,9 +569,9 @@ export default function CommunitySettingsScreen() {
                                   type="button"
                                   onClick={() => handleAssignRole(member.id, 'moderator')}
                                   disabled={actionLoading}
-                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-cyan-600/20 hover:text-cyan-300 transition text-slate-300"
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-[color-mix(in_srgb,var(--arv-info)_20%,transparent)] hover:text-[var(--arv-info)] transition text-arv-ink-muted"
                                 >
-                                  <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+                                  <Sliders className="w-3.5 h-3.5 text-[var(--arv-info)]" />
                                   <span>Make Moderator</span>
                                 </button>
                               )}
@@ -578,9 +580,9 @@ export default function CommunitySettingsScreen() {
                                   type="button"
                                   onClick={() => handleAssignRole(member.id, 'member')}
                                   disabled={actionLoading}
-                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-slate-600/20 hover:text-slate-200 transition text-slate-300"
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-[color-mix(in_srgb,var(--arv-bg-dark-accent)_20%,transparent)] hover:text-arv-ink-muted transition text-arv-ink-muted"
                                 >
-                                  <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                                  <UserCheck className="w-3.5 h-3.5 text-arv-ink-muted" />
                                   <span>Demote to Member</span>
                                 </button>
                               )}
@@ -589,9 +591,9 @@ export default function CommunitySettingsScreen() {
                                 type="button"
                                 onClick={() => handleKickMember(member.id)}
                                 disabled={actionLoading}
-                                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-red-500/20 text-red-400 transition"
+                                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] transition"
                               >
-                                <UserMinus className="w-3.5 h-3.5 text-red-400" />
+                                <UserMinus className="w-3.5 h-3.5 text-[var(--arv-error)]" />
                                 <span>Remove Member</span>
                               </button>
                               <button
@@ -601,9 +603,9 @@ export default function CommunitySettingsScreen() {
                                   setActiveActionMemberId(null);
                                 }}
                                 disabled={actionLoading}
-                                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-red-600/20 text-red-400 transition"
+                                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-left font-medium hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] transition"
                               >
-                                <UserX className="w-3.5 h-3.5 text-red-500" />
+                                <UserX className="w-3.5 h-3.5 text-[var(--arv-error)]" />
                                 <span>Ban from Community</span>
                               </button>
                             </div>
@@ -614,7 +616,7 @@ export default function CommunitySettingsScreen() {
                   );
                 })
               ) : (
-                <div className="p-12 text-center text-slate-400 text-xs">
+                <div className="p-12 text-center text-arv-ink-muted text-xs">
                   No members found matching &quot;{searchMemberQuery}&quot;.
                 </div>
               )}
@@ -629,17 +631,17 @@ export default function CommunitySettingsScreen() {
           <div className="space-y-4">
             <div className={cn(
               "p-4 rounded-2xl border",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
               <h2 className="text-sm font-bold mb-1">Pending Approval Queue</h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-arv-ink-muted">
                 Citizens awaiting admission into this sovereign community. Approving grants member privileges immediately.
               </p>
             </div>
 
             <div className={cn(
               "rounded-2xl border divide-y overflow-hidden shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10 divide-white/5" : "bg-white border-slate-200 divide-slate-100"
+              isDark ? "bg-arv-surface-inset border-white/10 divide-white/5" : "bg-white border-arv-line divide-[var(--arv-border-subtle)]"
             )}>
               {pendingRequests.length > 0 ? (
                 pendingRequests.map((req) => (
@@ -652,7 +654,7 @@ export default function CommunitySettingsScreen() {
                       />
                       <div>
                         <div className="font-bold text-xs sm:text-sm">{req.displayName}</div>
-                        <div className="text-[11px] text-slate-400">
+                        <div className="text-[11px] text-arv-ink-muted">
                           Requested to join · ID: {req.id.slice(0, 8)}…
                         </div>
                       </div>
@@ -663,14 +665,14 @@ export default function CommunitySettingsScreen() {
                         <button
                           type="button"
                           onClick={() => handleRejectRequest(req.id)}
-                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-500/15 hover:bg-red-500/25 text-red-400 transition cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)] transition cursor-pointer"
                         >
                           Reject
                         </button>
                         <button
                           type="button"
                           onClick={() => handleApproveRequest(req.id)}
-                          className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white shadow-sm transition cursor-pointer flex items-center gap-1.5"
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-selected)] text-onmedia shadow-sm transition cursor-pointer flex items-center gap-1.5"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>Approve</span>
@@ -681,9 +683,9 @@ export default function CommunitySettingsScreen() {
                 ))
               ) : (
                 <div className="p-12 text-center space-y-2">
-                  <UserCheck className="w-8 h-8 text-emerald-400 mx-auto opacity-70" />
+                  <UserCheck className="w-8 h-8 text-[var(--arv-success)] mx-auto opacity-70" />
                   <p className="text-sm font-bold">No pending join requests</p>
-                  <p className="text-xs text-slate-400">All applicant requests have been processed.</p>
+                  <p className="text-xs text-arv-ink-muted">All applicant requests have been processed.</p>
                 </div>
               )}
             </div>
@@ -698,9 +700,9 @@ export default function CommunitySettingsScreen() {
           <form onSubmit={handleSaveGeneral} className="space-y-6">
             <div className={cn(
               "p-6 rounded-2xl border space-y-4 shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
-              <h2 className="text-sm font-bold text-purple-400 uppercase tracking-wider">
+              <h2 className="text-sm font-bold text-[var(--arv-brand-violet)] uppercase tracking-wider">
                 Community Identity
               </h2>
 
@@ -713,7 +715,7 @@ export default function CommunitySettingsScreen() {
                   disabled={!canManage}
                   className={cn(
                     "w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple transition",
-                    isDark ? "bg-slate-900 border-white/10 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                   maxLength={60}
                 />
@@ -728,7 +730,7 @@ export default function CommunitySettingsScreen() {
                   rows={3}
                   className={cn(
                     "w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple transition",
-                    isDark ? "bg-slate-900 border-white/10 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                   maxLength={500}
                 />
@@ -744,7 +746,7 @@ export default function CommunitySettingsScreen() {
                   placeholder="Outline civic conduct, guidelines, and policies…"
                   className={cn(
                     "w-full px-4 py-2.5 rounded-xl text-xs sm:text-sm border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple transition",
-                    isDark ? "bg-slate-900 border-white/10 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                   maxLength={1000}
                 />
@@ -754,9 +756,9 @@ export default function CommunitySettingsScreen() {
             {/* Privacy & Access Governance */}
             <div className={cn(
               "p-6 rounded-2xl border space-y-4 shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
-              <h2 className="text-sm font-bold text-purple-400 uppercase tracking-wider">
+              <h2 className="text-sm font-bold text-[var(--arv-brand-violet)] uppercase tracking-wider">
                 Privacy &amp; Access Governance
               </h2>
 
@@ -777,15 +779,15 @@ export default function CommunitySettingsScreen() {
                       className={cn(
                         "p-4 rounded-xl border text-left transition cursor-pointer space-y-1.5",
                         isSelected
-                          ? "border-purple-500 bg-purple-500/10 text-white"
-                          : (isDark ? "border-white/10 bg-slate-900/60 text-slate-300" : "border-slate-200 bg-slate-50 text-slate-700")
+                          ? "border-[var(--arv-brand-violet)] bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-onmedia"
+                          : (isDark ? "border-white/10 bg-[color-mix(in_srgb,var(--arv-bg-dark)_60%,transparent)] text-arv-ink-muted" : "border-arv-line bg-arv-canvas-elevated text-arv-ink")
                       )}
                     >
                       <div className="flex items-center gap-2 font-bold text-xs">
-                        <Icon className={cn("w-4 h-4", isSelected ? "text-purple-400" : "text-slate-400")} />
+                        <Icon className={cn("w-4 h-4", isSelected ? "text-[var(--arv-brand-violet)]" : "text-arv-ink-muted")} />
                         <span>{opt.label}</span>
                       </div>
-                      <p className="text-[11px] text-slate-400 leading-tight">{opt.desc}</p>
+                      <p className="text-[11px] text-arv-ink-muted leading-tight">{opt.desc}</p>
                     </button>
                   );
                 })}
@@ -794,14 +796,14 @@ export default function CommunitySettingsScreen() {
               <div className="pt-2 flex items-center justify-between border-t border-white/10">
                 <div>
                   <div className="text-xs font-bold">Require Join Approval</div>
-                  <div className="text-[11px] text-slate-400">Every new applicant must be reviewed in the queue.</div>
+                  <div className="text-[11px] text-arv-ink-muted">Every new applicant must be reviewed in the queue.</div>
                 </div>
                 <input aria-label="Require Join Approval"
                   type="checkbox"
                   checked={joinApproval}
                   onChange={(e) => setJoinApproval(e.target.checked)}
                   disabled={!canManage}
-                  className="w-5 h-5 rounded text-purple-600 focus:ring-arvdoul-purple cursor-pointer"
+                  className="w-5 h-5 rounded text-[var(--arv-brand-violet)] focus:ring-arvdoul-purple cursor-pointer"
                 />
               </div>
             </div>
@@ -811,7 +813,7 @@ export default function CommunitySettingsScreen() {
                 <button
                   type="submit"
                   disabled={savingSettings}
-                  className="px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg transition cursor-pointer flex items-center gap-2"
+                  className="px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-[var(--arv-brand-violet)] to-[var(--arv-info)] hover:from-[var(--arv-brand-violet)] hover:to-[var(--arv-info)] text-onmedia shadow-lg transition cursor-pointer flex items-center gap-2"
                 >
                   <Save className="w-4 h-4" />
                   <span>{savingSettings ? 'Saving Changes…' : 'Save Community Settings'}</span>
@@ -822,17 +824,17 @@ export default function CommunitySettingsScreen() {
           {myRole === 'owner' && (
             <div className={cn(
               'mt-6 p-6 rounded-2xl border space-y-3',
-              isDark ? 'bg-red-950/20 border-red-500/30' : 'bg-red-50 border-red-200'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[var(--arv-error)]'
             )}>
-              <h2 className="text-sm font-bold text-red-500 uppercase tracking-wider">Danger Zone</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-sm font-bold text-[var(--arv-error)] uppercase tracking-wider">Danger Zone</h2>
+              <p className="text-[11px] text-arv-ink-muted">
                 Deleting removes this community from discovery and its channels from the app.
               </p>
               <button
                 type="button"
                 onClick={handleDeleteCommunity}
                 disabled={deletingCommunity}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer disabled:opacity-60"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia transition cursor-pointer disabled:opacity-60"
               >
                 {deletingCommunity ? 'Deleting…' : 'Delete community'}
               </button>
@@ -849,9 +851,9 @@ export default function CommunitySettingsScreen() {
             {/* Speed & Content Controls */}
             <div className={cn(
               "p-6 rounded-2xl border space-y-5 shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
-              <h2 className="text-sm font-bold text-purple-400 uppercase tracking-wider">
+              <h2 className="text-sm font-bold text-[var(--arv-brand-violet)] uppercase tracking-wider">
                 Chat &amp; Feed Moderation Settings
               </h2>
 
@@ -859,9 +861,9 @@ export default function CommunitySettingsScreen() {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold">Slow Mode (Rate Limiting)</div>
-                    <div className="text-[11px] text-slate-400">Limit how frequently citizens can submit messages.</div>
+                    <div className="text-[11px] text-arv-ink-muted">Limit how frequently citizens can submit messages.</div>
                   </div>
-                  <span className="text-xs font-mono font-bold text-purple-400">
+                  <span className="text-xs font-mono font-bold text-[var(--arv-brand-violet)]">
                     {slowModeDelay > 0 ? `${slowModeDelay}s Delay` : 'Disabled'}
                   </span>
                 </div>
@@ -876,8 +878,8 @@ export default function CommunitySettingsScreen() {
                       className={cn(
                         "py-2 rounded-xl text-xs font-semibold border transition cursor-pointer",
                         slowModeDelay === sec
-                          ? "bg-purple-600 border-purple-500 text-white"
-                          : (isDark ? "bg-slate-900 border-white/10 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-700")
+                          ? "bg-[var(--arv-brand-violet)] border-[var(--arv-brand-violet)] text-onmedia"
+                          : (isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink")
                       )}
                     >
                       {sec === 0 ? 'Off' : `${sec}s`}
@@ -889,7 +891,7 @@ export default function CommunitySettingsScreen() {
               <div className="pt-3 border-t border-white/10 flex items-center justify-between">
                 <div>
                   <div className="text-xs font-bold">Require Content Approval</div>
-                  <div className="text-[11px] text-slate-400">Posts must be reviewed by a moderator before publishing to feed.</div>
+                  <div className="text-[11px] text-arv-ink-muted">Posts must be reviewed by a moderator before publishing to feed.</div>
                 </div>
                 <button
                   type="button"
@@ -898,8 +900,8 @@ export default function CommunitySettingsScreen() {
                   className={cn(
                     "px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer",
                     contentApproval
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-800 text-slate-400 hover:text-white"
+                      ? "bg-[var(--arv-success)] text-onmedia"
+                      : "bg-[var(--arv-bg-dark-elevated)] text-arv-ink-muted hover:text-onmedia"
                   )}
                 >
                   {contentApproval ? 'Active' : 'Disabled'}
@@ -910,9 +912,9 @@ export default function CommunitySettingsScreen() {
             {/* Banned Citizens Register */}
             <div className={cn(
               "p-6 rounded-2xl border space-y-4 shadow-sm",
-              isDark ? "bg-[#0C1222] border-white/10" : "bg-white border-slate-200"
+              isDark ? "bg-arv-surface-inset border-white/10" : "bg-white border-arv-line"
             )}>
-              <h2 className="text-sm font-bold text-red-400 uppercase tracking-wider flex items-center gap-2">
+              <h2 className="text-sm font-bold text-[var(--arv-error)] uppercase tracking-wider flex items-center gap-2">
                 <UserX className="w-4 h-4" />
                 <span>Banned Citizens Register ({bannedUsers.length})</span>
               </h2>
@@ -922,14 +924,14 @@ export default function CommunitySettingsScreen() {
                   {bannedUsers.map((bannedId) => (
                     <div key={bannedId} className="py-3 flex items-center justify-between gap-3">
                       <div>
-                        <div className="font-mono text-xs text-white">ID: {bannedId}</div>
-                        <div className="text-[11px] text-red-400">Suspended from community interactions</div>
+                        <div className="font-mono text-xs text-onmedia">ID: {bannedId}</div>
+                        <div className="text-[11px] text-[var(--arv-error)]">Suspended from community interactions</div>
                       </div>
                       {canManage && (
                         <button
                           type="button"
                           onClick={() => handleUnbanUser(bannedId)}
-                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-onmedia transition cursor-pointer"
                         >
                           Revoke Ban
                         </button>
@@ -938,7 +940,7 @@ export default function CommunitySettingsScreen() {
                   ))}
                 </div>
               ) : (
-                <p className="text-xs text-slate-400 py-3">
+                <p className="text-xs text-arv-ink-muted py-3">
                   No citizens are currently banned from this community.
                 </p>
               )}
@@ -959,15 +961,15 @@ export default function CommunitySettingsScreen() {
               exit={{ scale: 0.95, opacity: 0 }}
               className={cn(
                 "w-full max-w-md rounded-2xl border p-6 space-y-4 shadow-2xl",
-                isDark ? "bg-[#0F172A] border-red-500/30 text-white" : "bg-white border-red-300 text-slate-900"
+                isDark ? "bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] text-arv-ink" : "bg-white border-[var(--arv-error)] text-arv-ink"
               )}
             >
-              <div className="flex items-center gap-3 text-red-500">
+              <div className="flex items-center gap-3 text-[var(--arv-error)]">
                 <AlertTriangle className="w-6 h-6" />
                 <h3 className="font-bold text-base">Ban Citizen from Community</h3>
               </div>
 
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-arv-ink-muted">
                 Are you sure you want to ban <strong>{banTargetMember.displayName}</strong>? They will be removed immediately and prohibited from rejoining.
               </p>
 
@@ -979,8 +981,8 @@ export default function CommunitySettingsScreen() {
                   onChange={(e) => setBanReason(e.target.value)}
                   placeholder="e.g. Terms violation, harassment, spam…"
                   className={cn(
-                    "w-full px-3 py-2 rounded-xl text-xs border focus:outline-none focus:ring-2 focus:ring-red-500",
-                    isDark ? "bg-slate-900 border-white/10 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                    "w-full px-3 py-2 rounded-xl text-xs border focus:outline-none focus:ring-2 focus:ring-[var(--arv-error)]",
+                    isDark ? "bg-[var(--arv-bg-dark)] border-white/10 text-onmedia" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                   )}
                 />
               </div>
@@ -1000,7 +1002,7 @@ export default function CommunitySettingsScreen() {
                   type="button"
                   onClick={handleBanMember}
                   disabled={actionLoading}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow-md transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia shadow-md transition cursor-pointer"
                 >
                   {actionLoading ? 'Banning…' : 'Confirm Ban'}
                 </button>

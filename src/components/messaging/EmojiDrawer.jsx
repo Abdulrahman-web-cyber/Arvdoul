@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 const CATEGORIES = [
   { id: 'recent', label: 'Recent', Icon: Clock },
@@ -177,7 +178,6 @@ const ALL_SEARCHABLE_ITEMS = Object.values(EMOJI_CATALOG).flat();
 
 export default function EmojiDrawer({
   isDark = true,
-  blurEnabled = true,
   recentEmojis = [],
   keepOpen = true,
   onToggleKeepOpen,
@@ -190,6 +190,14 @@ export default function EmojiDrawer({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef(null);
+  // A non-modal popover: it closes on Escape and traps Tab while focused, but
+  // must not lock the composer body or steal focus back to the trigger.
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: true,
+    onClose,
+    lockScroll: false,
+    restoreFocus: false,
+  });
 
   const visibleItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -218,21 +226,21 @@ export default function EmojiDrawer({
 
   return (
     <div
+      ref={dialogRef}
+      onKeyDown={handleKeyDown}
+      tabIndex={-1}
       role="dialog"
       aria-label="Emoji drawer"
       className={cn(
-        'mb-1.5 w-[min(390px,calc(100vw-20px))] rounded-3xl border shadow-2xl overflow-hidden flex flex-col select-none',
-        blurEnabled && 'backdrop-blur-2xl',
-        isDark
-          ? 'border-white/[0.12] bg-[#03071B]/95 text-slate-100 shadow-black/60'
-          : 'border-slate-200/90 bg-[#F6F8FC]/96 text-slate-900 shadow-slate-900/12'
+        'arv-glass-d mb-1.5 w-[min(390px,calc(100vw-20px))] rounded-3xl overflow-hidden flex flex-col select-none',
+        isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
       )}
     >
       {/* Header */}
       <div
         className={cn(
           'flex items-center justify-between gap-2 px-3 pt-2.5 pb-2 border-b',
-          isDark ? 'border-white/[0.08]' : 'border-slate-200/80'
+          isDark ? 'border-white/[0.08]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
         )}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -254,10 +262,10 @@ export default function EmojiDrawer({
             className={cn(
               'min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               keepOpen
-                ? 'text-white shadow-sm'
+                ? 'text-onmedia shadow-sm'
                 : isDark
-                  ? 'bg-white/[0.08] text-slate-300 hover:bg-white/[0.14]'
-                  : 'bg-slate-200/70 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-white/[0.08] text-arv-ink-muted hover:bg-white/[0.14]'
+                  : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] text-arv-ink-secondary hover:bg-[var(--arv-surface-pressed)]'
             )}
             style={keepOpen ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -269,7 +277,7 @@ export default function EmojiDrawer({
             aria-label="Close emoji drawer"
             className={cn(
               'w-7 h-7 rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-              isDark ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-200/80 text-slate-600'
+              isDark ? 'hover:bg-white/10 text-arv-ink-muted' : 'hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_80%,transparent)] text-arv-ink-secondary'
             )}
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -283,11 +291,11 @@ export default function EmojiDrawer({
           className={cn(
             'flex items-center gap-2 px-3 h-9 rounded-2xl border transition-colors',
             isDark
-              ? 'bg-white/[0.05] border-white/[0.09] focus-within:border-purple-500/60'
-              : 'bg-white border-slate-200 focus-within:border-purple-500/60'
+              ? 'bg-white/[0.05] border-white/[0.09] focus-within:border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)]'
+              : 'bg-white border-arv-line focus-within:border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)]'
           )}
         >
-          <Search className={cn('w-3.5 h-3.5 shrink-0', isDark ? 'text-slate-400' : 'text-slate-500')} aria-hidden="true" />
+          <Search className={cn('w-3.5 h-3.5 shrink-0', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')} aria-hidden="true" />
           <input
             ref={searchInputRef}
             type="text"
@@ -297,7 +305,7 @@ export default function EmojiDrawer({
             aria-label="Search emojis"
             className={cn(
               'flex-1 min-w-0 bg-transparent text-xs focus:outline-none',
-              isDark ? 'text-slate-100 placeholder:text-slate-500' : 'text-slate-900 placeholder:text-slate-400'
+              isDark ? 'text-arv-ink-muted placeholder:text-arv-ink-secondary' : 'text-arv-ink placeholder:text-arv-ink-muted'
             )}
           />
           {searchQuery && (
@@ -310,7 +318,7 @@ export default function EmojiDrawer({
               aria-label="Clear emoji search"
               className={cn(
                 'w-5 h-5 rounded-full flex items-center justify-center',
-                isDark ? 'hover:bg-white/10 text-slate-400' : 'hover:bg-slate-200 text-slate-500'
+                isDark ? 'hover:bg-white/10 text-arv-ink-muted' : 'hover:bg-[var(--arv-surface-pressed)] text-arv-ink-secondary'
               )}
             >
               <X className="w-3 h-3" aria-hidden="true" />
@@ -324,7 +332,7 @@ export default function EmojiDrawer({
         <div
           className={cn(
             'px-2.5 pb-1.5 flex items-center justify-between gap-1 overflow-x-auto no-scrollbar',
-            isDark ? 'border-b border-white/[0.06]' : 'border-b border-slate-200/70'
+            isDark ? 'border-b border-white/[0.06]' : 'border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)]'
           )}
         >
           {(recentEmojis.length > 0 ? recentEmojis : QUICK_VIBE_ROW).slice(0, 8).map((emoji, idx) => (
@@ -335,7 +343,7 @@ export default function EmojiDrawer({
               aria-label={`Insert ${emoji}`}
               className={cn(
                 'w-9 h-9 rounded-xl flex items-center justify-center text-xl shrink-0 transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'hover:bg-white/[0.09]' : 'hover:bg-slate-200/70'
+                isDark ? 'hover:bg-white/[0.09]' : 'hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)]'
               )}
             >
               {emoji}
@@ -349,14 +357,14 @@ export default function EmojiDrawer({
         <p
           className={cn(
             'text-[10px] font-bold uppercase tracking-wider px-1 mb-1.5',
-            isDark ? 'text-slate-400' : 'text-slate-500'
+            isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'
           )}
         >
           {activeCategoryLabel}
         </p>
 
         {visibleItems.length === 0 ? (
-          <div className={cn('h-36 flex flex-col items-center justify-center text-center gap-1 text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <div className={cn('h-36 flex flex-col items-center justify-center text-center gap-1 text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
             <Smile className="w-6 h-6 opacity-40" aria-hidden="true" />
             <span>No emojis match “{searchQuery.trim()}”</span>
           </div>
@@ -370,7 +378,7 @@ export default function EmojiDrawer({
                 aria-label={`Insert ${emoji}`}
                 className={cn(
                   'aspect-square min-h-[38px] rounded-xl flex items-center justify-center text-[22px] leading-none transition-transform hover:scale-115 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                  isDark ? 'hover:bg-white/[0.1]' : 'hover:bg-slate-200/70'
+                  isDark ? 'hover:bg-white/[0.1]' : 'hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_70%,transparent)]'
                 )}
               >
                 {emoji}
@@ -384,7 +392,7 @@ export default function EmojiDrawer({
       <div
         className={cn(
           'px-2 py-1.5 border-t flex items-center justify-between gap-1',
-          isDark ? 'border-white/[0.08] bg-[#060B24]/90' : 'border-slate-200/80 bg-white/90'
+          isDark ? 'border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_90%,transparent)]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] bg-white/90'
         )}
       >
         <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar flex-1 min-w-0">
@@ -404,10 +412,10 @@ export default function EmojiDrawer({
                 className={cn(
                   'w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isActive
-                    ? 'text-white shadow-sm'
+                    ? 'text-onmedia shadow-sm'
                     : isDark
-                      ? 'text-slate-400 hover:bg-white/[0.08] hover:text-slate-200'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                      ? 'text-arv-ink-muted hover:bg-white/[0.08] hover:text-arv-ink-muted'
+                      : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
                 )}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -425,8 +433,8 @@ export default function EmojiDrawer({
           className={cn(
             'w-9 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
             isDark
-              ? 'bg-white/[0.07] text-slate-200 hover:bg-white/[0.14]'
-              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              ? 'bg-white/[0.07] text-arv-ink-muted hover:bg-white/[0.14]'
+              : 'bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
           )}
         >
           <Delete className="w-4 h-4" aria-hidden="true" />

@@ -15,7 +15,7 @@ import { offlineQueue } from '../utils/OfflineQueue.js';
 import { PROFILE_CONSTRAINTS, validateProfileUpdate, PRIVATE_PROFILE_FIELDS, PRIVATE_PROFILE_COLLECTION, splitProfileFields } from "../config/profileContracts.js";
 import { AVATAR_PALETTES } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
-import { projectProfileForViewer, resolveActorName, IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from './profileReadModel.js';
+import { projectProfileForViewer, resolveActorName, isPlaceholderName, IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from './profileReadModel.js';
 
 // Descriptive identity that must not live on the signed-in-readable
 // `users/{uid}` document. `profile_info/details` is gated by the
@@ -390,7 +390,7 @@ class ProfessionalUserService {
     }
   }
 
-  generateDefaultAvatar(userId, displayName = 'User') {
+  generateDefaultAvatar(userId, displayName = '') {
     try {
       let hash = 0;
       for (let i = 0; i < userId.length; i++) {
@@ -399,12 +399,14 @@ class ProfessionalUserService {
       }
       hash = Math.abs(hash);
 
-      let initials = 'U';
+      let initials = '';
       if (displayName && displayName.trim()) {
         const parts = displayName.trim().split(/\s+/);
         initials = parts.length >= 2
           ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
           : displayName.substring(0, 2).toUpperCase();
+      } else {
+        initials = String(userId || '').replace(/[^\w]/g, '').substring(0, 2).toUpperCase();
       }
       initials = initials.replace(/[^\w\u0400-\u04FF]/g, '').substring(0, 2) || 'U';
       if (initials.length === 1) initials += initials;
@@ -920,9 +922,9 @@ class ProfessionalUserService {
     // An identity with no stored name, no auth name and no email derives from
     // the real uid prefix — the old 'Member'/'Creator' literal was a fabricated
     // name (N405).
-    full.displayName = (full.displayName && full.displayName !== 'User')
+    full.displayName = (full.displayName && !isPlaceholderName(full.displayName))
       ? full.displayName
-      : (full.name && full.name !== 'User')
+      : (full.name && !isPlaceholderName(full.name))
         ? full.name
         : (isSelfUser && authUser?.displayName)
           ? authUser.displayName

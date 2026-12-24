@@ -58,12 +58,13 @@ function isConstrainedEnvironment() {
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     if (conn?.saveData) return true;
     const effectiveType = String(conn?.effectiveType || '').toLowerCase();
-    if (effectiveType === 'slow-2g' || effectiveType === '2g') return true;
+    if (effectiveType === 'slow-2g' || effectiveType === '2g' || effectiveType === '3g') return true;
   } catch (error) { logIgnored('src/utils/routePrefetcher.js:62')(error);
     /* ignore */
   }
   try {
-    if (getAdaptiveTuning().isLiteMode) return true;
+    const tuning = getAdaptiveTuning();
+    if (tuning.isLiteMode || tuning.isLowEndDevice) return true;
   } catch (error) { logIgnored('src/utils/routePrefetcher.js:67')(error);
     /* ignore */
   }

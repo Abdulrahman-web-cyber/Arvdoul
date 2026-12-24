@@ -536,7 +536,6 @@ const {
 const {
   validatePayoutJurisdiction,
   CREATOR_TAX_CLASSIFICATIONS,
-  TAX_DECLARATION_STATUSES,
   normalizeCountryCode,
 } = require('./jurisdictionCatalog.cjs');
 
@@ -1584,10 +1583,9 @@ module.exports.updateCreatorTaxProfile = functions.https.onCall(callableOptions(
     throw new functions.https.HttpsError('invalid-argument', 'Valid creator tax classification is required.');
   }
 
-  const taxFormStatus = String(payload.taxFormStatus || 'declared').trim();
-  if (!TAX_DECLARATION_STATUSES.includes(taxFormStatus)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid tax declaration status.');
-  }
+  // The creator can only self-declare. W-9/W-8BEN confirmation is owned by the
+  // Stripe Connect onboarding/webhook, never by a client-supplied status.
+  const taxFormStatus = 'declared';
 
   const legalEntityName = String(payload.legalEntityName || '').trim().slice(0, 120);
   const jurisdiction = validatePayoutJurisdiction(countryCode);

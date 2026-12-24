@@ -60,12 +60,12 @@ const STYLES = `
 }
 .ppr-root *,.ppr-root *::before,.ppr-root *::after{box-sizing:border-box}
 
-/* ---------- Dark: zero-contrast transparent liquid glass over #03071B ---------- */
+/* ---------- Dark: zero-contrast transparent liquid glass over var(--arv-canvas) ---------- */
 .ppr-root[data-theme="dark"]{
   --ppr-base:rgba(255,255,255,0.02);
   --ppr-layers:
     radial-gradient(64% 145% at 0% 0%,${brandRgba(0.11)},transparent 64%),
-    radial-gradient(64% 145% at 100% 100%,rgba(5,91,251,0.13),transparent 64%),
+    radial-gradient(64% 145% at 100% 100%,rgba(8,51,207,0.13),transparent 64%),
     radial-gradient(50% 95% at 50% -35%,rgba(255,255,255,0.07),transparent 72%),
     linear-gradient(160deg,rgba(255,255,255,0.05),rgba(255,255,255,0.015) 54%,rgba(255,255,255,0.008));
   --ppr-border:rgba(255,255,255,0.11);
@@ -73,16 +73,16 @@ const STYLES = `
     0 12px 26px -18px rgba(1,3,22,0.52),
     0 2px 6px -4px rgba(5,10,40,0.22),
     inset 0 1px 0 rgba(255,255,255,0.19),
-    inset 0 -1px 0 rgba(5,91,251,0.16),
+    inset 0 -1px 0 rgba(8,51,207,0.16),
     inset 1px 0 0 ${brandRgba(0.10)},
-    inset -1px 0 0 rgba(5,91,251,0.10),
+    inset -1px 0 0 rgba(8,51,207,0.10),
     inset 0 0 24px rgba(130,120,255,0.06),
-    inset 0 -10px 18px -14px rgba(5,91,251,0.16);
+    inset 0 -10px 18px -14px rgba(8,51,207,0.16);
   --ppr-shadow-hover:
     0 14px 28px -18px rgba(1,3,22,0.58),
     0 2px 6px -4px rgba(5,10,40,0.25),
     inset 0 1px 0 rgba(255,255,255,0.25),
-    inset 0 -1px 0 rgba(5,91,251,0.22),
+    inset 0 -1px 0 rgba(8,51,207,0.22),
     inset 0 0 28px rgba(140,130,255,0.09);
   --ppr-press:linear-gradient(180deg,rgba(190,180,255,0.10),rgba(110,140,255,0.06));
   --ppr-caustic:
@@ -92,7 +92,7 @@ const STYLES = `
     linear-gradient(90deg,transparent,rgba(235,240,255,0.44) 20%,rgba(235,240,255,0.44) 72%,transparent) center top/88% 1px no-repeat,
     linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.02) 60%,transparent);
   --ppr-streak:linear-gradient(90deg,transparent,rgba(255,255,255,0.06) 46%,rgba(255,255,255,0.02) 62%,transparent);
-  --ppr-rim:conic-gradient(from 200deg at 50% 50%,rgba(245,248,255,0.36),${brandRgba(0.28)} 24%,rgba(5,91,251,0.34) 48%,rgba(210,220,255,0.10) 68%,${brandRgba(0.24)} 84%,rgba(245,248,255,0.36));
+  --ppr-rim:conic-gradient(from 200deg at 50% 50%,rgba(245,248,255,0.36),${brandRgba(0.28)} 24%,rgba(8,51,207,0.34) 48%,rgba(210,220,255,0.10) 68%,${brandRgba(0.24)} 84%,rgba(245,248,255,0.36));
   --ppr-title:#F6F8FF;--ppr-sub:#BAC4E2;--ppr-meta:#AEB9DA;--ppr-accent:#D8C9FF;
   --ppr-track:rgba(255,255,255,0.10);--ppr-track-edge:rgba(255,255,255,0.08);--ppr-track-inset:rgba(2,4,30,0.36);
   --ppr-fill-glow:${brandRgba(0.38)};
@@ -100,12 +100,12 @@ const STYLES = `
   --ppr-focus:#A79BFF;--ppr-icon-tile:rgba(255,255,255,0.08);--ppr-crown:#D8B4FE;
 }
 
-/* ---------- Light: transparent porcelain glass over #F6F8FC ---------- */
+/* ---------- Light: transparent porcelain glass over var(--arv-canvas) ---------- */
 .ppr-root[data-theme="light"]{
   --ppr-base:rgba(250,251,255,0.36);
   --ppr-layers:
     radial-gradient(64% 145% at 0% 0%,${brandRgba(0.10)},transparent 64%),
-    radial-gradient(64% 145% at 100% 100%,rgba(5,91,251,0.14),transparent 64%),
+    radial-gradient(64% 145% at 100% 100%,rgba(8,51,207,0.14),transparent 64%),
     radial-gradient(120% 100% at 50% -40%,rgba(255,255,255,0.92),transparent 64%),
     linear-gradient(160deg,rgba(255,255,255,0.58),rgba(240,244,255,0.36) 55%,rgba(226,234,255,0.36));
   --ppr-border:rgba(115,130,225,0.34);
@@ -132,7 +132,7 @@ const STYLES = `
     linear-gradient(90deg,transparent,#FFFFFF 20%,#FFFFFF 72%,transparent) center top/88% 1px no-repeat,
     linear-gradient(180deg,rgba(255,255,255,0.82),rgba(255,255,255,0.22) 60%,transparent);
   --ppr-streak:linear-gradient(90deg,transparent,rgba(255,255,255,0.52) 46%,rgba(255,255,255,0.18) 62%,transparent);
-  --ppr-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,${brandRgba(0.32)} 24%,rgba(5,91,251,0.44) 48%,rgba(255,255,255,0.70) 68%,${brandRgba(0.28)} 84%,#FFFFFF);
+  --ppr-rim:conic-gradient(from 200deg at 50% 50%,#FFFFFF,${brandRgba(0.32)} 24%,rgba(8,51,207,0.44) 48%,rgba(255,255,255,0.70) 68%,${brandRgba(0.28)} 84%,#FFFFFF);
   --ppr-title:#0F172A;--ppr-sub:#4B5873;--ppr-meta:#51607C;--ppr-accent:var(--arv-brand-indigo);
   --ppr-track:rgba(70,85,170,0.14);--ppr-track-edge:rgba(255,255,255,0.75);--ppr-track-inset:rgba(60,75,160,0.16);
   --ppr-fill-glow:${brandRgba(0.24)};

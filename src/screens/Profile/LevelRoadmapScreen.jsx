@@ -67,8 +67,8 @@ const RoyalEligibilityChecklist = memo(function RoyalEligibilityChecklist({
   ];
 
   return (
-    <div className={cn('pt-3 border-t space-y-2', isDark ? 'border-white/[0.08]' : 'border-slate-200/80')}>
-      <div className={cn('text-[11px] font-bold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-600')}>
+    <div className={cn('pt-3 border-t space-y-2', isDark ? 'border-white/[0.08]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]')}>
+      <div className={cn('text-[11px] font-bold uppercase tracking-wider', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
         Eligibility Checklist
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs">
@@ -82,11 +82,11 @@ const RoyalEligibilityChecklist = memo(function RoyalEligibilityChecklist({
                 'px-3 py-2 rounded-xl border flex items-center justify-between gap-2 tabular-nums',
                 met
                   ? isDark
-                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]'
+                    : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]'
                   : isDark
-                    ? 'bg-white/[0.02] border-white/[0.08] text-slate-300'
-                    : 'bg-white/80 border-slate-200 text-slate-600'
+                    ? 'bg-white/[0.02] border-white/[0.08] text-arv-ink-muted'
+                    : 'bg-white/80 border-arv-line text-arv-ink-secondary'
               )}
             >
               <span className="truncate font-medium">{row.label}</span>
@@ -252,8 +252,8 @@ export default function LevelRoadmapScreen() {
   const progressPct = unknownNumber(levelInfo?.progress);
 
   const glassCard = isDark
-    ? cn('bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_28px_-16px_rgba(0,0,0,0.5)]', blurEnabled ? 'backdrop-blur-2xl' : '')
-    : cn('bg-white/90 border-slate-200/80 shadow-[0_8px_24px_-14px_rgba(30,41,90,0.16),inset_0_1px_0_rgba(255,255,255,0.95)]', blurEnabled ? 'backdrop-blur-xl' : '');
+    ? cn('bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_12px_28px_-16px_rgba(0,0,0,0.5)]', blurEnabled ? 'backdrop-blur' : '')
+    : cn('bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-[0_8px_24px_-14px_rgba(30,41,90,0.16),inset_0_1px_0_rgba(255,255,255,0.95)]', blurEnabled ? 'backdrop-blur' : '');
 
   const tabs = [
     { id: 'levels', label: 'Levels & Unlocks', icon: Zap },
@@ -265,7 +265,7 @@ export default function LevelRoadmapScreen() {
     <div
       data-material-tier={tier}
       className={cn(
-        'min-h-screen w-full transition-colors pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]',
+        'min-h-[100dvh] w-full transition-colors pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))]',
         'arv-page'
       )}
     >
@@ -311,11 +311,11 @@ export default function LevelRoadmapScreen() {
                   'flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
                   isSelected
                     ? tab.id === 'royals'
-                      ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-[0_8px_20px_-8px_rgba(245,158,11,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]'
-                      : 'text-white shadow-[0_10px_22px_-10px_rgba(68,49,247,0.7),inset_0_1px_0_rgba(255,255,255,0.35)]'
+                      ? 'bg-gradient-to-r from-[var(--arv-warning)] to-[var(--arv-warning)] text-arv-ink shadow-[0_8px_20px_-8px_rgba(245,158,11,0.55),inset_0_1px_0_rgba(255,255,255,0.45)]'
+                      : 'text-onmedia shadow-[0_10px_22px_-10px_rgba(79,25,237,0.7),inset_0_1px_0_rgba(255,255,255,0.35)]'
                     : isDark
-                      ? 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'text-arv-ink-muted hover:bg-white/[0.05] hover:text-onmedia'
+                      : 'text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink'
                 )}
               >
                 <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -328,7 +328,7 @@ export default function LevelRoadmapScreen() {
         {/* Error notice with retry */}
         {loadError && (
           <div className={cn('p-4 rounded-2xl border flex items-center justify-between gap-3', glassCard)}>
-            <span className={cn('text-xs font-semibold', isDark ? 'text-rose-300' : 'text-rose-600')}>
+            <span className={cn('text-xs font-semibold', isDark ? 'text-[var(--arv-error)]' : 'text-[var(--arv-error)]')}>
               {loadError}
             </span>
             <button
@@ -336,7 +336,7 @@ export default function LevelRoadmapScreen() {
               onClick={() => fetchTargetProfile({ force: true })}
               className={cn(
                 'inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                isDark ? 'bg-white/[0.06] border-white/[0.12] text-white hover:bg-white/[0.10]' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+                isDark ? 'bg-white/[0.06] border-white/[0.12] text-onmedia hover:bg-white/[0.10]' : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
               )}
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -347,34 +347,34 @@ export default function LevelRoadmapScreen() {
 
         {/* Three Identity Pillars Overview */}
         <section className={cn('p-4 sm:p-5 rounded-2xl border space-y-3', glassCard)} aria-label="Arvdoul identity pillars">
-          <div className={cn('text-[10px] font-extrabold uppercase tracking-widest', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <div className={cn('text-[10px] font-extrabold uppercase tracking-widest', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
             The Three Pillars of Arvdoul Identity
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-cyan-400/20' : 'bg-cyan-50/70 border-cyan-200')}>
-              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-cyan-300' : 'text-cyan-700')}>
+            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-[color-mix(in_srgb,var(--arv-info)_20%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)]/70 border-[var(--arv-info)]')}>
+              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]')}>
                 <Landmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>1. Citizen</span>
               </div>
-              <p className={cn('text-[11px] leading-snug', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <p className={cn('text-[11px] leading-snug', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Belonging, membership, and civic participation across Arvdoul.
               </p>
             </div>
-            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-purple-400/20' : 'bg-purple-50/70 border-purple-200')}>
-              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-purple-300' : 'text-purple-700')}>
+            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_70%,transparent)] border-[var(--arv-brand-violet)]')}>
+              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]')}>
                 <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>2. Level</span>
               </div>
-              <p className={cn('text-[11px] leading-snug', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <p className={cn('text-[11px] leading-snug', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 XP earned through real actions, milestones, and platform progression.
               </p>
             </div>
-            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-amber-400/20' : 'bg-amber-50/70 border-amber-200')}>
-              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-amber-300' : 'text-amber-700')}>
+            <div className={cn('p-3 rounded-xl border space-y-1', isDark ? 'bg-white/[0.025] border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]/70 border-[var(--arv-warning)]')}>
+              <div className={cn('font-bold flex items-center gap-1.5 text-xs', isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]')}>
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>3. Royal Family</span>
               </div>
-              <p className={cn('text-[11px] leading-snug', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <p className={cn('text-[11px] leading-snug', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Distinguished institution of civic honor, longevity, and leadership.
               </p>
             </div>
@@ -388,13 +388,13 @@ export default function LevelRoadmapScreen() {
             <section className={cn('p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4', glassCard)}>
               <div className="flex items-center gap-3.5 min-w-0">
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg text-white shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_22px_-10px_rgba(68,49,247,0.7)]"
+                  className="w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg text-onmedia shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_10px_22px_-10px_rgba(79,25,237,0.7)]"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   {loading && currentLevel === null ? '…' : (currentLevel !== null ? currentLevel : '—')}
                 </div>
                 <div className="min-w-0">
-                  <div className={cn('text-[10px] font-bold uppercase tracking-widest', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                  <div className={cn('text-[10px] font-bold uppercase tracking-widest', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     Current Standing
                   </div>
                   <h2 className="text-base sm:text-lg font-extrabold tracking-tight truncate">
@@ -402,7 +402,7 @@ export default function LevelRoadmapScreen() {
                       ? `Level ${currentLevel}${currentRankTitle ? ` • ${currentRankTitle}` : ''}`
                       : 'Standing unavailable'}
                   </h2>
-                  <div className={cn('text-xs tabular-nums', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <div className={cn('text-xs tabular-nums', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     {currentXp == null ? 'XP not recorded' : `${currentXp.toLocaleString()} XP earned across Arvdoul`}
                   </div>
                 </div>
@@ -410,8 +410,8 @@ export default function LevelRoadmapScreen() {
 
               <div className="w-full sm:w-52 space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
-                  <span className={isDark ? 'text-slate-400' : 'text-slate-600'}>Next Level</span>
-                  <span className={isDark ? 'text-cyan-300' : 'text-arvdoul-blue'}>
+                  <span className={isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}>Next Level</span>
+                  <span className={isDark ? 'text-[var(--arv-info)]' : 'text-arvdoul-blue'}>
                     {progressPct === null
                       ? '—'
                       : levelInfo?.nextLevelXp
@@ -419,15 +419,17 @@ export default function LevelRoadmapScreen() {
                         : 'Max'}
                   </span>
                 </div>
-                <div className={cn('w-full h-2 rounded-full overflow-hidden', isDark ? 'bg-white/[0.08]' : 'bg-slate-200/80')}>
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${progressPct ?? 0}%`,
-                      background: BRAND_GRADIENT,
-                    }}
-                  />
-                </div>
+                {progressPct !== null && (
+                  <div className={cn('w-full h-2 rounded-full overflow-hidden', isDark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)]')}>
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${progressPct}%`,
+                        background: BRAND_GRADIENT,
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             </section>
 
@@ -444,12 +446,12 @@ export default function LevelRoadmapScreen() {
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-purple-300' : 'bg-purple-50 text-arvdoul-purple')}>
+                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] text-arvdoul-purple')}>
                       <Zap className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-bold truncate">XP Progression</div>
-                      <div className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                      <div className={cn('text-xs truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                         Track streaks, tasks, and XP history
                       </div>
                     </div>
@@ -467,12 +469,12 @@ export default function LevelRoadmapScreen() {
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-cyan-300' : 'bg-cyan-50 text-arvdoul-blue')}>
+                    <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-[var(--arv-info)]' : 'bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] text-arvdoul-blue')}>
                       <Sparkles className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-bold truncate">Perks &amp; Privileges</div>
-                      <div className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                      <div className={cn('text-xs truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                         Explore unlocked features, titles &amp; civic privileges
                       </div>
                     </div>
@@ -484,7 +486,7 @@ export default function LevelRoadmapScreen() {
 
             {/* Perks by Level */}
             <section className="space-y-3">
-              <h3 className={cn('text-xs font-extrabold uppercase tracking-widest px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <h3 className={cn('text-xs font-extrabold uppercase tracking-widest px-1', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 Perks &amp; Privileges by Level
               </h3>
               <div className="grid grid-cols-1 gap-2.5">
@@ -497,7 +499,7 @@ export default function LevelRoadmapScreen() {
                         'p-4 rounded-2xl border transition-all flex items-start justify-between gap-3',
                         glassCard,
                         isUnlocked
-                          ? (isDark ? 'border-purple-400/25' : 'border-purple-200')
+                          ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-brand-violet)_25%,transparent)]' : 'border-[var(--arv-brand-violet)]')
                           : 'opacity-70'
                       )}
                     >
@@ -505,8 +507,8 @@ export default function LevelRoadmapScreen() {
                         <div className={cn(
                           'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5',
                           isUnlocked
-                            ? isDark ? 'bg-purple-500/15 border-purple-400/30 text-purple-300' : 'bg-purple-50 border-purple-200 text-purple-700'
-                            : isDark ? 'bg-white/[0.04] border-white/[0.08] text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                            ? isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)]'
+                            : isDark ? 'bg-white/[0.04] border-white/[0.08] text-arv-ink-muted' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary'
                         )}>
                           <PerkIcon minLevel={perk.minLevel} title={perk.title} className="w-4 h-4" />
                         </div>
@@ -518,17 +520,17 @@ export default function LevelRoadmapScreen() {
                                 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border',
                                 isUnlocked
                                   ? isDark
-                                    ? 'bg-purple-500/15 text-purple-300 border-purple-400/35'
-                                    : 'bg-purple-50 text-purple-700 border-purple-200'
+                                    ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)] border-[color-mix(in_srgb,var(--arv-brand-violet)_35%,transparent)]'
+                                    : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] border-[var(--arv-brand-violet)]'
                                   : isDark
-                                    ? 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
-                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                    ? 'bg-white/[0.04] text-arv-ink-muted border-white/[0.08]'
+                                    : 'bg-arv-surface-inset text-arv-ink-secondary border-arv-line'
                               )}
                             >
                               Level {perk.minLevel}
                             </span>
                           </div>
-                          <p className={cn('text-xs mt-1 leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                          <p className={cn('text-xs mt-1 leading-relaxed', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                             {perk.description}
                           </p>
                         </div>
@@ -536,12 +538,12 @@ export default function LevelRoadmapScreen() {
 
                       <div className="shrink-0 mt-0.5">
                         {isUnlocked ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-bold text-xs">
+                          <span className="inline-flex items-center gap-1 text-[var(--arv-success)] font-bold text-xs">
                             <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                             <span className="hidden sm:inline">Active</span>
                           </span>
                         ) : (
-                          <span className={cn('inline-flex items-center gap-1 font-bold text-xs', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                          <span className={cn('inline-flex items-center gap-1 font-bold text-xs', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                             <span className="hidden sm:inline">Lvl {perk.minLevel}</span>
                           </span>
@@ -561,28 +563,28 @@ export default function LevelRoadmapScreen() {
             <section className={cn('p-5 rounded-2xl border space-y-4', glassCard)}>
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <span className={cn('text-[10px] font-mono font-bold uppercase tracking-widest block', isDark ? 'text-cyan-300' : 'text-cyan-700')}>
+                  <span className={cn('text-[10px] font-mono font-bold uppercase tracking-widest block', isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]')}>
                     Citizenship — Who You Are
                   </span>
                   <h2 className="text-base sm:text-lg font-black mt-0.5">
                     {currentCitizenTier?.tier || '—'}
                   </h2>
-                  <p className={cn('text-xs mt-1 leading-relaxed max-w-2xl', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <p className={cn('text-xs mt-1 leading-relaxed max-w-2xl', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     Every registered member of Arvdoul belongs to the community. Citizenship represents identity, belonging, and democratic participation.
                   </p>
                 </div>
                 {currentCitizenTier && (
                   <div className={cn(
                     'w-11 h-11 rounded-xl border flex items-center justify-center shrink-0',
-                    isDark ? 'bg-cyan-500/15 border-cyan-400/30 text-cyan-300' : 'bg-cyan-50 border-cyan-200 text-cyan-700'
+                    isDark ? 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] text-[var(--arv-info)]' : 'bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] border-[var(--arv-info)] text-[var(--arv-info)]'
                   )}>
                     <CitizenTierIcon tier={currentCitizenTier.tier} className="w-5 h-5" />
                   </div>
                 )}
               </div>
 
-              <div className={cn('pt-3 border-t space-y-2.5', isDark ? 'border-white/[0.08]' : 'border-slate-200/80')}>
-                <div className={cn('text-xs font-bold', isDark ? 'text-slate-300' : 'text-slate-700')}>
+              <div className={cn('pt-3 border-t space-y-2.5', isDark ? 'border-white/[0.08]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]')}>
+                <div className={cn('text-xs font-bold', isDark ? 'text-arv-ink-muted' : 'text-arv-ink')}>
                   Requirement for Full Democratic Citizenship &amp; Official Passport Stamp:
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -591,11 +593,11 @@ export default function LevelRoadmapScreen() {
                       'p-3 rounded-xl border flex items-center justify-between',
                       meetsLevelRequirement
                         ? isDark
-                          ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]'
+                          : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]'
                         : isDark
-                          ? 'bg-white/[0.02] border-white/[0.08] text-slate-300'
-                          : 'bg-white border-slate-200 text-slate-600'
+                          ? 'bg-white/[0.02] border-white/[0.08] text-arv-ink-muted'
+                          : 'bg-white border-arv-line text-arv-ink-secondary'
                     )}
                   >
                     <span className="font-semibold">Level {citizenCriteria.minLevel ?? '—'}+ Reached</span>
@@ -606,11 +608,11 @@ export default function LevelRoadmapScreen() {
                       'p-3 rounded-xl border flex items-center justify-between tabular-nums',
                       meetsDaysRequirement
                         ? isDark
-                          ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]'
+                          : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]'
                         : isDark
-                          ? 'bg-white/[0.02] border-white/[0.08] text-slate-300'
-                          : 'bg-white border-slate-200 text-slate-600'
+                          ? 'bg-white/[0.02] border-white/[0.08] text-arv-ink-muted'
+                          : 'bg-white border-arv-line text-arv-ink-secondary'
                     )}
                   >
                     <span className="font-semibold">
@@ -625,12 +627,12 @@ export default function LevelRoadmapScreen() {
             {/* Digital Passport CTA */}
             <section className={cn('p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4', glassCard)}>
               <div className="flex items-center gap-3 min-w-0">
-                <div className={cn('w-11 h-11 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-cyan-300' : 'bg-purple-50 text-arvdoul-purple')}>
+                <div className={cn('w-11 h-11 rounded-xl flex items-center justify-center shrink-0', isDark ? 'bg-white/[0.06] text-[var(--arv-info)]' : 'bg-[var(--arv-surface-selected)] text-arvdoul-purple')}>
                   <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-black">Digital Nation Passport</div>
-                  <div className={cn('text-xs truncate', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <div className={cn('text-xs truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     {isFullCitizen
                       ? 'Official Stamp Active • Full Democratic Jurisdiction'
                       : citizenCriteria.minLevel && citizenCriteria.minDays
@@ -644,7 +646,7 @@ export default function LevelRoadmapScreen() {
                 type="button"
                 onClick={() => navigate(passportUrl)}
                 style={{ background: BRAND_GRADIENT }}
-                className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-[0_10px_22px_-10px_rgba(68,49,247,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-[0_10px_22px_-10px_rgba(79,25,237,0.7),inset_0_1px_0_rgba(255,255,255,0.35)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <span>View Passport</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -653,7 +655,7 @@ export default function LevelRoadmapScreen() {
 
             {/* All 6 Tiers */}
             <section className="space-y-3">
-              <h3 className={cn('text-xs font-extrabold uppercase tracking-widest px-1', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              <h3 className={cn('text-xs font-extrabold uppercase tracking-widest px-1', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 The 6 Sovereign Citizenship Tiers
               </h3>
               <div className="space-y-2.5">
@@ -669,35 +671,35 @@ export default function LevelRoadmapScreen() {
                       className={cn(
                         'p-4 rounded-2xl border flex items-start justify-between gap-3',
                         glassCard,
-                        isReached ? (isDark ? 'border-cyan-400/25' : 'border-cyan-200') : 'opacity-70'
+                        isReached ? (isDark ? 'border-[color-mix(in_srgb,var(--arv-info)_25%,transparent)]' : 'border-[var(--arv-info)]') : 'opacity-70'
                       )}
                     >
                       <div className="flex items-start gap-3 min-w-0">
                         <div className={cn(
                           'w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5',
                           isReached
-                            ? isDark ? 'bg-cyan-500/15 border-cyan-400/30 text-cyan-300' : 'bg-cyan-50 border-cyan-200 text-cyan-700'
-                            : isDark ? 'bg-white/[0.04] border-white/[0.08] text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                            ? isDark ? 'bg-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_30%,transparent)] text-[var(--arv-info)]' : 'bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] border-[var(--arv-info)] text-[var(--arv-info)]'
+                            : isDark ? 'bg-white/[0.04] border-white/[0.08] text-arv-ink-muted' : 'bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary'
                         )}>
                           <CitizenTierIcon tier={tier.tier} className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-sm">{tier.tier}</span>
-                            <span className={cn('text-[10px] font-mono font-bold', isDark ? 'text-cyan-300' : 'text-cyan-700')}>
+                            <span className={cn('text-[10px] font-mono font-bold', isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]')}>
                               Level {tier.minLevel} • {tier.minDays} Active Days
                             </span>
                           </div>
-                          <p className={cn('text-xs mt-1 leading-relaxed', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                          <p className={cn('text-xs mt-1 leading-relaxed', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                             {tier.description}
                           </p>
                         </div>
                       </div>
                       <div className="shrink-0 mt-1">
                         {isReached ? (
-                          <CheckCircle2 className={cn('w-4 h-4', isDark ? 'text-cyan-300' : 'text-cyan-600')} aria-hidden="true" />
+                          <CheckCircle2 className={cn('w-4 h-4', isDark ? 'text-[var(--arv-info)]' : 'text-[var(--arv-info)]')} aria-hidden="true" />
                         ) : (
-                          <Lock className={cn('w-3.5 h-3.5', isDark ? 'text-slate-500' : 'text-slate-400')} aria-hidden="true" />
+                          <Lock className={cn('w-3.5 h-3.5', isDark ? 'text-arv-ink-secondary' : 'text-arv-ink-muted')} aria-hidden="true" />
                         )}
                       </div>
                     </div>
@@ -711,31 +713,31 @@ export default function LevelRoadmapScreen() {
         {/* TAB 3: ROYAL FAMILY */}
         {activeTab === 'royals' && (
           <div className="space-y-5">
-            <section className={cn('p-5 rounded-3xl border flex items-start justify-between gap-4', glassCard, isDark ? 'border-amber-400/25' : 'border-amber-300/80')}>
+            <section className={cn('p-5 rounded-3xl border flex items-start justify-between gap-4', glassCard, isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)]' : 'border-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)]')}>
               <div className="space-y-1.5">
-                <span className={cn('text-[10px] uppercase font-bold tracking-widest block font-mono', isDark ? 'text-amber-300' : 'text-amber-700')}>
+                <span className={cn('text-[10px] uppercase font-bold tracking-widest block font-mono', isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]')}>
                   Institutional Sovereignty
                 </span>
                 <h2 className="text-base sm:text-lg font-black">The Arvdoul Royal Family System</h2>
-                <p className={cn('text-xs leading-relaxed max-w-2xl', isDark ? 'text-slate-300' : 'text-slate-600')}>
+                <p className={cn('text-xs leading-relaxed max-w-2xl', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                   Royal titles are earned through multi-dimensional mastery across civic longevity, reputation, ecosystem contribution, influence, and verified community trust.
                 </p>
               </div>
-              <div className={cn('w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0', isDark ? 'bg-amber-500/15 border-amber-400/35 text-amber-300' : 'bg-amber-50 border-amber-300 text-amber-600')}>
+              <div className={cn('w-12 h-12 rounded-2xl border flex items-center justify-center shrink-0', isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[var(--arv-warning)] text-[var(--arv-warning)]')}>
                 <Crown className="w-6 h-6" aria-hidden="true" />
               </div>
             </section>
 
             {/* Duke / Duchess */}
-            <section className={cn('p-5 rounded-2xl border space-y-4', glassCard, dukeEligibility.eligible && (isDark ? 'border-purple-400/35' : 'border-purple-300'))}>
+            <section className={cn('p-5 rounded-2xl border space-y-4', glassCard, dukeEligibility.eligible && (isDark ? 'border-[color-mix(in_srgb,var(--arv-brand-violet)_35%,transparent)]' : 'border-[var(--arv-brand-violet)]'))}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', isDark ? 'bg-purple-500/15 text-purple-300' : 'bg-purple-50 text-purple-700')}>
+                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]')}>
                     <Crown className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
                     <h3 className="text-base font-black">Duke / Duchess of Arvdoul</h3>
-                    <span className={cn('text-[11px] font-mono font-bold', isDark ? 'text-purple-300' : 'text-purple-700')}>
+                    <span className={cn('text-[11px] font-mono font-bold', isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]')}>
                       Level {ROYAL_ELIGIBILITY.duke.minLevel}+ • Sovereign Noble Standing
                     </span>
                   </div>
@@ -745,28 +747,28 @@ export default function LevelRoadmapScreen() {
                     'text-xs font-bold px-3 py-1 rounded-full border',
                     dukeEligibility.eligible
                       ? isDark
-                        ? 'bg-purple-500/20 text-purple-200 border-purple-400/40'
-                        : 'bg-purple-100 text-purple-800 border-purple-300'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] text-[var(--arv-brand-violet)] border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]'
+                        : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] border-[var(--arv-brand-violet)]'
                       : isDark
-                        ? 'bg-white/[0.04] text-slate-300 border-white/[0.10]'
-                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                        ? 'bg-white/[0.04] text-arv-ink-muted border-white/[0.10]'
+                        : 'bg-arv-surface-inset text-arv-ink-secondary border-arv-line'
                   )}
                 >
                   {dukeEligibility.eligible ? 'Eligible / Active' : 'In Progress'}
                 </span>
               </div>
 
-              <ul className={cn('text-xs space-y-1.5', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <ul className={cn('text-xs space-y-1.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
                   <span><strong>Royal Family badge</strong> presented on your profile identity header.</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
                   <span><strong>Duke / Duchess title</strong> displayed across civic surfaces.</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" aria-hidden="true" />
                   <span><strong>Royal standing</strong> recorded on your official Digital Passport.</span>
                 </li>
               </ul>
@@ -784,15 +786,15 @@ export default function LevelRoadmapScreen() {
             </section>
 
             {/* King / Queen */}
-            <section className={cn('p-5 rounded-2xl border space-y-4', glassCard, kingEligibility.eligible && (isDark ? 'border-amber-400/35' : 'border-amber-300'))}>
+            <section className={cn('p-5 rounded-2xl border space-y-4', glassCard, kingEligibility.eligible && (isDark ? 'border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)]' : 'border-[var(--arv-warning)]'))}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-50 text-amber-700')}>
+                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)]')}>
                     <Crown className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div>
                     <h3 className="text-base font-black">King / Queen of Arvdoul</h3>
-                    <span className={cn('text-[11px] font-mono font-bold', isDark ? 'text-amber-300' : 'text-amber-700')}>
+                    <span className={cn('text-[11px] font-mono font-bold', isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]')}>
                       Level {ROYAL_ELIGIBILITY.king.minLevel}+ • Supreme Sovereign Monarch
                     </span>
                   </div>
@@ -802,24 +804,24 @@ export default function LevelRoadmapScreen() {
                     'text-xs font-bold px-3 py-1 rounded-full border',
                     kingEligibility.eligible
                       ? isDark
-                        ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
-                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                        ? 'bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)]'
+                        : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] border-[var(--arv-warning)]'
                       : isDark
-                        ? 'bg-white/[0.04] text-slate-300 border-white/[0.10]'
-                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                        ? 'bg-white/[0.04] text-arv-ink-muted border-white/[0.10]'
+                        : 'bg-arv-surface-inset text-arv-ink-secondary border-arv-line'
                   )}
                 >
                   {kingEligibility.eligible ? 'Eligible / Monarch' : 'In Progress'}
                 </span>
               </div>
 
-              <ul className={cn('text-xs space-y-1.5', isDark ? 'text-slate-300' : 'text-slate-600')}>
+              <ul className={cn('text-xs space-y-1.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
                   <span><strong>King / Queen title</strong> presented on your profile across the platform.</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
                   <span><strong>Supreme Sovereign standing</strong> recorded in your Digital Passport.</span>
                 </li>
               </ul>
@@ -842,7 +844,7 @@ export default function LevelRoadmapScreen() {
                   type="button"
                   onClick={() => navigate('/titles')}
                   style={{ background: BRAND_GRADIENT }}
-                  className="min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_22px_-10px_rgba(68,49,247,0.7)] hover:brightness-110 transition-all"
+                  className="min-h-[42px] px-4 py-2 rounded-xl text-onmedia text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_10px_22px_-10px_rgba(79,25,237,0.7)] hover:brightness-110 transition-all"
                 >
                   <Crown className="w-4 h-4" aria-hidden="true" />
                   <span>Claim &amp; Manage Royal Titles</span>

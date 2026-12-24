@@ -138,7 +138,7 @@ describe('TextCard light-theme readability', () => {
     expect(cardEl?.getAttribute('data-theme')).toBe('light');
     const proseEl = container.querySelector('.prose');
     expect(proseEl).not.toBeNull();
-    expect(proseEl.style.color).toBe('rgb(17, 24, 39)');
+    expect(proseEl.style.color).toBe('var(--arv-text-primary)');
     expect(proseEl.textContent).toContain('Clear readable statement in light mode');
   });
 });

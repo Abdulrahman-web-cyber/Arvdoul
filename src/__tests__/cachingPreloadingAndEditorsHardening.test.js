@@ -276,6 +276,9 @@ describe('Editors, progress bar & skeleton hardening invariants', () => {
 
     const lazyImg = read('src/components/Shared/LazyImage.jsx');
     expect(lazyImg).toContain("addEventListener('online'");
+    expect(lazyImg).toContain('setRetryTick');
+    expect(lazyImg).toContain('retryTick]');
+    expect(lazyImg).toContain('fetchPriority={priority');
   });
 
   test('Media, story, post, and profile editors guard timers, streams, and touch hit areas', () => {

@@ -133,7 +133,7 @@ export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
           exit={{ y: -24, opacity: 0, scale: 0.96 }}
           transition={{ type: 'spring', damping: 24, stiffness: 350 }}
           className={cn(
-            "fixed top-2.5 right-3 sm:right-5 z-[90] flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold backdrop-blur-2xl shadow-lg border w-max max-w-[calc(100vw-24px)] sm:max-w-md pointer-events-auto",
+            "fixed top-2.5 right-3 sm:right-5 z-[90] flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold backdrop-blur shadow-lg border w-max max-w-[calc(100vw-24px)] sm:max-w-md pointer-events-auto",
             isDesktopOnlyFallback && !isNoTopBarRoute && "hidden lg:flex"
           )}
           style={{
@@ -159,17 +159,17 @@ export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
               ? '0 10px 26px -10px rgba(16, 185, 129, 0.28)'
               : `0 10px 26px -10px ${brandRgba(0.24)}`,
             color: !isOnline
-              ? (isDark ? '#FECACA' : '#991B1B')
+              ? 'var(--arv-error)'
               : showOnlinePill
-              ? (isDark ? '#A7F3D0' : '#065F46')
-              : (isDark ? '#E9D5FF' : '#1E1B4B'),
+              ? 'var(--arv-success)'
+              : 'var(--arv-brand-violet)',
           }}
         >
           {/* Offline State */}
           {!isOnline ? (
             <>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500 shrink-0" />
-              <WifiOff className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-red-400" : "text-red-600")} />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[var(--arv-error)] shrink-0" />
+              <WifiOff className={cn("w-3.5 h-3.5 shrink-0", isDark ? "text-[var(--arv-error)]" : "text-[var(--arv-error)]")} />
               <span className="truncate max-w-[70vw] sm:max-w-none">
                 {pendingCount > 0
                   ? `Offline · ${pendingCount} change${pendingCount > 1 ? 's' : ''} queued`
@@ -179,7 +179,7 @@ export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
           ) : showOnlinePill ? (
             /* Reconnected Online State */
             <>
-              <CheckCircle2 className={cn("w-4 h-4 shrink-0", isDark ? "text-emerald-400" : "text-emerald-600")} />
+              <CheckCircle2 className={cn("w-4 h-4 shrink-0", isDark ? "text-[var(--arv-success)]" : "text-[var(--arv-success)]")} />
               <span className="truncate max-w-[72vw] sm:max-w-none">
                 Back Online · All data synchronized
               </span>
@@ -188,21 +188,21 @@ export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
             /* Pending Background Sync */
             <>
               <RefreshCw
-                className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-purple-400' : 'text-purple-600'} ${
+                className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[var(--arv-brand-violet)]' : 'text-[var(--arv-brand-violet)]'} ${
                   isSyncing ? 'animate-spin' : ''
                 }`}
               />
               <span className="truncate max-w-[52vw] sm:max-w-none">
                 {pendingCount} action{pendingCount > 1 ? 's' : ''} queued
               </span>
-              <button
+              <button type="button"
                 id="btn-trigger-manual-sync"
                 onClick={handleManualSync}
                 disabled={isSyncing}
                 className={
                   isDark
-                    ? "px-2.5 py-0.5 bg-purple-500/30 hover:bg-purple-500/50 border border-purple-400/40 text-white rounded-full text-[11px] font-medium transition shrink-0 active:scale-95"
-                    : "px-2.5 py-0.5 bg-purple-600/12 hover:bg-purple-600/20 border border-purple-600/30 text-purple-900 rounded-full text-[11px] font-semibold transition shrink-0 active:scale-95"
+                    ? "px-2.5 py-0.5 bg-[color-mix(in_srgb,var(--arv-surface-selected)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_50%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)] text-onmedia rounded-full text-[11px] font-medium transition shrink-0 active:scale-95"
+                    : "px-2.5 py-0.5 bg-[color-mix(in_srgb,var(--arv-brand-violet)_12%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_30%,transparent)] text-[var(--arv-brand-violet)] rounded-full text-[11px] font-semibold transition shrink-0 active:scale-95"
                 }
               >
                 {isSyncing ? 'Syncing...' : 'Sync Now'}

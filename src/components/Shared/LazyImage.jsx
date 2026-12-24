@@ -29,7 +29,7 @@ function Placeholder({ className, wrapperClassName }) {
   return (
     <div
       className={cn(
-        'flex items-center justify-center bg-slate-200/70 dark:bg-white/5 text-slate-400 dark:text-slate-500',
+        'flex items-center justify-center bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] dark:bg-white/5 text-arv-ink-muted dark:text-arv-ink-secondary',
         wrapperClassName,
         className
       )}
@@ -59,6 +59,7 @@ export const LazyImage = forwardRef(function LazyImage({
   );
   const [resolvedSrc, setResolvedSrc] = useState(() => (needsAsyncResolve ? '' : (src || '')));
   const [failed, setFailed] = useState(() => Boolean(src && !needsAsyncResolve && isImageRecentlyFailed(src)));
+  const [retryTick, setRetryTick] = useState(0);
   const retriedRef = useRef(false);
 
   useEffect(() => {
@@ -98,7 +99,7 @@ export const LazyImage = forwardRef(function LazyImage({
     return () => {
       active = false;
     };
-  }, [src]);
+  }, [src, retryTick]);
 
   useEffect(() => {
     if (!failed || !src || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
@@ -107,6 +108,9 @@ export const LazyImage = forwardRef(function LazyImage({
     const handleOnline = () => {
       retriedRef.current = false;
       setFailed(false);
+      // A signed/supabase URL resolved to nothing while offline; re-run the
+      // resolver now that the network is back instead of leaving a skeleton.
+      setRetryTick((tick) => tick + 1);
     };
     window.addEventListener('online', handleOnline, { once: true });
     return () => window.removeEventListener('online', handleOnline);
@@ -139,7 +143,7 @@ export const LazyImage = forwardRef(function LazyImage({
   if (!resolvedSrc) {
     return (
       <div
-        className={cn('bg-slate-200/40 dark:bg-white/5 animate-pulse', wrapperClassName, className)}
+        className={cn('bg-[color-mix(in_srgb,var(--arv-surface-secondary)_40%,transparent)] dark:bg-white/5 animate-pulse', wrapperClassName, className)}
         style={aspectRatio ? { aspectRatio } : undefined}
         aria-hidden="true"
       />
@@ -188,7 +192,7 @@ export const LazyImage = forwardRef(function LazyImage({
       alt={alt}
       loading={loading}
       decoding={decoding}
-      fetchpriority={priority ? 'high' : undefined}
+      fetchPriority={priority ? 'high' : undefined}
       onError={handleError}
       onLoad={handleLoad}
       className={className}

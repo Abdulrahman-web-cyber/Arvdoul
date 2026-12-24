@@ -48,6 +48,7 @@ import { useTheme } from "@context/ThemeContext";
 import { useOptionalAuth } from "@context/AuthContext";
 import ThemeToggle from "@components/Shared/ThemeToggle";
 import { tokens as dsTokens } from "../design-system/tokens.js";
+import { useDocumentHead } from "../hooks/useDocumentHead.js";
 
 /* ═════════════════════════════ configuration ═════════════════════════════ */
 
@@ -99,7 +100,7 @@ const LEGAL = Object.freeze({
   updated: "October 24, 2026",
   reviewed: false,
   entity: "",
-  contactEmail: "",
+  contactEmail: "arvdoulplatforms@gmail.com",
 });
 
 const SLOW_NAV_MS = 8000;
@@ -128,15 +129,11 @@ const LOGO = Object.freeze({
     x2: 440,
     y2: 446,
     stops: [
-      [0, "#BD03F6"],
-      [0.2, "#A508F9"],
-      [0.3, "#9210F8"],
-      [0.4, "#7A1AF8"],
-      [0.5, "#5A25FA"],
-      [0.6, "#3434FA"],
-      [0.7, "#1048FA"],
-      [0.8, "#0160FB"],
-      [1, "#0074F8"],
+      [0, dsTokens.color.brand.softViolet],
+      [0.22, dsTokens.color.brand.violet],
+      [0.48, dsTokens.color.brand.electric],
+      [0.72, dsTokens.color.brand.royal],
+      [1, dsTokens.color.brand.cyan],
     ],
   },
 });
@@ -205,11 +202,9 @@ const WORDMARK_STOPS = Object.freeze({
   signature: LOGO.gradient.stops,
   refined: LOGO.gradient.stops,
   material: [
-    [0, "#BD03F6"],
-    [0.35, "#9A22FA"],
-    [0.5, "#6E56FF"],
-    [0.65, "#2F52FB"],
-    [1, "#0074F8"],
+    [0, dsTokens.color.brand.violet],
+    [0.5, dsTokens.color.brand.electric],
+    [1, dsTokens.color.brand.blue],
   ],
 });
 
@@ -781,7 +776,7 @@ const DOCS = Object.freeze({
         h: "Reports, blocking and enforcement",
         b: [
           "Use the tools in the app, where available, to report content or accounts and to block or restrict other people. We may review content and activity to keep the Service safe, and we may remove content, limit features, or suspend or end accounts that break these Terms or put others at risk. In serious cases we may act without notice.",
-          "If you think we made a mistake, you can ask us to review our decision through the support options in the app or by contacting us. Where a formal appeal process is available, we will explain how to use it when we tell you about a decision.",
+          "If you think we made a mistake, you can ask us to review our decision through the support options in the app or by contacting us. Where a formal appeal process is available, the support team will explain how to use it.",
         ],
       },
       {
@@ -1867,6 +1862,16 @@ function IntroScreen({
 
   const nav = useAccountNavigation();
 
+  useDocumentHead(
+    isAuthenticated
+      ? { title: "Arvdoul" }
+      : {
+          title: "Arvdoul — The Digital Nation for Creators and Communities",
+          description: "Arvdoul is a digital nation and social platform for communities, Vibes, Sparks videos, real-time messaging, events, and creator tools.",
+          canonicalPath: "/intro",
+        }
+  );
+
   const headingId = `arv${safeId(useId())}-h`;
   const shellRef = useRef(null);
 
@@ -2297,7 +2302,7 @@ function IntroFallback({ onRetry, error }) {
   const dark = systemIsDark();
 
   const fg = dark
-    ? "#F6F8FC"
+    ? "var(--arv-canvas)"
     : "#10162C";
 
   const sub = dark
@@ -2497,7 +2502,7 @@ const CSS = `
   --arv-blue:${TOKENS.blue};
   --arv-brand:${UI_GRADIENT};
 
-  --arv-tx1:#F6F8FC;
+  --arv-tx1:${dsTokens.color.text.primaryDark};
   --arv-tx2:#B3BFDA;
   --arv-tx3:#7887AB;
   --arv-doc:#D3DBEF;
@@ -2604,8 +2609,8 @@ const CSS = `
     inset 0 -3px 8px rgba(20,10,120,.32);
 
   --arv-btn-shadow:
-    0 14px 28px -19px rgba(68,49,247,.78),
-    0 4px 10px -6px rgba(5,91,251,.36);
+    0 14px 28px -19px rgba(79,25,237,.78),
+    0 4px 10px -6px rgba(8,51,207,.36);
 
   /*
    * Very subtle surface texture. It is not used as a page background.
@@ -2640,7 +2645,7 @@ const CSS = `
 .arv-intro[data-theme="light"]{
   --arv-bg:${BG.light};
 
-  --arv-tx1:#10162C;
+  --arv-tx1:${dsTokens.color.text.primaryLight};
   --arv-tx2:#56627E;
   --arv-tx3:#7C88A1;
   --arv-doc:#26304B;
@@ -2651,7 +2656,7 @@ const CSS = `
   --arv-border-strong:rgba(35,49,84,.28);
 
   --arv-focus:${TOKENS.indigo};
-  --arv-ring-solid:rgba(68,49,247,.55);
+  --arv-ring-solid:rgba(79,25,237,.55);
 
   --arv-icon-a:${TOKENS.violet};
   --arv-icon-b:${TOKENS.blue};
@@ -2660,13 +2665,14 @@ const CSS = `
   --arv-note:#56627E;
   --arv-dot:${TOKENS.violet};
 
-  /* LIGHT GLASS: clean white material against the canonical light background. */
+  /* LIGHT GLASS: translucent crystal over the ambient canvas, with an opaque
+   * fallback via --arv-glass-base when backdrop-filter is unavailable. */
   --arv-glass-fill:
     linear-gradient(
       150deg,
-      rgba(255,255,255,.96) 0%,
-      rgba(255,255,255,.84) 45%,
-      rgba(248,250,255,.92) 100%
+      rgba(255,255,255,.82) 0%,
+      rgba(255,255,255,.66) 45%,
+      rgba(248,250,255,.78) 100%
     );
 
   --arv-glass-base:#FFFFFF;
@@ -2679,7 +2685,7 @@ const CSS = `
       rgba(255,255,255,1) 0%,
       rgba(255,255,255,.90) 22%,
       rgba(35,49,84,.10) 62%,
-      rgba(68,49,247,.26) 100%
+      rgba(79,25,237,.26) 100%
     );
 
   --arv-glass-shadow:
@@ -2691,8 +2697,8 @@ const CSS = `
   --arv-sheen:
     radial-gradient(
       115% 75% at 12% -18%,
-      rgba(255,255,255,.96) 0%,
-      rgba(255,255,255,.48) 32%,
+      rgba(255,255,255,.58) 0%,
+      rgba(255,255,255,.22) 32%,
       rgba(255,255,255,0) 68%
     );
 
@@ -2714,15 +2720,15 @@ const CSS = `
   --arv-btn2-fill:
     linear-gradient(
       155deg,
-      rgba(255,255,255,.98) 0%,
-      rgba(250,251,255,.94) 100%
+      rgba(255,255,255,.86) 0%,
+      rgba(250,251,255,.78) 100%
     );
 
   --arv-btn2-fill-hover:
     linear-gradient(
       155deg,
-      #FFFFFF 0%,
-      rgba(245,247,255,.98) 100%
+      rgba(255,255,255,.94) 0%,
+      rgba(245,247,255,.88) 100%
     );
 
   --arv-btn2-shadow:
@@ -2731,8 +2737,8 @@ const CSS = `
     0 10px 20px -16px rgba(35,49,84,.28);
 
   --arv-btn-shadow:
-    0 14px 26px -19px rgba(68,49,247,.56),
-    0 4px 10px -6px rgba(5,91,251,.28);
+    0 14px 26px -19px rgba(79,25,237,.56),
+    0 4px 10px -6px rgba(8,51,207,.28);
 
   --arv-sheet:#FFFFFF;
   --arv-scrim:rgba(16,22,44,.42);

@@ -9,6 +9,7 @@
 //   - honest STUN/TURN & SFU capability reporting (never fabricates TURN/SFU credentials)
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { logger } = require('./logger');
 const { checkRateLimit } = require('./rateLimit');
@@ -304,7 +305,7 @@ async function safeRateLimit(uid, action, maxOps, windowMs) {
   }
 }
 
-exports.initiateCall = functions.https.onCall(async (data, context) => {
+exports.initiateCall = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
   const uid = getUserIdFromContext(context);
   await safeRateLimit(uid, 'initiateCall', 10, 60000);
@@ -511,7 +512,7 @@ exports.initiateCall = functions.https.onCall(async (data, context) => {
   }
 });
 
-exports.respondToCall = functions.https.onCall(async (data, context) => {
+exports.respondToCall = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
   const uid = getUserIdFromContext(context);
   await safeRateLimit(uid, 'respondToCall', 30, 60000);
@@ -673,7 +674,7 @@ exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes').onRun(as
   return { expired };
 });
 
-exports.updateCallSessionState = functions.https.onCall(async (data, context) => {
+exports.updateCallSessionState = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
   const uid = getUserIdFromContext(context);
   await safeRateLimit(uid, 'updateCallSessionState', 60, 60000);
@@ -784,7 +785,7 @@ function toMillisSafe(ts) {
   return 0;
 }
 
-exports.getCallHistory = functions.https.onCall(async (data, context) => {
+exports.getCallHistory = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);
     try {

@@ -449,7 +449,7 @@ const ProfileFeedGrid = memo(({
         disabled={loadingMore}
         className={cn(
           'inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl border transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait',
-          isDark ? 'bg-white/5 border-white/10 text-white hover:bg-white/10' : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
+          isDark ? 'bg-white/5 border-white/10 text-onmedia hover:bg-white/10' : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
         )}
       >
         {loadingMore ? (
@@ -484,19 +484,16 @@ const ProfileFeedGrid = memo(({
     const hasLevel = profile?.level != null && Number(profile.level) > 0;
     const perks = hasLevel ? (getPerksForLevel(profile.level) || []) : [];
     return (
-      <div className={cn(
-        "w-full rounded-2xl p-5 sm:p-7 border backdrop-blur-xl transition-colors space-y-6",
-        isDark ? "bg-white/[0.025] border-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white border-slate-200/90 text-slate-900 shadow-sm"
-      )}>
+      <div className="arv-glass-c w-full rounded-2xl p-5 sm:p-7 transition-colors space-y-6">
         <div>
           <h3 className="font-display text-base sm:text-lg font-bold mb-2 tracking-tight">About Citizen</h3>
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          <p className="text-sm leading-relaxed text-arv-ink-secondary dark:text-arv-ink">
             {profile?.bio ? (
               <RichText
                 text={profile.bio}
-                mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
-                hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
-                linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+                mentionClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-info)] hover:underline"
+                hashtagClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
+                linkClassName="underline text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:opacity-85 break-all"
               />
             ) : (
               'No bio written yet.'
@@ -504,18 +501,18 @@ const ProfileFeedGrid = memo(({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-3 border-t border-slate-200 dark:border-white/10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-3 border-t border-arv-line dark:border-white/10">
           <div>
-            <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">
+            <h4 className="text-xs font-bold text-arv-ink-secondary dark:text-arv-ink-secondary mb-3 uppercase tracking-wider">
               Citizen Dossier
             </h4>
             <div className="space-y-2.5 text-xs">
               <div className="flex items-center gap-2.5">
-                <MapPin className="w-4 h-4 text-purple-500 shrink-0" />
+                <MapPin className="w-4 h-4 text-[var(--arv-brand-violet)] shrink-0" />
                 <span>Location: {profile?.location || 'Not specified'}</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Globe className="w-4 h-4 text-blue-500 shrink-0" />
+                <Globe className="w-4 h-4 text-[var(--arv-info)] shrink-0" />
                 <span>
                   Website:{' '}
                   {profile?.website ? (() => {
@@ -525,7 +522,7 @@ const ProfileFeedGrid = memo(({
                         href={safeHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-indigo-500 hover:underline"
+                        className="text-[var(--arv-info)] hover:underline"
                       >
                         {profile.website}
                       </a>
@@ -538,7 +535,7 @@ const ProfileFeedGrid = memo(({
                 </span>
               </div>
               <div className="flex items-center gap-2.5">
-                <Calendar className="w-4 h-4 text-emerald-500 shrink-0" />
+                <Calendar className="w-4 h-4 text-[var(--arv-success)] shrink-0" />
                 <span>
                   Citizen Since:{' '}
                   {formatSafeDate(profile?.createdAt, { year: 'numeric', month: 'long' }) || 'Not available'}
@@ -548,7 +545,7 @@ const ProfileFeedGrid = memo(({
           </div>
 
           <div>
-            <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-3 uppercase tracking-wider">
+            <h4 className="text-xs font-bold text-arv-ink-secondary dark:text-arv-ink-secondary mb-3 uppercase tracking-wider">
               {hasLevel ? `Unlocked Perks (Tier ${profile.level})` : 'Civic Perks'}
             </h4>
             {perks.length > 0 ? (
@@ -558,13 +555,13 @@ const ProfileFeedGrid = memo(({
                     <span className="text-base shrink-0">{perk.icon}</span>
                     <div>
                       <span className="font-semibold">{perk.title}</span>
-                      <span className="text-slate-400 text-[11px] block">{perk.description}</span>
+                      <span className="text-arv-ink-muted text-[11px] block">{perk.description}</span>
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                 Civic privileges become active as progression tiers are achieved.
               </p>
             )}
@@ -726,14 +723,14 @@ const ProfileFeedGrid = memo(({
       saved: {
         icon: Bookmark,
         title: 'No Saved Bookmarks Yet',
-        desc: 'Posts, reels, and audio tracks you bookmark will be stored here privately.',
+        desc: 'Posts, Sparks, and audio tracks you bookmark will be stored here privately.',
         cta: isOwner ? 'Discover Feed' : null,
         action: () => navigate('/home'),
       },
       tagged: {
         icon: Tag,
         title: 'No Tagged Creations',
-        desc: 'Posts and reels where this citizen is mentioned will be curated here.',
+        desc: 'Posts and Sparks where this citizen is mentioned will be curated here.',
         cta: null,
         action: null,
       },
@@ -743,16 +740,13 @@ const ProfileFeedGrid = memo(({
     const EmptyIcon = currentEmpty.icon;
 
     return (
-      <div className={cn(
-        "py-14 px-4 text-center rounded-[24px] border backdrop-blur-xl space-y-3.5 my-2 w-full",
-        isDark ? "bg-white/[0.025] border-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/65 border-white/90 text-slate-900 shadow-[0_8px_22px_rgba(38,56,120,0.06)]"
-      )}>
+      <div className="arv-glass-c py-14 px-4 text-center rounded-[24px] space-y-3.5 my-2 w-full">
         <div className="w-11 h-11 mx-auto rounded-2xl bg-arvdoul-purple/10 text-arvdoul-purple flex items-center justify-center">
           <EmptyIcon className="w-5 h-5" />
         </div>
         <div className="space-y-1">
           <h4 className="font-display text-sm sm:text-base font-bold tracking-tight">{currentEmpty.title}</h4>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary max-w-sm mx-auto">
             {currentEmpty.desc}
           </p>
         </div>
@@ -761,7 +755,7 @@ const ProfileFeedGrid = memo(({
             <button
               type="button"
               onClick={currentEmpty.action}
-              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl bg-arvdoul-gradient text-white shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold rounded-xl bg-arvdoul-gradient text-onmedia shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
             >
               <span>{currentEmpty.cta}</span>
             </button>
@@ -803,12 +797,7 @@ const ProfileFeedGrid = memo(({
           return (
             <article
               key={item.id || idx}
-              className={cn(
-                "rounded-[22px] p-4 border backdrop-blur-xl transition-all duration-200 group flex flex-col justify-between gap-3",
-                isDark
-                  ? "bg-white/[0.025] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                  : "bg-white/75 border-white/90 hover:border-arvdoul-purple/40 shadow-[0_10px_26px_rgba(38,56,120,0.07)]"
-              )}
+              className="arv-glass-c rounded-[22px] p-4 transition-all duration-200 group flex flex-col justify-between gap-3 hover:border-arvdoul-purple/40"
             >
               <div className="flex items-center gap-3">
                 {/* Play Button & Vinyl Disc */}
@@ -821,8 +810,8 @@ const ProfileFeedGrid = memo(({
                     "w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     !hasAudio && "opacity-40 cursor-not-allowed",
                     isPlaying
-                      ? "bg-gradient-to-tr from-pink-500 to-indigo-600 text-white animate-pulse"
-                      : "bg-indigo-600 text-white group-hover:scale-105 cursor-pointer"
+                      ? "bg-gradient-to-tr from-[var(--arv-brand-violet)] to-[var(--arv-info)] text-onmedia animate-pulse"
+                      : "bg-[var(--arv-info)] text-onmedia group-hover:scale-105 cursor-pointer"
                   )}
                 >
                   {isPlaying ? <Pause className="w-5 h-5 fill-white" /> : <Play className="w-5 h-5 fill-white ml-0.5" />}
@@ -834,10 +823,10 @@ const ProfileFeedGrid = memo(({
                   onClick={() => (onPostClick ? onPostClick(item) : navigate(`/post/${item.id}`))}
                   className="min-w-0 flex-1 text-left cursor-pointer rounded-xl py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate group-hover:text-indigo-400 transition-colors">
+                  <h4 className="text-sm font-bold text-arv-ink dark:text-onmedia truncate group-hover:text-[var(--arv-info)] transition-colors">
                     {trackTitle}
                   </h4>
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <div className="flex items-center gap-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
                     {[genre, bpm ? `${bpm} BPM` : null, duration].filter(Boolean).length > 0 ? (
                       [genre, bpm ? `${bpm} BPM` : null, duration]
                         .filter(Boolean)
@@ -861,7 +850,7 @@ const ProfileFeedGrid = memo(({
                     navigate('/audio-editor', { state: { audioUrl: item.audioURL || item.audioUrl || item.soundUrl || '', trackId: item.id, title: trackTitle } });
                   }}
                   aria-label="Open in Audio Studio"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-selected)] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   title="Open in Audio Studio"
                 >
                   <Sliders className="w-4 h-4" />
@@ -880,8 +869,8 @@ const ProfileFeedGrid = memo(({
                       className={cn(
                         "flex-1 rounded-full transition-all duration-300",
                         isPlaying
-                          ? "bg-gradient-to-t from-indigo-500 to-pink-500 animate-pulse"
-                          : (isDark ? "bg-slate-700" : "bg-slate-300")
+                          ? "bg-gradient-to-t from-[var(--arv-info)] to-[var(--arv-brand-violet)] animate-pulse"
+                          : (isDark ? "bg-[var(--arv-bg-dark-glass)]" : "bg-arv-surface-secondary")
                       )}
                       style={{ height: `${Math.max(4, Math.min(100, value))}%` }}
                     />
@@ -890,7 +879,7 @@ const ProfileFeedGrid = memo(({
               </div>
 
               {/* Track Footer */}
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-white/5">
+              <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1 border-t border-arv-line dark:border-white/5">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -899,11 +888,11 @@ const ProfileFeedGrid = memo(({
                     aria-label={likedPosts[item.id] ? "Unlike track" : "Like track"}
                     onClick={(e) => handleQuickLike(e, item)}
                     className={cn(
-                      "min-h-[36px] px-1.5 flex items-center gap-1 hover:text-rose-500 transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                      likedPosts[item.id] && "text-rose-500"
+                      "min-h-[36px] px-1.5 flex items-center gap-1 hover:text-[var(--arv-error)] transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                      likedPosts[item.id] && "text-[var(--arv-error)]"
                     )}
                   >
-                    <Heart className={cn("w-3.5 h-3.5", likedPosts[item.id] && "fill-rose-500")} />
+                    <Heart className={cn("w-3.5 h-3.5", likedPosts[item.id] && "fill-[var(--arv-error)]")} />
                     <span data-testid={`like-count-${item.id}`}>{likeCount(item)}</span>
                   </button>
                   <div className="flex items-center gap-1">
@@ -918,16 +907,16 @@ const ProfileFeedGrid = memo(({
                     onClick={(e) => handleQuickBookmark(e, item)}
                     aria-label={savedMap[item.id] ? "Remove bookmark" : "Bookmark track"}
                     title={savedMap[item.id] ? "Remove bookmark" : "Bookmark track"}
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    <Bookmark className={cn("w-3.5 h-3.5", savedMap[item.id] && "fill-indigo-500 text-indigo-500")} />
+                    <Bookmark className={cn("w-3.5 h-3.5", savedMap[item.id] && "fill-[var(--arv-info)] text-[var(--arv-info)]")} />
                   </button>
                   <button
                     type="button"
                     onClick={(e) => handleQuickShare(e, item)}
                     aria-label="Share track"
                     title="Share track"
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                   </button>
@@ -986,7 +975,7 @@ const ProfileFeedGrid = memo(({
             <article
               key={item.id || idx}
               className={cn(
-                "group relative rounded-[20px] sm:rounded-[24px] overflow-hidden border backdrop-blur-xl transition-all duration-300 hover:scale-[1.012] hover:shadow-[0_12px_28px_rgba(0,0,0,0.16)]",
+                "group relative rounded-[20px] sm:rounded-[24px] overflow-hidden border backdrop-blur transition-all duration-300 hover:scale-[1.012] hover:shadow-[0_12px_28px_rgba(0,0,0,0.16)]",
                 isDark ? "border-white/[0.08] bg-white/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "border-white/90 bg-white/80",
                 (isReel || isVibe) ? "aspect-[9/16]" : "aspect-square"
               )}
@@ -1009,24 +998,24 @@ const ProfileFeedGrid = memo(({
                   <div className={cn(
                     "w-full h-full flex flex-col justify-between p-4 text-left",
                     isVid
-                      ? "bg-gradient-to-br from-slate-900 via-[#0E1638] to-slate-950 text-white"
+                      ? "bg-gradient-to-br from-[var(--arv-bg-dark)] via-[var(--arv-surface-raised)] to-[var(--arv-bg-dark)] text-onmedia"
                       : isDark
-                        ? "bg-transparent text-slate-100"
-                        : "bg-white text-slate-800"
+                        ? "bg-transparent text-arv-ink-muted"
+                        : "bg-white text-arv-ink"
                   )}>
                     <div className="space-y-1.5 min-w-0">
                       {isPoll && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-purple-400">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)]">
                           <BarChart2 className="w-3 h-3" /> Poll
                         </span>
                       )}
                       {isEvent && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--arv-success)]">
                           <Calendar className="w-3 h-3" /> Event
                         </span>
                       )}
                       {isRepost && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-cyan-500">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--arv-info)]">
                           <Repeat2 className="w-3 h-3" /> Repost
                         </span>
                       )}
@@ -1034,7 +1023,7 @@ const ProfileFeedGrid = memo(({
                         {item.content || item.caption || item.text || item.title || (isVibe ? 'Vibe' : 'Post')}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-medium text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[10px] font-medium text-arv-ink-secondary dark:text-arv-ink-secondary pt-2 border-t border-arv-line dark:border-white/[0.06]">
                       <div className="flex items-center gap-2.5 sm:hidden tabular-nums">
                         <span className="inline-flex items-center gap-1">
                           <Heart className="w-3 h-3" />
@@ -1052,21 +1041,21 @@ const ProfileFeedGrid = memo(({
                 )}
 
                 {isVid && (
-                  <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-white flex items-center gap-1 text-[10px] font-bold pointer-events-none">
+                  <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur text-onmedia flex items-center gap-1 text-[10px] font-bold pointer-events-none">
                     {isReel ? <Film className="w-3 h-3" /> : <Play className="w-3 h-3 fill-white" />}
-                    <span>{item.duration || (isReel ? 'Reel' : 'Video')}</span>
+                    <span>{item.duration || (isReel ? 'Spark' : 'Video')}</span>
                   </div>
                 )}
 
                 {!isVid && mediaCount > 1 && (
-                  <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-white flex items-center gap-1 text-[10px] font-bold pointer-events-none">
+                  <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/60 backdrop-blur text-onmedia flex items-center gap-1 text-[10px] font-bold pointer-events-none">
                     <Layers className="w-3 h-3" />
                     <span>{mediaCount}</span>
                   </div>
                 )}
 
                 {isVibe && (
-                  <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-purple-200 flex items-center gap-1 text-[10px] font-bold pointer-events-none">
+                  <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur text-[var(--arv-brand-violet)] flex items-center gap-1 text-[10px] font-bold pointer-events-none">
                     <Sparkles className="w-3 h-3" />
                     <span>Vibe</span>
                   </div>
@@ -1074,7 +1063,7 @@ const ProfileFeedGrid = memo(({
 
                 {/* Tag indicator on tagged tab */}
                 {activeTab === 'tagged' && !isVibe && (
-                  <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-indigo-600/80 backdrop-blur-md text-white flex items-center gap-1 text-[10px] font-bold pointer-events-none">
+                  <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--arv-info)_80%,transparent)] backdrop-blur text-onmedia flex items-center gap-1 text-[10px] font-bold pointer-events-none">
                     <Tag className="w-3 h-3" />
                     <span>Tagged</span>
                   </div>
@@ -1083,7 +1072,7 @@ const ProfileFeedGrid = memo(({
                 {/* Engagement Overlay (non-interactive counters inside card button) */}
                 <div
                   className={cn(
-                    "absolute inset-0 pointer-events-none transition-opacity flex flex-col text-white",
+                    "absolute inset-0 pointer-events-none transition-opacity flex flex-col text-onmedia",
                     mediaUrl
                       ? "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 bg-gradient-to-t from-black/80 via-transparent to-transparent sm:bg-none sm:bg-black/60 sm:backdrop-blur-[2px] justify-end sm:justify-center items-stretch sm:items-center gap-2 sm:gap-3 p-2.5 sm:p-4"
                       : "opacity-0 group-hover:opacity-100 bg-black/60 backdrop-blur-[2px] justify-center items-center gap-3 p-4"
@@ -1091,11 +1080,11 @@ const ProfileFeedGrid = memo(({
                 >
                   <div className="flex items-center gap-3 sm:gap-4">
                     <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold tabular-nums">
-                      <Heart className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white text-white" />
+                      <Heart className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white text-onmedia" />
                       <span>{likeCount(item)}</span>
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold tabular-nums">
-                      <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white text-white" />
+                      <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-white text-onmedia" />
                       <span>{commentCount(item)}</span>
                     </div>
                   </div>
@@ -1110,9 +1099,9 @@ const ProfileFeedGrid = memo(({
                     onOpenTipModal();
                   }}
                   aria-label="Tip creator"
-                  className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 text-[11px] font-semibold border border-amber-400/35 cursor-pointer active:scale-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="absolute bottom-2 right-2 z-10 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] text-[var(--arv-warning)] text-[11px] font-semibold border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] cursor-pointer active:scale-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
-                  <Coins className="w-3.5 h-3.5 text-amber-300" />
+                  <Coins className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
                   <span>Tip</span>
                 </button>
               )}
@@ -1157,8 +1146,8 @@ const ProfileFeedGrid = memo(({
             <article
               key={item.id || idx}
               className={cn(
-                "break-inside-avoid rounded-[24px] overflow-hidden border backdrop-blur-xl transition-all duration-300 hover:shadow-lg group",
-                isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-indigo-200"
+                "break-inside-avoid rounded-[24px] overflow-hidden border backdrop-blur transition-all duration-300 hover:shadow-lg group",
+                isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-[var(--arv-info)]"
               )}
             >
               <button
@@ -1167,7 +1156,7 @@ const ProfileFeedGrid = memo(({
                 className="w-full text-left block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 {mediaUrl && (
-                  <div className="relative overflow-hidden bg-slate-900">
+                  <div className="relative overflow-hidden bg-[var(--arv-bg-dark)]">
                     <LazyImage
                       src={mediaUrl}
                       alt={item.title || item.caption || item.text || 'Media'}
@@ -1176,7 +1165,7 @@ const ProfileFeedGrid = memo(({
                       referrerPolicy="no-referrer"
                     />
                     {isVid && (
-                      <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-md text-white flex items-center gap-1 text-[10px] font-bold">
+                      <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur text-onmedia flex items-center gap-1 text-[10px] font-bold">
                         <Play className="w-3 h-3 fill-white" />
                         <span>{item.duration || 'Video'}</span>
                       </div>
@@ -1188,7 +1177,7 @@ const ProfileFeedGrid = memo(({
                   <div className="px-3.5 pt-3.5 pb-2">
                     <p className={cn(
                       "text-xs leading-relaxed line-clamp-3",
-                      isDark ? "text-slate-200" : "text-slate-800"
+                      isDark ? "text-arv-ink-muted" : "text-arv-ink"
                     )}>
                       {item.content || item.caption || item.text}
                     </p>
@@ -1197,7 +1186,7 @@ const ProfileFeedGrid = memo(({
               </button>
 
               <div className="px-3.5 pb-3 pt-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1.5 border-t border-slate-100 dark:border-white/5">
+                <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1.5 border-t border-arv-line dark:border-white/5">
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -1206,11 +1195,11 @@ const ProfileFeedGrid = memo(({
                       aria-label={isLiked ? "Unlike post" : "Like post"}
                       onClick={(e) => handleQuickLike(e, item)}
                       className={cn(
-                        "min-h-[36px] px-1.5 flex items-center gap-1 hover:text-rose-500 transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                        isLiked && "text-rose-500"
+                        "min-h-[36px] px-1.5 flex items-center gap-1 hover:text-[var(--arv-error)] transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                        isLiked && "text-[var(--arv-error)]"
                       )}
                     >
-                      <Heart className={cn("w-3.5 h-3.5", isLiked && "fill-rose-500")} />
+                      <Heart className={cn("w-3.5 h-3.5", isLiked && "fill-[var(--arv-error)]")} />
                       <span data-testid={`like-count-${item.id}`}>{likeCount(item)}</span>
                     </button>
                     <div className="flex items-center gap-1">
@@ -1227,7 +1216,7 @@ const ProfileFeedGrid = memo(({
                           e.stopPropagation();
                           onOpenTipModal();
                         }}
-                        className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg text-[11px] font-semibold text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg text-[11px] font-semibold text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         title="Tip creator"
                       >
                         <Coins className="w-3.5 h-3.5" />
@@ -1240,19 +1229,19 @@ const ProfileFeedGrid = memo(({
                       onClick={(e) => handleQuickBookmark(e, item)}
                       aria-label={savedMap[item.id] ? "Remove bookmark" : "Bookmark post"}
                       className={cn(
-                        "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                        savedMap[item.id] ? "text-indigo-500" : "text-slate-400"
+                        "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                        savedMap[item.id] ? "text-[var(--arv-info)]" : "text-arv-ink-muted"
                       )}
                       title={savedMap[item.id] ? "Remove bookmark" : "Bookmark post"}
                     >
-                      <Bookmark className={cn("w-3.5 h-3.5", savedMap[item.id] && "fill-indigo-500")} />
+                      <Bookmark className={cn("w-3.5 h-3.5", savedMap[item.id] && "fill-[var(--arv-info)]")} />
                     </button>
 
                     <button
                       type="button"
                       onClick={(e) => handleQuickShare(e, item)}
                       aria-label="Share post"
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       title="Share"
                     >
                       <Share2 className="w-3.5 h-3.5" />
@@ -1309,8 +1298,8 @@ const ProfileFeedGrid = memo(({
           <article
             key={item.id || idx}
             className={cn(
-              "rounded-[24px] border backdrop-blur-xl transition-all duration-300 overflow-hidden",
-              isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-indigo-200 shadow-[0_10px_28px_rgba(0,0,0,0.08)]"
+              "rounded-[24px] border backdrop-blur transition-all duration-300 overflow-hidden",
+              isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-[var(--arv-info)] shadow-[0_10px_28px_rgba(0,0,0,0.08)]"
             )}
           >
             {/* Clickable Header + Body Button */}
@@ -1322,27 +1311,27 @@ const ProfileFeedGrid = memo(({
               {/* Header: Author Info */}
               <div className="p-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-800 border border-white/10 shrink-0">
+                  <div className="w-10 h-10 rounded-full overflow-hidden bg-[var(--arv-bg-dark-elevated)] border border-white/10 shrink-0">
                     {authorAvatar ? (
                       <LazyImage src={authorAvatar} alt={authorName} className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center font-bold text-sm text-purple-400">
+                      <div className="w-full h-full flex items-center justify-center font-bold text-sm text-[var(--arv-brand-violet)]">
                         {authorName.charAt(0)}
                       </div>
                     )}
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
+                    <h4 className="text-sm font-bold text-arv-ink dark:text-onmedia leading-tight">
                       {authorName}
                     </h4>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                       {authorHandle && <span>@{authorHandle}</span>}
                       {authorHandle && formattedFeedDate && <span>·</span>}
                       {formattedFeedDate && <span>{formattedFeedDate}</span>}
                       {isVibe && (
                         <>
                           <span>·</span>
-                          <span className="text-purple-400 font-semibold">Vibe</span>
+                          <span className="text-[var(--arv-brand-violet)] font-semibold">Vibe</span>
                         </>
                       )}
                     </div>
@@ -1351,7 +1340,7 @@ const ProfileFeedGrid = memo(({
 
                 <div className="flex items-center gap-2">
                   {profile?.isVerified && (
-                    <ShieldCheck className="w-4 h-4 text-blue-500" />
+                    <ShieldCheck className="w-4 h-4 text-[var(--arv-info)]" />
                   )}
                 </div>
               </div>
@@ -1359,7 +1348,7 @@ const ProfileFeedGrid = memo(({
               {/* Post Text Caption */}
               {(item.content || item.caption || item.text) && (
                 <div className="px-4 pb-3">
-                  <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+                  <p className="text-sm leading-relaxed text-arv-ink dark:text-arv-ink">
                     {item.content || item.caption || item.text}
                   </p>
                 </div>
@@ -1373,7 +1362,7 @@ const ProfileFeedGrid = memo(({
                       key={opt?.id || optIdx}
                       className={cn(
                         "px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between",
-                        isDark ? "bg-white/[0.04] border-white/10 text-slate-200" : "bg-slate-50 border-slate-200 text-slate-700"
+                        isDark ? "bg-white/[0.04] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                       )}
                     >
                       <span className="truncate">{typeof opt === 'string' ? opt : (opt?.text || opt?.label || `Option ${optIdx + 1}`)}</span>
@@ -1389,7 +1378,7 @@ const ProfileFeedGrid = memo(({
                 <div className="px-4 pb-3">
                   <div className={cn(
                     "px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2",
-                    isDark ? "bg-emerald-500/10 border-emerald-400/20 text-emerald-300" : "bg-emerald-50 border-emerald-200 text-emerald-700"
+                    isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]"
                   )}>
                     <Calendar className="w-3.5 h-3.5 shrink-0" />
                     <span>{item.eventTitle || 'Scheduled Event'} · {formatSafeDate(item.eventDate, { month: 'short', day: 'numeric', year: 'numeric' }) || String(item.eventDate)}</span>
@@ -1401,7 +1390,7 @@ const ProfileFeedGrid = memo(({
                 <div className="px-4 pb-3">
                   <div className={cn(
                     "px-3 py-2 rounded-xl border text-xs flex items-center gap-2 truncate",
-                    isDark ? "bg-white/[0.04] border-white/10 text-indigo-300" : "bg-slate-50 border-slate-200 text-indigo-600"
+                    isDark ? "bg-white/[0.04] border-white/10 text-[var(--arv-info)]" : "bg-arv-canvas-elevated border-arv-line text-[var(--arv-info)]"
                   )}>
                     <Link2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{linkTarget}</span>
@@ -1413,9 +1402,9 @@ const ProfileFeedGrid = memo(({
                 <div className="px-4 pb-3">
                   <div className={cn(
                     "p-3 rounded-xl border text-xs space-y-1",
-                    isDark ? "bg-white/[0.03] border-white/10 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-600"
+                    isDark ? "bg-white/[0.03] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary"
                   )}>
-                    <div className="flex items-center gap-1.5 font-semibold text-[11px] text-cyan-500">
+                    <div className="flex items-center gap-1.5 font-semibold text-[11px] text-[var(--arv-info)]">
                       <Repeat2 className="w-3.5 h-3.5" />
                       <span>{quote.authorName || 'Quoted Creation'}</span>
                     </div>
@@ -1435,14 +1424,14 @@ const ProfileFeedGrid = memo(({
                     referrerPolicy="no-referrer"
                   />
                   {!isVid && mediaCount > 1 && (
-                    <div className="absolute top-3 right-3 px-2 py-0.5 rounded-lg bg-black/65 text-white text-xs font-bold flex items-center gap-1">
+                    <div className="absolute top-3 right-3 px-2 py-0.5 rounded-lg bg-black/65 text-onmedia text-xs font-bold flex items-center gap-1">
                       <Layers className="w-3.5 h-3.5" />
                       <span>1 / {mediaCount}</span>
                     </div>
                   )}
                   {isVid && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/30 transition-colors">
-                      <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center text-white border border-white/30 shadow-lg">
+                      <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur flex items-center justify-center text-onmedia border border-white/30 shadow-lg">
                         <Play className="w-6 h-6 fill-white ml-0.5" />
                       </div>
                     </div>
@@ -1452,7 +1441,7 @@ const ProfileFeedGrid = memo(({
             </button>
 
             {/* Footer Actions */}
-            <div className="p-4 flex items-center justify-between border-t border-slate-100 dark:border-white/5 text-slate-600 dark:text-slate-400">
+            <div className="p-4 flex items-center justify-between border-t border-arv-line dark:border-white/5 text-arv-ink-secondary dark:text-arv-ink-secondary">
               <div className="flex items-center gap-5">
                 <button
                   type="button"
@@ -1461,11 +1450,11 @@ const ProfileFeedGrid = memo(({
                   aria-label={isLiked ? "Unlike post" : "Like post"}
                   onClick={(e) => handleQuickLike(e, item)}
                   className={cn(
-                    "min-h-[36px] px-1.5 flex items-center gap-1.5 text-xs font-semibold hover:text-rose-500 transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                    isLiked && "text-rose-500"
+                    "min-h-[36px] px-1.5 flex items-center gap-1.5 text-xs font-semibold hover:text-[var(--arv-error)] transition-colors cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                    isLiked && "text-[var(--arv-error)]"
                   )}
                 >
-                  <Heart className={cn("w-4 h-4", isLiked && "fill-rose-500")} />
+                  <Heart className={cn("w-4 h-4", isLiked && "fill-[var(--arv-error)]")} />
                   <span data-testid={`like-count-${item.id}`}>{likeCount(item)}</span>
                 </button>
 
@@ -1483,7 +1472,7 @@ const ProfileFeedGrid = memo(({
                       e.stopPropagation();
                       onOpenTipModal();
                     }}
-                    className="min-h-[36px] px-2.5 flex items-center gap-1 rounded-lg text-xs font-semibold text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-h-[36px] px-2.5 flex items-center gap-1 rounded-lg text-xs font-semibold text-[var(--arv-warning)] hover:text-[var(--arv-warning)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     title="Tip creator"
                   >
                     <Coins className="w-4 h-4" />
@@ -1496,19 +1485,19 @@ const ProfileFeedGrid = memo(({
                   onClick={(e) => handleQuickBookmark(e, item)}
                   aria-label={savedMap[item.id] ? "Remove from saved" : "Bookmark post"}
                   className={cn(
-                    "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-                    savedMap[item.id] ? "text-indigo-500" : "text-slate-400"
+                    "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                    savedMap[item.id] ? "text-[var(--arv-info)]" : "text-arv-ink-muted"
                   )}
                   title={savedMap[item.id] ? "Remove from saved" : "Bookmark post"}
                 >
-                  <Bookmark className={cn("w-4 h-4", savedMap[item.id] && "fill-indigo-500")} />
+                  <Bookmark className={cn("w-4 h-4", savedMap[item.id] && "fill-[var(--arv-info)]")} />
                 </button>
 
                 <button
                   type="button"
                   onClick={(e) => handleQuickShare(e, item)}
                   aria-label="Share post"
-                  className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg hover:bg-slate-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   title="Share post"
                 >
                   <Share2 className="w-4 h-4" />

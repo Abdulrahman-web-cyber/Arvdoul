@@ -5,7 +5,7 @@
 // 2. VibePublishOverlay: Honest upload lifecycle HUD with progress %,
 //    Cancel Upload (cleaning orphan Storage media), Retry, and Save Draft.
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Volume2, VolumeX, Send, Loader2, CheckCircle2, AlertCircle, RotateCcw, Shield,
@@ -16,6 +16,7 @@ import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
 import { VIBE_UPLOAD_STATES, getAudienceMeta } from '../../../config/vibeContracts.js';
 import VibeRenderer from '../VibeRenderer.jsx';
 import LazyImage from '../../Shared/LazyImage.jsx';
+import { useDialogA11y } from '../../../hooks/useDialogA11y.js';
 
 export function VibePreviewModal({
   open,
@@ -26,15 +27,7 @@ export function VibePreviewModal({
   onPublish,
 }) {
   const [muted, setMuted] = useState(false);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  const { dialogRef, handleKeyDown } = useDialogA11y({ open, onClose });
 
   const audienceMeta = getAudienceMeta(audience);
   const stickers = Array.isArray(previewVibe?.stickers) ? previewVibe.stickers : [];
@@ -52,22 +45,25 @@ export function VibePreviewModal({
     <AnimatePresence>
       {open && previewVibe && (
         <motion.div
+          ref={dialogRef}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Vibe preview"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
         >
-          <div className="relative w-full h-full sm:max-w-[420px] sm:h-[90vh] sm:rounded-3xl overflow-hidden bg-[#060918] border border-white/15 shadow-2xl flex flex-col">
+          <div className="relative w-full h-full sm:max-w-[420px] sm:h-[90vh] sm:rounded-3xl overflow-hidden bg-arv-surface-inset border border-white/15 shadow-2xl flex flex-col">
             {/* Top Preview Chrome */}
             <div className="absolute top-0 inset-x-0 z-30 p-4 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md text-[11px] font-bold text-white border border-white/20">
+                <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur text-[11px] font-bold text-onmedia border border-white/20">
                   Preview
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 text-[11px] font-semibold text-white/90">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 text-[11px] font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]">
                   <Shield className="w-3 h-3" aria-hidden="true" />
                   <span>
                     {audienceMeta.label}
@@ -83,7 +79,7 @@ export function VibePreviewModal({
                     aria-pressed={muted}
                     onClick={() => setMuted((m) => !m)}
                     aria-label={muted ? 'Unmute preview' : 'Mute preview'}
-                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-11 h-11 rounded-full bg-black/55 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
@@ -92,7 +88,7 @@ export function VibePreviewModal({
                   type="button"
                   onClick={onClose}
                   aria-label="Close Vibe preview"
-                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="w-11 h-11 rounded-full bg-black/55 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -114,8 +110,8 @@ export function VibePreviewModal({
                 )}
 
                 {countdownSticker && (
-                  <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-2xl bg-black/75 backdrop-blur-md border border-white/20 text-white text-center shadow-xl pointer-events-none">
-                    <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-white/75 font-bold">
+                  <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-2xl bg-black/75 backdrop-blur border border-white/20 text-onmedia text-center shadow-xl pointer-events-none">
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] font-bold">
                       <Timer className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>{countdownSticker.data?.title || 'Countdown'}</span>
                     </div>
@@ -125,7 +121,7 @@ export function VibePreviewModal({
 
                 {pollSticker && (
                   <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
-                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                    <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-2">
                       <p className="text-xs font-bold flex items-center justify-center gap-1.5">
                         <BarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{pollSticker.data?.question}</span>
@@ -143,9 +139,9 @@ export function VibePreviewModal({
 
                 {quizSticker && !pollSticker && (
                   <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
-                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                    <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-2">
                       <p className="text-xs font-bold flex items-center justify-center gap-1.5">
-                        <Award className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                        <Award className="w-3.5 h-3.5 text-[var(--arv-warning)]" aria-hidden="true" />
                         <span>{quizSticker.data?.question}</span>
                       </p>
                       <div className="space-y-1.5">
@@ -155,7 +151,7 @@ export function VibePreviewModal({
                             className={cn(
                               'rounded-xl px-3 py-1.5 text-xs font-semibold border flex items-center gap-2',
                               idx === quizSticker.data?.correctOption
-                                ? 'bg-emerald-500/20 border-emerald-400/60'
+                                ? 'bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_60%,transparent)]'
                                 : 'bg-white/10 border-white/15'
                             )}
                           >
@@ -170,7 +166,7 @@ export function VibePreviewModal({
 
                 {sliderSticker && !pollSticker && !quizSticker && (
                   <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
-                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2">
+                    <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-2">
                       <p className="text-xs font-bold flex items-center gap-1.5">
                         <span>{sliderSticker.data?.emoji || '🔥'}</span>
                         <span>{sliderSticker.data?.prompt}</span>
@@ -184,12 +180,12 @@ export function VibePreviewModal({
 
                 {questionSticker && !pollSticker && !quizSticker && !sliderSticker && (
                   <div className="absolute bottom-36 left-4 right-4 z-20 pointer-events-none">
-                    <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-1.5">
+                    <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-1.5">
                       <p className="text-xs font-bold flex items-center gap-1.5">
                         <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{questionSticker.data?.prompt}</span>
                       </p>
-                      <div className="rounded-xl px-3 py-1.5 text-xs text-white/60 bg-white/10 border border-white/15">
+                      <div className="rounded-xl px-3 py-1.5 text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] bg-white/10 border border-white/15">
                         Type your answer…
                       </div>
                     </div>
@@ -199,19 +195,19 @@ export function VibePreviewModal({
                 {(mentionSticker || locationText || linkUrl) && (
                   <div className="absolute bottom-20 left-4 right-4 z-20 flex flex-wrap gap-1.5 pointer-events-none">
                     {mentionSticker?.data?.handle && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-bold text-white">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-bold text-onmedia">
                         <AtSign className="w-3 h-3" aria-hidden="true" />
                         <span>{mentionSticker.data.handle}</span>
                       </span>
                     )}
                     {locationText && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-semibold text-white">
-                        <MapPin className="w-3 h-3 text-rose-300" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-black/65 border border-white/20 text-xs font-semibold text-onmedia">
+                        <MapPin className="w-3 h-3 text-[var(--arv-error)]" aria-hidden="true" />
                         <span>{locationText}</span>
                       </span>
                     )}
                     {linkUrl && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white text-slate-950 text-xs font-bold">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white text-onaccent text-xs font-bold">
                         <Link2 className="w-3 h-3" aria-hidden="true" />
                         <span>Link</span>
                       </span>
@@ -226,14 +222,14 @@ export function VibePreviewModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-onmedia text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 Back to Edit
               </button>
               <button
                 type="button"
                 onClick={onPublish}
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-2xl text-onmedia text-sm font-bold inline-flex items-center justify-center gap-2 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
@@ -275,18 +271,25 @@ export function VibePublishOverlay({
     state === VIBE_UPLOAD_STATES.PUBLISHING;
   const isFailed = state === VIBE_UPLOAD_STATES.FAILED;
   const isCancelled = state === VIBE_UPLOAD_STATES.CANCELLED;
+  const { dialogRef, handleKeyDown } = useDialogA11y({
+    open: Boolean(isVisible),
+    onClose: () => { if (!isInFlight) onDismiss?.(); },
+  });
 
   return (
     <AnimatePresence>
       {isVisible && (
         <motion.div
+          ref={dialogRef}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Vibe upload progress"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
         >
           <motion.div
             initial={{ scale: 0.94, y: 12 }}
@@ -294,23 +297,23 @@ export function VibePublishOverlay({
             exit={{ scale: 0.94, y: 12 }}
             className={cn(
               'w-full max-w-sm rounded-3xl p-6 border shadow-2xl space-y-4 text-center',
-              isDark ? 'bg-[#0A102D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+              isDark ? 'bg-arv-surface-inset border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
             )}
           >
             <div className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center bg-white/10">
               {isFailed || isCancelled ? (
-                <AlertCircle className="w-6 h-6 text-rose-400" aria-hidden="true" />
+                <AlertCircle className="w-6 h-6 text-[var(--arv-error)]" aria-hidden="true" />
               ) : state === VIBE_UPLOAD_STATES.PUBLISHED ? (
-                <CheckCircle2 className="w-6 h-6 text-emerald-400" aria-hidden="true" />
+                <CheckCircle2 className="w-6 h-6 text-[var(--arv-success)]" aria-hidden="true" />
               ) : (
-                <Loader2 className="w-6 h-6 text-indigo-400 animate-spin" aria-hidden="true" />
+                <Loader2 className="w-6 h-6 text-[var(--arv-info)] animate-spin" aria-hidden="true" />
               )}
             </div>
 
             <div>
               <h3 className="text-base font-bold">{STATE_COPY[state] || 'Publishing…'}</h3>
               {error && (
-                <p role="alert" className={cn('text-xs mt-1.5', isDark ? 'text-rose-300' : 'text-rose-600')}>
+                <p role="alert" className={cn('text-xs mt-1.5', isDark ? 'text-[var(--arv-error)]' : 'text-[var(--arv-error)]')}>
                   {error}
                 </p>
               )}
@@ -318,7 +321,7 @@ export function VibePublishOverlay({
 
             {isInFlight && (
               <div className="space-y-2">
-                <div className={cn('h-2.5 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-slate-200')}>
+                <div className={cn('h-2.5 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')}>
                   <div
                     className="h-full rounded-full transition-all duration-300 ease-out"
                     style={{
@@ -328,13 +331,13 @@ export function VibePublishOverlay({
                   />
                 </div>
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className={cn(isDark ? 'text-slate-400' : 'text-slate-600')}>
+                  <span className={cn(isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                     {state === VIBE_UPLOAD_STATES.PREPARING && 'Preparing & optimizing'}
                     {state === VIBE_UPLOAD_STATES.UPLOADING && 'Uploading media securely'}
                     {state === VIBE_UPLOAD_STATES.PROCESSING && 'Finalizing Vibe details'}
                     {state === VIBE_UPLOAD_STATES.PUBLISHING && 'Publishing to Vibes feed'}
                   </span>
-                  <span className={cn('font-mono font-bold tabular-nums', isDark ? 'text-white' : 'text-slate-900')}>
+                  <span className={cn('font-mono font-bold tabular-nums', isDark ? 'text-onmedia' : 'text-arv-ink')}>
                     {Math.max(0, Math.min(100, Math.round(progress)))}%
                   </span>
                 </div>
@@ -348,7 +351,7 @@ export function VibePublishOverlay({
                   onClick={onCancel}
                   className={cn(
                     'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                   )}
                 >
                   Cancel Publish
@@ -360,7 +363,7 @@ export function VibePublishOverlay({
                   <button
                     type="button"
                     onClick={onRetry}
-                    className="w-full min-h-[44px] py-2.5 rounded-2xl text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-full min-h-[44px] py-2.5 rounded-2xl text-onmedia text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -371,7 +374,7 @@ export function VibePublishOverlay({
                     onClick={onSaveDraft}
                     className={cn(
                       'w-full min-h-[44px] py-2.5 rounded-2xl text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
-                      isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                      isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                     )}
                   >
                     Save Draft Locally

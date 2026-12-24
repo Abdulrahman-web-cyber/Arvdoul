@@ -27,26 +27,29 @@ const GlassButton = memo(({
   type = 'button',
   ...props
 }) => {
-  const { isDark, glass, spring } = useTheme();
+  const { glass, spring } = useTheme();
   const { motionEnabled, blurEnabled, tier } = useAdaptiveMaterial();
 
   // Size configurations
   const sizeConfig = useMemo(() => {
     const sizes = {
       sm: {
-        padding: 'px-3 py-1.5',
-        text: 'text-xs',
+        padding: 'px-3.5',
+        minHeight: 'min-h-[var(--arv-size-button-sm)]',
+        text: 'text-[13px]',
         icon: 'w-4 h-4',
         gap: 'gap-1.5',
       },
       md: {
-        padding: 'px-5 py-2.5',
+        padding: 'px-5',
+        minHeight: 'min-h-[var(--arv-size-button-md)]',
         text: 'text-sm',
         icon: 'w-5 h-5',
         gap: 'gap-2',
       },
       lg: {
-        padding: 'px-7 py-3.5',
+        padding: 'px-7',
+        minHeight: 'min-h-[var(--arv-size-button-lg)]',
         text: 'text-base',
         icon: 'w-6 h-6',
         gap: 'gap-2.5',
@@ -59,30 +62,30 @@ const GlassButton = memo(({
   const variantStyles = useMemo(() => {
     const variants = {
       gradient: {
-        base: `bg-arvdoul-gradient text-white font-semibold ${isDark ? 'shadow-sm shadow-black/25' : 'shadow-sm shadow-black/12'}`,
+        base: 'bg-arvdoul-gradient text-onmedia font-semibold border border-white/15',
         hover: 'hover:brightness-105',
         active: 'active:scale-[0.98]',
       },
       glass: {
         base: blurEnabled && tier === 'liquid'
-          ? `${glass.medium} font-medium ${isDark ? 'text-white' : 'text-slate-900'}`
-          : `${isDark ? 'bg-[#0E173F] border border-white/15 text-white' : 'bg-white border border-slate-200 shadow-sm text-slate-900'} font-medium`,
-        hover: isDark ? 'hover:bg-white/15' : 'hover:bg-black/5',
-        active: 'active:scale-95',
+          ? `${glass.medium} font-medium text-arv-ink`
+          : 'bg-[var(--arv-surface-input)] border border-arv-line text-arv-ink font-medium',
+        hover: 'hover:bg-[var(--arv-surface-hover)]',
+        active: 'active:scale-[0.98]',
       },
       outline: {
-        base: `border-2 font-medium ${isDark ? 'border-purple-500/50 text-purple-300 bg-purple-500/10' : 'border-arvdoul-purple/50 text-arvdoul-purple bg-purple-50'}`,
-        hover: isDark ? 'hover:bg-purple-500/20 hover:border-purple-400' : 'hover:bg-purple-100/80 hover:border-arvdoul-purple',
-        active: 'active:scale-95',
+        base: 'border border-[color-mix(in_srgb,var(--arv-brand-violet)_60%,transparent)] text-[var(--arv-brand-violet)] bg-[var(--arv-surface-selected)] font-medium',
+        hover: 'hover:border-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-hover)]',
+        active: 'active:scale-[0.98]',
       },
       solid: {
-        base: `${isDark ? 'bg-white/10 text-white' : 'bg-gray-900 text-white'} font-semibold`,
-        hover: `${isDark ? 'hover:bg-white/20' : 'hover:bg-gray-800'}`,
-        active: 'active:scale-95',
+        base: 'bg-[var(--arv-text-primary)] text-[var(--arv-canvas)] font-semibold',
+        hover: 'hover:opacity-90',
+        active: 'active:scale-[0.98]',
       },
     };
     return variants[variant] || variants.gradient;
-  }, [variant, isDark, glass, blurEnabled, tier]);
+  }, [variant, glass, blurEnabled, tier]);
 
   // Combine all styles
   const buttonClass = useMemo(() => [
@@ -90,14 +93,16 @@ const GlassButton = memo(({
     'inline-flex',
     'items-center',
     'justify-center',
-    'rounded-2xl',
-    'transition-all',
-    'duration-200',
-    'focus:outline-none',
-    'focus:ring-2',
-    'focus:ring-arvdoul-purple',
-    'focus:ring-offset-2',
+    'rounded-xl',
+    'transition-[transform,background-color,border-color,filter]',
+    'duration-150',
+    'focus-visible:outline-none',
+    'focus-visible:ring-2',
+    'focus-visible:ring-[var(--arv-focus-ring)]',
+    'focus-visible:ring-offset-2',
+    'focus-visible:ring-offset-[var(--arv-canvas)]',
     sizeConfig.padding,
+    sizeConfig.minHeight,
     sizeConfig.text,
     sizeConfig.gap,
     variantStyles.base,
@@ -115,8 +120,8 @@ const GlassButton = memo(({
 
   // Animation config
   const animationProps = useMemo(() => ({
-    whileHover: disabled || loading || !motionEnabled ? {} : { scale: 1.02 },
-    whileTap: disabled || loading || !motionEnabled ? {} : { scale: 0.95 },
+    whileHover: disabled || loading || !motionEnabled ? {} : { scale: 1.01 },
+    whileTap: disabled || loading || !motionEnabled ? {} : { scale: 0.98 },
     transition: motionEnabled ? spring.button : { duration: 0 },
   }), [disabled, loading, motionEnabled, spring.button]);
 

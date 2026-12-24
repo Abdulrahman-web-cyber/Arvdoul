@@ -178,7 +178,7 @@ function captureVideoFrame(url) {
 function probeVideoDuration(url) {
   return new Promise((resolve) => {
     if (!url || typeof document === 'undefined') {
-      resolve(12);
+      resolve(null);
       return;
     }
     const video = document.createElement('video');
@@ -187,17 +187,17 @@ function probeVideoDuration(url) {
     const finish = (secs) => {
       if (settled) return;
       settled = true;
-      resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : 12);
+      resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : null);
       try { video.removeAttribute('src'); video.load(); } catch (error) { logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:191')(error); /* noop */ }
     };
-    const timer = setTimeout(() => finish(12), 4000);
+    const timer = setTimeout(() => finish(null), 4000);
     video.addEventListener('loadedmetadata', () => {
       clearTimeout(timer);
       finish(video.duration);
     }, { once: true });
     video.addEventListener('error', () => {
       clearTimeout(timer);
-      finish(12);
+      finish(null);
     }, { once: true });
     video.src = url;
   });
@@ -206,7 +206,7 @@ function probeVideoDuration(url) {
 function probeAudioDuration(url) {
   return new Promise((resolve) => {
     if (!url || typeof document === 'undefined') {
-      resolve(25);
+      resolve(null);
       return;
     }
     const audio = document.createElement('audio');
@@ -215,17 +215,17 @@ function probeAudioDuration(url) {
     const finish = (secs) => {
       if (settled) return;
       settled = true;
-      resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : 25);
+      resolve(secs > 0 && Number.isFinite(secs) ? Number(secs.toFixed(2)) : null);
       try { audio.removeAttribute('src'); audio.load(); } catch (error) { logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:219')(error); /* noop */ }
     };
-    const timer = setTimeout(() => finish(25), 4000);
+    const timer = setTimeout(() => finish(null), 4000);
     audio.addEventListener('loadedmetadata', () => {
       clearTimeout(timer);
       finish(audio.duration);
     }, { once: true });
     audio.addEventListener('error', () => {
       clearTimeout(timer);
-      finish(25);
+      finish(null);
     }, { once: true });
     audio.src = url;
   });
@@ -262,6 +262,11 @@ function analyzeAudioWaveform(url) {
       })
       .catch(() => resolve([]));
   });
+}
+
+function isValidMediaDuration(value) {
+  const duration = Number(value);
+  return Number.isFinite(duration) && duration > 0;
 }
 
 export default function VideoEditorScreen() {
@@ -647,13 +652,17 @@ export default function VideoEditorScreen() {
   };
 
   const handleAddAudioClip = async (audioData) => {
+    if (!isValidMediaDuration(audioData?.duration)) {
+      toast.error('Could not read the audio duration. Try another file.');
+      return;
+    }
     // Real waveform from the actual audio bytes (Web Audio decode).
     const waveform = await analyzeAudioWaveform(audioData.url);
     const newClip = {
       id: `audio-${Date.now()}`,
       type: 'audio',
       startTime: currentTime,
-      duration: audioData.duration || 30,
+      duration: Number(audioData.duration),
       title: audioData.title,
       url: audioData.url,
       volume: 100,
@@ -683,6 +692,10 @@ export default function VideoEditorScreen() {
         captureVideoFrame(url),
         probeVideoDuration(url),
       ]);
+      if (!isValidMediaDuration(duration)) {
+        toast.error('Could not read the video duration. Try another file.');
+        return;
+      }
       const newClip = {
         id: `video-${Date.now()}`,
         type: 'video',
@@ -720,6 +733,10 @@ export default function VideoEditorScreen() {
           captureVideoFrame(url),
           probeVideoDuration(url),
         ]);
+        if (!isValidMediaDuration(duration)) {
+          toast.error('Could not read the video duration for this clip.');
+          return;
+        }
         const newClip = {
           id: `video-${Date.now()}`,
           type: 'video',
@@ -1120,7 +1137,7 @@ export default function VideoEditorScreen() {
       />
 
       {/* 2. Main Center Work Area (Preview Canvas + Optional Layers Drawer) */}
-      <div className={`relative flex-1 min-h-0 flex overflow-hidden ${isDark ? 'bg-gradient-to-b from-[#03071B] via-[#060C28] to-[#020514]' : 'bg-gradient-to-b from-[#F6F8FC] via-slate-50 to-slate-200'}`}>
+      <div className={`relative flex-1 min-h-0 flex overflow-hidden ${isDark ? 'bg-gradient-to-b from-[var(--arv-canvas)] via-[var(--arv-canvas-elevated)] to-[var(--arv-canvas)]' : 'bg-gradient-to-b from-[var(--arv-canvas)] via-[var(--arv-surface-inset)] to-[var(--arv-surface-secondary)]'}`}>
         {/* Center Preview Viewport */}
         <div className="flex-1 flex flex-col p-2 sm:p-3 relative overflow-hidden min-h-0">
           <PreviewCanvas
@@ -1156,13 +1173,13 @@ export default function VideoEditorScreen() {
             aria-expanded={isLayersPanelOpen}
             title="Toggle layers panel"
             className={`absolute top-4 right-4 z-40 flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              blurEnabled ? 'backdrop-blur-md' : ''
+              blurEnabled ? 'backdrop-blur' : ''
             } ${
               isLayersPanelOpen
-                ? 'border-transparent text-white shadow-lg'
+                ? 'border-transparent text-onmedia shadow-lg'
                 : isDark
-                  ? 'bg-black/55 border-white/20 text-gray-200 hover:bg-black/75'
-                  : 'bg-white/95 border-slate-200 text-slate-800 hover:bg-white shadow-sm'
+                  ? 'bg-black/55 border-white/20 text-arv-ink-muted hover:bg-black/75'
+                  : 'bg-white/95 border-arv-line text-arv-ink hover:bg-white shadow-sm'
             }`}
             style={isLayersPanelOpen ? { background: BRAND_GRADIENT } : undefined}
           >
@@ -1180,8 +1197,8 @@ export default function VideoEditorScreen() {
               exit={motionEnabled ? { x: 280, opacity: 0 } : undefined}
               transition={motionEnabled ? { type: 'spring', damping: 25, stiffness: 200 } : { duration: 0 }}
               className={`absolute right-0 top-0 bottom-0 z-30 w-72 sm:w-80 p-3 border-l shadow-2xl ${
-                blurEnabled ? 'backdrop-blur-2xl' : ''
-              } ${isDark ? 'bg-[#080F2E]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}
+                blurEnabled ? 'backdrop-blur' : ''
+              } ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/10' : 'bg-white/95 border-arv-line'}`}
             >
               <LayersPanel
                 layers={layers}
@@ -1202,7 +1219,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 3. Timeline Toolbar (Timecode, Undo, Redo, Magnet, Split, Delete, Zoom) */}
-      <div className={`px-3 sm:px-4 py-1.5 border-t ${isDark ? 'bg-[#03071B] border-white/10' : 'bg-white border-slate-200'}`}>
+      <div className={`px-3 sm:px-4 py-1.5 border-t ${isDark ? 'bg-arv-canvas border-white/10' : 'bg-white border-arv-line'}`}>
         <TimelineToolbar
           canUndo={historyIndex > 0}
           canRedo={historyIndex < history.length - 1}
@@ -1220,7 +1237,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 4. Multi-Track Timeline (Text, Stickers, Video Clips, Audio Waveforms) */}
-      <div className={`h-44 sm:h-52 border-t border-b overflow-hidden relative ${isDark ? 'bg-[#080F2E]/95 border-white/10' : 'bg-[#F6F8FC] border-slate-200'}`}>
+      <div className={`h-44 sm:h-52 border-t border-b overflow-hidden relative ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-white/10' : 'bg-arv-canvas border-arv-line'}`}>
         <MultiTrackTimeline
           tracks={tracks}
           clips={clips}
@@ -1239,7 +1256,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 5. Horizontal Action Ribbon (Trim, Split, Transition, Filters, Adjust, Audio, Text, Stickers, AI...) */}
-      <div className={`px-3 sm:px-4 py-1.5 border-b ${isDark ? 'bg-[#03071B] border-white/10' : 'bg-white border-slate-200'}`}>
+      <div className={`px-3 sm:px-4 py-1.5 border-b ${isDark ? 'bg-arv-canvas border-white/10' : 'bg-white border-arv-line'}`}>
         <ActionRibbon
           activeTool={activeTool}
           onSelectTool={setActiveTool}
@@ -1247,7 +1264,7 @@ export default function VideoEditorScreen() {
       </div>
 
       {/* 6. Context-Sensitive Sub Panel (Trim Subpanel vs Filter/Adjust/Text/Audio Panel) */}
-      <div className={`px-3 sm:px-4 py-2 min-h-[100px] max-h-48 overflow-y-auto ${isDark ? 'bg-[#03071B]/95' : 'bg-[#F6F8FC]'}`}>
+      <div className={`px-3 sm:px-4 py-2 min-h-[100px] max-h-48 overflow-y-auto ${isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]' : 'bg-arv-canvas'}`}>
         {activeTool === 'trim' || activeTool === 'split' ? (
           <TrimSubPanel
             selectedClip={selectedClip}
@@ -1419,11 +1436,15 @@ export default function VideoEditorScreen() {
         onClose={() => setIsMediaDrawerOpen(false)}
         onAddMedia={(media) => {
           if (media.type === 'video') {
+            if (!isValidMediaDuration(media.duration)) {
+              toast.error('Could not read the video duration for this clip.');
+              return;
+            }
             const newClip = {
               id: `video-stock-${Date.now()}`,
               type: 'video',
               startTime: currentTime,
-              duration: media.duration || 10,
+              duration: Number(media.duration),
               title: media.title,
               url: media.url,
               thumbnail: media.thumbnail,

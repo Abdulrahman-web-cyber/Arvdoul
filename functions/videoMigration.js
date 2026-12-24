@@ -9,6 +9,7 @@
 //   - Checkpointed in `migration_checkpoints/{jobId}` for safe resume and rollback.
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const admin = require('firebase-admin');
 const { assertAdmin, getUserIdFromContext } = require('./auth');
 const { writeAudit } = require('./admin');
@@ -242,7 +243,7 @@ async function migrateSingleLegacyVideo(videoDoc, dryRun = false) {
   };
 }
 
-exports.migrateLegacyVideosToPosts = functions.https.onCall(async (data, context) => {
+exports.migrateLegacyVideosToPosts = functions.https.onCall(callableOptions(), async (data, context) => {
   const adminUid = await assertAdmin(context);
   const {
     dryRun = false,
@@ -344,7 +345,7 @@ exports.migrateLegacyVideosToPosts = functions.https.onCall(async (data, context
   };
 });
 
-exports.rollbackLegacyVideoMigration = functions.https.onCall(async (data, context) => {
+exports.rollbackLegacyVideoMigration = functions.https.onCall(callableOptions(), async (data, context) => {
   const adminUid = await assertAdmin(context);
   const { legacyVideoId, jobId = 'legacy_videos_to_posts_v1' } = data || {};
   if (!legacyVideoId || typeof legacyVideoId !== 'string') {

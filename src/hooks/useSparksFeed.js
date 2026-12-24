@@ -12,6 +12,7 @@ import feedService from '../services/feedService.js';
 import { useVideoStore } from '../store/videoStore.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { readWarmSparks, writeWarmSparks } from '../utils/localContentCache.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import {
   useSparkCreatorFollowMap,
   toggleSparkCreatorFollow,
@@ -279,11 +280,15 @@ export function useSparksFeed({
       const fetcher = typeof fetchFeedFn === 'function'
         ? fetchFeedFn
         : (uid, opts) => videoService.getVideoFeed(uid, opts);
-      const res = await fetcher(viewerUid ?? null, {
-        feedType: overrideFeedType,
-        limit,
-        type: 'video',
-      });
+      const res = await raceWithTimeout(
+        fetcher(viewerUid ?? null, {
+          feedType: overrideFeedType,
+          limit,
+          type: 'video',
+        }),
+        10000,
+        { timeoutError: 'Sparks feed timed out' }
+      );
       if (res?.success === false) {
         throw new Error(res?.error || 'Could not load Sparks.');
       }
@@ -374,12 +379,16 @@ export function useSparksFeed({
       const fetcher = typeof fetchFeedFn === 'function'
         ? fetchFeedFn
         : (uid, opts) => videoService.getVideoFeed(uid, opts);
-      const res = await fetcher(viewerUid ?? null, {
-        feedType: overrideFeedType,
-        limit,
-        type: 'video',
-        cursor: activeCursor,
-      });
+      const res = await raceWithTimeout(
+        fetcher(viewerUid ?? null, {
+          feedType: overrideFeedType,
+          limit,
+          type: 'video',
+          cursor: activeCursor,
+        }),
+        10000,
+        { timeoutError: 'Sparks page timed out' }
+      );
       if (res?.success === false) {
         throw new Error(res?.error || 'Could not load more Sparks.');
       }

@@ -25,12 +25,10 @@ describe('CreatePost dark-theme surface & contrast refinement', () => {
   test('defines elevated solid midnight-navy surface and well tokens without dark glass blur', () => {
     const constantsSrc = read('src/screens/CreatePost/createPostConstants.js');
     expect(constantsSrc).toContain('export const SURFACE_WELL_CLASS');
-    expect(constantsSrc).toContain('dark:bg-[#0A1332]');
-    expect(constantsSrc).toContain('dark:bg-[#0E193F]');
-    expect(constantsSrc).toContain('dark:bg-[#0F1B44]');
+    expect(constantsSrc).toContain('dark:bg-arv-surface-inset');
+    expect(constantsSrc).toContain('dark:bg-arv-surface-raised');
     expect(constantsSrc).not.toContain('backdrop-blur');
-    expect(constantsSrc).not.toMatch(/dark:bg-\[#0A1332\]\//);
-    expect(constantsSrc).not.toMatch(/dark:bg-\[#0E193F\]\//);
+    expect(constantsSrc).not.toMatch(/dark:bg-\[var\(--arv-surface-inset\)\]\//);
     expect(constantsSrc).toContain('dark:[color-scheme:dark]');
 
     const createPostSrc = read('src/screens/CreatePost.jsx');
@@ -39,7 +37,7 @@ describe('CreatePost dark-theme surface & contrast refinement', () => {
 
     const editorConstSrc = read('src/screens/CreatePost/editorConstants.js');
     expect(editorConstSrc).toContain('brandRgba(0.25)');
-    expect(editorConstSrc).toContain("glass: '#0A1332'");
+    expect(editorConstSrc).toContain("glass: 'var(--arv-surface-inset)'");
     expect(editorConstSrc).not.toContain('rgba(147, 51, 234');
     expect(editorConstSrc).not.toContain('rgba(147,51,234');
 
@@ -48,9 +46,12 @@ describe('CreatePost dark-theme surface & contrast refinement', () => {
     expect(topBarSrc).toContain('solid={isDark}');
 
     const imageEditorSrc = read('src/screens/CreatePost/ImageEditor.jsx');
-    expect(imageEditorSrc).toContain("'--field-bg': '#0E193F'");
-    expect(imageEditorSrc).toContain("'--pop-bg': '#0A1332'");
+    expect(imageEditorSrc).toContain("'--field-bg': 'var(--arv-surface-raised)'");
+    expect(imageEditorSrc).toContain("'--pop-bg': 'var(--arv-surface-inset)'");
     expect(imageEditorSrc).toContain('.ie-root[data-theme="dark"] .ie-top{-webkit-backdrop-filter:none;backdrop-filter:none}');
+    expect(imageEditorSrc).toContain("'--text': 'var(--arv-text-primary)'");
+    expect(imageEditorSrc).not.toContain("'--text': 'var(--arv-surface-raised)'");
+    expect(imageEditorSrc.match(/'--text': 'var\(--arv-text-primary\)'/g)).toHaveLength(2);
   });
 
   test('styles dark-theme native select options, TipTap placeholders, and React DatePicker', () => {

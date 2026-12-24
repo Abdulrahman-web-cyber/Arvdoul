@@ -8,7 +8,7 @@ import { featureFlagService } from './featureFlagService.js';
 import { isSafeFeedItem } from '../utils/contentSafety.js';
 import { isPostExpired } from '../utils/postLifecycle.js';
 import { countersManager } from '../utils/CountersManager.js';
-import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS } from './profileReadModel.js';
+import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS, pickDisplayName } from './profileReadModel.js';
 import { removeWarmSearch } from '../utils/localContentCache.js';
 import { collection, doc, getDoc, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
@@ -2545,7 +2545,9 @@ class UltimateSearchService {
       });
       if (!searchRes.success) return { success: false, suggestions: [] };
       const suggestions = searchRes.items
-        .map((item) => item.raw?.displayName || item.raw?.username || item.raw?.title || item.raw?.content?.slice(0, 50))
+        .map((item) => pickDisplayName([item.raw?.displayName, item.raw?.username], { fallback: null })
+          || item.raw?.title
+          || item.raw?.content?.slice(0, 50))
         .filter(Boolean);
       return { success: true, suggestions: [...new Set(suggestions)], query: normalized };
     }

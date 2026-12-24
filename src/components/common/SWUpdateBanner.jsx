@@ -66,14 +66,14 @@ export function SWUpdateBanner() {
         exit={{ y: -60, opacity: 0 }}
         className="fixed top-4 left-4 right-4 md:left-auto md:right-6 md:max-w-sm z-50"
       >
-        <div className="p-3.5 rounded-xl bg-purple-950/90 border border-purple-400/40 text-white shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-[color-mix(in_srgb,var(--arv-brand-violet)_90%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)] text-onmedia shadow-2xl backdrop-blur flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-purple-800/80 text-purple-200">
+            <div className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)] text-[var(--arv-brand-violet)]">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-white leading-tight">Update available</p>
-              <p className="text-[11px] text-purple-200/80">New features and performance updates ready.</p>
+              <p className="text-xs font-semibold text-onmedia leading-tight">Update available</p>
+              <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-brand-violet)_80%,transparent)]">New features and performance updates ready.</p>
             </div>
           </div>
 
@@ -81,7 +81,7 @@ export function SWUpdateBanner() {
             id="sw-update-action-btn"
             type="button"
             onClick={handleUpdate}
-            className="px-3 py-1 text-xs font-medium bg-white text-purple-900 rounded-lg hover:bg-purple-100 transition-colors flex items-center gap-1.5 shrink-0 shadow-sm active:scale-95"
+            className="px-3 py-1 text-xs font-medium bg-white text-[var(--arv-brand-violet)] rounded-lg hover:bg-[var(--arv-surface-selected)] transition-colors flex items-center gap-1.5 shrink-0 shadow-sm active:scale-95"
           >
             <RefreshCw className="w-3 h-3" />
             Refresh

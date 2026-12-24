@@ -55,8 +55,8 @@ export default function ReputationScreen() {
   if ((!authInitialized && !userId) || loading) {
     return (
       <div className={cn(
-        'min-h-screen p-4',
-        isDark ? 'bg-[#03071B] text-slate-400' : 'bg-[#F6F8FC] text-slate-600'
+        'min-h-[100dvh] p-4',
+        isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink-secondary'
       )}>
         <div className="max-w-2xl mx-auto pt-4">
           <TopAppLoadingBanner isAnimating={true} label="Loading standing..." />
@@ -68,21 +68,21 @@ export default function ReputationScreen() {
   if (!targetUserId) {
     return (
       <div className={cn(
-        'min-h-screen flex items-center justify-center p-6',
-        isDark ? 'bg-[#03071B] text-slate-200' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] flex items-center justify-center p-6',
+        isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink'
       )}>
         <div className={cn(
           'max-w-sm w-full rounded-2xl border p-6 text-center space-y-3',
-          isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200 shadow-sm'
+          isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-white border-arv-line shadow-sm'
         )}>
           <h2 className="text-base font-bold">Sign in to view standing</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
             Access your multidimensional civic standing by signing in.
           </p>
           <button
             type="button"
             onClick={() => navigate('/login')}
-            className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
+            className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-onmedia cursor-pointer"
             style={{ background: BRAND_GRADIENT }}
           >
             Sign In
@@ -98,28 +98,29 @@ export default function ReputationScreen() {
   const inf = profile?.influence || { score: null, band: null, available: false };
   const con = profile?.contribution || { score: null, band: null, available: false };
   const repAvailable = rep.available !== false && rep.score !== null;
+  const repHasRange = Number.isFinite(rep.min) && Number.isFinite(rep.max);
   const infAvailable = inf.available !== false && inf.score !== null;
   const conAvailable = con.available !== false && con.score !== null;
 
   return (
     <div className={cn(
-      'min-h-screen pb-24 transition-colors',
-      isDark ? 'bg-[#03071B] text-slate-100' : 'bg-[#F6F8FC] text-slate-900'
+      'min-h-[100dvh] pb-24 transition-colors',
+      isDark ? 'bg-arv-canvas text-arv-ink-muted' : 'bg-arv-canvas text-arv-ink'
     )}>
       <main className="max-w-2xl mx-auto px-4 py-4 sm:py-6 space-y-4">
         <div className="flex items-center justify-between pb-1 gap-3 flex-wrap">
           <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+            <h2 className="text-lg font-extrabold tracking-tight text-arv-ink dark:text-onmedia">
               Trust &amp; Standing
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
               Multidimensional Civic Standing
             </p>
           </div>
           <button
             type="button"
             onClick={() => navigate(targetUserId ? `/passport/${targetUserId}` : '/passport')}
-            className="min-h-[44px] text-xs font-bold px-4 py-2 rounded-xl text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] text-xs font-bold px-4 py-2 rounded-xl text-onmedia shadow-md hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             style={{ background: BRAND_GRADIENT }}
           >
             Digital Passport
@@ -129,13 +130,13 @@ export default function ReputationScreen() {
         {error && (
           <div
             role="alert"
-            className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center justify-between gap-3"
+            className="rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] p-4 flex items-center justify-between gap-3"
           >
-            <p className="text-xs text-rose-400">{error}</p>
+            <p className="text-xs text-[var(--arv-error)]">{error}</p>
             <button
               type="button"
               onClick={fetchReputation}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shrink-0 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-xs font-bold text-onmedia shrink-0 cursor-pointer"
             >
               Retry
             </button>
@@ -147,22 +148,22 @@ export default function ReputationScreen() {
           aria-labelledby="trust-heading"
           className={cn(
             'p-6 rounded-2xl border transition-colors',
-            isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm'
+            isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           )}
         >
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn(
                 'p-3 rounded-xl shrink-0',
-                isDark ? 'bg-emerald-500/10 text-emerald-400' : 'bg-emerald-50 text-emerald-600'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)]' : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)]'
               )}>
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                   Trust Dimension
                 </span>
-                <h2 id="trust-heading" className="text-xl font-bold mt-0.5 text-slate-900 dark:text-white truncate">
+                <h2 id="trust-heading" className="text-xl font-bold mt-0.5 text-arv-ink dark:text-onmedia truncate">
                   {repAvailable ? `${rep.band} Standing` : 'Trust Standing unavailable'}
                 </h2>
               </div>
@@ -170,34 +171,34 @@ export default function ReputationScreen() {
             <div className="text-right shrink-0">
               {repAvailable ? (
                 <>
-                  <span className="text-2xl font-black text-emerald-500 dark:text-emerald-400 tabular-nums">{rep.score}</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block tabular-nums">/ 100</span>
+                  <span className="text-2xl font-black text-[var(--arv-success)] dark:text-[var(--arv-success)] tabular-nums">{rep.score}</span>
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block tabular-nums">/ 100</span>
                 </>
               ) : (
-                <span className="text-2xl font-black text-slate-400 dark:text-slate-500">—</span>
+                <span className="text-2xl font-black text-arv-ink-muted dark:text-arv-ink-secondary">—</span>
               )}
             </div>
           </div>
 
           {repAvailable ? (
             <div className="mt-5 space-y-2">
-              <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                <span>Current Range: {rep.min}–{rep.max}</span>
+              <div className="flex justify-between text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
+                <span>{repHasRange ? `Current Range: ${rep.min}–${rep.max}` : (rep.band ? `Current Standing: ${rep.band}` : '')}</span>
                 <span>Next: {rep.nextBand || 'Maximum Trust'}</span>
               </div>
-              <div className={cn('h-2.5 w-full rounded-full overflow-hidden', isDark ? 'bg-white/[0.08]' : 'bg-slate-200')}>
+              <div className={cn('h-2.5 w-full rounded-full overflow-hidden', isDark ? 'bg-white/[0.08]' : 'bg-arv-surface-secondary')}>
                 <div
-                  className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                  className="h-full bg-[var(--arv-success)] rounded-full transition-all duration-500"
                   style={{ width: `${Math.min(100, Math.max(5, rep.score))}%` }}
                 />
               </div>
             </div>
           ) : (
-            <p className="mt-5 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-5 text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
               No trust score is recorded for this account yet.
             </p>
           )}
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-3 leading-relaxed">
             Grounded in civility, verified authenticity, zero community safety violations, and peer endorsements.
           </p>
         </section>
@@ -207,22 +208,22 @@ export default function ReputationScreen() {
           aria-labelledby="influence-heading"
           className={cn(
             'p-6 rounded-2xl border transition-colors',
-            isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm'
+            isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           )}
         >
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn(
                 'p-3 rounded-xl shrink-0',
-                isDark ? 'bg-purple-500/10 text-purple-400' : 'bg-purple-50 text-purple-600'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)]' : 'bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]'
               )}>
                 <Zap className="w-6 h-6" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]">
                   Reach &amp; Authority
                 </span>
-                <h2 id="influence-heading" className="text-xl font-bold mt-0.5 text-slate-900 dark:text-white truncate">
+                <h2 id="influence-heading" className="text-xl font-bold mt-0.5 text-arv-ink dark:text-onmedia truncate">
                   {infAvailable ? `${inf.band} Influence` : 'Influence unavailable'}
                 </h2>
               </div>
@@ -230,16 +231,16 @@ export default function ReputationScreen() {
             <div className="text-right shrink-0">
               {infAvailable ? (
                 <>
-                  <span className="text-2xl font-black text-purple-600 dark:text-purple-400 tabular-nums">{inf.score}</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">Score</span>
+                  <span className="text-2xl font-black text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] tabular-nums">{inf.score}</span>
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Score</span>
                 </>
               ) : (
-                <span className="text-2xl font-black text-slate-400 dark:text-slate-500">—</span>
+                <span className="text-2xl font-black text-arv-ink-muted dark:text-arv-ink-secondary">—</span>
               )}
             </div>
           </div>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-3 leading-relaxed">
             Measures constructive reach, engagement depth, and authentic discussion propagation across the network.
           </p>
         </section>
@@ -249,22 +250,22 @@ export default function ReputationScreen() {
           aria-labelledby="contribution-heading"
           className={cn(
             'p-6 rounded-2xl border transition-colors',
-            isDark ? 'bg-[#080F2E] border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm'
+            isDark ? 'bg-arv-surface-raised border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
           )}
         >
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               <div className={cn(
                 'p-3 rounded-xl shrink-0',
-                isDark ? 'bg-teal-500/10 text-teal-400' : 'bg-teal-50 text-teal-600'
+                isDark ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] text-[var(--arv-success)]' : 'bg-[color-mix(in_srgb,var(--arv-success)_12%,transparent)] text-[var(--arv-success)]'
               )}>
                 <Award className="w-6 h-6" />
               </div>
               <div className="min-w-0">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--arv-success)] dark:text-[var(--arv-success)]">
                   Civic Building
                 </span>
-                <h2 id="contribution-heading" className="text-xl font-bold mt-0.5 text-slate-900 dark:text-white truncate">
+                <h2 id="contribution-heading" className="text-xl font-bold mt-0.5 text-arv-ink dark:text-onmedia truncate">
                   {conAvailable ? `${con.band} Tier` : 'Contribution unavailable'}
                 </h2>
               </div>
@@ -272,16 +273,16 @@ export default function ReputationScreen() {
             <div className="text-right shrink-0">
               {conAvailable ? (
                 <>
-                  <span className="text-2xl font-black text-teal-600 dark:text-teal-400 tabular-nums">{con.score}</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block">Contribution</span>
+                  <span className="text-2xl font-black text-[var(--arv-success)] dark:text-[var(--arv-success)] tabular-nums">{con.score}</span>
+                  <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Contribution</span>
                 </>
               ) : (
-                <span className="text-2xl font-black text-slate-400 dark:text-slate-500">—</span>
+                <span className="text-2xl font-black text-arv-ink-muted dark:text-arv-ink-secondary">—</span>
               )}
             </div>
           </div>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3 leading-relaxed">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-3 leading-relaxed">
             Synthesizes publication velocity, community moderation participation, and patronage within Arvdoul.
           </p>
         </section>

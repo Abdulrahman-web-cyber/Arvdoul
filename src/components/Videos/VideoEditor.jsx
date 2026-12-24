@@ -330,7 +330,7 @@ const VideoEditor = memo(({
       initial={motionEnabled ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
       exit={motionEnabled ? { opacity: 0 } : undefined}
-      className="fixed inset-0 z-[120] flex flex-col bg-[#03071B] text-white"
+      className="fixed inset-0 z-[120] flex flex-col bg-black text-onmedia"
     >
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-white/10">
@@ -341,16 +341,16 @@ const VideoEditor = memo(({
           aria-label="Cancel editing"
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 ${focusRing}`}
         >
-          <X className="w-6 h-6 text-white" />
+          <X className="w-6 h-6 text-onmedia" />
         </motion.button>
 
-        <h1 className="text-white font-bold text-lg">Edit Video</h1>
+        <h1 className="text-onmedia font-bold text-lg">Edit Video</h1>
 
         <motion.button
           type="button"
           whileTap={motionEnabled ? { scale: 0.9 } : undefined}
           onClick={handleSave}
-          className={`min-h-[44px] px-4 py-2 rounded-full text-white font-semibold flex items-center gap-2 ${focusRing}`}
+          className={`min-h-[44px] px-4 py-2 rounded-full text-onmedia font-semibold flex items-center gap-2 ${focusRing}`}
           style={{ background: BRAND_GRADIENT }}
         >
           <Check className="w-4 h-4" />
@@ -397,7 +397,7 @@ const VideoEditor = memo(({
             togglePlay();
           }
         }}
-        className={`flex-1 relative flex items-center justify-center bg-[#03071B] cursor-pointer overflow-hidden ${focusRing}`}
+        className={`flex-1 relative flex items-center justify-center bg-arv-canvas cursor-pointer overflow-hidden ${focusRing}`}
       >
         {videoUrl ? (
           <video
@@ -413,18 +413,18 @@ const VideoEditor = memo(({
             onEnded={() => setIsPlaying(false)}
           />
         ) : (
-          <div className="text-white/50">No video selected</div>
+          <div className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)]">No video selected</div>
         )}
 
         {/* Play/Pause Overlay */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className={`w-16 h-16 rounded-full bg-black/50 flex items-center justify-center transition-opacity ${
-            blurEnabled ? 'backdrop-blur-md' : ''
+            blurEnabled ? 'backdrop-blur' : ''
           } ${isPlaying ? 'opacity-0 hover:opacity-100' : 'opacity-100'}`}>
             {isPlaying ? (
-              <Pause className="w-8 h-8 text-white fill-white" />
+              <Pause className="w-8 h-8 text-onmedia fill-white" />
             ) : (
-              <Play className="w-8 h-8 text-white fill-white ml-1" />
+              <Play className="w-8 h-8 text-onmedia fill-white ml-1" />
             )}
           </div>
         </div>
@@ -473,9 +473,9 @@ const VideoEditor = memo(({
       </div>
 
       {/* Time Display */}
-      <div className="px-4 py-2 flex items-center justify-between text-white/80 text-sm font-mono tabular-nums">
+      <div className="px-4 py-2 flex items-center justify-between text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] text-sm font-mono tabular-nums">
         <span>{formatDuration(currentTime)}</span>
-        <span className="text-white/40">/</span>
+        <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]">/</span>
         <span>{formatDuration(duration || maxDuration)}</span>
       </div>
 
@@ -513,7 +513,7 @@ const VideoEditor = memo(({
               />
             </div>
           </div>
-          <div className="flex items-center justify-between text-white/75 text-xs gap-2">
+          <div className="flex items-center justify-between text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] text-xs gap-2">
             <div className="flex items-center gap-1">
               <button
                 type="button"
@@ -525,7 +525,7 @@ const VideoEditor = memo(({
               </button>
               <span className="tabular-nums">Start: {formatDuration(trimStart)}</span>
             </div>
-            <span className="tabular-nums font-medium text-purple-300">Clip: {formatDuration(Math.max(0, trimEnd - trimStart))}</span>
+            <span className="tabular-nums font-medium text-[var(--arv-brand-violet)]">Clip: {formatDuration(Math.max(0, trimEnd - trimStart))}</span>
             <div className="flex items-center gap-1">
               <span className="tabular-nums">End: {formatDuration(trimEnd)}</span>
               <button
@@ -558,7 +558,7 @@ const VideoEditor = memo(({
               }`}
             >
               <div className="aspect-video rounded-lg mb-2" style={{ background: BRAND_GRADIENT, filter: f.css }} />
-              <span className="text-white text-xs">{f.name}</span>
+              <span className="text-onmedia text-xs">{f.name}</span>
             </motion.button>
           ))}
         </div>
@@ -570,7 +570,7 @@ const VideoEditor = memo(({
             type="button"
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={addTextOverlay}
-            className={`w-full min-h-[44px] p-3.5 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
+            className={`w-full min-h-[44px] p-3.5 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] flex items-center justify-center gap-2 ${focusRing}`}
           >
             <Type className="w-5 h-5" />
             Add Text
@@ -587,7 +587,7 @@ const VideoEditor = memo(({
                       const val = e.target.value;
                       setTextOverlays((prev) => prev.map((t) => (t.id === overlay.id ? { ...t, text: val } : t)));
                     }}
-                    className={`flex-1 min-h-[44px] bg-transparent text-white border-b border-white/20 focus:outline-none focus:border-arvdoul-purple`}
+                    className={`flex-1 min-h-[44px] bg-transparent text-onmedia border-b border-white/20 focus:outline-none focus:border-arvdoul-purple`}
                   />
                   <input
                     aria-label="Text color"
@@ -603,12 +603,12 @@ const VideoEditor = memo(({
                     type="button"
                     onClick={() => removeTextOverlay(overlay.id)}
                     aria-label="Remove text overlay"
-                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10 ${focusRing}`}
+                    className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] ${focusRing}`}
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="flex items-center gap-3 text-xs text-white/70">
+                <div className="flex items-center gap-3 text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">
                   <span>Size</span>
                   <input
                     aria-label="Overlay text size"
@@ -644,9 +644,9 @@ const VideoEditor = memo(({
             type="button"
             whileTap={motionEnabled ? { scale: 0.97 } : undefined}
             onClick={() => audioInputRef.current?.click()}
-            className={`w-full min-h-[48px] p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-white/80 flex items-center justify-center gap-2 ${focusRing}`}
+            className={`w-full min-h-[48px] p-4 rounded-xl border-2 border-dashed border-white/20 hover:border-arvdoul-purple text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] flex items-center justify-center gap-2 ${focusRing}`}
           >
-            <Upload className="w-5 h-5 text-purple-400" />
+            <Upload className="w-5 h-5 text-[var(--arv-brand-violet)]" />
             <span>Import Audio Track From Device</span>
           </motion.button>
 
@@ -654,24 +654,24 @@ const VideoEditor = memo(({
             <div className="p-3.5 rounded-xl bg-arvdoul-purple/15 border border-arvdoul-purple/40 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style={{ background: BRAND_GRADIENT }}>
-                  <Music className="w-5 h-5 text-white" />
+                  <Music className="w-5 h-5 text-onmedia" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-white text-sm font-medium truncate">{selectedTrack.name}</p>
-                  <p className="text-white/60 text-xs tabular-nums">{(selectedTrack.size / 1024 / 1024).toFixed(2)} MB</p>
+                  <p className="text-onmedia text-sm font-medium truncate">{selectedTrack.name}</p>
+                  <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] text-xs tabular-nums">{(selectedTrack.size / 1024 / 1024).toFixed(2)} MB</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedTrack(null)}
                 aria-label="Remove audio track"
-                className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/10 ${focusRing}`}
+                className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] ${focusRing}`}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ) : (
-            <p className="text-xs text-white/50 text-center">No external audio track attached.</p>
+            <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-center">No external audio track attached.</p>
           )}
         </div>
       )}
@@ -687,8 +687,8 @@ const VideoEditor = memo(({
               onClick={() => setPlaybackSpeed(opt.value)}
               className={`min-h-[44px] p-3 rounded-xl text-center tabular-nums transition-colors ${focusRing} ${
                 playbackSpeed === opt.value
-                  ? 'text-white font-semibold'
-                  : 'bg-white/10 text-white/80 hover:bg-white/15'
+                  ? 'text-onmedia font-semibold'
+                  : 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] hover:bg-white/15'
               }`}
               style={playbackSpeed === opt.value ? { background: BRAND_GRADIENT } : undefined}
             >
@@ -700,7 +700,7 @@ const VideoEditor = memo(({
 
       {activeTab === 'cover' && (
         <div className="px-4 pb-4">
-          <p className="text-white/60 text-sm mb-3">Select a real video frame as your cover</p>
+          <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] text-sm mb-3">Select a real video frame as your cover</p>
           {coverFrames.length > 0 ? (
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               {coverFrames.map((frame) => (
@@ -715,14 +715,14 @@ const VideoEditor = memo(({
                   }`}
                 >
                   <LazyImage src={frame.dataUrl} alt={`Frame at ${frame.timeSec}s`} className="w-full h-full object-cover" />
-                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-[10px] text-white font-mono tabular-nums">
+                  <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-[10px] text-onmedia font-mono tabular-nums">
                     {formatDuration(frame.timeSec)}
                   </span>
                 </motion.button>
               ))}
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-white/5 text-white/50 text-xs text-center">
+            <div className="p-4 rounded-xl bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-xs text-center">
               Load a video clip to extract cover thumbnails.
             </div>
           )}
@@ -732,12 +732,12 @@ const VideoEditor = memo(({
       {activeTab === 'schedule' && (
         <div className="px-4 pb-4 space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-white/60 text-sm">Choose when to publish your video</p>
+            <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] text-sm">Choose when to publish your video</p>
             {scheduleDate && (
               <button
                 type="button"
                 onClick={() => setScheduleDate(null)}
-                className={`min-h-[44px] px-3 rounded-lg text-xs text-rose-400 hover:underline ${focusRing}`}
+                className={`min-h-[44px] px-3 rounded-lg text-xs text-[var(--arv-error)] hover:underline ${focusRing}`}
               >
                 Clear
               </button>
@@ -749,10 +749,10 @@ const VideoEditor = memo(({
             min={nowLocalMin}
             value={scheduleDate || ''}
             onChange={(e) => setScheduleDate(e.target.value || null)}
-            className={`w-full min-h-[44px] p-4 rounded-xl bg-white/10 text-white border border-white/10 focus:outline-none focus:border-arvdoul-purple [color-scheme:dark]`}
+            className={`w-full min-h-[44px] p-4 rounded-xl bg-white/10 text-onmedia border border-white/10 focus:outline-none focus:border-arvdoul-purple [color-scheme:dark]`}
           />
           {scheduleDate && (
-            <p className="text-white/50 text-sm">
+            <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm">
               Will be published on {new Date(scheduleDate).toLocaleString()}
             </p>
           )}
@@ -760,7 +760,7 @@ const VideoEditor = memo(({
       )}
 
       {/* Bottom Navigation */}
-      <div className={`flex border-t border-white/10 bg-[#03071B]/95 pb-[env(safe-area-inset-bottom)] ${blurEnabled ? 'backdrop-blur-xl' : ''}`}>
+      <div className={`flex border-t border-white/10 bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] pb-[env(safe-area-inset-bottom)] ${blurEnabled ? 'backdrop-blur' : ''}`}>
         {tabs.map((tab) => (
           <motion.button
             key={tab.id}
@@ -769,7 +769,7 @@ const VideoEditor = memo(({
             whileTap={motionEnabled ? { scale: 0.95 } : undefined}
             onClick={() => setActiveTab(tab.id)}
             className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-1 py-2 transition-colors ${focusRing} ${
-              activeTab === tab.id ? 'text-purple-400' : 'text-white/50 hover:text-white/80'
+              activeTab === tab.id ? 'text-[var(--arv-brand-violet)]' : 'text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] hover:text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]'
             }`}
           >
             <tab.icon className="w-5 h-5" />

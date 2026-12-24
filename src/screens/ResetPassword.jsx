@@ -6,15 +6,10 @@ import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext.jsx";
-import { useTheme } from "../context/ThemeContext.jsx";
 
-const PasswordInput = React.memo(({ value, onChange, error, disabled = false, label, onValidChange }) => {
-  const { theme } = useTheme();
+const PasswordInput = React.memo(({ value, onChange, error, disabled = false, label, onValidChange, showStrength = true }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [passwordStrength, setPasswordStrength] = useState(0);
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
 
   useEffect(() => {
     if (!value) {
@@ -32,11 +27,11 @@ const PasswordInput = React.memo(({ value, onChange, error, disabled = false, la
   }, [value, onValidChange]);
 
   const getBarColor = () => {
-    if (passwordStrength === 100) return 'bg-emerald-500';
-    if (passwordStrength >= 75) return 'bg-green-500';
-    if (passwordStrength >= 50) return 'bg-yellow-500';
-    if (passwordStrength >= 25) return 'bg-orange-500';
-    return 'bg-red-500';
+    if (passwordStrength === 100) return 'bg-[var(--arv-success)]';
+    if (passwordStrength >= 75) return 'bg-[var(--arv-success)]';
+    if (passwordStrength >= 50) return 'bg-[var(--arv-warning)]';
+    if (passwordStrength >= 25) return 'bg-[var(--arv-warning)]';
+    return 'bg-[var(--arv-error)]';
   };
 
   const checklistItems = [
@@ -46,36 +41,42 @@ const PasswordInput = React.memo(({ value, onChange, error, disabled = false, la
     { label: "Number or symbol", met: /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(value) },
   ];
 
-  const darkBg = resolvedTheme === 'dark' ? 'bg-gray-900/80' : 'bg-white/90';
   const borderClass = error
-    ? 'border-red-500 ring-1 ring-red-500/50'
-    : 'border-gray-300 dark:border-gray-700 focus:border-indigo-500 focus:ring-2 focus:ring-arvdoul-purple/30';
+    ? 'border-[var(--arv-error)] ring-1 ring-[color-mix(in_srgb,var(--arv-error)_50%,transparent)]'
+    : 'border-arv-line focus:border-[var(--arv-brand-violet)] focus:ring-2 focus:ring-[var(--arv-focus-ring)]';
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className={`text-xs font-medium ${error ? 'text-red-500 dark:text-red-400' : 'text-gray-600 dark:text-gray-400'}`}>
-          {label} <span className="text-red-500">*</span>
+        <label className={`text-xs font-medium ${error ? 'text-[var(--arv-error)]' : 'text-arv-ink-secondary'}`}>
+          {label} <span className="text-[var(--arv-error)]">*</span>
         </label>
       </div>
       <div className="relative">
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-arv-ink-muted">
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
         </div>
-        <input aria-label="label <span className=text-red-500>*</span>"
+        <input
+          aria-label={label}
+          aria-invalid={error ? 'true' : undefined}
+          autoComplete="new-password"
+          name={label.toLowerCase().replace(/\s+/g, '-')}
+          spellCheck={false}
           type={showPassword ? "text" : "password"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
-          className={`w-full pl-10 pr-10 py-3.5 rounded-xl border transition-all duration-200 text-sm ${darkBg} text-gray-900 dark:text-white placeholder-gray-500 ${borderClass} ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`w-full pl-10 pr-10 py-3.5 rounded-xl border transition-all duration-200 text-sm bg-[var(--arv-surface-input)] text-arv-ink placeholder:text-arv-ink-muted ${borderClass} ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
         />
         <button
           type="button"
           onClick={() => setShowPassword(!showPassword)}
           disabled={disabled}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+          aria-label={showPassword ? 'Hide password' : 'Show password'}
+          aria-pressed={showPassword}
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-arv-ink-muted hover:text-arv-ink-secondary dark:hover:text-arv-ink"
         >
           {showPassword ? (
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -90,20 +91,20 @@ const PasswordInput = React.memo(({ value, onChange, error, disabled = false, la
         </button>
       </div>
 
-      {value && (
+      {value && showStrength && (
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-gray-500 dark:text-gray-400">Password strength</span>
-            <span className={`text-xs font-medium ${
-              passwordStrength === 100 ? 'text-emerald-600 dark:text-emerald-400' :
-              passwordStrength >= 75 ? 'text-green-600 dark:text-green-400' :
-              passwordStrength >= 50 ? 'text-yellow-600 dark:text-yellow-400' :
-              passwordStrength >= 25 ? 'text-orange-600 dark:text-orange-400' : 'text-red-600 dark:text-red-400'
+            <span className="text-xs text-arv-ink-secondary">Password strength</span>
+            <span role="status" aria-live="polite" className={`text-xs font-medium ${
+              passwordStrength === 100 ? 'text-[var(--arv-success)]' :
+              passwordStrength >= 75 ? 'text-[var(--arv-success)]' :
+              passwordStrength >= 50 ? 'text-[var(--arv-warning)]' :
+              passwordStrength >= 25 ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-error)]'
             }`}>
               {passwordStrength === 100 ? 'Strong' : passwordStrength >= 75 ? 'Medium' : passwordStrength >= 50 ? 'Weak' : 'Very weak'}
             </span>
           </div>
-          <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+          <div className="h-2 bg-[var(--arv-surface-hover)] rounded-full overflow-hidden">
             <motion.div
               className={`h-full ${getBarColor()} rounded-full`}
               initial={{ width: 0 }}
@@ -115,11 +116,11 @@ const PasswordInput = React.memo(({ value, onChange, error, disabled = false, la
             {checklistItems.map((item) => (
               <div key={item.label} className="flex items-center gap-1 text-[10px]">
                 <span className={`w-3 h-3 rounded-full flex items-center justify-center ${
-                  item.met ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50 dark:text-emerald-400' : 'bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-600'
+                  item.met ? 'bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)]' : 'bg-arv-surface-inset text-arv-ink-muted dark:bg-arv-surface-inset dark:text-arv-ink-secondary'
                 }`}>
                   {item.met ? '✓' : '·'}
                 </span>
-                <span className={item.met ? 'text-gray-700 dark:text-gray-300' : 'text-gray-500 dark:text-gray-500'}>
+                <span className={item.met ? 'text-arv-ink-secondary' : 'text-arv-ink-muted'}>
                   {item.label}
                 </span>
               </div>
@@ -131,11 +132,11 @@ const PasswordInput = React.memo(({ value, onChange, error, disabled = false, la
       <AnimatePresence>
         {error && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-            <div className="flex items-center gap-2 p-2 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800">
-              <svg className="w-4 h-4 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div role="alert" className="flex items-center gap-2 p-2 rounded-lg bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)]">
+              <svg className="w-4 h-4 text-[var(--arv-error)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <span className="text-xs text-red-600 dark:text-red-300 font-medium">{error}</span>
+              <span className="text-xs text-[var(--arv-error)] font-medium">{error}</span>
             </div>
           </motion.div>
         )}
@@ -148,7 +149,6 @@ export default function ResetPasswordScreen() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { confirmPasswordReset } = useAuth();
-  const { theme } = useTheme();
 
   const [actionCode, setActionCode] = useState(null);
   const [verifying, setVerifying] = useState(true);
@@ -160,10 +160,6 @@ export default function ResetPasswordScreen() {
   const [error, setError] = useState("");
   const [shakeCard, setShakeCard] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
-
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
 
   useEffect(() => {
     const code = searchParams.get('oobCode');
@@ -233,10 +229,10 @@ export default function ResetPasswordScreen() {
 
   if (verifying) {
     return (
-      <div className={`min-h-screen flex items-center justify-center p-4 ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
+      <div className={`min-h-[100dvh] flex items-center justify-center p-4 bg-arv-canvas`}>
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-gray-600 dark:text-gray-400">Verifying reset link...</p>
+          <div className="w-16 h-16 border-4 border-[var(--arv-brand-violet)] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <p className="text-arv-ink-secondary">Verifying reset link...</p>
         </div>
       </div>
     );
@@ -244,23 +240,23 @@ export default function ResetPasswordScreen() {
 
   if (verificationError) {
     return (
-      <div className={`min-h-screen flex items-center justify-center p-4 ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
-        <div className={`max-w-md w-full rounded-3xl border backdrop-blur-2xl shadow-2xl p-8 ${resolvedTheme === 'dark' ? 'bg-gray-900/90 border-gray-800' : 'bg-white/90 border-gray-200/60'}`}>
+      <div className={`min-h-[100dvh] flex items-center justify-center p-4 bg-arv-canvas`}>
+        <div className={`max-w-md w-full rounded-3xl border backdrop-blur shadow-2xl p-8 bg-arv-surface-raised border-arv-line`}>
           <div className="text-center">
-            <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-red-500/20 flex items-center justify-center">
-              <svg className="w-10 h-10 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] flex items-center justify-center">
+              <svg className="w-10 h-10 text-[var(--arv-error)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
-            <h2 className={`text-xl font-bold mb-3 ${resolvedTheme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
+            <h2 className={`text-xl font-bold mb-3 text-arv-ink`}>
               Invalid Reset Link
             </h2>
-            <p className={`text-sm mb-6 ${resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+            <p className={`text-sm mb-6 text-arv-ink-secondary`}>
               {verificationError}
             </p>
             <Link
               to="/forgot-password"
-              className="inline-block w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-medium text-center"
+              className="inline-block w-full py-3 rounded-xl bg-arvdoul-gradient text-onmedia font-medium text-center"
             >
               Request New Reset Link
             </Link>
@@ -272,21 +268,21 @@ export default function ResetPasswordScreen() {
 
   if (resetSuccess) {
     return (
-      <div className={`min-h-screen flex items-center justify-center p-4 ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
+      <div className={`min-h-[100dvh] flex items-center justify-center p-4 bg-arv-canvas`}>
         <div className="text-center">
           <motion.div
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
-            className="w-20 h-20 mx-auto mb-6 rounded-full bg-emerald-500 flex items-center justify-center shadow-2xl"
+            className="w-20 h-20 mx-auto mb-6 rounded-full bg-[var(--arv-success)] flex items-center justify-center shadow-2xl"
           >
-            <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-10 h-10 text-onmedia" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
           </motion.div>
-          <h2 className={`text-2xl font-bold mb-2 ${resolvedTheme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
+          <h2 className={`text-2xl font-bold mb-2 text-arv-ink`}>
             Password Reset Successful!
           </h2>
-          <p className={`text-sm ${resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+          <p className={`text-sm text-arv-ink-secondary`}>
             Redirecting you to login...
           </p>
         </div>
@@ -295,7 +291,7 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <div className={`h-[100dvh] flex flex-col ${resolvedTheme === 'dark' ? 'bg-gray-950' : 'bg-gradient-to-br from-blue-50 to-white'}`}>
+    <div className={`h-[100dvh] flex flex-col bg-arv-canvas`}>
       <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
         <div className="w-full max-w-md mx-auto">
           <motion.div
@@ -307,23 +303,23 @@ export default function ResetPasswordScreen() {
             <motion.div
               animate={shakeCard ? { x: [0, -10, 10, -10, 10, 0] } : {}}
               transition={{ duration: 0.5 }}
-              className={`rounded-3xl border backdrop-blur-2xl shadow-2xl p-8 ${resolvedTheme === 'dark' ? 'bg-gray-900/90 border-gray-800' : 'bg-white/90 border-gray-200/60'}`}
+              className={`rounded-3xl border backdrop-blur shadow-2xl p-8 bg-arv-surface-raised border-arv-line`}
             >
               <div className="text-center mb-6">
                 <motion.div
                   initial={{ scale: 0, rotate: -180 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ type: "spring", delay: 0.1 }}
-                  className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-gradient-to-r from-green-500 to-teal-500 flex items-center justify-center shadow-lg"
+                  className="w-20 h-20 mx-auto mb-4 rounded-2xl bg-[var(--arv-success)] flex items-center justify-center shadow-lg"
                 >
-                  <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-10 h-10 text-onmedia" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
                   </svg>
                 </motion.div>
-                <h1 className={`text-2xl font-bold mb-2 ${resolvedTheme === 'dark' ? 'text-white' : 'text-gray-900'}`}>
+                <h1 className={`text-2xl font-bold mb-2 text-arv-ink`}>
                   Create New Password
                 </h1>
-                <p className={`text-sm ${resolvedTheme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
+                <p className={`text-sm text-arv-ink-secondary`}>
                   Choose a strong password for your account.
                 </p>
               </div>
@@ -332,8 +328,11 @@ export default function ResetPasswordScreen() {
                 <PasswordInput
                   label="New Password"
                   value={newPassword}
-                  onChange={setNewPassword}
-                  error={error && !newPassword ? error : ""}
+                  onChange={(value) => {
+                    setNewPassword(value);
+                    if (error) setError("");
+                  }}
+                  error={error && error !== "Passwords do not match" ? error : ""}
                   disabled={loading}
                   onValidChange={setIsPasswordValid}
                 />
@@ -341,9 +340,13 @@ export default function ResetPasswordScreen() {
                 <PasswordInput
                   label="Confirm Password"
                   value={confirmPassword}
-                  onChange={setConfirmPassword}
-                  error={(newPassword !== confirmPassword && confirmPassword) ? "Passwords do not match" : ""}
+                  onChange={(value) => {
+                    setConfirmPassword(value);
+                    if (error) setError("");
+                  }}
+                  error={newPassword !== confirmPassword && confirmPassword ? "Passwords do not match" : ""}
                   disabled={loading}
+                  showStrength={false}
                 />
 
                 <motion.button
@@ -353,8 +356,8 @@ export default function ResetPasswordScreen() {
                   whileTap={!loading && isPasswordValid && newPassword === confirmPassword ? { scale: 0.98 } : {}}
                   className={`w-full py-3.5 rounded-xl font-bold text-sm transition-all ${
                     !loading && isPasswordValid && newPassword === confirmPassword
-                      ? 'bg-gradient-to-r from-green-600 to-teal-600 text-white shadow-lg hover:shadow-xl'
-                      : resolvedTheme === 'dark' ? 'bg-gray-700 text-gray-400 cursor-not-allowed' : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                      ? 'bg-arvdoul-gradient text-onmedia shadow-lg hover:shadow-xl'
+                      : 'bg-[var(--arv-surface-hover)] text-arv-ink-muted cursor-not-allowed'
                   }`}
                 >
                   {loading ? (
@@ -368,10 +371,10 @@ export default function ResetPasswordScreen() {
                 </motion.button>
               </form>
 
-              <div className={`mt-6 pt-6 border-t ${resolvedTheme === 'dark' ? 'border-gray-800' : 'border-gray-200'}`}>
+              <div className={`mt-6 pt-6 border-t border-arv-line`}>
                 <Link
                   to="/login"
-                  className="w-full flex items-center justify-center gap-2 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  className="w-full flex items-center justify-center gap-2 text-sm font-medium text-[var(--arv-brand-violet)] hover:underline"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -381,7 +384,7 @@ export default function ResetPasswordScreen() {
               </div>
             </motion.div>
 
-            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-gray-500">
+            <div className="mt-6 flex items-center justify-center gap-2 text-xs text-arv-ink-muted">
               <span>🔒</span>
               <span>Encrypted in transit (TLS)</span>
               <span>•</span>

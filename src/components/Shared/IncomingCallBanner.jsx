@@ -131,7 +131,7 @@ export default function IncomingCallBanner() {
           initial={{ y: -80, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: -80, opacity: 0 }}
-          className="fixed top-3 inset-x-3 z-[100] max-w-md mx-auto rounded-2xl border border-arvdoul-purple/40 bg-[#0b1220]/95 backdrop-blur-xl shadow-arvdoul-glass p-3 flex items-center gap-3"
+          className="arv-glass-f fixed top-3 inset-x-3 z-[100] mx-auto flex max-w-md items-center gap-3 rounded-2xl p-3 ring-1 ring-arvdoul-purple/40"
           role="dialog"
           aria-label="Incoming call"
         >
@@ -141,11 +141,11 @@ export default function IncomingCallBanner() {
             className="w-11 h-11 rounded-full object-cover border border-arvdoul-purple/50 shrink-0"
           />
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-white truncate">
+            <p className="text-sm font-bold text-arv-ink truncate">
               {caller?.name || 'Incoming call'}
             </p>
-            <p className="text-[11px] text-arvdoul-text-secondary flex items-center gap-1.5">
-              {isVideoCall ? <Video className="w-3 h-3 text-arvdoul-purple shrink-0" aria-hidden="true" /> : <Phone className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />}
+            <p className="text-[11px] text-arv-ink-secondary flex items-center gap-1.5">
+              {isVideoCall ? <Video className="w-3 h-3 text-arvdoul-purple shrink-0" aria-hidden="true" /> : <Phone className="w-3 h-3 text-[var(--arv-success)] shrink-0" aria-hidden="true" />}
               <span>{isVideoCall ? 'Incoming video call…' : 'Incoming voice call…'}</span>
             </p>
           </div>
@@ -153,7 +153,7 @@ export default function IncomingCallBanner() {
             type="button"
             onClick={decline}
             aria-label="Decline call"
-            className="min-w-[44px] min-h-[44px] rounded-full bg-red-500/90 hover:bg-red-500 flex items-center justify-center text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-[color-mix(in_srgb,var(--arv-error)_90%,transparent)] hover:bg-[var(--arv-error)] flex items-center justify-center text-onmedia focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
           >
             <PhoneOff className="w-5 h-5" />
           </button>
@@ -161,7 +161,7 @@ export default function IncomingCallBanner() {
             type="button"
             onClick={accept}
             aria-label={isVideoCall ? 'Accept video call' : 'Accept voice call'}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-white shadow-lg shadow-black/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-gradient-to-r from-arvdoul-purple to-arvdoul-blue flex items-center justify-center text-onmedia shadow-lg shadow-black/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
           >
             {isVideoCall ? <Video className="w-5 h-5" /> : <Phone className="w-5 h-5" />}
           </button>

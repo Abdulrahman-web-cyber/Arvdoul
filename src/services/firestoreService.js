@@ -9,7 +9,7 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
 import { secureRandom } from '../lib/utils.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
-import { pickDisplayName, deriveHandle } from './profileReadModel.js';
+import { pickDisplayName, deriveHandle, resolveActorName } from './profileReadModel.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { extractHashtags as parseHashtags, extractMentions as parseMentions } from '../utils/entityParser.js';
 import { buildPostSearchTokens } from '../utils/searchTokens.js';
@@ -286,7 +286,7 @@ class EnterpriseFirestoreService {
       const authorHandle = deriveHandle(
         authorProfile?.username || authorProfile?.handle || postData.authorUsername
       ) || '';
-      const authorPhoto = authorProfile?.photoURL || currentUser.photoURL || postData.authorPhoto;
+      const authorPhoto = authorProfile?.photoURL || currentUser.photoURL || null;
 
       const scheduledTime = postData.scheduledTime && !isNaN(new Date(postData.scheduledTime).getTime())
         ? new Date(postData.scheduledTime)
@@ -2041,7 +2041,7 @@ class EnterpriseFirestoreService {
 
       const userSnap = await getDoc(doc(this.firestore, 'users', uid));
       const me = userSnap.exists() ? userSnap.data() : {};
-      const myName = pickDisplayName([me.displayName, auth?.currentUser?.displayName, me.username]);
+      const myName = resolveActorName([me.displayName, auth?.currentUser?.displayName, me.username], uid);
 
       // A repost copies the original's content, so reposting a private account's
       // post would publish that content to the reposter's (public) followers —

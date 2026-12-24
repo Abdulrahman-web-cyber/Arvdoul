@@ -10,7 +10,7 @@
 
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger as __log } from '../utils/Logger.js';
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -24,7 +24,7 @@ import {
   ExternalLink, Type, Video, Pause, Play, WifiOff, Shield, Check,
   Gift, Copy, Eye, Heart, Coins, MessageCircle, Award,
   ThumbsUp, Laugh, PartyPopper, HandHeart, Frown, Flower2, Star, Crown, Gem, Rocket,
-  Compass
+  Compass, Flag
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
 import { getSocialGraphService } from '../services/socialGraphService.js';
@@ -35,6 +35,7 @@ import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { copyToClipboard } from '../utils/shareUtils.js';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
+import { REPORT_REASONS } from '../utils/videoUtils.js';
 import {
   calculateVibeDuration,
   getAudienceMeta,
@@ -55,6 +56,7 @@ import { readWarmStories, writeWarmStories } from '../utils/localContentCache.js
 import { StoriesSkeleton } from '../components/UI/Skeleton.jsx';
 import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { useDialogA11y } from '../hooks/useDialogA11y.js';
 
 const GRID_SCROLL_KEY = 'arvdoul_vibes_grid_scroll';
 
@@ -68,23 +70,23 @@ const CATEGORY_TABS = [
 ];
 
 const REACTION_ICON_MAP = {
-  like: { Icon: ThumbsUp, colorClass: 'text-sky-400' },
-  love: { Icon: Heart, colorClass: 'text-rose-400' },
-  laugh: { Icon: Laugh, colorClass: 'text-amber-300' },
-  celebrate: { Icon: PartyPopper, colorClass: 'text-purple-400' },
-  wow: { Icon: Sparkles, colorClass: 'text-cyan-300' },
-  support: { Icon: HandHeart, colorClass: 'text-emerald-400' },
-  sad: { Icon: Frown, colorClass: 'text-slate-300' },
+  like: { Icon: ThumbsUp, colorClass: 'text-[var(--arv-info)]' },
+  love: { Icon: Heart, colorClass: 'text-[var(--arv-error)]' },
+  laugh: { Icon: Laugh, colorClass: 'text-[var(--arv-warning)]' },
+  celebrate: { Icon: PartyPopper, colorClass: 'text-[var(--arv-brand-violet)]' },
+  wow: { Icon: Sparkles, colorClass: 'text-[var(--arv-info)]' },
+  support: { Icon: HandHeart, colorClass: 'text-[var(--arv-success)]' },
+  sad: { Icon: Frown, colorClass: 'text-arv-ink-muted' },
 };
 
 const GIFT_ICON_MAP = {
-  rose: { Icon: Flower2, colorClass: 'text-rose-400' },
-  heart: { Icon: Heart, colorClass: 'text-pink-400' },
-  star: { Icon: Star, colorClass: 'text-amber-300' },
-  crown: { Icon: Crown, colorClass: 'text-yellow-400' },
-  diamond: { Icon: Gem, colorClass: 'text-cyan-300' },
-  rocket: { Icon: Rocket, colorClass: 'text-indigo-400' },
-  galaxy: { Icon: Sparkles, colorClass: 'text-purple-400' },
+  rose: { Icon: Flower2, colorClass: 'text-[var(--arv-error)]' },
+  heart: { Icon: Heart, colorClass: 'text-[var(--arv-brand-violet)]' },
+  star: { Icon: Star, colorClass: 'text-[var(--arv-warning)]' },
+  crown: { Icon: Crown, colorClass: 'text-[var(--arv-warning)]' },
+  diamond: { Icon: Gem, colorClass: 'text-[var(--arv-info)]' },
+  rocket: { Icon: Rocket, colorClass: 'text-[var(--arv-info)]' },
+  galaxy: { Icon: Sparkles, colorClass: 'text-[var(--arv-brand-violet)]' },
 };
 
 function VibeReactionIcon({ reactionKey, className = 'w-5 h-5' }) {
@@ -95,7 +97,7 @@ function VibeReactionIcon({ reactionKey, className = 'w-5 h-5' }) {
 }
 
 function VibeGiftIcon({ giftType, className = 'w-6 h-6' }) {
-  const entry = GIFT_ICON_MAP[giftType] || { Icon: Gift, colorClass: 'text-amber-300' };
+  const entry = GIFT_ICON_MAP[giftType] || { Icon: Gift, colorClass: 'text-[var(--arv-warning)]' };
   const { Icon, colorClass } = entry;
   return <Icon className={cn(className, colorClass)} aria-hidden="true" />;
 }
@@ -129,6 +131,33 @@ function formatCountdown(secondsRemaining) {
   return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
+const CountdownSticker = memo(function CountdownSticker({ sticker, stopStageProps }) {
+  const data = sticker?.data || {};
+  // Freeze the deadline once per sticker. Recomputing `Date.now() + seconds`
+  // on every parent render made a sticker without `endsAt` never count down.
+  const [endsAt] = useState(() => data.endsAt || (Date.now() + (data.seconds || 0) * 1000));
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const secsLeft = Math.max(0, Math.floor((endsAt - now) / 1000));
+  return (
+    <div
+      {...stopStageProps}
+      className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-2.5 rounded-2xl bg-black/75 backdrop-blur border border-white/20 text-onmedia text-center shadow-xl"
+    >
+      <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] font-bold">
+        <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>{data.title || 'Countdown'}</span>
+      </div>
+      <p className="text-lg font-black tabular-nums mt-0.5">{formatCountdown(secsLeft)}</p>
+    </div>
+  );
+});
+
 export default function StoriesScreen() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -157,7 +186,15 @@ export default function StoriesScreen() {
   // Viewer State
   const [activeStoryIndex, setActiveStoryIndex] = useState(null);
   const [activeItemIndex, setActiveItemIndex] = useState(0);
-  const [storyProgress, setStoryProgress] = useState(0);
+  const storyProgressRef = useRef(0);
+  const currentProgressFillRef = useRef(null);
+  const updateStoryProgress = useCallback((value) => {
+    const next = Math.max(0, Math.min(100, Number(value) || 0));
+    storyProgressRef.current = next;
+    if (currentProgressFillRef.current) {
+      currentProgressFillRef.current.style.width = `${next}%`;
+    }
+  }, []);
   const [isPaused, setIsPaused] = useState(false);
   const [isVideoBuffering, setIsVideoBuffering] = useState(false);
   const [isHoldingChromeHidden, setIsHoldingChromeHidden] = useState(false);
@@ -231,15 +268,42 @@ export default function StoriesScreen() {
   const [shareSearch, setShareSearch] = useState('');
   const [selectedShareTargets, setSelectedShareTargets] = useState([]);
   const [sharingVibe, setSharingVibe] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reportingVibe, setReportingVibe] = useState(false);
 
-  const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  const viewerDialog = useDialogA11y({
+    open: activeStoryIndex !== null,
+    closeOnEscape: false,
+  });
+  const viewersDialog = useDialogA11y({
+    open: viewersOpen,
+    onClose: () => { setViewersOpen(false); setIsPaused(false); },
+  });
+  const giftDialog = useDialogA11y({
+    open: giftSheetOpen,
+    onClose: () => { setGiftSheetOpen(false); setIsPaused(false); },
+  });
+  const shareDialog = useDialogA11y({
+    open: shareSheetOpen,
+    onClose: () => { setShareSheetOpen(false); setIsPaused(false); },
+  });
+  const highlightDialog = useDialogA11y({
+    open: highlightSheetOpen,
+    onClose: () => { setHighlightSheetOpen(false); setIsPaused(false); },
+  });
+  const reportDialog = useDialogA11y({
+    open: reportOpen,
+    onClose: () => { setReportOpen(false); setIsPaused(false); },
+  });
   useSuppressBottomNav(
     activeStoryIndex !== null ||
     isCalendarOpen ||
     viewersOpen ||
     highlightSheetOpen ||
     giftSheetOpen ||
-    shareSheetOpen
+    shareSheetOpen ||
+    reportOpen
   );
 
   const progressRafRef = useRef(null);
@@ -287,8 +351,6 @@ export default function StoriesScreen() {
   }, [storiesLoading]);
 
   useEffect(() => {
-    let lastWrite = 0;
-    let trailingTimer = null;
     const writeScroll = () => {
       try {
         sessionStorage.setItem(GRID_SCROLL_KEY, String(window.scrollY || 0));
@@ -296,23 +358,14 @@ export default function StoriesScreen() {
         // Ignore storage quota errors
       }
     };
-    const handleScroll = () => {
-      const now = Date.now();
-      if (now - lastWrite >= 180) {
-        lastWrite = now;
-        writeScroll();
-      } else {
-        if (trailingTimer) clearTimeout(trailingTimer);
-        trailingTimer = setTimeout(() => {
-          lastWrite = Date.now();
-          writeScroll();
-        }, 180);
-      }
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') writeScroll();
     };
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('pagehide', writeScroll);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (trailingTimer) clearTimeout(trailingTimer);
+      window.removeEventListener('pagehide', writeScroll);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       writeScroll();
     };
   }, []);
@@ -376,7 +429,7 @@ export default function StoriesScreen() {
           badgeType: first?.type || 'image',
           mediaUrl: first?.media?.url || first?.content || '',
           coverUrl: first?.mediaEdits?.coverUrl || null,
-          backgroundColor: first?.backgroundColor || '#0c0f24',
+          backgroundColor: first?.backgroundColor || 'var(--arv-surface-inset)',
           textColor: first?.textColor || '#FFFFFF',
           caption: first?.content || '',
           viewsCount: typeof first?.stats?.views === 'number' ? String(first.stats.views) : null,
@@ -391,7 +444,7 @@ export default function StoriesScreen() {
             type: st.type || 'image',
             caption: st.content || '',
             duration: calculateVibeDuration(st),
-            backgroundColor: st.backgroundColor || '#0c0f24',
+            backgroundColor: st.backgroundColor || 'var(--arv-surface-inset)',
             textColor: st.textColor || '#FFFFFF',
             font: st.font || st.textStyle?.font || 'display',
             textStyle: st.textStyle || null,
@@ -567,7 +620,7 @@ export default function StoriesScreen() {
           type: st.type || 'image',
           caption: st.content || '',
           duration: calculateVibeDuration(st),
-          backgroundColor: st.backgroundColor || '#0c0f24',
+          backgroundColor: st.backgroundColor || 'var(--arv-surface-inset)',
           textColor: st.textColor || '#FFFFFF',
           font: st.font || st.textStyle?.font || 'display',
           textStyle: st.textStyle || null,
@@ -609,13 +662,13 @@ export default function StoriesScreen() {
         });
         setActiveStoryIndex(0);
         setActiveItemIndex(0);
-        setStoryProgress(0);
+        updateStoryProgress(0);
       } catch (err) {
         if (!cancelled) toast.error(err?.message || 'Highlight could not be opened');
       }
     })();
     return () => { cancelled = true; };
-  }, [routeHighlightId, searchParams]);
+  }, [routeHighlightId, searchParams, updateStoryProgress]);
 
   const handleOpenArchive = useCallback(async () => {
     setIsCalendarOpen(true);
@@ -708,7 +761,7 @@ export default function StoriesScreen() {
         resolvedDeepLinkRef.current = deepLinkVibeId;
         setActiveStoryIndex(gIdx);
         setActiveItemIndex(iIdx);
-        setStoryProgress(0);
+        updateStoryProgress(0);
         setIsPaused(false);
         return undefined;
       }
@@ -730,7 +783,7 @@ export default function StoriesScreen() {
         setDeepLinkGroup(mapped[0]);
         setActiveStoryIndex(0);
         setActiveItemIndex(0);
-        setStoryProgress(0);
+        updateStoryProgress(0);
         setIsPaused(false);
         return;
       }
@@ -748,7 +801,7 @@ export default function StoriesScreen() {
       }
     })();
     return () => { cancelled = true; };
-  }, [deepLinkVibeId, storiesLoading, initialFeedSettled, filteredStories, user?.uid, hydrateCreatorGroups, searchParams, setSearchParams]);
+  }, [deepLinkVibeId, storiesLoading, initialFeedSettled, filteredStories, user?.uid, hydrateCreatorGroups, searchParams, setSearchParams, updateStoryProgress]);
 
   // Deep link from Home Vibes strip, Profile Vibes ring (?user=), or Notifications: jump directly to a creator's Vibe sequence
   const deepLinkUserId = location.state?.vibeUserId || searchParams.get('user');
@@ -765,7 +818,7 @@ export default function StoriesScreen() {
       setDeepLinkGroup(null);
       setActiveStoryIndex(idx);
       setActiveItemIndex(0);
-      setStoryProgress(0);
+      updateStoryProgress(0);
       setIsPaused(false);
       return undefined;
     }
@@ -782,20 +835,20 @@ export default function StoriesScreen() {
         setDeepLinkGroup(mapped[0]);
         setActiveStoryIndex(0);
         setActiveItemIndex(0);
-        setStoryProgress(0);
+        updateStoryProgress(0);
         setIsPaused(false);
       } catch (error) { logIgnored('src/screens/StoriesScreen.jsx:785')(error);
         /* ignore deep-link user fetch failures */
       }
     })();
     return () => { cancelled = true; };
-  }, [deepLinkUserId, filteredStories, user?.uid, hydrateCreatorGroups]);
+  }, [deepLinkUserId, filteredStories, user?.uid, hydrateCreatorGroups, updateStoryProgress]);
 
   const handleOpenStory = (index) => {
     setArchivedPreviewGroup(null);
     setActiveStoryIndex(index);
     setActiveItemIndex(0);
-    setStoryProgress(0);
+    updateStoryProgress(0);
     setIsPaused(false);
     setQuestionAnswer('');
   };
@@ -816,7 +869,7 @@ export default function StoriesScreen() {
     setArchivedPreviewGroup(null);
     setActiveStoryIndex(null);
     setActiveItemIndex(0);
-    setStoryProgress(0);
+    updateStoryProgress(0);
     setViewersOpen(false);
     setHighlightSheetOpen(false);
     setGiftSheetOpen(false);
@@ -828,7 +881,7 @@ export default function StoriesScreen() {
     if (progressRafRef.current) {
       cancelAnimationFrame(progressRafRef.current);
     }
-  }, [location.pathname, location.state?.vibeUserId, navigate, routeHighlightId, routeStoryId, searchParams, setSearchParams]);
+  }, [location.pathname, location.state?.vibeUserId, navigate, routeHighlightId, routeStoryId, searchParams, setSearchParams, updateStoryProgress]);
 
   const currentStory = activeStoryIndex !== null ? filteredStories[activeStoryIndex] : null;
   const currentItem = currentStory?.items?.[activeItemIndex] || currentStory?.items?.[0];
@@ -895,7 +948,7 @@ export default function StoriesScreen() {
   const canReplyToCurrent = !isOwnStory && !isReadOnlySnapshot && currentItem?.allowReplies !== false && currentItem?.allowComments !== false && viewerSatisfiesPolicy(currentItem?.whoCanReply, currentItem);
   const canShareCurrent = !archivedPreviewGroup && currentItem?.visibility !== 'private' && viewerSatisfiesPolicy(currentItem?.whoCanShare, currentItem);
   const canGiftCurrent = !isOwnStory && !isReadOnlySnapshot && currentItem?.allowGifts !== false && viewerSatisfiesPolicy(currentItem?.whoCanSendGifts, currentItem);
-  const effectivePaused = isPaused || viewersOpen || highlightSheetOpen || giftSheetOpen || shareSheetOpen || confirmDeleteStory;
+  const effectivePaused = isPaused || viewersOpen || highlightSheetOpen || giftSheetOpen || shareSheetOpen || reportOpen || confirmDeleteStory;
   const pollSticker = (currentItem?.stickers || []).find((s) => s.type === 'poll' && s.data?.pollId) || null;
   const quizSticker = (currentItem?.stickers || []).find((s) => s.type === 'quiz' && (s.data?.quizId || s.data?.id)) || null;
   const emojiSliderSticker = (currentItem?.stickers || []).find((s) => (s.type === 'emoji_slider' || s.type === 'slider') && (s.data?.sliderId || s.data?.id)) || null;
@@ -985,62 +1038,55 @@ export default function StoriesScreen() {
       .catch((err) => __log.warn('[Vibes] view report failed:', err?.message || err));
   }, [activeStoryIndex, currentItem?.id, currentItem?.isSponsored, currentItem?.campaignId, currentStory?.id, currentStory?.isSponsored, currentStory?.campaignId, user?.uid, isReadOnlySnapshot]);
 
-  // Countdown ticker when countdown sticker is active
-  useEffect(() => {
-    if (!countdownSticker || activeStoryIndex === null) return undefined;
-    const t = setInterval(() => setCountdownNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [countdownSticker, activeStoryIndex]);
-
   // Advance / Reverse helpers
   const advanceItemOrGroup = useCallback(() => {
     if (activeItemIndex + 1 < (currentStory?.items?.length || 1)) {
       setActiveItemIndex((i) => i + 1);
-      setStoryProgress(0);
+      updateStoryProgress(0);
       return;
     }
     if (activeStoryIndex + 1 < filteredStories.length) {
       setActiveStoryIndex((s) => s + 1);
       setActiveItemIndex(0);
-      setStoryProgress(0);
+      updateStoryProgress(0);
       return;
     }
     handleCloseStory();
-  }, [activeItemIndex, activeStoryIndex, currentStory?.items?.length, filteredStories.length, handleCloseStory]);
+  }, [activeItemIndex, activeStoryIndex, currentStory?.items?.length, filteredStories.length, handleCloseStory, updateStoryProgress]);
 
   const retreatItemOrGroup = useCallback(() => {
     if (activeItemIndex > 0) {
       setActiveItemIndex((i) => i - 1);
-      setStoryProgress(0);
+      updateStoryProgress(0);
       return;
     }
     if (activeStoryIndex > 0) {
       setActiveStoryIndex((s) => s - 1);
       const prev = filteredStories[activeStoryIndex - 1];
       setActiveItemIndex((prev?.items?.length || 1) - 1);
-      setStoryProgress(0);
+      updateStoryProgress(0);
     } else {
-      setStoryProgress(0);
+      updateStoryProgress(0);
     }
-  }, [activeItemIndex, activeStoryIndex, filteredStories]);
+  }, [activeItemIndex, activeStoryIndex, filteredStories, updateStoryProgress]);
 
   const handleNextGroup = useCallback(() => {
     if (activeStoryIndex + 1 < filteredStories.length) {
       setActiveStoryIndex((s) => s + 1);
       setActiveItemIndex(0);
-      setStoryProgress(0);
+      updateStoryProgress(0);
     } else {
       handleCloseStory();
     }
-  }, [activeStoryIndex, filteredStories.length, handleCloseStory]);
+  }, [activeStoryIndex, filteredStories.length, handleCloseStory, updateStoryProgress]);
 
   const handlePrevGroup = useCallback(() => {
     if (activeStoryIndex > 0) {
       setActiveStoryIndex((s) => s - 1);
       setActiveItemIndex(0);
-      setStoryProgress(0);
+      updateStoryProgress(0);
     }
-  }, [activeStoryIndex]);
+  }, [activeStoryIndex, updateStoryProgress]);
 
   const handleDeleteStory = async () => {
     const storyId = currentItem?.id;
@@ -1057,7 +1103,7 @@ export default function StoriesScreen() {
         handleCloseStory();
       } else {
         setActiveItemIndex((i) => Math.min(i, remaining.length - 1));
-        setStoryProgress(0);
+        updateStoryProgress(0);
       }
     } catch (err) {
       toast.error(err?.message || 'Could not delete this Vibe.');
@@ -1106,7 +1152,7 @@ export default function StoriesScreen() {
           type: st.type || 'image',
           caption: st.content || '',
           duration: calculateVibeDuration(st),
-          backgroundColor: st.backgroundColor || '#0c0f24',
+          backgroundColor: st.backgroundColor || 'var(--arv-surface-inset)',
           textColor: st.textColor || '#FFFFFF',
           font: st.font || st.textStyle?.font || 'display',
           textStyle: st.textStyle || null,
@@ -1126,7 +1172,7 @@ export default function StoriesScreen() {
     });
     setActiveStoryIndex(0);
     setActiveItemIndex(0);
-    setStoryProgress(0);
+    updateStoryProgress(0);
     setIsPaused(false);
   };
 
@@ -1298,13 +1344,38 @@ export default function StoriesScreen() {
     }
   };
 
+  const handleOpenReport = useCallback(() => {
+    if (!currentItem?.id || isOwnStory || String(currentItem.id).startsWith('camp_')) return;
+    setReportReason('');
+    setReportOpen(true);
+    setIsPaused(true);
+  }, [currentItem?.id, isOwnStory]);
+
+  const handleSubmitVibeReport = useCallback(async () => {
+    if (!currentItem?.id || !reportReason || reportingVibe) return;
+    setReportingVibe(true);
+    try {
+      await getStoryService().reportStory(currentItem.id, reportReason);
+      toast.success('Report submitted. Thank you for keeping Vibes safe.');
+      setReportOpen(false);
+      setIsPaused(false);
+    } catch (err) {
+      toast.error(err?.message || 'Could not submit the report.');
+    } finally {
+      setReportingVibe(false);
+    }
+  }, [currentItem?.id, reportReason, reportingVibe]);
+
   const handleShareViaLink = async (useNative = false) => {
     if (!currentItem?.id) return;
     const shareUrl = `${window.location.origin}${buildVibeDeepLink(currentItem.id)}`;
     try {
       if (useNative && navigator.share) {
         await navigator.share({
-          title: `${currentStory?.user?.name || 'Creator'} on Arvdoul Vibes`,
+          title: `${resolveActorName(
+            [currentStory?.user?.name, currentStory?.user?.displayName, currentStory?.user?.username],
+            currentStory?.user?.id || currentStory?.user?.uid
+          )} on Arvdoul Vibes`,
           text: currentItem?.caption || 'Check out this Vibe on Arvdoul',
           url: shareUrl,
         });
@@ -1506,7 +1577,7 @@ export default function StoriesScreen() {
 
     const durationMs = Math.max(3000, (currentItem?.duration || calculateVibeDuration(currentItem)) * 1000);
     let lastTs = performance.now();
-    let elapsedMs = (storyProgress / 100) * durationMs;
+    let elapsedMs = (storyProgressRef.current / 100) * durationMs;
 
     const tick = (now) => {
       const delta = Math.max(0, Math.min(100, now - lastTs));
@@ -1517,10 +1588,10 @@ export default function StoriesScreen() {
       // every animation frame re-rendered this entire screen at 60 fps (N1001).
       if (pct >= 100 || now - lastProgressCommitRef.current >= 100) {
         lastProgressCommitRef.current = now;
-        setStoryProgress(pct);
+        updateStoryProgress(pct);
       }
       if (pct >= 100) {
-        setStoryProgress(100);
+        updateStoryProgress(100);
         if (currentItem?.id && !isReadOnlySnapshot && !currentItem?.isSponsored && !String(currentItem.id).startsWith('camp_')) {
           getStoryService().reportStoryCompletion(currentItem.id).catch((e) => {
             __log.warn('[Vibes] completion not reported:', e?.message);
@@ -1643,6 +1714,9 @@ export default function StoriesScreen() {
   useEffect(() => {
     if (activeStoryIndex === null) return undefined;
     const onKey = (e) => {
+      // Overlays (report/share/gift/viewers/highlight/delete) own the keyboard
+      // while they are open; arrows must not change the Vibe behind them.
+      if (effectivePaused) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') {
         if (e.key === 'Escape') handleCloseStory();
@@ -1663,7 +1737,7 @@ export default function StoriesScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeStoryIndex, advanceItemOrGroup, retreatItemOrGroup, handleCloseStory]);
+  }, [activeStoryIndex, advanceItemOrGroup, retreatItemOrGroup, handleCloseStory, effectivePaused]);
 
   const [reactingId, setReactingId] = useState(null);
   const handleSendReaction = async (emoji) => {
@@ -1844,8 +1918,8 @@ export default function StoriesScreen() {
   return (
     <div
       className={cn(
-        'min-h-screen w-full select-none transition-colors duration-300 pb-24',
-        isDark ? 'bg-[#03071B] text-white' : 'bg-[#F6F8FC] text-slate-900'
+        'min-h-[100dvh] w-full select-none transition-colors duration-300 pb-24',
+        'arv-page'
       )}
     >
       {/* ==================== TOP APP HEADER (standalone fallback only) ==================== */}
@@ -1853,23 +1927,23 @@ export default function StoriesScreen() {
       <header
         className={cn(
           'sticky top-0 z-30 px-4 pt-4 pb-3 flex items-center justify-between border-b transition-all',
-          blurEnabled && 'backdrop-blur-xl',
+          blurEnabled && 'backdrop-blur',
           isDark
-            ? (blurEnabled ? 'bg-[#03071B]/90 border-white/10 shadow-2xl' : 'bg-[#03071B] border-white/10 shadow-2xl')
-            : (blurEnabled ? 'bg-white/90 border-slate-200 shadow-sm' : 'bg-white border-slate-200 shadow-sm')
+            ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/10 shadow-2xl' : 'bg-arv-canvas border-white/10 shadow-2xl')
+            : (blurEnabled ? 'bg-white/90 border-arv-line shadow-sm' : 'bg-white border-arv-line shadow-sm')
         )}
       >
         <div className="flex items-center gap-3">
           <ArvdoulLogo size={32} showWordmark={false} />
           <div className="flex flex-col">
             <div className="flex items-center gap-2">
-              <h1 className={cn('text-2xl font-black tracking-tight font-display', isDark ? 'text-white' : 'text-slate-900')}>
+              <h1 className={cn('text-2xl font-black tracking-tight font-display', isDark ? 'text-onmedia' : 'text-arv-ink')}>
                 Vibes
               </h1>
               {isOffline && (
                 <span className={cn(
                   'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold',
-                  isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
+                  isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]'
                 )}>
                   <WifiOff className="w-3 h-3" aria-hidden="true" />
                   <span>Offline</span>
@@ -1888,8 +1962,8 @@ export default function StoriesScreen() {
             className={cn(
               'w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer',
               isDark
-                ? 'bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-                : 'bg-slate-100 border border-slate-200 text-slate-700 hover:text-black hover:bg-slate-200'
+                ? 'bg-white/5 border border-white/10 text-arv-ink-muted hover:text-onmedia hover:bg-white/10'
+                : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:text-onaccent hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <RefreshCw className={cn('w-4 h-4', storiesLoading && 'animate-spin')} />
@@ -1902,8 +1976,8 @@ export default function StoriesScreen() {
             className={cn(
               'w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer',
               isDark
-                ? 'bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-                : 'bg-slate-100 border border-slate-200 text-slate-700 hover:text-black hover:bg-slate-200'
+                ? 'bg-white/5 border border-white/10 text-arv-ink-muted hover:text-onmedia hover:bg-white/10'
+                : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:text-onaccent hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <Search className="w-5 h-5" />
@@ -1916,8 +1990,8 @@ export default function StoriesScreen() {
             className={cn(
               'w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer',
               isDark
-                ? 'bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-                : 'bg-slate-100 border border-slate-200 text-slate-700 hover:text-black hover:bg-slate-200'
+                ? 'bg-white/5 border border-white/10 text-arv-ink-muted hover:text-onmedia hover:bg-white/10'
+                : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:text-onaccent hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <Camera className="w-5 h-5" />
@@ -1930,8 +2004,8 @@ export default function StoriesScreen() {
             className={cn(
               'w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer',
               isDark
-                ? 'bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
-                : 'bg-slate-100 border border-slate-200 text-slate-700 hover:text-black hover:bg-slate-200'
+                ? 'bg-white/5 border border-white/10 text-arv-ink-muted hover:text-onmedia hover:bg-white/10'
+                : 'bg-arv-surface-inset border border-arv-line text-arv-ink hover:text-onaccent hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <Calendar className="w-5 h-5" />
@@ -1955,17 +2029,17 @@ export default function StoriesScreen() {
                 'flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border transition-all',
                 isDark
                   ? 'bg-white/5 border-white/10 focus-within:border-white/40'
-                  : 'bg-white border-slate-300 focus-within:border-slate-500 shadow-sm'
+                  : 'bg-white border-arv-line focus-within:border-arv-line-strong shadow-sm'
               )}
             >
-              <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
+              <Search className="w-4 h-4 text-arv-ink-muted" aria-hidden="true" />
               <input
                 aria-label="Search friends, vibes, or moments"
                 type="text"
                 placeholder="Search creators, vibes, or moments..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent text-sm focus:outline-none placeholder:text-slate-500"
+                className="w-full bg-transparent text-sm focus:outline-none placeholder:text-arv-ink-secondary"
                 autoFocus
               />
               {searchQuery && (
@@ -1975,7 +2049,7 @@ export default function StoriesScreen() {
                   onClick={() => setSearchQuery('')}
                   className={cn(
                     'min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center cursor-pointer transition-colors',
-                    isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                    isDark ? 'text-arv-ink-muted hover:text-onmedia' : 'text-arv-ink-secondary hover:text-arv-ink'
                   )}
                 >
                   <X className="w-4 h-4" />
@@ -2002,10 +2076,10 @@ export default function StoriesScreen() {
                 className={cn(
                   'min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold tracking-wide whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer',
                   isActive
-                    ? 'text-white shadow-md'
+                    ? 'text-onmedia shadow-md'
                     : isDark
-                      ? 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
-                      : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 shadow-sm'
+                      ? 'bg-white/5 hover:bg-white/10 text-arv-ink-muted border border-white/10'
+                      : 'bg-white hover:bg-[var(--arv-surface-hover)] text-arv-ink border border-arv-line shadow-sm'
                 )}
                 style={isActive ? { background: BRAND_GRADIENT } : undefined}
               >
@@ -2019,7 +2093,7 @@ export default function StoriesScreen() {
           <span
             className={cn(
               'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold shrink-0',
-              isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-100 text-amber-800'
+              isDark ? 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]' : 'bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)]'
             )}
           >
             <WifiOff className="w-3 h-3" aria-hidden="true" />
@@ -2039,20 +2113,20 @@ export default function StoriesScreen() {
           className={cn(
             'relative aspect-[3/4.5] rounded-3xl p-4 flex flex-col items-center justify-center cursor-pointer transition-all group overflow-hidden border-2 border-dashed text-center',
             isDark
-              ? 'bg-[#0A102D] border-white/20 hover:border-white/40'
-              : 'bg-white border-slate-300 hover:border-slate-500 shadow-sm'
+              ? 'bg-arv-surface-inset border-white/20 hover:border-white/40'
+              : 'bg-white border-arv-line hover:border-arv-line-strong shadow-sm'
           )}
         >
           <div
             className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg mb-3 group-hover:scale-105 transition-transform"
             style={{ background: BRAND_GRADIENT }}
           >
-            <Plus className="w-7 h-7 text-white" aria-hidden="true" />
+            <Plus className="w-7 h-7 text-onmedia" aria-hidden="true" />
           </div>
-          <span className={cn('text-sm font-bold tracking-tight', isDark ? 'text-white' : 'text-slate-900')}>
+          <span className={cn('text-sm font-bold tracking-tight', isDark ? 'text-onmedia' : 'text-arv-ink')}>
             Add Vibe
           </span>
-          <span className={cn('text-[11px] mt-0.5', isDark ? 'text-slate-400' : 'text-slate-500')}>
+          <span className={cn('text-[11px] mt-0.5', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
             Share a 24h moment
           </span>
         </motion.button>
@@ -2075,12 +2149,12 @@ export default function StoriesScreen() {
         {filteredStories.length === 0 && !storiesLoading && !storiesError && (
           <div className={cn(
             'col-span-1 sm:col-span-2 lg:col-span-3 aspect-[3/4.5] sm:aspect-auto rounded-3xl p-6 flex flex-col items-center justify-center text-center border',
-            isDark ? 'bg-white/[0.03] border-white/10 text-slate-400' : 'bg-white border-slate-200 text-slate-500 shadow-sm'
+            isDark ? 'bg-white/[0.03] border-white/10 text-arv-ink-muted' : 'bg-white border-arv-line text-arv-ink-secondary shadow-sm'
           )}>
-            <div className={cn('w-12 h-12 rounded-2xl flex items-center justify-center mb-3', isDark ? 'bg-white/10' : 'bg-slate-100')}>
+            <div className={cn('w-12 h-12 rounded-2xl flex items-center justify-center mb-3', isDark ? 'bg-white/10' : 'bg-arv-surface-inset')}>
               <Sparkles className="w-6 h-6" aria-hidden="true" />
             </div>
-            <p className={cn('text-sm font-bold', isDark ? 'text-white' : 'text-slate-800')}>
+            <p className={cn('text-sm font-bold', isDark ? 'text-onmedia' : 'text-arv-ink')}>
               No Vibes in feed yet
             </p>
             <p className="text-xs mt-1 max-w-[240px] leading-relaxed">
@@ -2104,12 +2178,7 @@ export default function StoriesScreen() {
                 handleOpenStory(index);
               }
             }}
-            className={cn(
-              'arv-glass-c relative aspect-[3/4.5] rounded-3xl p-3 flex flex-col justify-between cursor-pointer transition-all group overflow-hidden border shadow-lg',
-              isDark
-                ? 'bg-[#0B112A]/95 border-white/15 hover:border-white/30'
-                : 'bg-white border-slate-200 hover:border-slate-400 shadow-sm'
-            )}
+            className="arv-glass-c relative aspect-[3/4.5] rounded-3xl p-3 flex flex-col justify-between cursor-pointer transition-all group overflow-hidden hover:border-arvdoul-purple/40"
           >
             {/* Card Background Thumbnail by Media Type */}
             {story.mediaType === 'text' ? (
@@ -2117,7 +2186,7 @@ export default function StoriesScreen() {
                 className="absolute inset-0 w-full h-full flex items-center justify-center p-4 text-center"
                 style={{ background: story.backgroundColor || BRAND_GRADIENT }}
               >
-                <p className="text-sm font-bold text-white line-clamp-4 leading-snug">
+                <p className="text-sm font-bold text-onmedia line-clamp-4 leading-snug">
                   {story.caption || 'Text Vibe'}
                 </p>
               </div>
@@ -2126,9 +2195,9 @@ export default function StoriesScreen() {
                 className="absolute inset-0 w-full h-full flex flex-col items-center justify-center gap-2 p-4"
                 style={{ background: story.backgroundColor || BRAND_GRADIENT }}
               >
-                <Music className="w-8 h-8 text-white/90" aria-hidden="true" />
+                <Music className="w-8 h-8 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]" aria-hidden="true" />
                 {story.caption && (
-                  <p className="text-xs font-semibold text-white/90 text-center line-clamp-2">{story.caption}</p>
+                  <p className="text-xs font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] text-center line-clamp-2">{story.caption}</p>
                 )}
               </div>
             ) : story.mediaType === 'video' ? (
@@ -2173,21 +2242,21 @@ export default function StoriesScreen() {
                     src={story.user.avatar}
                     alt={story.user.name}
                     referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover bg-slate-900"
+                    className="w-8 h-8 rounded-full object-cover bg-[var(--arv-bg-dark)]"
                   />
                 </div>
 
                 <div className="flex flex-col leading-tight min-w-0">
                   <div className="flex items-center gap-1">
-                    <span className="text-xs font-bold text-white truncate">
+                    <span className="text-xs font-bold text-onmedia truncate">
                       {story.user.id === user?.uid ? 'Your Vibe' : story.user.name}
                     </span>
                     {story.user.verified && (
-                      <CheckCircle2 className="w-3 h-3 text-sky-400 shrink-0" aria-hidden="true" />
+                      <CheckCircle2 className="w-3 h-3 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
                     )}
                   </div>
                   {story.timeAgo && (
-                    <span className="text-[10px] text-slate-300 font-medium">
+                    <span className="text-[10px] text-onmedia-muted font-medium">
                       {story.timeAgo}
                     </span>
                   )}
@@ -2196,8 +2265,8 @@ export default function StoriesScreen() {
 
               {story.isSponsored && (
                 <div className={cn(
-                  'px-2 py-0.5 rounded-lg border border-amber-400/50 text-[10px] font-bold tracking-wide text-amber-300 shrink-0',
-                  blurEnabled ? 'bg-black/65 backdrop-blur-md' : 'bg-[#03071B]/90'
+                  'px-2 py-0.5 rounded-lg border border-[color-mix(in_srgb,var(--arv-warning)_50%,transparent)] text-[10px] font-bold tracking-wide text-[var(--arv-warning)] shrink-0',
+                  blurEnabled ? 'bg-black/65 backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)]'
                 )}>
                   Sponsored
                 </div>
@@ -2208,7 +2277,7 @@ export default function StoriesScreen() {
             <div className="relative z-10 flex items-center justify-between w-full pt-2 gap-1.5">
               {story.isSponsored ? (
                 <div
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold text-white shadow-md truncate"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-bold text-onmedia shadow-md truncate"
                   style={{ background: BRAND_GRADIENT }}
                 >
                   <span className="truncate">{story.ctaText || 'Learn More'}</span>
@@ -2216,21 +2285,21 @@ export default function StoriesScreen() {
                 </div>
               ) : (
                 <div className={cn(
-                  'w-7 h-7 rounded-xl border border-white/15 flex items-center justify-center text-white/90',
-                  blurEnabled ? 'bg-black/50 backdrop-blur-md' : 'bg-[#03071B]/85'
+                  'w-7 h-7 rounded-xl border border-white/15 flex items-center justify-center text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]',
+                  blurEnabled ? 'bg-black/50 backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_85%,transparent)]'
                 )}>
                   {story.badgeType === 'video' && <Video className="w-3.5 h-3.5" aria-hidden="true" />}
                   {story.badgeType === 'image' && <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
                   {story.badgeType === 'audio' && <Music className="w-3.5 h-3.5" aria-hidden="true" />}
                   {story.badgeType === 'text' && <Type className="w-3.5 h-3.5" aria-hidden="true" />}
-                  {story.badgeType === 'event' && <Calendar className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />}
+                  {story.badgeType === 'event' && <Calendar className="w-3.5 h-3.5 text-[var(--arv-info)]" aria-hidden="true" />}
                 </div>
               )}
 
               {story.itemsCount > 1 && (
                 <div className={cn(
                   'flex items-center gap-1 px-2 py-1 rounded-full border border-white/15',
-                  blurEnabled ? 'bg-black/50 backdrop-blur-md' : 'bg-[#03071B]/85'
+                  blurEnabled ? 'bg-black/50 backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_85%,transparent)]'
                 )}>
                   {Array.from({ length: Math.min(story.itemsCount, 6) }).map((_, i) => (
                     <div
@@ -2258,8 +2327,8 @@ export default function StoriesScreen() {
             className={cn(
               'min-h-[44px] px-6 py-2.5 rounded-2xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-60',
               isDark
-                ? 'bg-white/5 border-white/15 text-white hover:bg-white/10'
-                : 'bg-white border-slate-300 text-slate-900 hover:bg-slate-100 shadow-sm'
+                ? 'bg-white/5 border-white/15 text-onmedia hover:bg-white/10'
+                : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] shadow-sm'
             )}
           >
             {loadingMore ? 'Loading more Vibes…' : 'Load more Vibes'}
@@ -2276,6 +2345,9 @@ export default function StoriesScreen() {
             exit={{ opacity: 0, scale: 0.97 }}
             transition={{ duration: 0.16 }}
             className="fixed inset-0 z-50 bg-black flex items-center justify-center overflow-hidden"
+            ref={viewerDialog.dialogRef}
+            onKeyDown={viewerDialog.handleKeyDown}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={`Viewing Vibes by ${currentStory.user.name}`}
@@ -2286,7 +2358,7 @@ export default function StoriesScreen() {
                 type="button"
                 onClick={handlePrevGroup}
                 aria-label="Previous creator Vibes"
-                className="hidden md:flex absolute left-6 z-40 w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 items-center justify-center text-white cursor-pointer"
+                className="hidden md:flex absolute left-6 z-40 w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur border border-white/15 items-center justify-center text-onmedia cursor-pointer"
               >
                 <ChevronLeft className="w-6 h-6" />
               </button>
@@ -2298,14 +2370,14 @@ export default function StoriesScreen() {
                 type="button"
                 onClick={handleNextGroup}
                 aria-label="Next creator Vibes"
-                className="hidden md:flex absolute right-6 z-40 w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 items-center justify-center text-white cursor-pointer"
+                className="hidden md:flex absolute right-6 z-40 w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur border border-white/15 items-center justify-center text-onmedia cursor-pointer"
               >
                 <ChevronRight className="w-6 h-6" />
               </button>
             )}
 
             {/* Centered 9:16 Stage Frame */}
-            <div className="relative w-full h-full md:max-w-[460px] md:h-[92vh] md:rounded-3xl overflow-hidden bg-[#060918] flex flex-col justify-between md:border md:border-white/15 shadow-2xl">
+            <div className="relative w-full h-full md:max-w-[460px] md:h-[92vh] md:rounded-3xl overflow-hidden bg-[var(--arv-bg-dark-elevated)] flex flex-col justify-between md:border md:border-white/15 shadow-2xl">
 
               {/* Segmented Progress Bars */}
               <div className={cn(
@@ -2321,9 +2393,10 @@ export default function StoriesScreen() {
                       className="h-1 flex-1 bg-white/25 rounded-full overflow-hidden"
                     >
                       <div
+                        ref={isCurrent ? currentProgressFillRef : null}
                         className="h-full bg-white"
                         style={{
-                          width: isPast ? '100%' : isCurrent ? `${storyProgress}%` : '0%',
+                          width: isPast ? '100%' : isCurrent ? `${storyProgressRef.current}%` : '0%',
                         }}
                       />
                     </div>
@@ -2357,30 +2430,30 @@ export default function StoriesScreen() {
                   />
                   <div className="flex flex-col min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-white truncate drop-shadow">
+                      <span className="text-sm font-bold text-onmedia truncate drop-shadow">
                         {currentStory.user.name}
                       </span>
                       {currentStory.user.verified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-hidden="true" />
                       )}
                       {currentStory.timeAgo && (
-                        <span className="text-xs text-white/75 shrink-0">• {currentStory.timeAgo}</span>
+                        <span className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] shrink-0">• {currentStory.timeAgo}</span>
                       )}
                     </div>
                     <div className="flex items-center gap-2 min-w-0">
                       {currentStory.user.username && (
-                        <span className="text-[11px] font-mono text-white/75 truncate">
+                        <span className="text-[11px] font-mono text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] truncate">
                           @{currentStory.user.username}
                         </span>
                       )}
                       {currentAudienceLabel && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-semibold text-white shrink-0">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-semibold text-onmedia shrink-0">
                           <Shield className="w-2.5 h-2.5" aria-hidden="true" />
                           <span>{currentAudienceLabel}</span>
                         </span>
                       )}
                       {activeLocationText && (
-                        <span className="text-[11px] text-white/80 flex items-center gap-1 truncate">
+                        <span className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] flex items-center gap-1 truncate">
                           <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                           {activeLocationText}
                         </span>
@@ -2395,7 +2468,7 @@ export default function StoriesScreen() {
                       type="button"
                       onClick={handleOpenViewers}
                       aria-label="See who viewed this Vibe"
-                      className="h-11 px-3 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center gap-1.5 text-white cursor-pointer"
+                      className="h-11 px-3 rounded-full bg-black/50 backdrop-blur flex items-center justify-center gap-1.5 text-onmedia cursor-pointer"
                     >
                       <Users className="w-4 h-4" />
                       <span className="text-xs font-bold">{currentItem?.views ?? currentStory.viewsCount ?? '—'}</span>
@@ -2406,7 +2479,7 @@ export default function StoriesScreen() {
                       type="button"
                       onClick={handleOpenHighlightSheet}
                       aria-label="Save Vibe to Highlight"
-                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white cursor-pointer"
+                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer"
                     >
                       <Bookmark className="w-4 h-4" />
                     </button>
@@ -2416,16 +2489,26 @@ export default function StoriesScreen() {
                       type="button"
                       onClick={() => setConfirmDeleteStory(true)}
                       aria-label="Delete this Vibe"
-                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white hover:text-red-400 cursor-pointer"
+                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia hover:text-[var(--arv-error)] cursor-pointer"
                     >
                       {deletingStory ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                    </button>
+                  )}
+                  {!isOwnStory && !isReadOnlySnapshot && !String(currentItem?.id || '').startsWith('camp_') && (
+                    <button
+                      type="button"
+                      onClick={handleOpenReport}
+                      aria-label="Report this Vibe"
+                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia hover:text-[var(--arv-warning)] cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" />
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setIsPaused((p) => !p)}
                     aria-label={isPaused ? 'Resume Vibe' : 'Pause Vibe'}
-                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white cursor-pointer"
+                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer"
                   >
                     {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
                   </button>
@@ -2434,7 +2517,7 @@ export default function StoriesScreen() {
                       type="button"
                       onClick={handleOpenShareSheet}
                       aria-label="Share this Vibe"
-                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white cursor-pointer"
+                      className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer"
                     >
                       <Share2 className="w-4 h-4" />
                     </button>
@@ -2443,7 +2526,7 @@ export default function StoriesScreen() {
                     type="button"
                     onClick={() => setIsMuted((m) => !m)}
                     aria-label={isMuted ? 'Unmute Vibe' : 'Mute Vibe'}
-                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white cursor-pointer"
+                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer"
                   >
                     {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                   </button>
@@ -2451,7 +2534,7 @@ export default function StoriesScreen() {
                     type="button"
                     onClick={handleCloseStory}
                     aria-label="Close Vibes viewer"
-                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white cursor-pointer"
+                    className="w-11 h-11 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-onmedia cursor-pointer"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -2467,7 +2550,7 @@ export default function StoriesScreen() {
                 className="relative w-full h-full cursor-pointer"
               >
                 {!currentItem ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center px-6 text-center bg-[#060918] text-white" role="status">
+                  <div className="w-full h-full flex flex-col items-center justify-center px-6 text-center bg-[var(--arv-bg-dark-elevated)] text-onmedia" role="status">
                     <p className="font-semibold">Vibe unavailable</p>
                   </div>
                 ) : (
@@ -2483,7 +2566,7 @@ export default function StoriesScreen() {
                       const now = performance.now();
                       if (progressPercent >= 100 || now - lastProgressCommitRef.current >= 100) {
                         lastProgressCommitRef.current = now;
-                        setStoryProgress(progressPercent);
+                        updateStoryProgress(progressPercent);
                       }
                     }}
                     onVideoEnded={() => {
@@ -2504,22 +2587,9 @@ export default function StoriesScreen() {
                   )}
 
                   {/* Countdown Sticker */}
-                  {countdownSticker && (() => {
-                    const endsAt = countdownSticker.data?.endsAt || (Date.now() + (countdownSticker.data?.seconds || 0) * 1000);
-                    const secsLeft = Math.max(0, Math.floor((endsAt - countdownNow) / 1000));
-                    return (
-                      <div
-                        {...stopStageProps}
-                        className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-2.5 rounded-2xl bg-black/75 backdrop-blur-md border border-white/20 text-white text-center shadow-xl"
-                      >
-                        <div className="flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-wider text-white/75 font-bold">
-                          <Timer className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{countdownSticker.data?.title || 'Countdown'}</span>
-                        </div>
-                        <p className="text-lg font-black tabular-nums mt-0.5">{formatCountdown(secsLeft)}</p>
-                      </div>
-                    );
-                  })()}
+                  {countdownSticker && (
+                    <CountdownSticker sticker={countdownSticker} stopStageProps={stopStageProps} />
+                  )}
 
                   {/* Interactive Poll Sticker */}
                   {pollSticker && (
@@ -2527,14 +2597,14 @@ export default function StoriesScreen() {
                       {...stopStageProps}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
-                      <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
+                      <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl">
                         {poll.loading ? (
                           <div className="space-y-2">
                             <div className="h-4 w-3/4 rounded bg-white/10" />
                             <div className="h-9 rounded-xl bg-white/10" />
                           </div>
                         ) : poll.error ? (
-                          <p className="text-xs text-red-300">{poll.error}</p>
+                          <p className="text-xs text-[var(--arv-error)]">{poll.error}</p>
                         ) : poll.data ? (
                           <>
                             <p className="text-sm font-bold mb-2.5 text-center">{poll.data.question}</p>
@@ -2567,9 +2637,9 @@ export default function StoriesScreen() {
                                     <span className="relative flex items-center justify-between gap-2">
                                       <span className="inline-flex items-center gap-1.5">
                                         <span>{opt}</span>
-                                        {poll.voted === i && <Check className="w-3.5 h-3.5 text-white shrink-0" aria-hidden="true" />}
+                                        {poll.voted === i && <Check className="w-3.5 h-3.5 text-onmedia shrink-0" aria-hidden="true" />}
                                       </span>
-                                      {revealed && <span className="text-white/80 tabular-nums">{pct}%</span>}
+                                      {revealed && <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] tabular-nums">{pct}%</span>}
                                     </span>
                                   </button>
                                 );
@@ -2587,18 +2657,18 @@ export default function StoriesScreen() {
                       {...stopStageProps}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
-                      <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
+                      <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl">
                         {quiz.loading ? (
                           <div className="space-y-2">
                             <div className="h-4 w-3/4 rounded bg-white/10" />
                             <div className="h-9 rounded-xl bg-white/10" />
                           </div>
                         ) : quiz.error ? (
-                          <p className="text-xs text-red-300">{quiz.error}</p>
+                          <p className="text-xs text-[var(--arv-error)]">{quiz.error}</p>
                         ) : quiz.data ? (
                           <>
                             <div className="flex items-center justify-center gap-1.5 mb-2">
-                              <Award className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                              <Award className="w-4 h-4 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
                               <p className="text-sm font-bold text-center">{quiz.data.question}</p>
                             </div>
                             <div className="space-y-1.5">
@@ -2620,9 +2690,9 @@ export default function StoriesScreen() {
                                       'relative w-full min-h-[44px] text-left rounded-xl px-3 py-2 text-xs font-semibold overflow-hidden border transition-colors cursor-pointer',
                                       revealed
                                         ? (isCorrect
-                                          ? 'border-emerald-400 bg-emerald-500/20'
+                                          ? 'border-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)]'
                                           : isSelected
-                                            ? 'border-rose-400 bg-rose-500/20'
+                                            ? 'border-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)]'
                                             : 'border-white/10 bg-white/5')
                                         : 'border-white/20 bg-white/10 hover:bg-white/20'
                                     )}
@@ -2631,7 +2701,7 @@ export default function StoriesScreen() {
                                       <span
                                         className={cn(
                                           'absolute inset-y-0 left-0 opacity-30',
-                                          isCorrect ? 'bg-emerald-400' : isSelected ? 'bg-rose-400' : 'bg-white/20'
+                                          isCorrect ? 'bg-[var(--arv-success)]' : isSelected ? 'bg-[var(--arv-error)]' : 'bg-white/20'
                                         )}
                                         style={{ width: `${pct}%` }}
                                         aria-hidden="true"
@@ -2643,16 +2713,16 @@ export default function StoriesScreen() {
                                           {String.fromCharCode(65 + i)}
                                         </span>
                                         <span>{opt}</span>
-                                        {revealed && isCorrect && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />}
+                                        {revealed && isCorrect && <Check className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />}
                                       </span>
-                                      {revealed && <span className="text-white/80 tabular-nums">{pct}%</span>}
+                                      {revealed && <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] tabular-nums">{pct}%</span>}
                                     </span>
                                   </button>
                                 );
                               })}
                             </div>
                             {quiz.reward > 0 && (
-                              <p className="text-[11px] font-bold text-amber-300 text-center mt-2">+{quiz.reward} Coins earned!</p>
+                              <p className="text-[11px] font-bold text-[var(--arv-warning)] text-center mt-2">+{quiz.reward} Coins earned!</p>
                             )}
                           </>
                         ) : null}
@@ -2669,11 +2739,11 @@ export default function StoriesScreen() {
                       onPointerCancel={() => setIsPaused(false)}
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
-                      <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2.5">
+                      <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-2.5">
                         {emojiSlider.loading ? (
                           <div className="h-10 rounded-xl bg-white/10" />
                         ) : emojiSlider.error ? (
-                          <p className="text-xs text-red-300">{emojiSlider.error}</p>
+                          <p className="text-xs text-[var(--arv-error)]">{emojiSlider.error}</p>
                         ) : emojiSlider.data ? (
                           <>
                             <div className="flex items-center justify-between gap-2">
@@ -2682,7 +2752,7 @@ export default function StoriesScreen() {
                                 <span>{emojiSlider.data.prompt}</span>
                               </p>
                               {emojiSlider.voted && (
-                                <span className="text-[11px] font-semibold text-white/75 tabular-nums">
+                                <span className="text-[11px] font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] tabular-nums">
                                   Avg {unknownNumber(emojiSlider.data.average) == null ? '—' : `${Math.round(Number(emojiSlider.data.average))}%`} ({unknownNumber(emojiSlider.data.count) == null ? '—' : Number(emojiSlider.data.count).toLocaleString()})
                                 </span>
                               )}
@@ -2696,14 +2766,14 @@ export default function StoriesScreen() {
                                 disabled={emojiSlider.voted || emojiSlider.submitting}
                                 value={emojiSlider.voted ? (unknownNumber(emojiSlider.data.average) == null ? 0 : Math.round(Number(emojiSlider.data.average))) : emojiSlider.draftValue}
                                 onChange={(e) => setEmojiSlider((s) => ({ ...s, draftValue: Number(e.target.value) }))}
-                                className="flex-1 accent-indigo-500 cursor-pointer"
+                                className="flex-1 accent-[var(--arv-info)] cursor-pointer"
                               />
                               {!emojiSlider.voted && (
                                 <button
                                   type="button"
                                   disabled={emojiSlider.submitting}
                                   onClick={(e) => { e.stopPropagation(); handleSubmitEmojiSlider(); }}
-                                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shrink-0 cursor-pointer disabled:opacity-50"
+                                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-onmedia shrink-0 cursor-pointer disabled:opacity-50"
                                   style={{ background: BRAND_GRADIENT }}
                                 >
                                   {emojiSlider.submitting ? '…' : 'Vote'}
@@ -2723,27 +2793,27 @@ export default function StoriesScreen() {
                       className="absolute bottom-40 left-4 right-4 z-20"
                     >
                       {isOwnStory ? (
-                        <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-white/90">
+                        <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]">
                             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{questionSticker.data.prompt}</span>
                           </div>
-                          <p className="text-[11px] text-white/65 mt-1">Answers from viewers arrive in your Insights Replies &amp; direct chats.</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)] mt-1">Answers from viewers arrive in your Insights Replies &amp; direct chats.</p>
                         </div>
                       ) : !canReplyToCurrent ? (
-                        <div className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-white/90">
+                        <div className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)]">
                             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{questionSticker.data.prompt}</span>
                           </div>
-                          <p className="text-[11px] text-white/60 mt-1">Replies are restricted on this Vibe.</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] mt-1">Replies are restricted on this Vibe.</p>
                         </div>
                       ) : (
                         <form
                           onSubmit={handleSubmitQuestionAnswer}
-                          className="bg-black/75 backdrop-blur-md rounded-2xl border border-white/20 p-3.5 text-white shadow-xl space-y-2.5"
+                          className="bg-black/75 backdrop-blur rounded-2xl border border-white/20 p-3.5 text-onmedia shadow-xl space-y-2.5"
                         >
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-white/80">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">
                             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{questionSticker.data.prompt}</span>
                           </div>
@@ -2756,12 +2826,12 @@ export default function StoriesScreen() {
                               onFocus={() => setIsPaused(true)}
                               onBlur={() => setIsPaused(false)}
                               placeholder="Type your answer..."
-                              className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-white/50"
+                              className="flex-1 bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-xs text-onmedia placeholder:text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] focus:outline-none focus:border-white/50"
                             />
                             <button
                               type="submit"
                               disabled={!questionAnswer.trim() || submittingQuestion}
-                              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold text-onmedia disabled:opacity-50 cursor-pointer"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               {submittingQuestion ? '…' : 'Send'}
@@ -2781,7 +2851,7 @@ export default function StoriesScreen() {
                     )}
                   >
                     {currentItem?.music?.title && (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur border border-white/20 text-xs font-semibold text-onmedia">
                         <Music className="w-3.5 h-3.5" aria-hidden="true" />
                         <span className="truncate max-w-[160px]">{currentItem.music.title}</span>
                       </span>
@@ -2794,15 +2864,15 @@ export default function StoriesScreen() {
                           handleCloseStory();
                           navigate(`/profile/${encodeURIComponent(target)}`);
                         }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-xs font-bold text-white cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur border border-white/20 text-xs font-bold text-onmedia cursor-pointer"
                       >
                         <AtSign className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{mentionSticker.data.handle}</span>
                       </button>
                     )}
                     {activeLocationText && (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-semibold text-white">
-                        <MapPin className="w-3.5 h-3.5 text-rose-300" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-black/60 backdrop-blur border border-white/20 text-xs font-semibold text-onmedia">
+                        <MapPin className="w-3.5 h-3.5 text-[var(--arv-error)]" aria-hidden="true" />
                         <span className="truncate max-w-[180px]">{activeLocationText}</span>
                       </span>
                     )}
@@ -2811,7 +2881,7 @@ export default function StoriesScreen() {
                         href={activeLinkUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-bold shadow-lg"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-onaccent text-xs font-bold shadow-lg"
                       >
                         <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Open link</span>
@@ -2877,10 +2947,10 @@ export default function StoriesScreen() {
                   const isInternalRoute = sponsorCtaUrl.startsWith('/');
                   const isSafeExternal = /^https?:\/\//i.test(sponsorCtaUrl);
                   return (
-                    <div className="flex items-center justify-between p-2.5 rounded-2xl bg-black/70 border border-white/20 backdrop-blur-xl shadow-lg">
+                    <div className="flex items-center justify-between p-2.5 rounded-2xl bg-black/70 border border-white/20 backdrop-blur shadow-lg">
                       <div className="min-w-0 pr-2">
-                        <span className="text-[11px] font-bold text-amber-300 block">Sponsored Partner</span>
-                        <span className="text-xs text-white/90 truncate block">
+                        <span className="text-[11px] font-bold text-[var(--arv-warning)] block">Sponsored Partner</span>
+                        <span className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] truncate block">
                           {currentItem?.caption || currentStory.caption || 'Explore featured partner'}
                         </span>
                       </div>
@@ -2893,7 +2963,7 @@ export default function StoriesScreen() {
                             handleCloseStory();
                             navigate(sponsorCtaUrl);
                           }}
-                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md cursor-pointer inline-flex items-center gap-1"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-onmedia text-xs font-bold whitespace-nowrap shadow-md cursor-pointer inline-flex items-center gap-1"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           <span>{currentItem?.ctaText || currentStory.ctaText || 'Learn More'}</span>
@@ -2908,7 +2978,7 @@ export default function StoriesScreen() {
                             e.stopPropagation();
                             trackSponsorClick();
                           }}
-                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-white text-xs font-bold whitespace-nowrap shadow-md inline-flex items-center gap-1"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl text-onmedia text-xs font-bold whitespace-nowrap shadow-md inline-flex items-center gap-1"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           <span>{currentItem?.ctaText || currentStory.ctaText || 'Learn More'}</span>
@@ -2954,7 +3024,7 @@ export default function StoriesScreen() {
                             onClick={handleOpenGiftPicker}
                             disabled={gifting}
                             aria-label="Send Gift on this Vibe"
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-xs font-bold text-slate-950 flex items-center gap-1.5 shadow-lg disabled:opacity-60 cursor-pointer shrink-0"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[var(--arv-warning)] hover:bg-[var(--arv-warning)] text-xs font-bold text-arv-ink flex items-center gap-1.5 shadow-lg disabled:opacity-60 cursor-pointer shrink-0"
                           >
                             <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>{gifting ? 'Sending…' : 'Gift'}</span>
@@ -2976,21 +3046,21 @@ export default function StoriesScreen() {
                           onBlur={() => {
                             if (!replying) setIsPaused(false);
                           }}
-                          className="flex-1 bg-white/10 backdrop-blur-md border border-white/20 rounded-full px-4 py-2.5 text-sm text-white placeholder:text-white/60 focus:outline-none focus:border-white/50"
+                          className="flex-1 bg-white/10 backdrop-blur border border-white/20 rounded-full px-4 py-2.5 text-sm text-onmedia placeholder:text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] focus:outline-none focus:border-white/50"
                         />
                         <button
                           type="submit"
                           onMouseDown={(e) => e.preventDefault()}
                           disabled={!replyText.trim() || replying}
                           aria-label="Send reply"
-                          className="w-11 h-11 rounded-full flex items-center justify-center text-white disabled:opacity-40 transition-opacity shadow-lg cursor-pointer shrink-0"
+                          className="w-11 h-11 rounded-full flex items-center justify-center text-onmedia disabled:opacity-40 transition-opacity shadow-lg cursor-pointer shrink-0"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           {replying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                         </button>
                       </form>
                     ) : !isOwnStory ? (
-                      <p className="text-[11px] text-white/55 text-center py-1">
+                      <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_55%,transparent)] text-center py-1">
                         Replies are restricted on this Vibe
                       </p>
                     ) : null}
@@ -3006,13 +3076,17 @@ export default function StoriesScreen() {
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                    className="absolute inset-x-0 bottom-0 z-50 max-h-[76vh] rounded-t-3xl bg-[#0A102D]/98 backdrop-blur-xl border-t border-white/10 flex flex-col"
+                    className="absolute inset-x-0 bottom-0 z-50 max-h-[76vh] rounded-t-3xl bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_98%,transparent)] backdrop-blur border-t border-white/10 flex flex-col"
+                    ref={viewersDialog.dialogRef}
+                    onKeyDown={viewersDialog.handleKeyDown}
+                    tabIndex={-1}
                     role="dialog"
+                    aria-modal="true"
                     aria-label="Vibe viewers"
                   >
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-                      <div className="flex items-center gap-2 text-white">
-                        <Users className="w-4 h-4 text-white/80" />
+                      <div className="flex items-center gap-2 text-onmedia">
+                        <Users className="w-4 h-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" />
                         <span className="font-bold text-sm">
                           {viewers.loading
                             ? 'Vibe Insights'
@@ -3025,7 +3099,7 @@ export default function StoriesScreen() {
                         type="button"
                         onClick={() => { setViewersOpen(false); setIsPaused(false); }}
                         aria-label="Close viewers"
-                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-onmedia cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -3035,24 +3109,24 @@ export default function StoriesScreen() {
                     {!viewers.loading && viewers.insights && (
                       <div className="grid grid-cols-5 gap-1.5 px-3 py-3 border-b border-white/10 bg-white/[0.03]">
                         <div className="text-center">
-                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Eye className="w-3 h-3" /> Views</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.views ?? '—'}</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] flex items-center justify-center gap-1"><Eye className="w-3 h-3" /> Views</p>
+                          <p className="text-sm font-black text-onmedia tabular-nums">{viewers.insights.views ?? '—'}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Heart className="w-3 h-3" /> Reacts</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.totalReactions ?? '—'}</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] flex items-center justify-center gap-1"><Heart className="w-3 h-3" /> Reacts</p>
+                          <p className="text-sm font-black text-onmedia tabular-nums">{viewers.insights.totalReactions ?? '—'}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><MessageCircle className="w-3 h-3" /> Replies</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.replies ?? '—'}</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] flex items-center justify-center gap-1"><MessageCircle className="w-3 h-3" /> Replies</p>
+                          <p className="text-sm font-black text-onmedia tabular-nums">{viewers.insights.replies ?? '—'}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Share2 className="w-3 h-3" /> Shares</p>
-                          <p className="text-sm font-black text-white tabular-nums">{viewers.insights.shares ?? '—'}</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] flex items-center justify-center gap-1"><Share2 className="w-3 h-3" /> Shares</p>
+                          <p className="text-sm font-black text-onmedia tabular-nums">{viewers.insights.shares ?? '—'}</p>
                         </div>
                         <div className="text-center">
-                          <p className="text-[11px] text-white/50 flex items-center justify-center gap-1"><Coins className="w-3 h-3 text-amber-400" /> Coins</p>
-                          <p className="text-sm font-black text-amber-300 tabular-nums">{viewers.insights.giftCoins ?? '—'}</p>
+                          <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] flex items-center justify-center gap-1"><Coins className="w-3 h-3 text-[var(--arv-warning)]" /> Coins</p>
+                          <p className="text-sm font-black text-[var(--arv-warning)] tabular-nums">{viewers.insights.giftCoins ?? '—'}</p>
                         </div>
                       </div>
                     )}
@@ -3071,7 +3145,7 @@ export default function StoriesScreen() {
                           onClick={() => setViewers((prev) => ({ ...prev, activeTab: tab.id }))}
                           className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0',
-                            viewers.activeTab === tab.id ? 'text-white' : 'bg-white/5 text-white/60 hover:text-white'
+                            viewers.activeTab === tab.id ? 'text-onmedia' : 'bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] hover:text-onmedia'
                           )}
                           style={viewers.activeTab === tab.id ? { background: BRAND_GRADIENT } : undefined}
                         >
@@ -3082,17 +3156,17 @@ export default function StoriesScreen() {
 
                     <div className="overflow-y-auto p-2 flex-1">
                       {viewers.loading ? (
-                        <div className="flex items-center justify-center py-10 text-white/60 gap-2">
+                        <div className="flex items-center justify-center py-10 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] gap-2">
                           <Loader2 className="w-5 h-5 animate-spin" /> Loading insights…
                         </div>
                       ) : viewers.error ? (
                         <div className="text-center py-10 px-6">
-                          <p className="text-white font-semibold">Could not load viewers</p>
-                          <p className="text-white/50 text-sm mt-1">{viewers.error}</p>
+                          <p className="text-onmedia font-semibold">Could not load viewers</p>
+                          <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm mt-1">{viewers.error}</p>
                           <button
                             type="button"
                             onClick={handleOpenViewers}
-                            className="mt-4 min-h-[44px] px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-semibold cursor-pointer"
+                            className="mt-4 min-h-[44px] px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-onmedia text-sm font-semibold cursor-pointer"
                           >
                             Retry
                           </button>
@@ -3100,8 +3174,8 @@ export default function StoriesScreen() {
                       ) : viewers.activeTab === 'reactions' ? (
                         viewers.reactors.length === 0 ? (
                           <div className="text-center py-10 px-6">
-                            <p className="text-white font-semibold">No reactions yet</p>
-                            <p className="text-white/50 text-sm mt-1">
+                            <p className="text-onmedia font-semibold">No reactions yet</p>
+                            <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm mt-1">
                               {viewers.showReactionDetails ? 'Reactions on this Vibe will show up here.' : 'Detailed reaction breakdown is turned off in Vibe Settings.'}
                             </p>
                           </div>
@@ -3121,8 +3195,8 @@ export default function StoriesScreen() {
                                       className="w-10 h-10 rounded-full object-cover border border-white/10"
                                     />
                                     <div className="min-w-0">
-                                      <p className="text-sm font-bold text-white truncate">{r.name}</p>
-                                      {r.handle && <p className="text-xs font-mono text-white/50 truncate">@{r.handle}</p>}
+                                      <p className="text-sm font-bold text-onmedia truncate">{r.name}</p>
+                                      {r.handle && <p className="text-xs font-mono text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] truncate">@{r.handle}</p>}
                                     </div>
                                   </div>
                                   <VibeReactionIcon reactionKey={r.reaction} className="w-5 h-5 shrink-0" />
@@ -3134,8 +3208,8 @@ export default function StoriesScreen() {
                       ) : viewers.activeTab === 'replies' ? (
                         (viewers.replies || []).length === 0 ? (
                           <div className="text-center py-10 px-6">
-                            <p className="text-white font-semibold">No replies yet</p>
-                            <p className="text-white/50 text-sm mt-1">Direct replies and Q&amp;A answers to this Vibe appear here and in your chats.</p>
+                            <p className="text-onmedia font-semibold">No replies yet</p>
+                            <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm mt-1">Direct replies and Q&amp;A answers to this Vibe appear here and in your chats.</p>
                           </div>
                         ) : (
                           <ul className="space-y-1.5">
@@ -3161,12 +3235,12 @@ export default function StoriesScreen() {
                                   />
                                   <div className="min-w-0 flex-1">
                                     <div className="flex items-center justify-between gap-2">
-                                      <p className="text-sm font-bold text-white truncate">{rep.name}</p>
+                                      <p className="text-sm font-bold text-onmedia truncate">{rep.name}</p>
                                       {rep.conversationId && (
-                                        <span className="text-[11px] font-semibold text-purple-300 shrink-0">Open chat</span>
+                                        <span className="text-[11px] font-semibold text-[var(--arv-brand-violet)] shrink-0">Open chat</span>
                                       )}
                                     </div>
-                                    <p className="text-xs text-white/80 mt-0.5 break-words">{rep.text}</p>
+                                    <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)] mt-0.5 break-words">{rep.text}</p>
                                   </div>
                                 </button>
                               </li>
@@ -3176,8 +3250,8 @@ export default function StoriesScreen() {
                       ) : viewers.activeTab === 'gifts' ? (
                         viewers.gifts.length === 0 ? (
                           <div className="text-center py-10 px-6">
-                            <p className="text-white font-semibold">No gifts received yet</p>
-                            <p className="text-white/50 text-sm mt-1">Gifts sent by viewers on this Vibe appear here.</p>
+                            <p className="text-onmedia font-semibold">No gifts received yet</p>
+                            <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm mt-1">Gifts sent by viewers on this Vibe appear here.</p>
                           </div>
                         ) : (
                           <ul className="space-y-1">
@@ -3186,19 +3260,19 @@ export default function StoriesScreen() {
                                 <div className="flex items-center gap-3 min-w-0">
                                   <LazyImage src={g.avatar} alt={g.name} className="w-10 h-10 rounded-full object-cover border border-white/10" />
                                   <div className="min-w-0">
-                                    <p className="text-sm font-bold text-white truncate">{g.name}</p>
-                                    <p className="text-xs text-white/60 capitalize">{g.giftType}</p>
+                                    <p className="text-sm font-bold text-onmedia truncate">{g.name}</p>
+                                    <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] capitalize">{g.giftType}</p>
                                   </div>
                                 </div>
-                                <span className="text-xs font-bold text-amber-300 tabular-nums shrink-0">+{g.coins} Coins</span>
+                                <span className="text-xs font-bold text-[var(--arv-warning)] tabular-nums shrink-0">+{g.coins} Coins</span>
                               </li>
                             ))}
                           </ul>
                         )
                       ) : viewers.items.length === 0 ? (
                         <div className="text-center py-10 px-6">
-                          <p className="text-white font-semibold">No views yet</p>
-                          <p className="text-white/50 text-sm mt-1">Viewers will appear here once people watch this Vibe.</p>
+                          <p className="text-onmedia font-semibold">No views yet</p>
+                          <p className="text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] text-sm mt-1">Viewers will appear here once people watch this Vibe.</p>
                         </div>
                       ) : (
                         <ul className="space-y-1">
@@ -3216,11 +3290,11 @@ export default function StoriesScreen() {
                                   onError={(e) => { e.target.src = getSafeAvatarUrl(null, v.name, v.userId); }}
                                 />
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-bold text-white truncate">{v.name}</p>
-                                  {v.handle && <p className="text-xs font-mono text-white/50 truncate">@{v.handle}</p>}
+                                  <p className="text-sm font-bold text-onmedia truncate">{v.name}</p>
+                                  {v.handle && <p className="text-xs font-mono text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] truncate">@{v.handle}</p>}
                                 </div>
                                 {v.completed && (
-                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Watched</span>
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)]">Watched</span>
                                 )}
                               </button>
                             </li>
@@ -3240,28 +3314,32 @@ export default function StoriesScreen() {
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-                    className="absolute inset-x-0 bottom-0 z-50 max-h-[70vh] rounded-t-3xl bg-[#0A102D]/98 backdrop-blur-xl border-t border-white/10 flex flex-col"
+                    className="absolute inset-x-0 bottom-0 z-50 max-h-[70vh] rounded-t-3xl bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_98%,transparent)] backdrop-blur border-t border-white/10 flex flex-col"
+                    ref={giftDialog.dialogRef}
+                    onKeyDown={giftDialog.handleKeyDown}
+                    tabIndex={-1}
                     role="dialog"
+                    aria-modal="true"
                     aria-label="Send Vibe Gift"
                   >
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-                      <div className="flex items-center gap-2 text-white">
-                        <Gift className="w-4 h-4 text-amber-400" />
+                      <div className="flex items-center gap-2 text-onmedia">
+                        <Gift className="w-4 h-4 text-[var(--arv-warning)]" />
                         <span className="font-bold text-sm">Send a Gift to {currentStory?.user?.name}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => { setGiftSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close gift picker"
-                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-onmedia cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="p-4 space-y-4 overflow-y-auto">
                       <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs">
-                        <span className="text-white/70">Your Balance</span>
-                        <span className="font-bold text-amber-300 flex items-center gap-1 tabular-nums">
+                        <span className="text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">Your Balance</span>
+                        <span className="font-bold text-[var(--arv-warning)] flex items-center gap-1 tabular-nums">
                           <Coins className="w-3.5 h-3.5" />
                           {loadingGiftBalance ? '…' : (typeof giftBalance === 'number' ? `${giftBalance.toLocaleString()} Coins` : '—')}
                         </span>
@@ -3277,13 +3355,13 @@ export default function StoriesScreen() {
                               onClick={() => setSelectedGiftType(gift.type)}
                               className={cn(
                                 'p-3 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center gap-1',
-                                active ? 'border-amber-400 bg-amber-400/15' : 'border-white/10 bg-white/5 hover:bg-white/10',
+                                active ? 'border-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)]' : 'border-white/10 bg-white/5 hover:bg-white/10',
                                 !canAfford && 'opacity-50'
                               )}
                             >
                               <VibeGiftIcon giftType={gift.type} className="w-6 h-6" />
-                              <span className="text-xs font-bold text-white">{gift.name}</span>
-                              <span className="text-[11px] font-semibold text-amber-300 tabular-nums">{gift.coins} Coins</span>
+                              <span className="text-xs font-bold text-onmedia">{gift.name}</span>
+                              <span className="text-[11px] font-semibold text-[var(--arv-warning)] tabular-nums">{gift.coins} Coins</span>
                             </button>
                           );
                         })}
@@ -3293,7 +3371,7 @@ export default function StoriesScreen() {
                           <button
                             type="button"
                             onClick={() => { setGiftSheetOpen(false); handleCloseStory(); navigate('/coins'); }}
-                            className="flex-1 min-h-[44px] py-2.5 rounded-xl text-white text-xs font-bold cursor-pointer"
+                            className="flex-1 min-h-[44px] py-2.5 rounded-xl text-onmedia text-xs font-bold cursor-pointer"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             Top Up Coins
@@ -3303,13 +3381,72 @@ export default function StoriesScreen() {
                             type="button"
                             disabled={gifting}
                             onClick={() => handleGiftCoin()}
-                            className="flex-1 min-h-[44px] py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                            className="flex-1 min-h-[44px] py-2.5 rounded-xl text-onmedia text-xs font-bold disabled:opacity-50 cursor-pointer"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             {gifting ? 'Sending Gift…' : `Send ${VIRTUAL_GIFTS.find((g) => g.type === selectedGiftType)?.name || 'Gift'}`}
                           </button>
                         )}
                       </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Report Vibe Sheet */}
+              <AnimatePresence>
+                {reportOpen && (
+                  <motion.div
+                    initial={{ y: '100%' }}
+                    animate={{ y: 0 }}
+                    exit={{ y: '100%' }}
+                    transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+                    className="absolute inset-x-0 bottom-0 z-50 max-h-[72vh] rounded-t-3xl border-t border-white/10 flex flex-col bg-[var(--arv-bg-dark-elevated)]"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="vibe-report-title"
+                    ref={reportDialog.dialogRef}
+                    tabIndex={-1}
+                    onKeyDown={reportDialog.handleKeyDown}
+                  >
+                    <div className="flex items-center justify-between px-5 pt-4 pb-2 border-b border-white/10">
+                      <h2 id="vibe-report-title" className="text-base font-bold text-onmedia">Report this Vibe</h2>
+                      <button
+                        type="button"
+                        onClick={() => { setReportOpen(false); setIsPaused(false); }}
+                        aria-label="Close report dialog"
+                        className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-onmedia cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
+                      {REPORT_REASONS.map((reason) => (
+                        <button
+                          key={reason.value}
+                          type="button"
+                          onClick={() => setReportReason(reason.value)}
+                          aria-pressed={reportReason === reason.value}
+                          className={cn(
+                            'w-full min-h-11 rounded-xl px-4 py-3 text-left text-sm font-semibold transition-colors',
+                            reportReason === reason.value
+                              ? 'bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] ring-1 ring-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)]'
+                              : 'bg-white/5 text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] hover:bg-white/10'
+                          )}
+                        >
+                          {reason.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/10">
+                      <button
+                        type="button"
+                        onClick={handleSubmitVibeReport}
+                        disabled={!reportReason || reportingVibe}
+                        className="w-full min-h-11 rounded-xl bg-[var(--arv-warning)] text-onaccent text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        {reportingVibe ? 'Submitting…' : 'Submit report'}
+                      </button>
                     </div>
                   </motion.div>
                 )}
@@ -3325,28 +3462,32 @@ export default function StoriesScreen() {
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
                     className={cn(
                       'absolute inset-x-0 bottom-0 z-50 max-h-[72vh] rounded-t-3xl border-t border-white/10 flex flex-col',
-                      blurEnabled ? 'bg-[#0A102D]/98 backdrop-blur-xl' : 'bg-[#0A102D]'
+                      blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_98%,transparent)] backdrop-blur' : 'bg-[var(--arv-bg-dark-elevated)]'
                     )}
+                    ref={shareDialog.dialogRef}
+                    onKeyDown={shareDialog.handleKeyDown}
+                    tabIndex={-1}
                     role="dialog"
+                    aria-modal="true"
                     aria-label="Share Vibe"
                   >
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-                      <div className="flex items-center gap-2 text-white">
-                        <Share2 className="w-4 h-4 text-white/80" />
+                      <div className="flex items-center gap-2 text-onmedia">
+                        <Share2 className="w-4 h-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" />
                         <span className="font-bold text-sm">Share Vibe</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => { setShareSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close share sheet"
-                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-onmedia cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="p-4 space-y-3 overflow-y-auto flex-1">
                       {currentItem?.visibility === 'selected' ? (
-                        <div className="px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] text-white/70">
+                        <div className="px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]">
                           Deep links are disabled for Selected Users Vibes. Share directly via chat below.
                         </div>
                       ) : (
@@ -3354,7 +3495,7 @@ export default function StoriesScreen() {
                           <button
                             type="button"
                             onClick={() => handleShareViaLink(false)}
-                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-onmedia text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Copy className="w-3.5 h-3.5" /> Copy Deep Link
                           </button>
@@ -3362,7 +3503,7 @@ export default function StoriesScreen() {
                             <button
                               type="button"
                               onClick={() => handleShareViaLink(true)}
-                              className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="flex-1 min-h-[44px] px-3 py-2 rounded-xl text-onmedia text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               <Share2 className="w-3.5 h-3.5" /> Share Externally
@@ -3378,19 +3519,19 @@ export default function StoriesScreen() {
                           onChange={(e) => setShareSearch(e.target.value)}
                           placeholder="Search direct chats..."
                           aria-label="Search chats to share Vibe"
-                          className="w-full min-h-[44px] bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
+                          className="w-full min-h-[44px] bg-white/10 border border-white/15 rounded-xl px-3.5 py-2 text-xs text-onmedia placeholder:text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] focus:outline-none focus:border-white/50"
                         />
                         {loadingShareContacts ? (
-                          <div className="flex items-center justify-center py-6 text-white/60 gap-2 text-xs">
+                          <div className="flex items-center justify-center py-6 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] gap-2 text-xs">
                             <Loader2 className="w-4 h-4 animate-spin" /> Loading chats…
                           </div>
                         ) : shareContactsError ? (
-                          <div role="alert" className="py-4 px-3 rounded-xl bg-red-500/10 border border-red-500/25 text-center space-y-2">
-                            <p className="text-xs text-red-300">{shareContactsError}</p>
+                          <div role="alert" className="py-4 px-3 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-center space-y-2">
+                            <p className="text-xs text-[var(--arv-error)]">{shareContactsError}</p>
                             <button
                               type="button"
                               onClick={handleOpenShareSheet}
-                              className="min-h-[44px] px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+                              className="min-h-[44px] px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-onmedia cursor-pointer"
                             >
                               Retry
                             </button>
@@ -3419,11 +3560,11 @@ export default function StoriesScreen() {
                                         alt={c.title}
                                         className="w-9 h-9 rounded-full object-cover"
                                       />
-                                      <span className="text-xs font-bold text-white truncate">{c.title}</span>
+                                      <span className="text-xs font-bold text-onmedia truncate">{c.title}</span>
                                     </div>
                                     <span className={cn(
                                       'w-5 h-5 rounded-full border flex items-center justify-center',
-                                      selected ? 'bg-emerald-500 border-emerald-400 text-white' : 'border-white/30'
+                                      selected ? 'bg-[var(--arv-success)] border-[var(--arv-success)] text-onmedia' : 'border-white/30'
                                     )}>
                                       {selected && <Check className="w-3 h-3" />}
                                     </span>
@@ -3437,7 +3578,7 @@ export default function StoriesScreen() {
                             type="button"
                             disabled={sharingVibe}
                             onClick={handleSendDirectShare}
-                            className="w-full min-h-[44px] py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                            className="w-full min-h-[44px] py-2.5 rounded-xl text-onmedia text-xs font-bold disabled:opacity-50 cursor-pointer"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             {sharingVibe ? 'Sending…' : `Send to ${selectedShareTargets.length} Chat${selectedShareTargets.length > 1 ? 's' : ''}`}
@@ -3459,21 +3600,25 @@ export default function StoriesScreen() {
                     transition={{ type: 'spring', damping: 30, stiffness: 300 }}
                     className={cn(
                       'absolute inset-x-0 bottom-0 z-50 max-h-[70vh] rounded-t-3xl border-t border-white/10 flex flex-col',
-                      blurEnabled ? 'bg-[#0A102D]/98 backdrop-blur-xl' : 'bg-[#0A102D]'
+                      blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_98%,transparent)] backdrop-blur' : 'bg-[var(--arv-bg-dark-elevated)]'
                     )}
+                    ref={highlightDialog.dialogRef}
+                    onKeyDown={highlightDialog.handleKeyDown}
+                    tabIndex={-1}
                     role="dialog"
+                    aria-modal="true"
                     aria-label="Save Vibe to Highlight"
                   >
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-                      <div className="flex items-center gap-2 text-white">
-                        <Bookmark className="w-4 h-4 text-white/80" />
+                      <div className="flex items-center gap-2 text-onmedia">
+                        <Bookmark className="w-4 h-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]" />
                         <span className="font-bold text-sm">Save to Highlight</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => { setHighlightSheetOpen(false); setIsPaused(false); }}
                         aria-label="Close save to highlight"
-                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                        className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center text-onmedia cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -3487,12 +3632,12 @@ export default function StoriesScreen() {
                           value={newHighlightTitle}
                           onChange={(e) => setNewHighlightTitle(e.target.value)}
                           placeholder="New highlight title..."
-                          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3.5 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none focus:border-white/50"
+                          className="flex-1 min-h-[44px] bg-white/10 border border-white/20 rounded-xl px-3.5 py-2 text-sm text-onmedia placeholder:text-[color-mix(in_srgb,var(--arv-text-on-media)_50%,transparent)] focus:outline-none focus:border-white/50"
                         />
                         <button
                           type="submit"
                           disabled={!newHighlightTitle.trim() || savingHighlight}
-                          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                          className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold text-onmedia disabled:opacity-50 cursor-pointer"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           {savingHighlight ? 'Saving…' : 'Create'}
@@ -3500,11 +3645,11 @@ export default function StoriesScreen() {
                       </form>
 
                       {highlightsLoading ? (
-                        <div className="flex items-center justify-center py-6 text-white/60 gap-2 text-xs">
+                        <div className="flex items-center justify-center py-6 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] gap-2 text-xs">
                           <Loader2 className="w-4 h-4 animate-spin" /> Loading Highlights…
                         </div>
                       ) : myHighlights.length === 0 ? (
-                        <p className="text-xs text-white/60 text-center py-4">No existing Highlights yet. Create one above.</p>
+                        <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] text-center py-4">No existing Highlights yet. Create one above.</p>
                       ) : (
                         <div className="space-y-1.5">
                           {myHighlights.map((hl) => (
@@ -3513,10 +3658,10 @@ export default function StoriesScreen() {
                               key={hl.id}
                               disabled={savingHighlight}
                               onClick={() => handleSaveToExistingHighlight(hl.id)}
-                              className="w-full min-h-[44px] flex items-center justify-between p-3 rounded-xl bg-white/5 hover:bg-white/10 text-left text-sm text-white transition-colors cursor-pointer"
+                              className="w-full min-h-[44px] flex items-center justify-between p-3 rounded-xl bg-white/5 hover:bg-white/10 text-left text-sm text-onmedia transition-colors cursor-pointer"
                             >
                               <span className="font-semibold truncate">{hl.title || hl.name || 'Highlight'}</span>
-                              <Plus className="w-4 h-4 text-white/60 shrink-0" />
+                              <Plus className="w-4 h-4 text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] shrink-0" />
                             </button>
                           ))}
                         </div>
@@ -3552,7 +3697,7 @@ export default function StoriesScreen() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+            className="fixed inset-0 z-[60] arv-media-overlay flex items-center justify-center p-4"
             onClick={() => setConfirmDeleteStory(false)}
           >
             <motion.div
@@ -3564,11 +3709,11 @@ export default function StoriesScreen() {
               aria-label="Delete Vibe confirmation"
               className={cn(
                 'w-full max-w-sm rounded-3xl p-6 border shadow-2xl',
-                isDark ? 'bg-[#0A102D] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'
+                isDark ? 'bg-arv-surface-inset border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
               )}
             >
               <h3 className="text-lg font-bold">Delete this Vibe?</h3>
-              <p className={cn('text-sm mt-1.5', isDark ? 'text-white/65' : 'text-slate-600')}>
+              <p className={cn('text-sm mt-1.5', isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_65%,transparent)]' : 'text-arv-ink-secondary')}>
                 This removes the Vibe from your active feed immediately.
               </p>
               <div className="flex gap-3 mt-5">
@@ -3577,7 +3722,7 @@ export default function StoriesScreen() {
                   onClick={() => setConfirmDeleteStory(false)}
                   className={cn(
                     'flex-1 min-h-[44px] py-3 rounded-2xl font-bold text-sm cursor-pointer',
-                    isDark ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                    isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
                   )}
                 >
                   Cancel
@@ -3586,7 +3731,7 @@ export default function StoriesScreen() {
                   type="button"
                   onClick={async () => { setConfirmDeleteStory(false); await handleDeleteStory(); }}
                   disabled={deletingStory}
-                  className="flex-1 min-h-[44px] py-3 rounded-2xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm disabled:opacity-50 cursor-pointer"
+                  className="flex-1 min-h-[44px] py-3 rounded-2xl bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia font-bold text-sm disabled:opacity-50 cursor-pointer"
                 >
                   Delete
                 </button>

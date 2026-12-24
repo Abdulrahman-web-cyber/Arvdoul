@@ -4,7 +4,7 @@
 // tuning (`maxCachedImages`: 30 Lite / 150 Standard), Data Saver, and the
 // user's `messaging.mediaAutoDownload` preference.
 
-import { getAdaptiveTuning, getDeviceCapabilities } from './deviceCapabilities.js';
+import { getAdaptiveTuning, getDeviceCapabilities, isLiteModeEnabled } from './deviceCapabilities.js';
 
 const loadedUrls = new Map(); // url -> { width, height, at }
 const failedUrls = new Map(); // url -> failedAt
@@ -93,9 +93,9 @@ export function shouldAutoPrefetchMedia(autoDownloadPref = 'always') {
     if (autoDownloadPref === 'never') return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
     const caps = getDeviceCapabilities();
-    if (caps?.saveData || caps?.liteMode) return false;
+    if (caps?.saveData || isLiteModeEnabled()) return false;
     if (autoDownloadPref === 'wifi') {
-      return !caps?.slowNetwork;
+      return caps?.networkQuality === 'good';
     }
     return true;
   } catch {

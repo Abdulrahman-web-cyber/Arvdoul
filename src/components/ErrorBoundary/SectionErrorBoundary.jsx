@@ -137,23 +137,23 @@ export class SectionErrorBoundary extends Component {
           <div className="relative rounded-3xl p-6 sm:p-8 arv-glass-c text-center overflow-hidden">
             <div className="relative z-10 space-y-4">
               {/* Section Badge */}
-              <div className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-arvdoul-purple/10 text-arvdoul-purple dark:text-purple-300 border border-arvdoul-purple/20">
+              <div className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-arvdoul-purple/10 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] border border-arvdoul-purple/20">
                 <span>{sectionName}</span>
               </div>
 
               {/* Optical Icon Container */}
               <div className="relative mx-auto w-16 h-16 rounded-2xl p-[2px] bg-arvdoul-gradient shadow-sm">
-                <div className="w-full h-full rounded-2xl bg-white dark:bg-[#080d19] flex items-center justify-center text-arvdoul-purple dark:text-purple-300">
+                <div className="w-full h-full rounded-2xl bg-arv-surface-raised flex items-center justify-center text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
                   <Icon className="w-8 h-8" />
                 </div>
               </div>
 
               {/* Title & Subtitle */}
               <div className="space-y-1.5 max-w-md mx-auto">
-                <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                <h3 className="text-lg sm:text-xl font-bold tracking-tight text-arv-ink dark:text-onmedia">
                   {isChunkError ? `Refresh needed for ${sectionName}` : `Unable to display ${sectionName}`}
                 </h3>
-                <p className="text-xs sm:text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                <p className="text-xs sm:text-sm leading-relaxed text-arv-ink-secondary dark:text-arv-ink-secondary">
                   {isChunkError
                     ? 'A newer module build or updated cache is available. Reloading will fetch the latest screen cleanly.'
                     : 'A temporary synchronization hiccup occurred while preparing this section. You can retry safely without losing your state.'}
@@ -166,7 +166,7 @@ export class SectionErrorBoundary extends Component {
                   type="button"
                   onClick={this.handleReset}
                   disabled={isRetrying}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-bold text-xs sm:text-sm text-white bg-arvdoul-gradient hover:opacity-95 shadow-sm active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-bold text-xs sm:text-sm text-onmedia bg-arvdoul-gradient hover:opacity-95 shadow-sm active:scale-95 transition-all disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-4 h-4 ${isRetrying ? 'animate-spin' : ''}`} />
                   <span>{isRetrying ? 'Syncing...' : 'Retry Loading'}</span>
@@ -175,7 +175,7 @@ export class SectionErrorBoundary extends Component {
                 <button
                   type="button"
                   onClick={this.handleGoHome}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-semibold text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-200/80 dark:border-white/10 transition-all active:scale-95 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-semibold text-xs sm:text-sm text-arv-ink dark:text-arv-ink bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] dark:bg-white/10 dark:hover:bg-white/15 border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/10 transition-all active:scale-95 cursor-pointer"
                 >
                   <Home className="w-4 h-4" />
                   <span>Return Home</span>
@@ -185,7 +185,7 @@ export class SectionErrorBoundary extends Component {
                   <button
                     type="button"
                     onClick={this.handleReload}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full font-semibold text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full font-semibold text-xs text-arv-ink-secondary dark:text-arv-ink hover:text-arv-ink dark:hover:text-onmedia transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reload Page</span>
@@ -199,34 +199,34 @@ export class SectionErrorBoundary extends Component {
                   <button
                     type="button"
                     onClick={() => this.setState(prev => ({ showDetails: !prev.showDetails }))}
-                    className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold text-slate-500 hover:text-purple-600 dark:text-slate-400 dark:hover:text-purple-400 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold text-arv-ink-secondary hover:text-[var(--arv-brand-violet)] dark:text-arv-ink-secondary dark:hover:text-[var(--arv-brand-violet)] transition-colors"
                   >
                     <span>{showDetails ? 'Hide Diagnostics' : 'View Diagnostics'}</span>
                     {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   </button>
 
                   {showDetails && (
-                    <div className="mt-3 p-3.5 rounded-2xl bg-slate-950/90 dark:bg-black/80 border border-slate-800 text-slate-300 text-xs font-mono text-left relative overflow-hidden">
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10 text-[10px] uppercase tracking-wider text-slate-400">
+                    <div className="mt-3 p-3.5 rounded-2xl bg-[color-mix(in_srgb,var(--arv-bg-dark)_90%,transparent)] dark:bg-black/80 border border-arv-line-strong text-arv-ink-muted text-xs font-mono text-left relative overflow-hidden">
+                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10 text-[10px] uppercase tracking-wider text-arv-ink-muted">
                         <div className="flex items-center gap-1.5">
-                          <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                          <ShieldAlert className="w-3.5 h-3.5 text-[var(--arv-warning)]" />
                           <span>Technical Details</span>
                         </div>
                         <button
                           type="button"
                           onClick={this.handleCopyError}
-                          className="inline-flex items-center gap-1 text-[11px] text-purple-400 hover:text-purple-300 transition-colors"
+                          className="inline-flex items-center gap-1 text-[11px] text-[var(--arv-brand-violet)] hover:text-[var(--arv-brand-violet)] transition-colors"
                           title="Copy details"
                         >
-                          {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copied ? <Check className="w-3.5 h-3.5 text-[var(--arv-success)]" /> : <Copy className="w-3.5 h-3.5" />}
                           <span>{copied ? 'Copied' : 'Copy'}</span>
                         </button>
                       </div>
-                      <p className="text-rose-400 font-semibold text-[11px] break-all">
+                      <p className="text-[var(--arv-error)] font-semibold text-[11px] break-all">
                         {errorMessage}
                       </p>
                       {error?.stack && (
-                        <pre className="mt-2 text-[10px] text-slate-500 overflow-x-auto max-h-32 scrollbar-thin">
+                        <pre className="mt-2 text-[10px] text-arv-ink-secondary overflow-x-auto max-h-32 scrollbar-thin">
                           {error.stack.split('\n').slice(0, 5).join('\n')}
                         </pre>
                       )}

@@ -138,6 +138,25 @@ describe('Track B — Liquid Glass Material A–F Tokens & Zero-Glow Sweep', () 
     expect(tw).toContain('[data-material-tier="solid"]');
   });
 
+  test('glass tiers carry the liquid specular sheen, inner depth and heavy blur on elevated materials', () => {
+    const css = read('src/design-system/tokens.css');
+    const tw = read('src/styles/tailwind.css');
+    const js = read('src/design-system/tokens.js');
+    const json = JSON.parse(read('src/design-system/tokens.json'));
+
+    expect(js).toContain('sheen:');
+    expect(js).toContain('undershineDark:');
+    expect(json.glass.sheen).toBe('rgba(255, 255, 255, 0.18)');
+    expect(json.glass.undershineDark).toBe('rgba(0, 0, 19, 0.28)');
+    expect(css).toContain('--arv-glass-sheen');
+    expect(css).toContain('--arv-glass-sheen-soft');
+    expect(css).toContain('--arv-glass-undershine');
+    expect(tw).toMatch(/linear-gradient\(135deg, var\(--arv-glass-sheen\)/);
+    expect(tw).toMatch(/\.arv-glass-f \{[\s\S]*?var\(--arv-glass-blur-heavy\)/);
+    expect(tw).toMatch(/\.arv-glass-d \{[\s\S]*?var\(--arv-glass-blur-heavy\)/);
+    expect(tw).toMatch(/inset 0 -1px 0 var\(--arv-glass-undershine\)/);
+  });
+
   test('no production UI file contains neon glow shadow blurs', () => {
     const srcFiles = walkFiles(path.join(root, 'src'));
     const banned = /shadow-\[0_0_|drop-shadow-\[0_0_|shadow-arvdoul-glow|shadow-purple-|shadow-violet-|shadow-indigo-/;

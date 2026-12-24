@@ -28,8 +28,8 @@ describe('design tokens - structure', () => {
 
   test('brand identity includes the signature gradient', () => {
     expect(tokens.color.brand.gradient).toContain('linear-gradient');
-    expect(tokens.color.brand.gradient).toContain('#8B1EF3'); // violet
-    expect(tokens.color.brand.gradient).toContain('#055BFB'); // blue
+    expect(tokens.color.brand.gradient).toContain('#982CE8'); // violet
+    expect(tokens.color.brand.gradient).toContain('#0833CF'); // royal blue
   });
 
   test('spacing follows a 4px base scale', () => {
@@ -61,7 +61,7 @@ describe('design tokens - CSS parity', () => {
 
   test('tokens.css mirrors the brand gradient and key colors', () => {
     expect(css).toContain('--arv-brand-gradient');
-    expect(css).toContain('#8B1EF3');
+    expect(css).toContain('#982CE8');
     expect(css).toContain('--arv-shadow-dialog');
     expect(css).toContain('--arv-radius-sheet');
     expect(css).toContain('--arv-z-toast');
@@ -105,9 +105,9 @@ describe('design-system components - token hygiene', () => {
 describe('design-system helpers - brandRgba / brandCanvasBackground', () => {
   test('brandRgba derives from the brand violet token, not a literal', async () => {
     const { brandRgba, BRAND_VIOLET_RGB } = await import('../design-system/tokens.js');
-    // The token is #8B1EF3 = rgb(139, 30, 243).
-    expect(BRAND_VIOLET_RGB).toBe('139, 30, 243');
-    expect(brandRgba(0.1)).toBe('rgba(139, 30, 243, 0.1)');
+    // The token is #982CE8 = rgb(152, 44, 232).
+    expect(BRAND_VIOLET_RGB).toBe('152, 44, 232');
+    expect(brandRgba(0.1)).toBe('rgba(152, 44, 232, 0.1)');
   });
 
   test('brandCanvasBackground returns the canvas + brand glow for both themes', async () => {
@@ -125,8 +125,8 @@ describe('design-system helpers - brandRgba / brandCanvasBackground', () => {
     const { brandHexRgba } = await import('../design-system/tokens.js');
     // The whole point of the helper is that the colour comes from the token, so
     // it must track tokens.color.brand.* rather than re-declare a decimal.
-    expect(brandHexRgba(tokens.color.brand.violet, 0.25)).toBe('rgba(139, 30, 243, 0.25)');
-    expect(brandHexRgba(tokens.color.brand.indigo, 0.12)).toBe('rgba(68, 49, 247, 0.12)');
-    expect(brandHexRgba(tokens.color.brand.blue, 0)).toBe('rgba(5, 91, 251, 0)');
+    expect(brandHexRgba(tokens.color.brand.violet, 0.25)).toBe('rgba(152, 44, 232, 0.25)');
+    expect(brandHexRgba(tokens.color.brand.indigo, 0.12)).toBe('rgba(79, 25, 237, 0.12)');
+    expect(brandHexRgba(tokens.color.brand.blue, 0)).toBe('rgba(36, 119, 238, 0)');
   });
 });

@@ -92,11 +92,11 @@ const SortableThumbnail = React.memo(
         style={style}
         className={`relative flex-shrink-0 w-24 h-20 rounded-2xl overflow-hidden transition-all group border ${
           isSelected
-            ? 'border-arvdoul-indigo dark:border-[#818CF8] ring-2 ring-arvdoul-purple'
+            ? 'border-arvdoul-indigo dark:border-[var(--arv-brand-electric)] ring-2 ring-arvdoul-purple'
             : isDark
             ? 'border-white/[0.1] hover:border-white/25'
-            : 'border-slate-200 hover:border-slate-300'
-        } ${isDark ? 'bg-[#0B1435]' : 'bg-slate-900'}`}
+            : 'border-arv-line hover:border-arv-line'
+        } ${isDark ? 'bg-arv-surface-raised' : 'bg-[var(--arv-bg-dark)]'}`}
       >
         <button
           type="button"
@@ -112,7 +112,7 @@ const SortableThumbnail = React.memo(
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-slate-400">
+            <div className="w-full h-full flex items-center justify-center text-arv-ink-muted">
               <Video className="w-7 h-7" />
             </div>
           )}
@@ -144,24 +144,24 @@ const SortableThumbnail = React.memo(
                 }}
               />
             </svg>
-            <span className="text-white text-[10px] font-semibold mt-0.5 tabular-nums">
+            <span className="text-onmedia text-[10px] font-semibold mt-0.5 tabular-nums">
               {Math.round(media.progress)}%
             </span>
           </div>
         )}
 
         {isError && (
-          <div className="absolute inset-0 bg-rose-950/80 flex items-center justify-center pointer-events-none">
-            <AlertCircle className="w-6 h-6 text-white" />
+          <div className="absolute inset-0 bg-[color-mix(in_srgb,var(--arv-error)_80%,transparent)] flex items-center justify-center pointer-events-none">
+            <AlertCircle className="w-6 h-6 text-onmedia" />
           </div>
         )}
 
-        <span className="absolute top-1.5 left-1.5 bg-black/75 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
+        <span className="absolute top-1.5 left-1.5 bg-black/75 text-onmedia text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center border border-white/15 tabular-nums pointer-events-none">
           {index + 1}
         </span>
 
         {media.duration > 0 && (
-          <span className="absolute bottom-1.5 left-1.5 bg-black/75 text-white text-[10px] px-1.5 py-0.5 rounded-md tabular-nums pointer-events-none">
+          <span className="absolute bottom-1.5 left-1.5 bg-black/75 text-onmedia text-[10px] px-1.5 py-0.5 rounded-md tabular-nums pointer-events-none">
             {Math.floor(media.duration / 60)}:{String(Math.floor(media.duration % 60)).padStart(2, '0')}
           </span>
         )}
@@ -170,7 +170,7 @@ const SortableThumbnail = React.memo(
           <button
             type="button"
             onClick={() => onEdit(media)}
-            className="relative w-7 h-7 bg-black/70 hover:bg-arvdoul-indigo rounded-full text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+            className="relative w-7 h-7 bg-black/70 hover:bg-arvdoul-indigo rounded-full text-onmedia flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label="Edit video"
           >
             <Edit3 className="w-3.5 h-3.5" />
@@ -178,7 +178,7 @@ const SortableThumbnail = React.memo(
           <button
             type="button"
             onClick={() => onRemove(media.id)}
-            className="relative w-7 h-7 bg-black/70 hover:bg-rose-600 rounded-full text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+            className="relative w-7 h-7 bg-black/70 hover:bg-[var(--arv-error)] rounded-full text-onmedia flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
             aria-label="Remove video"
           >
             <X className="w-3.5 h-3.5" />
@@ -190,7 +190,7 @@ const SortableThumbnail = React.memo(
           {...attributes}
           {...listeners}
           aria-label={`Reorder video ${index + 1}`}
-          className="absolute bottom-1 right-1 w-6 h-6 bg-black/55 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
+          className="absolute bottom-1 right-1 w-6 h-6 bg-black/55 text-onmedia rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple after:content-[''] after:absolute after:-inset-2"
         >
           <GripVertical className="w-3.5 h-3.5" />
         </button>
@@ -236,12 +236,12 @@ const Filmstrip = React.memo(({ items, selectedId, onSelect, onRemove, onEdit, o
               onClick={onAddVideo}
               className={`flex-shrink-0 w-24 h-20 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-colors focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                 isDark
-                  ? 'border-white/[0.15] hover:border-[#818CF8] bg-[#0F1B44]/45 text-slate-300'
-                  : 'border-slate-300 hover:border-arvdoul-indigo bg-slate-50 text-slate-600'
+                  ? 'border-white/[0.15] hover:border-[var(--arv-brand-electric)] bg-[color-mix(in_srgb,var(--arv-surface-raised)_45%,transparent)] text-arv-ink-muted'
+                  : 'border-arv-line hover:border-arvdoul-indigo bg-arv-canvas-elevated text-arv-ink-secondary'
               }`}
               aria-label="Add video"
             >
-              <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+              <Plus className="w-5 h-5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
               <span className="text-[11px] font-medium">Add</span>
             </button>
           )}
@@ -255,27 +255,27 @@ const Filmstrip = React.memo(({ items, selectedId, onSelect, onRemove, onEdit, o
 const EmptyState = React.memo(({ onUpload }) => (
   <div className="flex flex-col items-center justify-center py-14 px-4 gap-5 text-center">
     <div
-      className="w-20 h-20 rounded-3xl flex items-center justify-center border border-slate-200/80 dark:border-white/[0.1]"
+      className="w-20 h-20 rounded-3xl flex items-center justify-center border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.1]"
       style={{ background: brandRgba(0.12) }}
     >
-      <Video className="w-9 h-9 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+      <Video className="w-9 h-9 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
     </div>
     <div className="space-y-1">
-      <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">Add your video</h3>
-      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+      <h3 className="text-lg font-bold text-arv-ink dark:text-arv-ink">Add your video</h3>
+      <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary max-w-xs">
         Drag and drop a clip here or browse from your device.
       </p>
     </div>
     <button
       type="button"
       onClick={onUpload}
-      className="min-h-[44px] px-7 py-2.5 rounded-2xl text-white font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+      className="min-h-[44px] px-7 py-2.5 rounded-2xl text-onmedia font-semibold text-sm flex items-center gap-2 shadow-lg hover:opacity-95 active:scale-[0.99] transition-all focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
       style={{ background: BRAND_GRADIENT }}
     >
       <Upload className="w-4 h-4" />
       <span>Browse Video</span>
     </button>
-    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+    <p className="text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary">
       MP4, MOV, WebM · Up to {MEDIA_LIMITS.maxFileSizeMB}MB · Max {MAX_VIDEOS} video
     </p>
   </div>
@@ -299,7 +299,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
       LinkExtension.configure({
         openOnClick: true,
         HTMLAttributes: {
-          class: 'text-arvdoul-indigo dark:text-[#A5B4FC] underline hover:opacity-80',
+          class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] underline hover:opacity-80',
           rel: 'noopener noreferrer',
           target: '_blank',
         },
@@ -307,7 +307,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
       ...(mentionSuggestion
         ? [
             UserMention.configure({
-              HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+              HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
               suggestion: mentionSuggestion,
               renderLabel({ node }) {
                 return `@${node.attrs.label ?? node.attrs.id}`;
@@ -320,7 +320,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
         : []),
       HashtagMention.configure({
         char: '#',
-        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[#A5B4FC] font-semibold' },
+        HTMLAttributes: { class: 'text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] font-semibold' },
         suggestion: hashtagSuggestion,
         renderLabel({ node }) {
           return `#${node.attrs.label ?? node.attrs.id}`;
@@ -343,7 +343,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
     editorProps: {
       attributes: {
         class: `prose dark:prose-invert max-w-none focus:outline-none min-h-[72px] text-sm ${
-          isDark ? 'text-slate-100' : 'text-slate-800'
+          isDark ? 'text-arv-ink-muted' : 'text-arv-ink'
         }`,
         'aria-label': 'Video caption',
       },
@@ -368,7 +368,7 @@ const CaptionComposer = React.memo(({ value, onChange, maxLength, isDark, search
       className={`rounded-2xl border p-3.5 focus-within:ring-2 focus-within:ring-arvdoul-purple transition-shadow ${SURFACE_WELL_CLASS}`}
     >
       <EditorContent editor={editor} />
-      <div className="flex items-center justify-between pt-2 mt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+      <div className="flex items-center justify-between pt-2 mt-1.5 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/[0.08] text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
         <span>
           {charCount} / {maxLength}
         </span>
@@ -739,10 +739,10 @@ export default function CreateVideo() {
       {/* Studio Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h2 className="text-lg font-bold tracking-tight text-arv-ink dark:text-arv-ink">
             Video Studio
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+          <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
             {hasMedia ? `${mediaItems.length} / ${MAX_VIDEOS} clip ready` : `Upload up to ${MEDIA_LIMITS.maxFileSizeMB}MB video`}
           </p>
         </div>
@@ -751,7 +751,7 @@ export default function CreateVideo() {
           type="button"
           onClick={saveDraft}
           disabled={autoSaveStatus === 'saving'}
-          className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia transition-opacity hover:opacity-95 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{ background: BRAND_GRADIENT }}
         >
           {autoSaveStatus === 'saving' ? (
@@ -764,7 +764,7 @@ export default function CreateVideo() {
       </div>
 
       {isOffline && (
-        <div className="rounded-xl px-3.5 py-2.5 border border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2">
+        <div className="rounded-xl px-3.5 py-2.5 border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-xs flex items-center gap-2">
           <WifiOff className="w-4 h-4 shrink-0" />
           <span>You are offline. Video uploads require an active internet connection.</span>
         </div>
@@ -782,7 +782,7 @@ export default function CreateVideo() {
           <EmptyState onUpload={() => fileInputRef.current?.click()} />
         ) : (
           <>
-            <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-[#050B21] border border-slate-200/80 dark:border-white/[0.08]">
+            <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-arv-surface-inset border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08]">
               {activeMedia && (
                 <video
                   src={activeMedia.preview || activeMedia.url}
@@ -797,17 +797,17 @@ export default function CreateVideo() {
               <button
                 type="button"
                 onClick={() => handleEdit(activeMedia)}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Scissors className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[#A5B4FC]" />
+                <Scissors className="w-3.5 h-3.5 text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]" />
                 <span>Open in Studio Editor</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenThumbnailDesigner(activeMedia)}
-                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-white/[0.1] bg-white dark:bg-[#0F1B44] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-[#142254] transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                className="min-h-[44px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:bg-white dark:hover:bg-arv-surface-raised transition-colors flex items-center gap-1.5 focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
-                <Palette className="w-3.5 h-3.5 text-arvdoul-blue dark:text-[#60A5FA]" />
+                <Palette className="w-3.5 h-3.5 text-arvdoul-blue dark:text-[var(--arv-brand-soft-violet)]" />
                 <span>Design Thumbnail</span>
               </button>
             </div>
@@ -836,16 +836,16 @@ export default function CreateVideo() {
               className={`rounded-2xl border p-3.5 space-y-3 ${SURFACE_WELL_CLASS}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span className="text-xs font-semibold text-arv-ink dark:text-arv-ink">
                   Spark Format
                 </span>
-                <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-[#0B1435] border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="inline-flex rounded-xl p-0.5 bg-arv-surface-inset dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/[0.08]">
                   {[
                     { id: 'spark', label: 'Spark' },
-                    { id: 'reel', label: 'Reel' },
                     { id: 'video', label: 'Long Video' },
                   ].map((fmt) => {
-                    const currentFmt = state?.typeData?.video?.subType || 'spark';
+                    const rawFmt = state?.typeData?.video?.subType;
+                    const currentFmt = rawFmt === 'reel' ? 'spark' : (rawFmt || 'spark');
                     const activeFmt = currentFmt === fmt.id;
                     return (
                       <button
@@ -860,8 +860,8 @@ export default function CreateVideo() {
                         }
                         className={`min-h-[44px] px-3.5 py-2 rounded-lg text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                           activeFmt
-                            ? 'text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100'
+                            ? 'text-onmedia shadow-sm'
+                            : 'text-arv-ink-secondary dark:text-arv-ink hover:text-arv-ink dark:hover:text-arv-ink-muted'
                         }`}
                         style={activeFmt ? { background: BRAND_GRADIENT } : undefined}
                       >
@@ -872,7 +872,7 @@ export default function CreateVideo() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
+              <div className="flex flex-wrap gap-2 pt-1 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/[0.08]">
                 {[
                   { key: 'allowDownload', label: 'Allow downloads' },
                   { key: 'duetEnabled', label: 'Allow Duet' },
@@ -882,7 +882,7 @@ export default function CreateVideo() {
                   return (
                     <label
                       key={opt.key}
-                      className="inline-flex min-h-[44px] items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#0B1435] text-slate-700 dark:text-slate-200 focus-within:ring-2 focus-within:ring-arvdoul-purple"
+                      className="inline-flex min-h-[44px] items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/[0.08] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink focus-within:ring-2 focus-within:ring-arvdoul-purple"
                     >
                       <input
                         type="checkbox"
@@ -893,7 +893,7 @@ export default function CreateVideo() {
                             payload: { video: { [opt.key]: e.target.checked } },
                           })
                         }
-                        className="rounded border-slate-300 dark:border-white/20 accent-arvdoul-indigo dark:accent-[#818CF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="rounded border-arv-line dark:border-white/20 accent-arvdoul-indigo dark:accent-[var(--arv-brand-electric)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       />
                       <span>{opt.label}</span>
                     </label>
@@ -906,7 +906,7 @@ export default function CreateVideo() {
 
         <div
           aria-live="polite"
-          className="flex items-center justify-end gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+          className="flex items-center justify-end gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums"
         >
           {autoSaveStatus === 'saving' && (
             <>
@@ -916,7 +916,7 @@ export default function CreateVideo() {
           )}
           {autoSaveStatus === 'saved' && lastSavedAt && (
             <>
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)]" />
               <span>
                 Saved {new Date(lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

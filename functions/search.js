@@ -13,6 +13,7 @@
 //   - posts
 //   - videos
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { log, logger } = require('./logger');
 const admin = require('firebase-admin');
 const algoliasearch = require('algoliasearch');
@@ -453,7 +454,7 @@ function scoreUserMatch(data = {}, cleanQ = '', tokens = [], viewerId = null, us
   return score;
 }
 
-exports.searchGlobalUsers = functions.https.onCall(async (data, context) => {
+exports.searchGlobalUsers = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'searchGlobalUsers', 60, 60000);
 

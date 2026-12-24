@@ -8,13 +8,13 @@ import { logIgnored } from '../utils/logIgnored.js';
 //
 // Artwork
 //   LOGO       the supplied arvdoul-mark-transparent.svg, exactly: same three paths and
-//              stroke widths, the same nine-stop gradient (#BD03F6 → #0074F8), and the same
+//              stroke widths, the brand-gradient stroke fields derived from the design tokens, and the same
 //              "cast" and "body" filters. At rest the mark IS the master file.
 //   WORDMARK   a custom drawn lettering, not a font. Monoline, heavy, round-capped and
 //              round-joined, built from the same circle-and-arc language as the logo.
 //              Metrics (units, cap height 100): stroke 18 · x-height 66 · ascender 100 ·
 //              round letters r 24 · explicit optical spacing per pair. See WORDMARK below.
-//   Surface    flat canvas only (#F6F8FC / #03071B). No background glow, aurora, spotlight,
+//   Surface    flat canvas only (var(--arv-canvas) / var(--arv-canvas)). No background glow, aurora, spotlight,
 //              vignette or grain.
 //
 // Motion
@@ -71,14 +71,14 @@ const FONT_STACK =
 // Flat surfaces only.
 const PALETTE = Object.freeze({
   light: {
-    bg: "#F6F8FC",
+    bg: "var(--arv-canvas)",
     text: "#0C1130",
     muted: "#566083",
     line: "rgba(12,17,48,0.22)",
     error: tokens.color.semantic.error,
   },
   dark: {
-    bg: "#03071B",
+    bg: "var(--arv-canvas)",
     text: "#F3F5FF",
     muted: "#9AA3CC",
     line: "rgba(243,245,255,0.28)",
@@ -736,7 +736,7 @@ const VIEW_CSS = `
 .av-splash-btn:active{transform:scale(.98)}
 .av-splash-btn:focus-visible{outline:2px solid #3434FA;outline-offset:3px}
 .av-splash-btn:disabled{opacity:.55;cursor:default}
-.av-splash-btn-primary{color:#fff;background:linear-gradient(135deg,#BD03F6,#5A25FA 55%,#3434FA)}
+.av-splash-btn-primary{color:#fff;background:var(--arv-brand-gradient)}
 @media (prefers-reduced-motion:reduce){.av-splash-btn{transition:none}}
 `;
 

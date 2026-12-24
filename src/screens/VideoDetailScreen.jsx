@@ -113,7 +113,7 @@ export default function VideoDetailScreen() {
             if (profile) {
               setCreator({
                 id: profile.id || resolvedOwnerId,
-                name: profile.displayName || profile.username,
+                name: profile.displayName || profile.username || `user ${String(resolvedOwnerId).slice(0, 6)}`,
                 username: profile.username,
                 avatar: profile.photoURL,
                 isVerified: profile.isVerified,
@@ -424,16 +424,16 @@ export default function VideoDetailScreen() {
   };
 
   const colors = {
-    bg: isDark ? 'bg-[#03071B]' : 'bg-[#F6F8FC]',
-    card: isDark ? 'bg-[#080F2E]/90 border-white/[0.08]' : 'bg-white border-slate-200/90 shadow-sm',
-    text: isDark ? 'text-white' : 'text-slate-900',
-    secondary: isDark ? 'text-slate-400' : 'text-slate-600',
+    bg: 'arv-page',
+    card: isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm',
+    text: isDark ? 'text-onmedia' : 'text-arv-ink',
+    secondary: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
   };
 
   const chapters = Array.isArray(video?.chapters) ? video.chapters : [];
 
   return (
-    <div className={cn('min-h-screen pb-16', colors.bg)}>
+    <div className={cn('min-h-[100dvh] pb-16', colors.bg)}>
       {/* Header (shown only when TopAppBar is absent) */}
       {!hasTopAppBar && (
         <ScreenHeader
@@ -441,7 +441,7 @@ export default function VideoDetailScreen() {
           onBack={() => navigate(-1)}
           actions={
             isOwner && video?.processingState && video.processingState !== 'PUBLISHED' ? (
-              <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center gap-1 shrink-0">
+              <span className="px-2.5 py-1 rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-xs font-bold flex items-center gap-1 shrink-0">
                 <Clock className="w-3.5 h-3.5" />
                 {video.processingState.replace(/_/g, ' ')}
               </span>
@@ -453,7 +453,7 @@ export default function VideoDetailScreen() {
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5">
         {hasTopAppBar && isOwner && video?.processingState && video.processingState !== 'PUBLISHED' && (
           <div className="mb-3 flex items-center justify-end">
-            <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 dark:text-amber-300 border border-amber-500/30 text-xs font-bold inline-flex items-center gap-1">
+            <span className="px-2.5 py-1 rounded-full bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-xs font-bold inline-flex items-center gap-1">
               <Clock className="w-3.5 h-3.5" />
               {video.processingState.replace(/_/g, ' ')}
             </span>
@@ -461,14 +461,14 @@ export default function VideoDetailScreen() {
         )}
         {loading ? (
           <div className="space-y-5 animate-pulse" role="status" aria-label="Loading Spark">
-            <div className={cn('rounded-2xl aspect-video border', isDark ? 'bg-white/[0.06] border-white/10' : 'bg-slate-200/80 border-slate-200')} />
+            <div className={cn('rounded-2xl aspect-video border', isDark ? 'bg-white/[0.06] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_80%,transparent)] border-arv-line')} />
             <div className={cn('rounded-2xl p-4 border flex items-center gap-3', colors.card)}>
-              <div className="w-11 h-11 rounded-full bg-slate-500/20 shrink-0" />
+              <div className="w-11 h-11 rounded-full bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)] shrink-0" />
               <div className="flex-1 space-y-2">
-                <div className="h-3.5 w-36 rounded bg-slate-500/20" />
-                <div className="h-3 w-24 rounded bg-slate-500/20" />
+                <div className="h-3.5 w-36 rounded bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]" />
+                <div className="h-3 w-24 rounded bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]" />
               </div>
-              <div className="h-9 w-24 rounded-full bg-slate-500/20" />
+              <div className="h-9 w-24 rounded-full bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]" />
             </div>
             <div className={cn('rounded-2xl p-4 border h-20', colors.card)} />
           </div>
@@ -487,7 +487,7 @@ export default function VideoDetailScreen() {
               type="button"
               onClick={handleUnlock}
               disabled={unlocking}
-              className="px-5 py-2.5 min-h-[44px] rounded-xl text-white font-semibold disabled:opacity-60"
+              className="px-5 py-2.5 min-h-[44px] rounded-xl text-onmedia font-semibold disabled:opacity-60"
               style={{ background: BRAND_GRADIENT }}
             >
               {unlocking ? 'Unlocking…' : (paywall.price > 0 ? `Unlock for ${paywall.price} coins` : 'Unlock Spark')}
@@ -502,7 +502,7 @@ export default function VideoDetailScreen() {
                 onClick={() => setRetryNonce((n) => n + 1)}
                 className={cn(
                   'px-5 py-2.5 min-h-[44px] rounded-xl border font-semibold transition-colors',
-                  isDark ? 'border-white/15 bg-white/10 text-white hover:bg-white/15' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                  isDark ? 'border-white/15 bg-white/10 text-onmedia hover:bg-white/15' : 'border-arv-line bg-white text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Retry
@@ -510,7 +510,7 @@ export default function VideoDetailScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/sparks')}
-                className="px-5 py-2.5 min-h-[44px] rounded-xl text-white font-semibold"
+                className="px-5 py-2.5 min-h-[44px] rounded-xl text-onmedia font-semibold"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Browse Sparks
@@ -563,8 +563,8 @@ export default function VideoDetailScreen() {
                 >
                   {!isPlaying && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                      <div className={cn('w-16 h-16 rounded-full bg-black/60 border border-white/20 flex items-center justify-center shadow-2xl', blurEnabled && 'backdrop-blur-md')}>
-                        <Play className="w-8 h-8 text-white ml-1 fill-white" />
+                      <div className={cn('w-16 h-16 rounded-full bg-black/60 border border-white/20 flex items-center justify-center shadow-2xl', blurEnabled && 'backdrop-blur')}>
+                        <Play className="w-8 h-8 text-onmedia ml-1 fill-white" />
                       </div>
                     </div>
                   )}
@@ -576,11 +576,11 @@ export default function VideoDetailScreen() {
                     onClick={handleToggleSound}
                     aria-label="Tap to unmute Spark"
                     className={cn(
-                      'absolute top-3 right-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95',
-                      blurEnabled ? 'bg-black/60 backdrop-blur-xl hover:bg-black/75' : 'bg-[#080F2E]/95 hover:bg-[#0D163E]'
+                      'absolute top-3 right-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border border-white/25 text-onmedia text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95',
+                      blurEnabled ? 'bg-black/60 backdrop-blur hover:bg-black/75' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] hover:bg-arv-surface-raised'
                     )}
                   >
-                    <VolumeX className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <VolumeX className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" />
                     <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
                   </button>
                 )}
@@ -594,11 +594,11 @@ export default function VideoDetailScreen() {
                     type="button"
                     onClick={togglePlay}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[36px] min-h-[36px] rounded-full text-onmedia hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                   </button>
-                  <span className="text-[11px] font-mono font-bold text-white/90 tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] tabular-nums shrink-0">
                     {formatDuration(currentTime)}
                   </span>
                   <div className="flex-1">
@@ -610,22 +610,22 @@ export default function VideoDetailScreen() {
                       onSeek={handleSeekPercent}
                     />
                   </div>
-                  <span className="text-[11px] font-mono font-bold text-white/90 tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono font-bold text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] tabular-nums shrink-0">
                     {formatDuration(duration || Number(video?.duration) || 0)}
                   </span>
                   <button
                     type="button"
                     onClick={handleToggleSound}
                     aria-label={effectiveMuted ? 'Unmute' : 'Mute'}
-                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[36px] min-h-[36px] rounded-full text-onmedia hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
-                    {effectiveMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+                    {effectiveMuted ? <VolumeX className="w-4 h-4 text-[var(--arv-error)]" /> : <Volume2 className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={handleFullscreen}
                     aria-label="Toggle fullscreen"
-                    className="min-w-[36px] min-h-[36px] rounded-full text-white hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[36px] min-h-[36px] rounded-full text-onmedia hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Maximize className="w-4 h-4" />
                   </button>
@@ -635,10 +635,10 @@ export default function VideoDetailScreen() {
                   /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
                   /payment required|access denied|unlock/i.test(String(hls.error || ''))
                 ) && (
-                  <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-white', blurEnabled && 'backdrop-blur-md')}>
-                    <Lock className="w-9 h-9 text-amber-300 mb-2" aria-hidden="true" />
+                  <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-onmedia', blurEnabled && 'backdrop-blur')}>
+                    <Lock className="w-9 h-9 text-[var(--arv-warning)] mb-2" aria-hidden="true" />
                     <p className="text-sm font-bold mb-1">Paid Spark</p>
-                    <p className="text-xs text-white/75 mb-4 max-w-xs">Unlock this Spark to access playback.</p>
+                    <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] mb-4 max-w-xs">Unlock this Spark to access playback.</p>
                     <button
                       type="button"
                       disabled={unlocking}
@@ -661,7 +661,7 @@ export default function VideoDetailScreen() {
                           setUnlocking(false);
                         }
                       }}
-                      className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                      className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold text-onmedia inline-flex items-center gap-1.5 disabled:opacity-60"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
@@ -673,11 +673,11 @@ export default function VideoDetailScreen() {
 
               {hls.error && (
                 <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between gap-3', colors.card)}>
-                  <span className="text-red-400 font-medium">{hls.error}</span>
+                  <span className="text-[var(--arv-error)] font-medium">{hls.error}</span>
                   <button
                     type="button"
                     onClick={() => hls.refreshPlaybackUrl()}
-                    className="min-h-[44px] px-4 py-2 rounded-xl text-white font-semibold hover:opacity-90 transition shrink-0"
+                    className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia font-semibold hover:opacity-90 transition shrink-0"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     Retry Stream
@@ -700,8 +700,8 @@ export default function VideoDetailScreen() {
                           className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors tabular-nums cursor-pointer',
                             isDark
-                              ? 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
-                              : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
+                              ? 'bg-white/5 hover:bg-white/10 border-white/10 text-onmedia'
+                              : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] border-arv-line text-arv-ink'
                           )}
                         >
                           {formatDuration(sec)} · {ch?.title || `Chapter ${idx + 1}`}
@@ -732,7 +732,7 @@ export default function VideoDetailScreen() {
                     {video.commercialDisclosure && (
                       <span className={cn(
                         'inline-block mb-1.5 text-[11px] font-bold uppercase tracking-wider',
-                        isDark ? 'text-amber-300' : 'text-amber-700'
+                        isDark ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-warning)]'
                       )}>
                         Paid partnership
                       </span>
@@ -743,9 +743,9 @@ export default function VideoDetailScreen() {
                         <RichText
                           text={video.description}
                           onNavigate={navigate}
-                          mentionClassName={isDark ? 'font-semibold text-sky-400 hover:underline' : 'font-semibold text-sky-600 hover:underline'}
-                          hashtagClassName={isDark ? 'font-semibold text-purple-400 hover:underline' : 'font-semibold text-purple-600 hover:underline'}
-                          linkClassName={isDark ? 'underline text-blue-400 break-all' : 'underline text-blue-600 break-all'}
+                          mentionClassName={isDark ? 'font-semibold text-[var(--arv-info)] hover:underline' : 'font-semibold text-[var(--arv-info)] hover:underline'}
+                          hashtagClassName={isDark ? 'font-semibold text-[var(--arv-brand-violet)] hover:underline' : 'font-semibold text-[var(--arv-brand-violet)] hover:underline'}
+                          linkClassName={isDark ? 'underline text-[var(--arv-info)] break-all' : 'underline text-[var(--arv-info)] break-all'}
                         />
                       </p>
                     )}
@@ -762,7 +762,7 @@ export default function VideoDetailScreen() {
                       <button
                         type="button"
                         onClick={() => navigate('/video-analytics')}
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition cursor-pointer"
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia hover:opacity-90 transition cursor-pointer"
                         style={{ background: BRAND_GRADIENT }}
                       >
                         Analytics
@@ -771,7 +771,7 @@ export default function VideoDetailScreen() {
                         type="button"
                         onClick={handleDeleteSpark}
                         disabled={deleting}
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] border border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>{deleting ? 'Deleting...' : 'Delete'}</span>
@@ -809,10 +809,10 @@ export default function VideoDetailScreen() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-1 gap-3">
                     {[0, 1, 2, 3].map((i) => (
                       <div key={i} className="animate-pulse flex flex-col lg:flex-row gap-2.5">
-                        <div className="aspect-video lg:w-32 rounded-xl bg-gray-500/20 shrink-0" />
+                        <div className="aspect-video lg:w-32 rounded-xl bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)] shrink-0" />
                         <div className="flex-1 space-y-2 py-1">
-                          <div className="h-3 rounded bg-gray-500/20 w-4/5" />
-                          <div className="h-2.5 rounded bg-gray-500/20 w-1/2" />
+                          <div className="h-3 rounded bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)] w-4/5" />
+                          <div className="h-2.5 rounded bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)] w-1/2" />
                         </div>
                       </div>
                     ))}
@@ -830,12 +830,12 @@ export default function VideoDetailScreen() {
                           onClick={() => navigate(`/sparks/${item.canonicalPostId || item.id}`)}
                           className="text-left group flex flex-col lg:flex-row gap-2.5 items-start focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-xl p-1 -m-1 hover:bg-white/[0.03] transition-colors cursor-pointer"
                         >
-                          <div className={cn('w-full lg:w-32 aspect-video rounded-xl overflow-hidden border shrink-0', isDark ? 'bg-black/40 border-white/10' : 'bg-slate-100 border-slate-200')}>
+                          <div className={cn('w-full lg:w-32 aspect-video rounded-xl overflow-hidden border shrink-0', isDark ? 'bg-black/40 border-white/10' : 'bg-arv-surface-inset border-arv-line')}>
                             {thumb ? (
                               <LazyImage src={thumb} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
-                                <Play className={cn('w-6 h-6', isDark ? 'text-white/60' : 'text-slate-400')} />
+                                <Play className={cn('w-6 h-6', isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-muted')} />
                               </div>
                             )}
                           </div>

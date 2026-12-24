@@ -78,6 +78,7 @@ import {
 } from "../../services/levelSystemService.js";
 import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
 import { fetchAdminStatus } from "../../services/callableService.js";
+import { getMonetizationService } from "../../services/monetizationService.js";
 import { readWarmAdminStatus, writeWarmAdminStatus } from "../../utils/localContentCache.js";
 import { resolveSubscriptionEntitlement } from "../../shared/levelConfig.cjs";
 import { tokens, BRAND_GRADIENT, brandCanvasBackground, brandRgba } from "../../design-system/tokens.js";
@@ -178,6 +179,7 @@ export default function MenuScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [liveLevelInfo, setLiveLevelInfo] = useState(null);
+  const [coinBalance, setCoinBalance] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const activeUser = useMemo(() => {
@@ -191,6 +193,31 @@ export default function MenuScreen() {
 
   useEffect(() => {
     setOpenGroupIds(readPersistedMenuGroups(activeUid));
+  }, [activeUid]);
+
+  useEffect(() => {
+    if (!activeUid) {
+      setCoinBalance(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadBalance = () => {
+      getMonetizationService().getBalance(activeUid)
+        .then((value) => {
+          if (!cancelled) setCoinBalance(typeof value === 'number' ? value : null);
+        })
+        .catch(logIgnored('src/screens/Menu/MenuScreen.jsx:coinBalance'));
+    };
+    loadBalance();
+    const onBalanceUpdated = (evt) => {
+      if (evt?.detail?.userId && evt.detail.userId !== activeUid) return;
+      loadBalance();
+    };
+    window.addEventListener('arvdoul:balance_updated', onBalanceUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('arvdoul:balance_updated', onBalanceUpdated);
+    };
   }, [activeUid]);
 
   useEffect(() => {
@@ -269,20 +296,21 @@ export default function MenuScreen() {
 
   const levelSummary = useMemo(() => {
     const profileLevel = resolveLevelValue(activeUser?.level, liveLevelInfo?.level);
-    const exp = Number(liveLevelInfo?.experience ?? activeUser?.experience ?? activeUser?.xp ?? 0);
-    const mathInfo = getLevelInfo(Number.isFinite(exp) ? exp : 0);
-    const resolvedLevel = Math.max(
-      Number.isFinite(profileLevel) ? profileLevel : 1,
-      Number.isFinite(liveLevelInfo?.level) ? liveLevelInfo.level : 1,
-      mathInfo.level
-    );
-    const tier = getCitizenTier(resolvedLevel);
-    const rankTitle = liveLevelInfo?.rankTitle || getRankTitle(resolvedLevel);
+    const liveLevel = Number.isFinite(Number(liveLevelInfo?.level)) ? Number(liveLevelInfo.level) : null;
+    const rawExp = liveLevelInfo?.experience ?? activeUser?.experience ?? activeUser?.xp;
+    const exp = Number.isFinite(Number(rawExp)) ? Number(rawExp) : null;
+    const mathInfo = exp !== null ? getLevelInfo(exp) : null;
+    const levels = [profileLevel, liveLevel, mathInfo?.level].filter((value) => Number.isFinite(value));
+    // An unknown level is unavailable, never Level 1. A real XP value may still
+    // resolve a level through the canonical curve.
+    const resolvedLevel = levels.length > 0 ? Math.max(...levels) : null;
+    const tier = resolvedLevel !== null ? getCitizenTier(resolvedLevel) : null;
+    const rankTitle = liveLevelInfo?.rankTitle || (resolvedLevel !== null ? getRankTitle(resolvedLevel) : null);
     return {
       level: resolvedLevel,
-      progress: Number.isFinite(liveLevelInfo?.progress) ? liveLevelInfo.progress : mathInfo.progress,
-      xpToNext: liveLevelInfo?.xpToNext ?? mathInfo.xpToNext,
-      isMaxLevel: Boolean(liveLevelInfo?.isMaxLevel ?? mathInfo.isMaxLevel),
+      progress: Number.isFinite(liveLevelInfo?.progress) ? liveLevelInfo.progress : (mathInfo?.progress ?? null),
+      xpToNext: liveLevelInfo?.xpToNext ?? mathInfo?.xpToNext ?? null,
+      isMaxLevel: Boolean(liveLevelInfo?.isMaxLevel ?? mathInfo?.isMaxLevel),
       tier,
       rankTitle,
     };
@@ -290,8 +318,9 @@ export default function MenuScreen() {
 
   const isCreator = resolveCreatorFlag(activeUser, user, levelSummary.level);
 
-  // Absent balance is unknown rather than zero until loaded.
-  const userCoins = typeof activeUser?.coins === "number" ? activeUser.coins : null;
+  // Balance comes from users_private through the cached monetization service,
+  // never the world-readable users/{uid}.coins seed.
+  const userCoins = typeof coinBalance === "number" ? coinBalance : null;
   const formattedCoins =
     userCoins === null
       ? "—"
@@ -369,7 +398,7 @@ export default function MenuScreen() {
         description: "Sovereign citizen dossier, diplomatic visas & civic stamps",
         color: tokens.color.semantic.warning,
         path: "/passport",
-        badge: `Lvl ${levelSummary.level}`,
+        badge: levelSummary.level != null ? `Lvl ${levelSummary.level}` : 'Level unavailable',
       },
       {
         id: "progress",
@@ -379,7 +408,7 @@ export default function MenuScreen() {
         description: "XP curve, citizen tiers & milestone coin bonuses",
         color: tokens.color.brand.indigo,
         path: "/progress",
-        badge: levelSummary.rankTitle,
+        badge: levelSummary.rankTitle || 'Rank unavailable',
       },
       {
         id: "levels-roadmap",
@@ -541,7 +570,7 @@ export default function MenuScreen() {
         id: "create-story",
         category: "creator",
         icon: Flame,
-        label: "Create 24h Vibe Story",
+        label: "Create 24h Vibe",
         description: "Share ephemeral moments with stickers & polls",
         color: "#F97316",
         path: "/create-story",
@@ -634,7 +663,7 @@ export default function MenuScreen() {
         category: "social",
         icon: Home,
         label: "Home Feed",
-        description: "Curated citizen posts, stories & community debates",
+        description: "Curated citizen posts, Vibes & community debates",
         color: tokens.color.brand.indigo,
         path: "/home",
         badge: null,
@@ -644,7 +673,7 @@ export default function MenuScreen() {
         category: "social",
         icon: PlayCircle,
         label: "Sparks & Short Video",
-        description: "Full-screen vertical video stream & creator reels",
+        description: "Full-screen vertical Spark videos & creator clips",
         color: tokens.color.brand.blue,
         path: "/videos",
         badge: "Sparks",
@@ -1009,8 +1038,7 @@ export default function MenuScreen() {
     <div
       data-material-tier={materialTier}
       className={cn(
-        "relative min-h-screen overflow-hidden transition-colors duration-200",
-        isDark ? "text-white" : "text-slate-900"
+        "relative min-h-[100dvh] overflow-hidden text-arv-ink transition-colors duration-200"
       )}
       style={{ background: brandCanvasBackground(isDark) }}
     >
@@ -1030,15 +1058,7 @@ export default function MenuScreen() {
           initial={motionEnabled ? { opacity: 0, y: -12 } : false}
           animate={{ opacity: 1, y: 0 }}
           aria-label="Citizen identity summary"
-          className={cn(
-            "mb-6 p-5 rounded-3xl border shadow-xl transition-colors",
-            blurEnabled && "backdrop-blur-2xl",
-            isDark
-              ? (blurEnabled
-                  ? "bg-white/[0.03] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                  : "bg-[#080F2E] border-white/[0.08]")
-              : "bg-white border-slate-200/80 shadow-slate-900/5"
-          )}
+          className="arv-glass-c mb-6 p-5 rounded-3xl transition-colors"
         >
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
@@ -1051,7 +1071,7 @@ export default function MenuScreen() {
                   />
                 ) : (
                   <div
-                    className="w-16 h-16 rounded-2xl flex items-center justify-center text-white text-2xl font-black shadow-lg"
+                    className="w-16 h-16 rounded-2xl flex items-center justify-center text-onmedia text-2xl font-black shadow-lg"
                     style={{ background: BRAND_GRADIENT }}
                   >
                     {userDisplayName.charAt(0).toUpperCase()}
@@ -1061,12 +1081,11 @@ export default function MenuScreen() {
                   <div
                     title="Verified Citizen"
                     className={cn(
-                      "absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 flex items-center justify-center",
-                      isDark ? "ring-[#03071B]" : "ring-white"
+                      "absolute -bottom-1 -right-1 w-5 h-5 rounded-full ring-2 ring-[var(--arv-canvas)] flex items-center justify-center"
                     )}
                     style={{ backgroundColor: tokens.color.brand.blue }}
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-onmedia" aria-hidden="true" />
                   </div>
                 )}
               </div>
@@ -1077,49 +1096,63 @@ export default function MenuScreen() {
                     {userDisplayName}
                   </h1>
                   {isCreator && (
-                    <span className="px-2 py-0.5 rounded-md bg-arvdoul-purple/15 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-purple-300 text-[10px] font-extrabold uppercase tracking-wider">
+                    <span className="px-2 py-0.5 rounded-md bg-arvdoul-purple/15 border border-arvdoul-purple/30 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] text-[10px] font-extrabold uppercase tracking-wider">
                       Creator
                     </span>
                   )}
                   {activePlan?.tier && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-600 dark:text-amber-300 text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
+                    <span className="px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_35%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1">
                       <Crown className="w-3 h-3" aria-hidden="true" />
                       {activePlan.tier}
                     </span>
                   )}
                 </div>
-                <p className={cn("text-xs sm:text-sm truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
-                  {userHandle ? `@${userHandle} · ` : ""}Level {levelSummary.level} · {levelSummary.rankTitle}
+                <p className="text-xs sm:text-sm truncate mt-0.5 text-arv-ink-muted">
+                  {userHandle ? `@${userHandle} · ` : ""}
+                  {levelSummary.level != null
+                    ? `Level ${levelSummary.level} · ${levelSummary.rankTitle || 'Rank unavailable'}`
+                    : 'Level unavailable'}
                 </p>
 
                 {/* Real Citizen XP Progress Strip */}
                 <div className="mt-2.5 flex items-center gap-2.5 max-w-xs">
-                  <div
-                    className={cn(
-                      "flex-1 h-1.5 rounded-full overflow-hidden",
-                      isDark ? "bg-white/10" : "bg-slate-200"
-                    )}
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.round(levelSummary.progress)}
-                    aria-label="Citizen level progress"
-                  >
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, Math.max(4, Math.round(levelSummary.progress)))}%`,
-                        background: BRAND_GRADIENT,
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/progress")}
-                    className="text-[11px] font-bold text-arvdoul-purple dark:text-purple-300 hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    {levelSummary.isMaxLevel ? "Max Tier" : `${levelSummary.xpToNext} XP`}
-                  </button>
+                  {levelSummary.level != null && levelSummary.progress != null ? (
+                    <>
+                      <div
+                        className={cn(
+                          "flex-1 h-1.5 rounded-full overflow-hidden bg-arv-surface-inset"
+                        )}
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(levelSummary.progress)}
+                        aria-label="Citizen level progress"
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${Math.min(100, Math.max(4, Math.round(levelSummary.progress)))}%`,
+                            background: BRAND_GRADIENT,
+                          }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate("/progress")}
+                        className="text-[11px] font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:underline whitespace-nowrap cursor-pointer"
+                      >
+                        {levelSummary.isMaxLevel ? "Max Tier" : (levelSummary.xpToNext != null ? `${levelSummary.xpToNext.toLocaleString()} XP to next` : "Progress unavailable")}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/progress")}
+                      className="text-[11px] font-bold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      {levelSummary.level == null ? "Level unavailable" : "XP progress unavailable"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1131,27 +1164,25 @@ export default function MenuScreen() {
                 onClick={() => navigate("/coins")}
                 className={cn(
                   "flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-2xl border transition-all cursor-pointer",
-                  isDark
-                    ? "bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15"
-                    : "bg-amber-50 border-amber-200 hover:bg-amber-100/70"
+                  "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)]"
                 )}
               >
-                <Coins className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+                <Coins className="w-4 h-4 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />
                 <div className="text-left">
-                  <div className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-400">
+                  <div className="text-[10px] uppercase font-bold tracking-wider text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                     Treasury
                   </div>
-                  <div className="text-xs sm:text-sm font-black tabular-nums text-amber-600 dark:text-amber-300 leading-none">
+                  <div className="text-xs sm:text-sm font-black tabular-nums text-[var(--arv-warning)] dark:text-[var(--arv-warning)] leading-none">
                     {formattedCoins} Coins
                   </div>
                 </div>
-                <ArrowUpRight className="w-3.5 h-3.5 text-amber-500/80" aria-hidden="true" />
+                <ArrowUpRight className="w-3.5 h-3.5 text-[color-mix(in_srgb,var(--arv-warning)_80%,transparent)]" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate("/passport")}
-                className="px-3.5 min-h-[44px] rounded-2xl text-xs font-bold text-white shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+                className="px-3.5 min-h-[44px] rounded-2xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-opacity cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
                 Passport
@@ -1162,9 +1193,7 @@ export default function MenuScreen() {
                 onClick={() => navigate(activeUid ? `/profile/${activeUid}` : "/profile")}
                 className={cn(
                   "px-3.5 min-h-[44px] rounded-2xl text-xs font-bold border transition-colors cursor-pointer",
-                  isDark
-                    ? "bg-white/[0.04] border-white/10 hover:bg-white/10 text-white"
-                    : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+                  "bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
                 )}
               >
                 Profile
@@ -1176,13 +1205,15 @@ export default function MenuScreen() {
         {/* Quick Launcher Studios */}
         <section className="mb-7" aria-label="Quick Launch Studios">
           <div className="flex items-center justify-between mb-3 px-1">
-            <h2 className="text-xs font-extrabold tracking-wider uppercase flex items-center gap-2 text-arvdoul-purple dark:text-purple-300">
+            <h2 className="text-xs font-extrabold tracking-wider uppercase flex items-center gap-2 text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
               <Zap className="w-4 h-4" aria-hidden="true" />
               <span>Nation &amp; Creator Studios</span>
             </h2>
-            <span className={cn("text-xs", isDark ? "text-slate-400" : "text-slate-500")}>
-              {levelSummary.tier?.name || "Citizen"} Tier
-            </span>
+            {levelSummary.rankTitle && (
+              <span className="text-xs text-arv-ink-muted">
+                {levelSummary.rankTitle} Tier
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -1195,9 +1226,7 @@ export default function MenuScreen() {
                   onClick={() => navigate(launcher.path)}
                   className={cn(
                     "p-3.5 rounded-2xl border text-left flex flex-col justify-between relative overflow-hidden group cursor-pointer transition-all min-h-[108px]",
-                    isDark
-                      ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.05]"
-                      : "bg-white border-slate-200/80 hover:border-arvdoul-purple/40 shadow-sm"
+                    "bg-arv-surface-raised border-arv-line hover:border-arvdoul-purple/40 hover:bg-[var(--arv-surface-hover)] shadow-sm"
                   )}
                 >
                   <span
@@ -1206,7 +1235,7 @@ export default function MenuScreen() {
                   />
                   <div className="flex items-start justify-between mb-3">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center text-onmedia shadow-md"
                       style={{
                         background: launcher.useBrandGradient
                           ? BRAND_GRADIENT
@@ -1219,9 +1248,7 @@ export default function MenuScreen() {
                       <span
                         className={cn(
                           "text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-md border",
-                          isDark
-                            ? "bg-white/[0.05] text-slate-300 border-white/10"
-                            : "bg-slate-100 text-slate-700 border-slate-200"
+                          "bg-arv-surface-inset text-arv-ink-secondary border-arv-line"
                         )}
                       >
                         {launcher.badge}
@@ -1229,10 +1256,10 @@ export default function MenuScreen() {
                     )}
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold line-clamp-1 group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
+                    <h3 className="text-xs font-bold line-clamp-1 group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">
                       {launcher.title}
                     </h3>
-                    <p className={cn("text-[11px] mt-0.5 line-clamp-1", isDark ? "text-slate-400" : "text-slate-500")}>
+                    <p className="text-[11px] mt-0.5 line-clamp-1 text-arv-ink-muted">
                       {launcher.desc}
                     </p>
                   </div>
@@ -1247,15 +1274,14 @@ export default function MenuScreen() {
           aria-label="Coins and Creator Monetization"
           className={cn(
             "mb-7 p-4 sm:p-5 rounded-3xl border",
-            blurEnabled && "backdrop-blur-xl",
-            isDark
-              ? (blurEnabled ? "bg-white/[0.03] border-amber-500/25 shadow-lg shadow-black/20" : "bg-[#080F2E] border-amber-500/25 shadow-lg shadow-black/20")
-              : "bg-white border-amber-200/90 shadow-sm"
+            blurEnabled && "backdrop-blur",
+            "bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)] shadow-sm",
+            blurEnabled && "backdrop-blur"
           )}
         >
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] flex items-center justify-center shrink-0">
                 <Coins className="w-6 h-6" aria-hidden="true" />
               </div>
               <div>
@@ -1263,11 +1289,11 @@ export default function MenuScreen() {
                   <h3 className="text-sm sm:text-base font-black tracking-tight">
                     Commonwealth Treasury &amp; Revenue
                   </h3>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[10px] font-extrabold uppercase tracking-wider">
+                  <span className="px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-[10px] font-extrabold uppercase tracking-wider">
                     Sovereign Ledger
                   </span>
                 </div>
-                <p className={cn("text-xs mt-0.5", isDark ? "text-slate-400" : "text-slate-600")}>
+                <p className="text-xs mt-0.5 text-arv-ink-secondary">
                   Top up ARVDOUL Coins, send creator patronage, and manage payouts.
                 </p>
               </div>
@@ -1277,7 +1303,7 @@ export default function MenuScreen() {
               <button
                 type="button"
                 onClick={() => navigate("/coins")}
-                className="flex-1 md:flex-initial px-4 min-h-[44px] rounded-xl text-white font-bold text-xs shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 md:flex-initial px-4 min-h-[44px] rounded-xl text-onmedia font-bold text-xs shadow-md hover:opacity-95 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Coins className="w-4 h-4" aria-hidden="true" />
@@ -1288,9 +1314,7 @@ export default function MenuScreen() {
                 onClick={() => navigate("/subscription")}
                 className={cn(
                   "flex-1 md:flex-initial px-3.5 min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5",
-                  isDark
-                    ? "bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15 text-amber-300"
-                    : "bg-amber-50 border-amber-200 hover:bg-amber-100 text-amber-700"
+                  "bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]"
                 )}
               >
                 <Crown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1301,9 +1325,7 @@ export default function MenuScreen() {
                 onClick={() => navigate("/creator-payout")}
                 className={cn(
                   "flex-1 md:flex-initial px-3.5 min-h-[44px] rounded-xl text-xs font-bold border transition-colors cursor-pointer",
-                  isDark
-                    ? "bg-white/[0.04] border-white/10 hover:bg-white/10 text-white"
-                    : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+                  "bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
                 )}
               >
                 Payouts
@@ -1315,31 +1337,31 @@ export default function MenuScreen() {
         {/* Search & Category Tabs */}
         <div className="mb-6 space-y-3">
           <div
-            className={cn(
-              "flex items-center gap-2.5 px-4 min-h-[46px] rounded-2xl border transition-colors",
-              blurEnabled && "backdrop-blur-xl",
-              isDark
-                ? (blurEnabled ? "bg-white/[0.03] border-white/10 focus-within:border-arvdoul-purple/50" : "bg-[#080F2E] border-white/10 focus-within:border-arvdoul-purple/50")
-                : "bg-white border-slate-200 focus-within:border-arvdoul-purple"
-            )}
+            role="search"
+            className="arv-glass-c flex min-h-[46px] items-center gap-2.5 rounded-2xl px-4 transition-colors focus-within:border-arvdoul-purple/50"
           >
-            <Search className={cn("w-4 h-4 shrink-0", isDark ? "text-slate-400" : "text-slate-500")} aria-hidden="true" />
+            <Search className="w-4 h-4 shrink-0 text-arv-ink-muted" aria-hidden="true" />
             <input
               aria-label="Search across Arvdoul studios, nation systems & settings"
+              aria-keyshortcuts="Escape"
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  if (searchQuery) setSearchQuery('');
+                  else e.currentTarget.blur();
+                }
+              }}
               placeholder="Search Digital Nation systems, studios & settings..."
-              className={cn(
-                "w-full text-xs sm:text-sm bg-transparent outline-none py-2",
-                isDark ? "text-white placeholder-slate-500" : "text-slate-900 placeholder-slate-400"
-              )}
+              className="w-full bg-transparent py-2 text-xs text-arv-ink outline-none placeholder:text-arv-ink-muted sm:text-sm"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="text-xs font-bold text-slate-400 hover:text-arvdoul-purple dark:hover:text-white min-h-[44px] px-3 cursor-pointer"
+                className="min-h-[44px] cursor-pointer px-3 text-xs font-bold text-arv-ink-muted hover:text-arvdoul-purple dark:hover:text-[var(--arv-brand-violet)]"
               >
                 Clear
               </button>
@@ -1359,17 +1381,15 @@ export default function MenuScreen() {
                   className={cn(
                     "px-4 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border",
                     isActive
-                      ? "text-white border-transparent shadow-md"
-                      : isDark
-                        ? "bg-white/[0.04] border-white/[0.08] text-slate-300 hover:bg-white/[0.08] hover:text-white"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      ? "text-onmedia border-transparent shadow-md"
+                      : "bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   )}
                   style={isActive ? { background: BRAND_GRADIENT } : undefined}
                 >
                   <span>{cat.label}</span>
                   <span className={cn(
                     "ml-1.5 text-[10px] tabular-nums",
-                    isActive ? "text-white/75" : isDark ? "text-slate-500" : "text-slate-400"
+                    isActive ? "text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)]" : "text-arv-ink-muted"
                   )}>
                     {cat.count}
                   </span>
@@ -1381,11 +1401,11 @@ export default function MenuScreen() {
 
         <div className="flex items-center justify-between gap-2 px-1 mb-3">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={cn("text-[11px] font-semibold tabular-nums", isDark ? "text-slate-400" : "text-slate-500")}>
+            <span className="text-[11px] font-semibold tabular-nums text-arv-ink-muted">
               {filteredItems.length} of {allHubItems.length} systems
             </span>
             {searchQuery && (
-              <span className={cn("text-[11px] truncate max-w-[180px]", isDark ? "text-slate-500" : "text-slate-400")}>
+              <span className="max-w-[180px] truncate text-[11px] text-arv-ink-muted">
                 · “{searchQuery}”
               </span>
             )}
@@ -1396,9 +1416,7 @@ export default function MenuScreen() {
               onClick={handleToggleAllGroups}
               className={cn(
                 "min-h-[44px] px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0",
-                isDark
-                  ? "text-purple-300 hover:bg-white/[0.06]"
-                  : "text-arvdoul-indigo hover:bg-slate-100"
+                "text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               {allVisibleGroupsOpen ? "Collapse all" : "Expand all"}
@@ -1417,15 +1435,7 @@ export default function MenuScreen() {
               <section
                 key={group.id}
                 aria-label={group.title}
-                className={cn(
-                  "rounded-3xl border overflow-hidden transition-colors",
-                  blurEnabled && "backdrop-blur-2xl",
-                  isDark
-                    ? (blurEnabled
-                        ? "bg-white/[0.03] border-white/[0.09] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                        : "bg-[#080F2E] border-white/[0.09]")
-                    : "bg-white border-slate-200/85 shadow-sm"
-                )}
+                className="arv-glass-c rounded-3xl overflow-hidden transition-colors"
               >
                 <button
                   type="button"
@@ -1438,7 +1448,7 @@ export default function MenuScreen() {
                   className={cn(
                     "w-full min-h-[64px] px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-inset focus:ring-arvdoul-purple",
                     !isFilteringHub && "cursor-pointer",
-                    isDark ? "hover:bg-white/[0.03]" : "hover:bg-slate-50/80"
+                    "hover:bg-[var(--arv-surface-hover)]"
                   )}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -1454,19 +1464,19 @@ export default function MenuScreen() {
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h3 className={cn("text-sm sm:text-base font-extrabold tracking-tight truncate", isDark ? "text-white" : "text-slate-900")}>
+                        <h3 className="text-sm sm:text-base font-extrabold tracking-tight truncate text-arv-ink">
                           {group.title}
                         </h3>
                         <span
                           className={cn(
                             "text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full shrink-0",
-                            isDark ? "bg-white/[0.07] text-slate-300" : "bg-slate-100 text-slate-600"
+                            "bg-arv-surface-inset text-arv-ink-secondary"
                           )}
                         >
                           {group.items.length}
                         </span>
                       </div>
-                      <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                      <p className="text-xs truncate mt-0.5 text-arv-ink-muted">
                         {group.subtitle}
                       </p>
                     </div>
@@ -1478,7 +1488,7 @@ export default function MenuScreen() {
                         "w-5 h-5 shrink-0",
                         motionEnabled && "transition-transform duration-150",
                         isOpen ? "rotate-180" : "rotate-0",
-                        isDark ? "text-slate-400" : "text-slate-500"
+                        "text-arv-ink-muted"
                       )}
                       aria-hidden="true"
                     />
@@ -1493,7 +1503,7 @@ export default function MenuScreen() {
                     animate="visible"
                     className={cn(
                       "grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 sm:p-4 border-t",
-                      isDark ? "border-white/[0.08]" : "border-slate-100"
+                      "border-arv-line"
                     )}
                   >
                     {group.items.map((item) => {
@@ -1506,9 +1516,7 @@ export default function MenuScreen() {
                           onClick={() => navigate(item.path)}
                           className={cn(
                             "relative overflow-hidden p-3.5 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer group text-left transition-all min-h-[72px]",
-                            isDark
-                              ? "bg-white/[0.03] border-white/[0.08] hover:border-arvdoul-purple/40 hover:bg-white/[0.06]"
-                              : "bg-slate-50/75 border-slate-200/80 hover:bg-white hover:border-arvdoul-purple/40 shadow-xs"
+                            "bg-arv-surface-raised border-arv-line hover:border-arvdoul-purple/40 hover:bg-[var(--arv-surface-hover)] shadow-xs"
                           )}
                         >
                           <span
@@ -1529,19 +1537,19 @@ export default function MenuScreen() {
 
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <h4 className="text-sm font-bold truncate group-hover:text-arvdoul-purple dark:group-hover:text-purple-300 transition-colors">
+                                <h4 className="text-sm font-bold truncate group-hover:text-arvdoul-purple dark:group-hover:text-[var(--arv-brand-violet)] transition-colors">
                                   {item.label}
                                 </h4>
                                 {item.badge && (
                                   <span
-                                    className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase text-white shrink-0"
+                                    className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase text-onmedia shrink-0"
                                     style={{ background: BRAND_GRADIENT }}
                                   >
                                     {item.badge}
                                   </span>
                                 )}
                               </div>
-                              <p className={cn("text-xs truncate mt-0.5", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <p className="text-xs truncate mt-0.5 text-arv-ink-muted">
                                 {item.description}
                               </p>
                             </div>
@@ -1550,7 +1558,7 @@ export default function MenuScreen() {
                           <ChevronRight
                             className={cn(
                               "w-4 h-4 shrink-0 transition-transform group-hover:translate-x-1",
-                              isDark ? "text-slate-500 group-hover:text-slate-200" : "text-slate-400 group-hover:text-slate-700"
+                              "text-arv-ink-muted group-hover:text-arv-ink"
                             )}
                             aria-hidden="true"
                           />
@@ -1566,14 +1574,14 @@ export default function MenuScreen() {
 
         {filteredItems.length === 0 && (
           <div className="text-center py-12">
-            <Search className="w-10 h-10 text-slate-500 mx-auto mb-3 opacity-40" aria-hidden="true" />
-            <p className="text-sm font-bold text-slate-400">
+            <Search className="w-10 h-10 text-arv-ink-secondary mx-auto mb-3 opacity-40" aria-hidden="true" />
+            <p className="text-sm font-bold text-arv-ink-muted">
               No features or settings matched &ldquo;{searchQuery}&rdquo;
             </p>
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="mt-3 text-xs text-arvdoul-purple dark:text-purple-300 font-bold hover:underline min-h-[44px] px-4 cursor-pointer"
+              className="mt-3 text-xs text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] font-bold hover:underline min-h-[44px] px-4 cursor-pointer"
             >
               Reset Search Filter
             </button>
@@ -1587,18 +1595,16 @@ export default function MenuScreen() {
             onClick={() => setShowLogoutConfirm(true)}
             className={cn(
               "w-full p-4 rounded-2xl border flex items-center justify-between transition-colors cursor-pointer min-h-[68px]",
-              isDark
-                ? "bg-rose-500/10 border-rose-500/20 hover:bg-rose-500/15 text-rose-400"
-                : "bg-rose-50 border-rose-200 hover:bg-rose-100 text-rose-600"
+              "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] dark:text-[var(--arv-error)]"
             )}
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center shrink-0">
-                <LogOut className="w-5 h-5 text-rose-500" aria-hidden="true" />
+              <div className="w-10 h-10 rounded-xl bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] flex items-center justify-center shrink-0">
+                <LogOut className="w-5 h-5 text-[var(--arv-error)]" aria-hidden="true" />
               </div>
               <div className="text-left">
                 <h4 className="text-sm font-bold">Sign Out of Arvdoul</h4>
-                <p className={cn("text-xs", isDark ? "text-rose-300/75" : "text-rose-500/80")}>
+                <p className="text-xs text-[color-mix(in_srgb,var(--arv-error)_80%,transparent)] dark:text-[color-mix(in_srgb,var(--arv-error)_75%,transparent)]">
                   Securely end the current device session
                 </p>
               </div>
@@ -1609,7 +1615,7 @@ export default function MenuScreen() {
 
         {/* Footer */}
         <div className="mt-8 text-center">
-          <p className={cn("text-xs", isDark ? "text-slate-500" : "text-slate-400")}>
+          <p className="text-xs text-arv-ink-muted">
             Arvdoul Digital Commonwealth
           </p>
         </div>
@@ -1623,10 +1629,10 @@ export default function MenuScreen() {
         size="sm"
       >
         <div className="text-center space-y-5">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-500">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] flex items-center justify-center text-[var(--arv-error)]">
             <LogOut className="w-6 h-6" aria-hidden="true" />
           </div>
-          <p className={cn("text-xs", isDark ? "text-slate-300" : "text-slate-600")}>
+          <p className="text-xs text-arv-ink-secondary">
             You can sign back in anytime with your Arvdoul credentials.
           </p>
           <div className="flex gap-2.5">
@@ -1635,9 +1641,7 @@ export default function MenuScreen() {
               onClick={() => setShowLogoutConfirm(false)}
               className={cn(
                 "flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer",
-                isDark
-                  ? "bg-white/5 border-white/10 hover:bg-white/10 text-white"
-                  : "bg-slate-100 border-slate-200 hover:bg-slate-200 text-slate-800"
+                "bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]"
               )}
             >
               Cancel
@@ -1645,7 +1649,7 @@ export default function MenuScreen() {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition-colors cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia shadow-md transition-colors cursor-pointer"
             >
               Sign Out
             </button>

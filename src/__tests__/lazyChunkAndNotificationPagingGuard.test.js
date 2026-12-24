@@ -13,6 +13,12 @@ describe('lazy chunk recovery', () => {
     expect(bootstrap).not.toMatch(/lazy\(\(\)\s*=>\s*import\(['"]\.\.\/components\/Shared\/IncomingCallBanner/);
   });
 
+  test('bootstrap imports feature flags statically instead of an ineffective dynamic import', () => {
+    const bootstrap = read('src/app/AppBootstrap.jsx');
+    expect(bootstrap).toContain("import { featureFlagService } from '../services/featureFlagService.js';");
+    expect(bootstrap).not.toContain("import('../services/featureFlagService.js')");
+  });
+
   test('stale chunks reload once and then purge the service worker cache', () => {
     const helper = read('src/utils/lazyWithRetry.js');
     expect(helper).toContain('isDynamicImportError');

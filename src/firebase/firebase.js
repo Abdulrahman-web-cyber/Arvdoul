@@ -41,11 +41,19 @@ import { initializeApp as _fbInitializeApp, getApps as _fbGetApps, getApp as _fb
 import {
   getFirestore as _fbGetFirestore,
   initializeFirestore as _fbInitializeFirestore,
+  connectFirestoreEmulator as _fbConnectFirestoreEmulator,
   persistentLocalCache as _fbPersistentLocalCache,
   persistentMultipleTabManager as _fbPersistentMultipleTabManager,
 } from 'firebase/firestore';
-import { getAuth as _fbGetAuth, setPersistence as _fbSetPersistence, browserLocalPersistence as _fbBrowserLocalPersistence, browserSessionPersistence as _fbBrowserSessionPersistence } from 'firebase/auth';
-import { getStorage as _fbGetStorage } from 'firebase/storage';
+import {
+  getAuth as _fbGetAuth,
+  connectAuthEmulator as _fbConnectAuthEmulator,
+  setPersistence as _fbSetPersistence,
+  browserLocalPersistence as _fbBrowserLocalPersistence,
+  browserSessionPersistence as _fbBrowserSessionPersistence,
+} from 'firebase/auth';
+import { getStorage as _fbGetStorage, connectStorageEmulator as _fbConnectStorageEmulator } from 'firebase/storage';
+import { getDatabase as _fbGetDatabase, connectDatabaseEmulator as _fbConnectDatabaseEmulator } from 'firebase/database';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const _fbApp = _fbGetApps().length ? _fbGetApp() : _fbInitializeApp(FIREBASE_CONFIG);
@@ -76,6 +84,24 @@ function _createFirestore() {
 export const db = _createFirestore();
 export const auth = _fbGetAuth(_fbApp);
 export const storage = _fbGetStorage(_fbApp);
+
+// Emulator wiring is an explicit, development-only switch. A production build
+// must never be able to redirect auth or data to a local process, even if a
+// stray VITE_* value is present in the build environment.
+const EMULATOR_ENABLED = Boolean(import.meta.env?.DEV)
+  && ['1', 'true'].includes(String(import.meta.env?.VITE_FIREBASE_EMULATOR || '').toLowerCase());
+const EMULATOR_HOST = import.meta.env?.VITE_FIREBASE_EMULATOR_HOST || '127.0.0.1';
+
+if (EMULATOR_ENABLED) {
+  try {
+    _fbConnectAuthEmulator(auth, `http://${EMULATOR_HOST}:9099`, { disableWarnings: true });
+    _fbConnectFirestoreEmulator(db, EMULATOR_HOST, 8080);
+    _fbConnectStorageEmulator(storage, EMULATOR_HOST, 9199);
+    _fbConnectDatabaseEmulator(_fbGetDatabase(_fbApp), EMULATOR_HOST, 9000);
+  } catch (emulatorError) {
+    __log.error('[Firebase] Emulator connection failed', { message: emulatorError?.message });
+  }
+}
 
 if (typeof window !== 'undefined') {
   window._arvdoul_auth = auth;

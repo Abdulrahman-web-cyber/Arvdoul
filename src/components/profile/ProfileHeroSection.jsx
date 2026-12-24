@@ -145,7 +145,7 @@ const buildMaterial = (isDark, isLite) => {
         primaryShadow: '0 8px 20px -10px rgba(0,0,0,0.45)',
         gap: 'rgba(3,7,27,0.9)',
         reflection: 'via-white/30',
-        control: 'bg-white/[0.06] hover:bg-white/[0.10] active:bg-white/[0.14] border-white/[0.10] text-slate-100',
+        control: 'bg-white/[0.06] hover:bg-white/[0.10] active:bg-white/[0.14] border-white/[0.10] text-arv-ink-muted',
       }
     : {
         tile: {
@@ -164,7 +164,7 @@ const buildMaterial = (isDark, isLite) => {
         passport: {
           background:
             `linear-gradient(135deg, ${brandRgba(0.10)} 0%, ${brandHexRgba(indigo, 0.06)} 55%, ${brandHexRgba(blue, 0.10)} 100%), rgba(255,255,255,0.7)`,
-          border: '1px solid rgba(68,49,247,0.20)',
+          border: '1px solid rgba(79,25,237,0.20)',
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.95)',
         },
         overlay: {
@@ -178,7 +178,7 @@ const buildMaterial = (isDark, isLite) => {
         primaryShadow: '0 8px 18px -10px rgba(15,23,42,0.22)',
         gap: 'rgba(246,248,252,0.92)',
         reflection: 'via-white',
-        control: 'bg-white/70 hover:bg-white active:bg-white border-slate-300/60 text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.05)]',
+        control: 'bg-white/70 hover:bg-white active:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] text-onaccent shadow-[0_1px_2px_rgba(15,23,42,0.05)]',
       };
 };
 
@@ -224,8 +224,8 @@ export const ProfileLevelProgressCard = memo(({
 }) => {
   const { blurEnabled, tier } = useAdaptiveMaterial();
   const material = buildMaterial(isDark, !blurEnabled || tier !== 'liquid');
-  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const text = isDark ? 'text-white' : 'text-slate-900';
+  const muted = isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary';
+  const text = isDark ? 'text-onmedia' : 'text-arv-ink';
 
   const levelInfo = useMemo(() => {
     const xp = toFiniteNumber(experience);
@@ -288,7 +288,7 @@ export const ProfileLevelProgressCard = memo(({
   const plainInsignia = (Icon) => (
     <span
       aria-hidden="true"
-      className={cn("w-[42px] h-[42px] rounded-[14px] flex items-center justify-center shrink-0", isDark ? "bg-white/10 text-slate-300" : "bg-slate-900/[0.06] text-slate-500")}
+      className={cn("w-[42px] h-[42px] rounded-[14px] flex items-center justify-center shrink-0", isDark ? "bg-white/10 text-arv-ink-muted" : "bg-[var(--arv-surface-hover)] text-arv-ink-secondary")}
     >
       <Icon className="w-5 h-5" />
     </span>
@@ -350,8 +350,8 @@ export const ProfileLevelProgressCard = memo(({
       >
         <span
           aria-hidden="true"
-          className="w-[42px] h-[42px] rounded-[14px] flex items-center justify-center shrink-0 text-white text-[17px] font-semibold tabular-nums"
-          style={{ background: BRAND_GRADIENT, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 1px 0 rgba(255,255,255,0.35)' }}
+          className="w-[42px] h-[42px] rounded-[14px] flex items-center justify-center shrink-0 text-onmedia text-[17px] font-semibold tabular-nums"
+          style={{ background: BRAND_GRADIENT, boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--arv-text-on-media) 28%, transparent), inset 0 1px 0 color-mix(in srgb, var(--arv-text-on-media) 35%, transparent)' }}
         >
           {levelNumber}
         </span>
@@ -371,7 +371,7 @@ export const ProfileLevelProgressCard = memo(({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            className={cn("block flex-1 h-1 rounded-full overflow-hidden", isDark ? "bg-white/10" : "bg-slate-900/10")}
+            className={cn("block flex-1 h-1 rounded-full overflow-hidden", isDark ? "bg-white/10" : "bg-[var(--arv-surface-hover)]")}
           >
             <span className="block h-full rounded-full" style={{ width: `${percent}%`, background: BRAND_GRADIENT }} />
           </span>
@@ -402,28 +402,28 @@ const PHS_CSS = `
   --v:200,43,255;--b:0,136,255;
   --g-title:#F5F7FF;--g-text:#E9EDFF;--g-muted:#B4BFDE;--g-body:#D2D9F1;--g-link:#8FC4FF;--g-hover:rgba(255,255,255,.08);--g-pop:rgba(8,14,42,.96);
   --lg-spec:.22;--lg-spec2:.05;--lg-v:.16;--lg-b:.22;--lg-gloss:.10;
-  --lg-base:rgba(255,255,255,.035);--lg-solid:#0B1435;--lg-bd:rgba(255,255,255,.15);--lg-lite-bd:rgba(255,255,255,.16);
+  --lg-base:rgba(255,255,255,.035);--lg-solid:var(--arv-surface-raised);--lg-bd:rgba(255,255,255,.15);--lg-lite-bd:rgba(255,255,255,.16);
   --lg-shadow:0 12px 24px -18px rgba(0,0,0,.55),0 2px 6px -3px rgba(0,0,0,.25);
   --lg-inset:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(150,170,255,.12);
   --sig-shadow:0 10px 22px -12px rgba(0,0,0,.6);
   --lv-a:#D9A0FF;--lv-b:#5FB2FF;
-  --focus:#B2A6FF;--edge:#03071B;--photo-bg:#0B1435;--online:#2EE59D;
+  --focus:#B2A6FF;--edge:var(--arv-canvas);--photo-bg:var(--arv-surface-raised);--online:#2EE59D;
   --r-gold-bg:linear-gradient(180deg,rgba(245,184,59,.18),rgba(245,184,59,.06));--r-gold-bd:rgba(245,184,59,.48);--r-gold:#F8DC95;
-  --r-vio-bg:linear-gradient(180deg,${brandRgba(.22)},rgba(68,49,247,.09));--r-vio-bd:rgba(176,132,255,.46);--r-vio:#EBDDFF;
+  --r-vio-bg:linear-gradient(180deg,${brandRgba(.22)},rgba(79,25,237,.09));--r-vio-bd:rgba(176,132,255,.46);--r-vio:#EBDDFF;
   --r-neu-bg:rgba(255,255,255,.06);--r-neu-bd:rgba(226,232,240,.28);--r-neu:#E2E8F0;
   --ab:clamp(44px,11.4vw,46px);
   position:relative;z-index:20;width:100%;padding-top:2px;color:var(--g-text);
   -webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
 }
 .phs[data-theme="light"]{
-  --g-title:#121A3A;--g-text:#16204A;--g-muted:#4B5679;--g-body:#38425F;--g-link:var(--arv-brand-blue);--g-hover:rgba(68,49,247,.07);--g-pop:rgba(255,255,255,.98);
+  --g-title:#121A3A;--g-text:#16204A;--g-muted:#4B5679;--g-body:#38425F;--g-link:var(--arv-brand-blue);--g-hover:rgba(79,25,237,.07);--g-pop:rgba(255,255,255,.98);
   --lg-spec:.96;--lg-spec2:.5;--lg-v:.16;--lg-b:.22;--lg-gloss:.7;
   --lg-base:rgba(255,255,255,.68);--lg-solid:#FFFFFF;--lg-bd:rgba(30,45,105,.14);--lg-lite-bd:rgba(30,45,105,.14);
   --lg-shadow:0 14px 24px -18px rgba(15,23,42,.20),0 2px 4px -2px rgba(15,23,42,.08);
   --lg-inset:inset 0 1px 0 #fff,inset 0 -1px 0 rgba(110,120,230,.18);
   --sig-shadow:0 10px 20px -12px rgba(15,23,42,.24);
   --lv-a:var(--arv-brand-violet);--lv-b:var(--arv-brand-blue);
-  --focus:var(--arv-brand-indigo);--edge:#F6F8FC;--photo-bg:#E2E8F0;--online:#17B97A;
+  --focus:var(--arv-brand-indigo);--edge:var(--arv-canvas);--photo-bg:#E2E8F0;--online:#17B97A;
   --r-gold-bg:linear-gradient(180deg,#FFF8E6,#FFEBB8);--r-gold-bd:rgba(217,160,30,.6);--r-gold:#7A4E00;
   --r-vio-bg:linear-gradient(180deg,#F8F0FF,#E9DEFF);--r-vio-bd:${brandRgba(.36)};--r-vio:#6B21A8;
   --r-neu-bg:linear-gradient(180deg,#F8FAFC,#EEF2F7);--r-neu-bd:#CBD5E1;--r-neu:#334155;
@@ -1444,6 +1444,22 @@ export const ProfileHeroSection = memo(({
         )}
         <span className="phs-sr" role="status" aria-live="polite">{copiedHandle ? 'Handle copied' : ''}</span>
 
+        {isOwner && !isVerified && onOpenVerificationModal && (
+          <div className="phs-ident">
+            <button
+              type="button"
+              onClick={onOpenVerificationModal}
+              className="phs-pill phs-lg"
+              data-tier="premium"
+              data-kind="creator"
+              aria-label="Apply for creator verification"
+            >
+              <BadgeCheck aria-hidden="true" />
+              <span>Get verified</span>
+            </button>
+          </div>
+        )}
+
         {/* 4. Level glass directly under the username, with earned designations beside it */}
         {(visibleLevel !== null || designations.length > 0) && (
           <div className="phs-ident">
@@ -1524,9 +1540,9 @@ export const ProfileHeroSection = memo(({
               <p data-clamp={isLongBio && !bioExpanded ? 'true' : 'false'}>
                 <RichText
                   text={bio}
-                  mentionClassName="font-semibold text-purple-600 dark:text-sky-400 hover:underline"
-                  hashtagClassName="font-semibold text-purple-600 dark:text-purple-400 hover:underline"
-                  linkClassName="underline text-blue-600 dark:text-sky-400 hover:opacity-85 break-all"
+                  mentionClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-info)] hover:underline"
+                  hashtagClassName="font-semibold text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] hover:underline"
+                  linkClassName="underline text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:opacity-85 break-all"
                 />
               </p>
             )}
@@ -1623,7 +1639,7 @@ export const ProfileHeroSection = memo(({
                             setBioLinkDraft('');
                             setBioLinkLabelDraft('');
                           }}
-                          className="min-h-[32px] px-2 -mr-2 text-[11px] font-semibold text-rose-500 dark:text-rose-400 hover:underline cursor-pointer"
+                          className="min-h-[32px] px-2 -mr-2 text-[11px] font-semibold text-[var(--arv-error)] dark:text-[var(--arv-error)] hover:underline cursor-pointer"
                         >
                           Clear link
                         </button>
@@ -1658,7 +1674,7 @@ export const ProfileHeroSection = memo(({
                   </div>
                 </div>
                 {bioInlineError && (
-                  <p role="alert" className="mt-2 text-xs font-medium text-rose-500 dark:text-rose-400">
+                  <p role="alert" className="mt-2 text-xs font-medium text-[var(--arv-error)] dark:text-[var(--arv-error)]">
                     {bioInlineError}
                   </p>
                 )}

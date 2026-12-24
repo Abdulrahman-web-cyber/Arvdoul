@@ -2,7 +2,7 @@
 import { logger as __log } from '../../utils/Logger.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as Icons from 'lucide-react';
+import { Megaphone, Plus, RefreshCw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import advertisingService from '../../services/advertisingService.js';
 import { fetchAdminStatus } from '../../services/callableService.js';
@@ -46,7 +46,11 @@ export default function AdvertisingDashboardScreen() {
       setCampaigns(Array.isArray(campRes?.campaigns) ? campRes.campaigns : []);
       setIsAdmin(Boolean(adminFlag));
     } catch (err) {
-      setError(err?.message || 'Unable to load Advertising Center.');
+      const message = String(err?.message || '');
+      const internalFailure = err?.code === 'internal' || /\binternal\b/i.test(message);
+      setError(internalFailure
+        ? 'Advertising Center is temporarily unavailable. Please retry.'
+        : (message || 'Unable to load Advertising Center.'));
     } finally {
       setLoading(false);
     }
@@ -128,12 +132,12 @@ export default function AdvertisingDashboardScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F8FC] dark:bg-[#03071B] text-slate-900 dark:text-white px-4 sm:px-6 lg:px-8 py-6">
+    <div className="min-h-[100dvh] bg-arv-canvas dark:bg-arv-canvas text-arv-ink dark:text-onmedia px-4 sm:px-6 lg:px-8 py-6">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            <p className="text-xs font-medium text-arv-ink-secondary dark:text-arv-ink-secondary">
               Arvdoul Business · Separate Ad Spend Ledger
             </p>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
@@ -144,14 +148,14 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/billing')}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-arv-line dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
             >
               Billing &amp; Funds
             </button>
             <button
               type="button"
               onClick={() => navigate('/ads/analytics')}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-arv-line dark:border-white/15 bg-white/80 dark:bg-white/[0.04] text-xs font-semibold hover:border-arvdoul-purple/50 transition-colors whitespace-nowrap"
             >
               Ad Analytics
             </button>
@@ -159,7 +163,7 @@ export default function AdvertisingDashboardScreen() {
               <button
                 type="button"
                 onClick={() => navigate('/ads/review')}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-500/15 transition-colors whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)] text-xs font-semibold hover:bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] transition-colors whitespace-nowrap"
               >
                 Moderation Queue
               </button>
@@ -167,10 +171,10 @@ export default function AdvertisingDashboardScreen() {
             <button
               type="button"
               onClick={() => navigate('/ads/create')}
-              className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold shadow-md hover:opacity-95 transition-opacity flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia text-xs font-semibold shadow-md hover:opacity-95 transition-opacity flex items-center gap-1.5 whitespace-nowrap"
               style={{ background: BRAND_GRADIENT }}
             >
-              <Icons.Plus className="w-4 h-4" aria-hidden="true" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Create Campaign</span>
             </button>
           </div>
@@ -181,26 +185,26 @@ export default function AdvertisingDashboardScreen() {
           <button
             type="button"
             onClick={() => navigate('/wallet')}
-            className="text-left p-3 rounded-xl border border-slate-200/80 dark:border-white/10 hover:border-arvdoul-purple/40 transition-colors"
+            className="text-left p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/10 hover:border-arvdoul-purple/40 transition-colors"
           >
-            <span className="text-slate-500 dark:text-slate-400 block">1. Virtual Coins Wallet</span>
-            <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+            <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">1. Virtual Coins Wallet</span>
+            <span className="font-semibold text-arv-ink dark:text-onmedia mt-0.5 block">
               Gifts, Tips &amp; Digital Perks →
             </span>
           </button>
           <button
             type="button"
             onClick={() => navigate('/creator-payout')}
-            className="text-left p-3 rounded-xl border border-slate-200/80 dark:border-white/10 hover:border-arvdoul-purple/40 transition-colors"
+            className="text-left p-3 rounded-xl border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-white/10 hover:border-arvdoul-purple/40 transition-colors"
           >
-            <span className="text-slate-500 dark:text-slate-400 block">2. Creator Earnings Ledger</span>
-            <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+            <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">2. Creator Earnings Ledger</span>
+            <span className="font-semibold text-arv-ink dark:text-onmedia mt-0.5 block">
               Payouts, Sponsorships &amp; Affiliates →
             </span>
           </button>
           <div className="p-3 rounded-xl border border-arvdoul-purple/40 bg-arvdoul-purple/8">
             <span className="text-arvdoul-purple font-semibold block">3. Advertiser Ad Spend (Active)</span>
-            <span className="text-slate-700 dark:text-slate-200 mt-0.5 block">
+            <span className="text-arv-ink dark:text-arv-ink mt-0.5 block">
               Dedicated campaign billing, CPM/CPC &amp; disputes
             </span>
           </div>
@@ -209,30 +213,30 @@ export default function AdvertisingDashboardScreen() {
         {/* Account KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
           <div className={`${SURFACE_GLASS_CLASS} p-4`}>
-            <span className="text-xs text-slate-500 dark:text-slate-400 block">Ad Account Balance</span>
+            <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Ad Account Balance</span>
             <span className="text-xl font-bold mt-1 block">
               {loading ? '—' : formatCurrency(account?.balanceCents, account?.currency || 'USD')}
             </span>
           </div>
           <div className={`${SURFACE_GLASS_CLASS} p-4`}>
-            <span className="text-xs text-slate-500 dark:text-slate-400 block">Lifetime Ad Spend</span>
+            <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Lifetime Ad Spend</span>
             <span className="text-xl font-bold mt-1 block">
               {loading ? '—' : formatCurrency(account?.lifetimeSpendCents, account?.currency || 'USD')}
             </span>
           </div>
           <div className={`${SURFACE_GLASS_CLASS} p-4`}>
-            <span className="text-xs text-slate-500 dark:text-slate-400 block">Active Campaigns</span>
-            <span className="text-xl font-bold mt-1 block">{loading ? '—' : activeCount}</span>
+            <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Active Campaigns</span>
+            <span className="text-xl font-bold mt-1 block">{loading || error ? '—' : activeCount}</span>
           </div>
           <div className={`${SURFACE_GLASS_CLASS} p-4`}>
-            <span className="text-xs text-slate-500 dark:text-slate-400 block">Total Campaigns</span>
-            <span className="text-xl font-bold mt-1 block">{loading ? '—' : campaigns.length}</span>
+            <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary block">Total Campaigns</span>
+            <span className="text-xl font-bold mt-1 block">{loading || error ? '—' : campaigns.length}</span>
           </div>
         </div>
 
         {/* Campaign Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-white/[0.06] overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] dark:bg-white/[0.06] overflow-x-auto">
             {['all', 'active', 'pending_review', 'draft', 'paused', 'rejected'].map((st) => (
               <button
                 key={st}
@@ -240,8 +244,8 @@ export default function AdvertisingDashboardScreen() {
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize whitespace-nowrap transition-colors ${
                   statusFilter === st
-                    ? 'bg-white dark:bg-[#080F2E] text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-onmedia shadow-sm'
+                    : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia'
                 }`}
               >
                 {st.replace('_', ' ')}
@@ -251,9 +255,9 @@ export default function AdvertisingDashboardScreen() {
           <button
             type="button"
             onClick={loadDashboard}
-            className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold flex items-center gap-1.5"
+            className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold flex items-center gap-1.5"
           >
-            <Icons.RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh</span>
           </button>
         </div>
@@ -262,15 +266,15 @@ export default function AdvertisingDashboardScreen() {
         {loading ? (
           <div className={`${SURFACE_GLASS_CLASS} p-12 flex flex-col items-center justify-center gap-3`}>
             <LoadingSpinner size="md" />
-            <p className="text-xs text-slate-500 dark:text-slate-400">Loading campaigns...</p>
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">Loading campaigns...</p>
           </div>
         ) : error ? (
           <div className={`${SURFACE_GLASS_CLASS} p-6 text-center space-y-3`}>
-            <p className="text-sm text-rose-500 font-medium">{error}</p>
+            <p className="text-sm text-[var(--arv-error)] font-medium">{error}</p>
             <button
               type="button"
               onClick={loadDashboard}
-              className="min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold"
+              className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia text-xs font-semibold"
               style={{ background: BRAND_GRADIENT }}
             >
               Retry
@@ -278,18 +282,18 @@ export default function AdvertisingDashboardScreen() {
           </div>
         ) : filteredCampaigns.length === 0 ? (
           <div className={`${SURFACE_GLASS_CLASS} p-10 text-center space-y-3`}>
-            <Icons.Megaphone className="w-8 h-8 mx-auto text-slate-400" aria-hidden="true" />
+            <Megaphone className="w-8 h-8 mx-auto text-arv-ink-muted" aria-hidden="true" />
             <h2 className="text-base font-semibold">No campaigns yet</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary max-w-md mx-auto">
               Create an independent ad campaign or promote an existing post without duplicating your organic engagement.
             </p>
             <button
               type="button"
               onClick={() => navigate('/ads/create')}
-              className="min-h-[44px] px-5 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5"
+              className="min-h-[44px] px-5 py-2 rounded-xl text-onmedia text-xs font-semibold inline-flex items-center gap-1.5"
               style={{ background: BRAND_GRADIENT }}
             >
-              <Icons.Plus className="w-4 h-4" aria-hidden="true" />
+              <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Launch First Campaign</span>
             </button>
           </div>
@@ -302,11 +306,11 @@ export default function AdvertisingDashboardScreen() {
                 <div key={camp.id} className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-3`}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+                      <h2 className="text-base font-semibold text-arv-ink dark:text-onmedia truncate">
                         {camp.title}
                       </h2>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        <span className="capitalize font-medium text-slate-700 dark:text-slate-200">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-0.5">
+                        <span className="capitalize font-medium text-arv-ink dark:text-arv-ink">
                           {camp.status?.replace('_', ' ')}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -328,7 +332,7 @@ export default function AdvertisingDashboardScreen() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleSubmitReview(camp)}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl text-onmedia text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
                           style={{ background: BRAND_GRADIENT }}
                         >
                           Submit Review
@@ -339,7 +343,7 @@ export default function AdvertisingDashboardScreen() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => handleToggleStatus(camp)}
-                          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 whitespace-nowrap"
+                          className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 disabled:opacity-50 whitespace-nowrap"
                         >
                           {camp.status === 'active' ? 'Pause' : 'Resume'}
                         </button>
@@ -347,7 +351,7 @@ export default function AdvertisingDashboardScreen() {
                       <button
                         type="button"
                         onClick={() => openEditModal(camp)}
-                        className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 whitespace-nowrap"
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10 whitespace-nowrap"
                       >
                         Edit
                       </button>
@@ -368,11 +372,11 @@ export default function AdvertisingDashboardScreen() {
                     const pct = Math.min(100, Math.round((spent / budget) * 100));
                     return (
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                           <span>Budget Utilization</span>
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{pct}%</span>
+                          <span className="font-semibold text-arv-ink dark:text-arv-ink">{pct}%</span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-arv-surface-secondary dark:bg-white/10 overflow-hidden">
                           <div
                             className="h-full rounded-full transition-all duration-300"
                             style={{ width: `${pct}%`, background: BRAND_GRADIENT }}
@@ -382,35 +386,35 @@ export default function AdvertisingDashboardScreen() {
                     );
                   })()}
 
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs tabular-nums">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] dark:border-white/10 text-xs tabular-nums">
                     <div>
-                      <span className="text-slate-500 dark:text-slate-400 block">Budget</span>
+                      <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">Budget</span>
                       <span className="font-semibold">
                         {formatCurrency(camp.budgetCents, camp.currency)} ({camp.budgetType})
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 dark:text-slate-400 block">Spent</span>
+                      <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">Spent</span>
                       <span className="font-semibold">
                         {formatCurrency(camp.spentCents, camp.currency)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 dark:text-slate-400 block">Impressions</span>
+                      <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">Impressions</span>
                       <span className="font-semibold">{formatCountUnknown(metrics.impressions)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 dark:text-slate-400 block">Clicks</span>
+                      <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">Clicks</span>
                       <span className="font-semibold">{formatCountUnknown(metrics.clicks)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 dark:text-slate-400 block">Conversions</span>
+                      <span className="text-arv-ink-secondary dark:text-arv-ink-secondary block">Conversions</span>
                       <span className="font-semibold">{formatCountUnknown(metrics.conversions)}</span>
                     </div>
                   </div>
 
                   {camp.reviewNotes && (
-                    <p className="text-xs text-amber-600 dark:text-amber-300">
+                    <p className="text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
                       Reviewer note: {camp.reviewNotes}
                     </p>
                   )}
@@ -430,7 +434,7 @@ export default function AdvertisingDashboardScreen() {
           <form
             onSubmit={handleSaveEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl p-5 border bg-white dark:bg-[#080F2E] border-slate-200 dark:border-white/15 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl p-5 border bg-white dark:bg-arv-surface-raised border-arv-line dark:border-white/15 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold">Edit Campaign</h3>
@@ -438,9 +442,9 @@ export default function AdvertisingDashboardScreen() {
                 type="button"
                 aria-label="Close edit campaign modal"
                 onClick={() => setEditing(null)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)] dark:hover:bg-white/10"
               >
-                <Icons.X className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <div>
@@ -526,14 +530,14 @@ export default function AdvertisingDashboardScreen() {
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-arv-line dark:border-white/15 text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="min-h-[44px] px-5 py-2 rounded-xl text-white text-xs font-semibold disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 rounded-xl text-onmedia text-xs font-semibold disabled:opacity-50"
                 style={{ background: BRAND_GRADIENT }}
               >
                 {savingEdit ? 'Saving...' : 'Save Changes'}

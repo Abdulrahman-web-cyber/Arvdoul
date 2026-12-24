@@ -73,17 +73,17 @@ export default function TransportBar({
   return (
     <div className={cn(
       "rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 sm:gap-4 transition-colors",
-      isDark ? "bg-[#060B24] border-white/10" : "bg-white border-gray-200 shadow-sm"
+      isDark ? "bg-arv-canvas-elevated border-white/10" : "bg-white border-arv-line shadow-sm"
     )}>
       <div className={cn(
         "px-3.5 py-2 min-h-[44px] rounded-xl border flex items-center gap-2 font-mono tabular-nums select-none",
-        isDark ? "bg-[#03071B] border-white/10" : "bg-slate-950 border-gray-300 text-white"
+        isDark ? "bg-arv-canvas border-white/10" : "bg-[var(--arv-bg-dark)] border-arv-line text-onmedia"
       )}>
-        <span className="text-emerald-400 text-base sm:text-lg font-black tracking-wider">
+        <span className="text-[var(--arv-success)] text-base sm:text-lg font-black tracking-wider">
           {formatLEDTime(currentTime)}
         </span>
-        <span className="text-gray-500 text-xs">/</span>
-        <span className="text-gray-400 text-xs font-semibold">
+        <span className="text-arv-ink-secondary text-xs">/</span>
+        <span className="text-arv-ink-muted text-xs font-semibold">
           {formatLEDTime(totalDuration)}
         </span>
       </div>
@@ -95,7 +95,7 @@ export default function TransportBar({
           aria-label="Return to Zero"
           className={cn(
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Return to Zero"
         >
@@ -107,7 +107,7 @@ export default function TransportBar({
           onClick={onPlayPause}
           disabled={!canPlay}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-onmedia shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-40 disabled:hover:brightness-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           style={{ background: BRAND_GRADIENT }}
           title={!canPlay ? 'Load audio to enable playback' : isPlaying ? 'Pause (Space)' : 'Play (Space)'}
         >
@@ -120,7 +120,7 @@ export default function TransportBar({
           aria-label="Stop"
           className={cn(
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
-            isDark ? "text-gray-300 hover:text-white hover:bg-white/5" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            isDark ? "text-arv-ink-muted hover:text-onmedia hover:bg-white/5" : "text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Stop"
         >
@@ -136,11 +136,11 @@ export default function TransportBar({
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isLooping
               ? isDark
-                ? "bg-arvdoul-purple/20 text-purple-400 border-arvdoul-purple/40"
-                : "bg-arvdoul-purple/10 text-purple-700 border-arvdoul-purple/30"
+                ? "bg-arvdoul-purple/20 text-[var(--arv-brand-violet)] border-arvdoul-purple/40"
+                : "bg-arvdoul-purple/10 text-[var(--arv-brand-violet)] border-arvdoul-purple/30"
               : isDark
-              ? "border-transparent text-gray-300 hover:text-white hover:bg-white/5"
-              : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              ? "border-transparent text-arv-ink-muted hover:text-onmedia hover:bg-white/5"
+              : "border-transparent text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Toggle Loop"
         >
@@ -156,11 +156,11 @@ export default function TransportBar({
             "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
             isMetronome
               ? isDark
-                ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                : "bg-emerald-100 text-emerald-700 border-emerald-300"
+                ? "bg-[color-mix(in_srgb,var(--arv-success)_20%,transparent)] text-[var(--arv-success)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)]"
+                : "bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] border-[var(--arv-success)]"
               : isDark
-              ? "border-transparent text-gray-300 hover:text-white hover:bg-white/5"
-              : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              ? "border-transparent text-arv-ink-muted hover:text-onmedia hover:bg-white/5"
+              : "border-transparent text-arv-ink-secondary hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]"
           )}
           title="Toggle Metronome"
         >
@@ -172,7 +172,7 @@ export default function TransportBar({
         <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
           <div className={cn(
             "min-h-[44px] px-1.5 rounded-xl border flex items-center gap-1",
-            isDark ? "bg-white/5 border-white/10" : "bg-gray-100 border-gray-200"
+            isDark ? "bg-white/5 border-white/10" : "bg-arv-surface-inset border-arv-line"
           )}>
             <button
               type="button"
@@ -182,7 +182,7 @@ export default function TransportBar({
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
-            <span className={cn("font-sans text-[11px] font-medium", isDark ? "text-gray-400" : "text-slate-600")}>BPM</span>
+            <span className={cn("font-sans text-[11px] font-medium", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>BPM</span>
             <input
               type="number"
               min={30}
@@ -191,7 +191,7 @@ export default function TransportBar({
               onChange={(e) => setTempo?.(Math.max(30, Math.min(300, Number(e.target.value) || 120)))}
               className={cn(
                 "w-11 text-center bg-transparent font-bold outline-none tabular-nums focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded",
-                isDark ? "text-purple-400" : "text-purple-700"
+                isDark ? "text-[var(--arv-brand-violet)]" : "text-[var(--arv-brand-violet)]"
               )}
               aria-label="Tempo in beats per minute"
             />
@@ -207,7 +207,7 @@ export default function TransportBar({
 
           <div className={cn(
             "min-h-[44px] px-3 rounded-xl border flex items-center",
-            isDark ? "bg-white/5 border-white/10 text-gray-300" : "bg-gray-100 border-gray-200 text-gray-700"
+            isDark ? "bg-white/5 border-white/10 text-arv-ink-muted" : "bg-arv-surface-inset border-arv-line text-arv-ink"
           )}>
             <span className="font-bold">4/4</span>
           </div>
@@ -225,11 +225,11 @@ export default function TransportBar({
 
         <div className={cn(
           "min-h-[44px] px-3 rounded-xl border text-xs font-mono tabular-nums font-bold flex items-center gap-1.5",
-          isDark ? "bg-white/5 border-white/10 text-emerald-400" : "bg-gray-100 border-gray-200 text-emerald-600"
+          isDark ? "bg-white/5 border-white/10 text-[var(--arv-success)]" : "bg-arv-surface-inset border-arv-line text-[var(--arv-success)]"
         )}>
-          <span className={cn("text-[10px] font-sans", isDark ? "text-gray-400" : "text-slate-500")}>LUFS</span>
+          <span className={cn("text-[10px] font-sans", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>LUFS</span>
           <span>{lufsLabel}</span>
-          <span className={cn("text-[10px] font-sans ml-1", isDark ? "text-gray-400" : "text-slate-500")}>Peak</span>
+          <span className={cn("text-[10px] font-sans ml-1", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>Peak</span>
           <span>{peakLabel}</span>
         </div>
       </div>

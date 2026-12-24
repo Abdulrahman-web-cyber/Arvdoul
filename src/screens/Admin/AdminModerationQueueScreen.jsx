@@ -119,28 +119,28 @@ const AdminModerationQueueScreen = () => {
   const getReportTypeIcon = (type) => {
     switch (type) {
       case 'user':
-        return <User className="w-4 h-4 text-red-500" />;
+        return <User className="w-4 h-4 text-[var(--arv-error)]" />;
       case 'post':
-        return <MessageSquare className="w-4 h-4 text-orange-500" />;
+        return <MessageSquare className="w-4 h-4 text-[var(--arv-warning)]" />;
       case 'comment':
-        return <MessageSquare className="w-4 h-4 text-amber-500" />;
+        return <MessageSquare className="w-4 h-4 text-[var(--arv-warning)]" />;
       case 'video':
         return <ImageIcon className="w-4 h-4 text-arvdoul-purple" />;
       default:
-        return <Flag className="w-4 h-4 text-slate-500" />;
+        return <Flag className="w-4 h-4 text-arv-ink-secondary" />;
     }
   };
 
   const getPriorityText = (priority) => {
     switch (priority) {
       case 'high':
-        return 'text-red-600 dark:text-red-400';
+        return 'text-[var(--arv-error)] dark:text-[var(--arv-error)]';
       case 'medium':
-        return 'text-amber-600 dark:text-amber-400';
+        return 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]';
       case 'low':
-        return 'text-emerald-600 dark:text-emerald-400';
+        return 'text-[var(--arv-success)] dark:text-[var(--arv-success)]';
       default:
-        return 'text-slate-500';
+        return 'text-arv-ink-secondary';
     }
   };
 
@@ -152,8 +152,8 @@ const AdminModerationQueueScreen = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
-        <div className="w-10 h-10 border-4 border-slate-400 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-[var(--arv-bg-dark)]">
+        <div className="w-10 h-10 border-4 border-arv-line border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -163,12 +163,12 @@ const AdminModerationQueueScreen = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-[100dvh] bg-arv-surface-inset text-arv-ink dark:text-arv-ink">
       <AdminNavHeader
         title="Moderation Queue"
         subtitle="Review reported posts, users, videos, comments, and safety escalations"
         actions={
-          <span className="text-xs font-semibold text-red-600 dark:text-red-400 tabular-nums whitespace-nowrap shrink-0">
+          <span className="text-xs font-semibold text-[var(--arv-error)] dark:text-[var(--arv-error)] tabular-nums whitespace-nowrap shrink-0">
             {reports.filter((r) => r.status === 'pending').length} Pending
           </span>
         }
@@ -176,11 +176,11 @@ const AdminModerationQueueScreen = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         {queueWarning && (
-          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+          <div role="alert" className="rounded-lg border border-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] dark:border-[var(--arv-warning)] px-4 py-3 text-xs text-[var(--arv-warning)] dark:text-[var(--arv-warning)]">
             {queueWarning}
           </div>
         )}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit">
+        <div className="flex items-center gap-1 p-1 bg-arv-surface-inset border border-arv-line dark:border-arv-line rounded-lg w-fit">
           {['pending', 'reviewing', 'resolved', 'all'].map((status) => (
             <button
               key={status}
@@ -188,8 +188,8 @@ const AdminModerationQueueScreen = () => {
               onClick={() => setFilter(status)}
               className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition cursor-pointer ${
                 filter === status
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-arv-surface-raised text-arv-ink dark:text-onmedia shadow-xs'
+                  : 'text-arv-ink-secondary dark:text-arv-ink-secondary hover:text-arv-ink dark:hover:text-onmedia'
               }`}
             >
               {status}
@@ -197,10 +197,10 @@ const AdminModerationQueueScreen = () => {
           ))}
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+        <div className="bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line divide-y divide-[var(--arv-border-subtle)] dark:divide-[var(--arv-border-subtle)] overflow-hidden">
           {filteredReports.map((report) => (
-            <div key={report.id} className="p-4 sm:p-5 flex items-start gap-4 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
-              <div className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-lg shrink-0">
+            <div key={report.id} className="p-4 sm:p-5 flex items-start gap-4 hover:bg-[color-mix(in_srgb,var(--arv-surface-hover)_50%,transparent)] dark:hover:bg-[color-mix(in_srgb,var(--arv-surface-selected)_40%,transparent)] transition-colors">
+              <div className="p-2.5 bg-arv-surface-inset rounded-lg shrink-0">
                 {getReportTypeIcon(report.type)}
               </div>
 
@@ -211,13 +211,13 @@ const AdminModerationQueueScreen = () => {
                       <span className={`font-semibold capitalize ${getPriorityText(report.priority)}`}>
                         {report.priority || 'normal'} priority
                       </span>
-                      <span aria-hidden="true" className="text-slate-400">·</span>
-                      <span className="text-slate-500 capitalize">{report.type} report</span>
+                      <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                      <span className="text-arv-ink-secondary capitalize">{report.type} report</span>
                     </div>
-                    <p className="font-medium text-sm text-slate-900 dark:text-white line-clamp-2">
+                    <p className="font-medium text-sm text-arv-ink dark:text-onmedia line-clamp-2">
                       {report.reason || 'No reason provided'}
                     </p>
-                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    <p className="text-xs text-arv-ink-secondary mt-1 tabular-nums">
                       Reported by {reporterLabel(report) ? `@${reporterLabel(report)}` : 'unknown'} · {new Date(report.createdAt).toLocaleDateString()}
                     </p>
                   </div>
@@ -228,14 +228,14 @@ const AdminModerationQueueScreen = () => {
                       setSelectedReport(report);
                       setShowDetailModal(true);
                     }}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
+                    className="flex items-center gap-1 px-3 py-1.5 bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-[var(--arv-bg-dark-glass)] rounded-lg text-xs font-semibold shrink-0 cursor-pointer"
                   >
                     Review <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {report.content && (
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                  <p className="mt-2 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary line-clamp-2">
                     {report.content}
                   </p>
                 )}
@@ -245,8 +245,8 @@ const AdminModerationQueueScreen = () => {
 
           {filteredReports.length === 0 && (
             <div className="p-12 text-center">
-              <CheckCircle className="w-10 h-10 mx-auto text-emerald-500 mb-2" />
-              <p className="text-sm text-slate-500">No reports to review</p>
+              <CheckCircle className="w-10 h-10 mx-auto text-[var(--arv-success)] mb-2" />
+              <p className="text-sm text-arv-ink-secondary">No reports to review</p>
             </div>
           )}
         </div>
@@ -257,60 +257,60 @@ const AdminModerationQueueScreen = () => {
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl"
+            className="bg-arv-surface-raised border border-arv-line dark:border-arv-line rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl"
           >
             <h2 className="text-lg font-semibold mb-4">Report Details</h2>
 
             <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-4 py-3 border-y border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-2 gap-4 py-3 border-y border-arv-line dark:border-arv-line">
                 <div>
-                  <span className="text-xs text-slate-500">Report ID</span>
+                  <span className="text-xs text-arv-ink-secondary">Report ID</span>
                   <p className="font-mono text-xs font-medium mt-0.5">{selectedReport.id}</p>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500">Type</span>
+                  <span className="text-xs text-arv-ink-secondary">Type</span>
                   <p className="font-medium capitalize mt-0.5">{selectedReport.type}</p>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500">Priority</span>
+                  <span className="text-xs text-arv-ink-secondary">Priority</span>
                   <p className={`font-semibold capitalize mt-0.5 ${getPriorityText(selectedReport.priority)}`}>
                     {selectedReport.priority}
                   </p>
                 </div>
                 <div>
-                  <span className="text-xs text-slate-500">Status</span>
+                  <span className="text-xs text-arv-ink-secondary">Status</span>
                   <p className="font-medium capitalize mt-0.5">{selectedReport.status}</p>
                 </div>
               </div>
 
               <div>
-                <h3 className="text-xs font-medium text-slate-500 mb-1">Reason</h3>
+                <h3 className="text-xs font-medium text-arv-ink-secondary mb-1">Reason</h3>
                 <p>{selectedReport.reason}</p>
               </div>
 
               {selectedReport.content && (
                 <div>
-                  <h3 className="text-xs font-medium text-slate-500 mb-1">Reported Content</h3>
-                  <p className="p-3 bg-slate-50 dark:bg-slate-800 rounded-lg text-sm">{selectedReport.content}</p>
+                  <h3 className="text-xs font-medium text-arv-ink-secondary mb-1">Reported Content</h3>
+                  <p className="p-3 bg-arv-surface-inset rounded-lg text-sm">{selectedReport.content}</p>
                 </div>
               )}
 
               <div className="grid grid-cols-2 gap-4 pt-2">
                 <div>
-                  <h3 className="text-xs font-medium text-slate-500 mb-1">Reported By</h3>
+                  <h3 className="text-xs font-medium text-arv-ink-secondary mb-1">Reported By</h3>
                   <p className="font-medium text-xs">{reporterLabel(selectedReport) ? `@${reporterLabel(selectedReport)}` : 'unknown'}</p>
                 </div>
                 <div>
-                  <h3 className="text-xs font-medium text-slate-500 mb-1">Reported Item</h3>
+                  <h3 className="text-xs font-medium text-arv-ink-secondary mb-1">Reported Item</h3>
                   <p className="font-medium text-xs">{reportedItemLabel(selectedReport) ? `@${reportedItemLabel(selectedReport)}` : '—'}</p>
                 </div>
               </div>
 
               {(loadingEvidence || evidenceUrls.length > 0) && (
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <h3 className="text-xs font-medium text-slate-500 mb-2">Moderation Evidence</h3>
+                <div className="pt-2 border-t border-arv-line dark:border-arv-line">
+                  <h3 className="text-xs font-medium text-arv-ink-secondary mb-2">Moderation Evidence</h3>
                   {loadingEvidence ? (
-                    <p className="text-xs text-slate-400">Resolving signed evidence URLs…</p>
+                    <p className="text-xs text-arv-ink-muted">Resolving signed evidence URLs…</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {evidenceUrls.map((item, idx) => (
@@ -319,7 +319,7 @@ const AdminModerationQueueScreen = () => {
                           href={item.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-arv-surface-inset text-xs font-medium text-[var(--arv-info)] dark:text-[var(--arv-info)] hover:underline"
                         >
                           <span>Evidence #{idx + 1}</span>
                           <ExternalLink className="w-3 h-3" />
@@ -335,14 +335,14 @@ const AdminModerationQueueScreen = () => {
               <button
                 type="button"
                 onClick={() => handleReportAction(selectedReport.id, 'dismiss')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] dark:hover:bg-[var(--arv-bg-dark-glass)] rounded-lg text-xs font-semibold cursor-pointer"
               >
                 <XCircle className="w-4 h-4" /> Dismiss
               </button>
               <button
                 type="button"
                 onClick={() => handleReportAction(selectedReport.id, 'warn')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] rounded-lg text-xs font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] cursor-pointer"
               >
                 <AlertTriangle className="w-4 h-4" /> Warn
               </button>
@@ -350,7 +350,7 @@ const AdminModerationQueueScreen = () => {
                 <button
                   type="button"
                   onClick={() => handleReportAction(selectedReport.id, 'remove')}
-                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 rounded-lg text-xs font-semibold text-red-700 dark:text-red-300 cursor-pointer"
+                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] rounded-lg text-xs font-semibold text-[var(--arv-error)] dark:text-[var(--arv-error)] cursor-pointer"
                 >
                   <XCircle className="w-4 h-4" /> Remove
                 </button>
@@ -358,7 +358,7 @@ const AdminModerationQueueScreen = () => {
               <button
                 type="button"
                 onClick={() => handleReportAction(selectedReport.id, 'resolve')}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 rounded-lg text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] dark:bg-[color-mix(in_srgb,var(--arv-success)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] rounded-lg text-xs font-semibold text-[var(--arv-success)] dark:text-[var(--arv-success)] cursor-pointer"
               >
                 <CheckCircle className="w-4 h-4" /> Resolve
               </button>
@@ -368,7 +368,7 @@ const AdminModerationQueueScreen = () => {
               <button
                 type="button"
                 onClick={() => setShowDetailModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-arv-ink-secondary dark:text-arv-ink hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-selected)] rounded-lg cursor-pointer"
               >
                 Close
               </button>

@@ -64,7 +64,7 @@ const VideoProgressBar = memo(({
       })}
       {/* Thumb */}
       <div
-        className="absolute h-3.5 w-3.5 bg-white rounded-full shadow-lg top-1/2 -translate-y-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity ring-2 ring-purple-500"
+        className="absolute h-3.5 w-3.5 bg-white rounded-full shadow-lg top-1/2 -translate-y-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity ring-2 ring-[var(--arv-focus-ring)]"
         style={{ left: `${progress}%` }}
       />
     </div>

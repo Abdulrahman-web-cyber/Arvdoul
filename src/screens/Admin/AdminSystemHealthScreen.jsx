@@ -246,7 +246,7 @@ const AdminSystemHealthScreen = () => {
   }
 
   return (
-    <div id="admin-health-screen" className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div id="admin-health-screen" className="min-h-[100dvh] bg-arv-surface-inset text-arv-ink dark:text-arv-ink">
       <AdminNavHeader
         title="System Health & Telemetry"
         subtitle="Real-time browser vitals, database round-trip probes, and privacy maintenance"
@@ -256,7 +256,7 @@ const AdminSystemHealthScreen = () => {
             type="button"
             onClick={runLiveDiagnostics}
             disabled={runningDiagnostics}
-            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[var(--arv-bg-dark)] dark:bg-white text-onmedia dark:text-arv-ink-muted hover:opacity-90 rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${runningDiagnostics ? 'animate-spin' : ''}`} />
             <span>Run Health Check</span>
@@ -266,48 +266,48 @@ const AdminSystemHealthScreen = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">Firestore Round-trip</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">Firestore Round-trip</span>
             <div className="text-xl font-bold mt-1 tabular-nums">
               {telemetry.avgLatency === null ? '—' : `${telemetry.avgLatency} ms`}
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">Long Tasks</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">Long Tasks</span>
             <div className="text-xl font-bold mt-1 tabular-nums">
               {telemetry.longTasks === null ? '—' : telemetry.longTasks}
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">Client Memory</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">Client Memory</span>
             <div className="text-xl font-bold mt-1 tabular-nums">
               {telemetry.memoryHeapMb === null ? '—' : `${telemetry.memoryHeapMb} MB`}
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">First Contentful Paint</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">First Contentful Paint</span>
             <div className="text-xl font-bold mt-1 tabular-nums">
               {telemetry.fcpMs === null ? '—' : `${telemetry.fcpMs} ms`}
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">Largest Contentful Paint</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">Largest Contentful Paint</span>
             <div className="text-xl font-bold mt-1 tabular-nums">
               {telemetry.lcpMs === null ? '—' : `${telemetry.lcpMs} ms`}
             </div>
           </div>
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500">Network</span>
+          <div className="bg-arv-surface-raised p-4 rounded-xl border border-arv-line dark:border-arv-line">
+            <span className="text-xs text-arv-ink-secondary">Network</span>
             <div className="text-xl font-bold mt-1">
               {networkType}
             </div>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
+        <div className="bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line p-5">
           <div className="flex items-center justify-between mb-5">
             <h2 className="text-base font-semibold">Infrastructure Components</h2>
-            <span className="text-xs text-slate-500 tabular-nums">Last checked: {lastCheckTime}</span>
+            <span className="text-xs text-arv-ink-secondary tabular-nums">Last checked: {lastCheckTime}</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -316,11 +316,11 @@ const AdminSystemHealthScreen = () => {
               return (
                 <div
                   key={svc.id}
-                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col justify-between"
+                  className="p-4 rounded-xl border border-arv-line dark:border-arv-line flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center gap-3 mb-2">
-                      <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                      <div className="p-2 rounded-lg bg-arv-surface-inset text-arv-ink dark:text-arv-ink">
                         <Icon className="w-4 h-4" />
                       </div>
                       <div>
@@ -328,21 +328,21 @@ const AdminSystemHealthScreen = () => {
                         <span
                           className={`text-xs font-medium capitalize ${
                             svc.status === 'operational'
-                              ? 'text-emerald-600 dark:text-emerald-400'
+                              ? 'text-[var(--arv-success)] dark:text-[var(--arv-success)]'
                               : svc.status === 'degraded'
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-slate-500 dark:text-slate-400'
+                                ? 'text-[var(--arv-warning)] dark:text-[var(--arv-warning)]'
+                                : 'text-arv-ink-secondary dark:text-arv-ink-secondary'
                           }`}
                         >
                           {svc.status}
                         </span>
                       </div>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{svc.details}</p>
+                    <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1">{svc.details}</p>
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 tabular-nums">
-                    <span>Latency: <strong className="text-slate-900 dark:text-white">{svc.latency === null ? '—' : `${svc.latency}ms`}</strong></span>
+                  <div className="mt-4 pt-3 border-t border-arv-line dark:border-arv-line flex items-center justify-between text-xs text-arv-ink-secondary tabular-nums">
+                    <span>Latency: <strong className="text-arv-ink dark:text-onmedia">{svc.latency === null ? '—' : `${svc.latency}ms`}</strong></span>
                     <span className="capitalize">{svc.status}</span>
                   </div>
                 </div>
@@ -351,21 +351,21 @@ const AdminSystemHealthScreen = () => {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
+        <div className="bg-arv-surface-raised rounded-xl border border-arv-line dark:border-arv-line p-5">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base font-semibold">Maintenance Operations</h2>
-            <span className="text-xs text-slate-500">Admin-only · recorded in audit log</span>
+            <span className="text-xs text-arv-ink-secondary">Admin-only · recorded in audit log</span>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             <div className="flex-1">
               <h3 className="font-semibold text-sm">Re-sync post privacy flags</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1">
                 Rewrites the denormalised <code>authorIsPrivate</code> flag on posts published before the field
                 existed, so a private account&apos;s history is not left world-readable. Paged and resumable —
                 re-run until it reports zero updates.
               </p>
               {backfillResult && (
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 tabular-nums">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink mt-2 tabular-nums">
                   Scanned <strong>{backfillResult.usersScanned === null ? '—' : backfillResult.usersScanned}</strong> users
                   {' · '}updated <strong>{backfillResult.postsUpdated === null ? '—' : backfillResult.postsUpdated}</strong> posts
                 </p>
@@ -376,47 +376,47 @@ const AdminSystemHealthScreen = () => {
               type="button"
               onClick={runPrivacyBackfill}
               disabled={backfillRunning}
-              className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Database className="w-3.5 h-3.5" />
               {backfillRunning ? 'Running…' : 'Run privacy backfill'}
             </button>
           </div>
 
-          <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="mt-6 pt-5 border-t border-arv-line dark:border-arv-line space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center gap-4">
               <div className="flex-1">
                 <h3 className="font-semibold text-sm">Legacy Videos → Canonical Sparks Migration</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary mt-1">
                   Idempotent, checkpointed migration from legacy <code>videos/{'{id}'}</code> records to canonical{' '}
                   <code>posts/{'{postId}'}</code> documents and <code>video_migration_map</code>.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 mt-2.5 text-xs">
-                  <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                  <label className="flex items-center gap-1.5 text-arv-ink-secondary dark:text-arv-ink">
                     <span>Batch size</span>
                     <select
                       aria-label="Migration batch size"
                       value={migrationBatchSize}
                       onChange={(e) => setMigrationBatchSize(Number(e.target.value))}
-                      className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                      className="px-2 py-1 rounded border border-arv-line dark:border-arv-line bg-arv-surface-raised text-xs"
                     >
                       <option value={25}>25</option>
                       <option value={50}>50</option>
                       <option value={100}>100</option>
                     </select>
                   </label>
-                  <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-arv-ink-secondary dark:text-arv-ink cursor-pointer">
                     <input
                       type="checkbox"
                       checked={migrationResetCursor}
                       onChange={(e) => setMigrationResetCursor(e.target.checked)}
-                      className="rounded border-slate-300 dark:border-slate-700"
+                      className="rounded border-arv-line dark:border-arv-line"
                     />
                     <span>Reset checkpoint cursor</span>
                   </label>
                 </div>
                 {migrationResult && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 tabular-nums">
+                  <p className="text-xs text-arv-ink-secondary dark:text-arv-ink mt-2 tabular-nums">
                     {migrationResult.dryRun ? '[Dry Run] ' : ''}
                     Processed <strong>{migrationResult.processed ?? 0}</strong> · Migrated{' '}
                     <strong>{migrationResult.migrated ?? 0}</strong> · Already migrated{' '}
@@ -433,7 +433,7 @@ const AdminSystemHealthScreen = () => {
                   type="button"
                   onClick={() => runVideoMigration(true)}
                   disabled={migrationRunning}
-                  className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-arv-line dark:border-arv-line hover:bg-[var(--arv-surface-hover)] dark:hover:bg-[var(--arv-surface-selected)] transition disabled:opacity-50 cursor-pointer"
                 >
                   {migrationRunning ? 'Running…' : 'Dry Run'}
                 </button>
@@ -442,7 +442,7 @@ const AdminSystemHealthScreen = () => {
                   type="button"
                   onClick={() => runVideoMigration(false)}
                   disabled={migrationRunning}
-                  className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[var(--arv-info)] hover:bg-[var(--arv-info)] text-onmedia rounded-lg transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Database className="w-3.5 h-3.5" />
                   {migrationRunning ? 'Migrating…' : 'Run Migration Batch'}
@@ -457,19 +457,19 @@ const AdminSystemHealthScreen = () => {
                 value={rollbackVideoId}
                 onChange={(e) => setRollbackVideoId(e.target.value)}
                 placeholder="Legacy video ID for single-item rollback"
-                className="flex-1 max-w-sm px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 outline-none focus:border-rose-500"
+                className="flex-1 max-w-sm px-3 py-2 text-xs rounded-lg border border-arv-line dark:border-arv-line bg-arv-surface-raised outline-none focus:border-[var(--arv-error)]"
               />
               <button
                 id="rollback-video-migration-btn"
                 type="button"
                 onClick={runVideoMigrationRollback}
                 disabled={rollbackRunning || !rollbackVideoId.trim()}
-                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[var(--arv-error)] hover:bg-[var(--arv-error)] text-onmedia transition disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {rollbackRunning ? 'Rolling back…' : 'Rollback Legacy ID'}
               </button>
               {rollbackResult && (
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <span className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary">
                   Reverted <code>{rollbackResult.legacyVideoId}</code> → <code>{rollbackResult.canonicalPostId}</code>
                 </span>
               )}

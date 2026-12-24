@@ -86,6 +86,7 @@ const SYSTEM_NOTIFICATION_TYPES = new Set([
   'royal_promotion', 'royalty_promotion', 'royalty_demotion', 'royal_announcement',
   'popularity_promotion', 'post_approved', 'post_denied', 'creator_request',
   'event_invite', 'poll_ending', 'promotional', 'digest',
+  'content_removed', 'account_warning', 'account_restored', 'support_reply',
 ]);
 
 export default function NotificationsScreen() {
@@ -1495,7 +1496,9 @@ export default function NotificationsScreen() {
   const windowUnreadCount = useMemo(() => {
     return notifications.filter((n) => n.unread).length;
   }, [notifications]);
-  const unreadCount = authoritativeUnread ?? windowUnreadCount;
+  // The sharded counter can lag a seeded/trigger-missed row; never report
+  // "All caught up" while a visible notification still carries an unread dot.
+  const unreadCount = Math.max(authoritativeUnread ?? 0, windowUnreadCount);
 
   const totalPendingNetworkCount = requests.length + followRequests.length;
 
@@ -1642,24 +1645,23 @@ export default function NotificationsScreen() {
   ]);
 
   return (
-    <div className="arv-page min-h-screen pb-24 transition-colors duration-200">
+    <div className="arv-page min-h-[100dvh] pb-24 transition-colors duration-200">
       {/* Navigation & Filter Bar (standalone header omitted when TopAppBar is active) */}
       <div className={cn(
-        "border-b border-[var(--arv-border-subtle)] transition-colors",
+        "border-b border-arv-line transition-colors",
         !hasTopAppBar && "arv-surface-overlay sticky top-0 z-30 px-4 pt-3",
         hasTopAppBar && "px-3 pt-2 sm:px-4"
       )}>
         <div className="max-w-3xl mx-auto">
-          {!hasTopAppBar && (
-            <div className="flex items-center justify-between gap-3 mb-2">
+          <div className={cn("flex items-center justify-between gap-3 mb-2", hasTopAppBar && "sm:hidden")}>
               <div className="flex items-center gap-2 text-xs">
-                <span className={cn("font-semibold", isDark ? "text-slate-300" : "text-slate-700")}>
+                <span className={cn("font-semibold", "text-arv-ink-secondary")}>
                   Activity &amp; Updates
                 </span>
                 {unreadCount > 0 && (
                   <>
-                    <span aria-hidden="true" className="text-slate-400">·</span>
-                    <span className={cn("font-semibold tabular-nums", isDark ? "text-purple-400" : "text-purple-700")}>
+                    <span aria-hidden="true" className="text-arv-ink-muted">·</span>
+                    <span className={cn("font-semibold tabular-nums", "text-[var(--arv-brand-violet)]")}>
                       {unreadCount} unread
                     </span>
                   </>
@@ -1667,19 +1669,21 @@ export default function NotificationsScreen() {
               </div>
 
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setShowSearch((v) => !v)}
-                  aria-label="Search notifications"
-                  className={cn(
-                    "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer",
-                    showSearch
-                      ? isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-50 text-purple-700"
-                      : isDark ? "bg-white/[0.05] hover:bg-white/10 text-slate-300" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
-                  )}
-                >
-                  <Search className="w-4 h-4" />
-                </button>
+                {!hasTopAppBar && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSearch((v) => !v)}
+                    aria-label="Search notifications"
+                    className={cn(
+                      "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer",
+                      showSearch
+                        ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
+                        : "bg-arv-surface-inset border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
+                    )}
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1688,8 +1692,8 @@ export default function NotificationsScreen() {
                   className={cn(
                     "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer",
                     showFilterDropdown || unreadOnly
-                      ? isDark ? "bg-purple-500/20 text-purple-300" : "bg-purple-50 text-purple-700"
-                      : isDark ? "bg-white/[0.05] hover:bg-white/10 text-slate-300" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+                      ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
+                      : "bg-arv-surface-inset border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   )}
                 >
                   <SlidersHorizontal className="w-4 h-4" />
@@ -1703,7 +1707,7 @@ export default function NotificationsScreen() {
                   aria-label="Mark all as read"
                   className={cn(
                     "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer",
-                    isDark ? "bg-white/[0.05] hover:bg-white/10 text-slate-300" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+                    "bg-arv-surface-inset border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   )}
                 >
                   <CheckCircle2 className="w-4 h-4" />
@@ -1715,14 +1719,13 @@ export default function NotificationsScreen() {
                   aria-label="Notification settings"
                   className={cn(
                     "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer",
-                    isDark ? "bg-white/[0.05] hover:bg-white/10 text-slate-300" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+                    "bg-arv-surface-inset border border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                   )}
                 >
                   <Settings className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-          )}
+          </div>
 
           {/* Filter Dropdown Bar (Unread toggle + Quick reset) */}
           <AnimatePresence>
@@ -1742,8 +1745,8 @@ export default function NotificationsScreen() {
                       className={cn(
                         "min-h-[44px] px-3.5 rounded-xl font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer",
                         !unreadOnly
-                          ? isDark ? "bg-purple-500/20 text-purple-200" : "bg-purple-50 text-purple-700"
-                          : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
+                          : "text-arv-ink-muted hover:text-arv-ink"
                       )}
                     >
                       All alerts
@@ -1754,8 +1757,8 @@ export default function NotificationsScreen() {
                       className={cn(
                         "min-h-[44px] px-3.5 rounded-xl font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer",
                         unreadOnly
-                          ? isDark ? "bg-purple-500/20 text-purple-200" : "bg-purple-50 text-purple-700"
-                          : isDark ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
+                          : "text-arv-ink-muted hover:text-arv-ink"
                       )}
                     >
                       Unread only
@@ -1771,7 +1774,7 @@ export default function NotificationsScreen() {
                       }}
                       className={cn(
                         "min-h-[44px] px-3 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer hover:underline",
-                        isDark ? "text-slate-300" : "text-slate-700"
+                        "text-arv-ink-secondary"
                       )}
                     >
                       Reset
@@ -1788,11 +1791,8 @@ export default function NotificationsScreen() {
             aria-label="Notification sections"
             className={cn(
               "p-1 rounded-2xl border flex items-center gap-1",
-              isDark
-                ? blurEnabled
-                  ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                  : "bg-[#0B1435] border-white/[0.08]"
-                : "bg-slate-200/60 border-slate-200/80"
+              "bg-arv-surface-inset border-arv-line",
+              blurEnabled && "backdrop-blur"
             )}
           >
             <button
@@ -1803,12 +1803,8 @@ export default function NotificationsScreen() {
               className={cn(
                 "relative flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer",
                 mainTab === 'alerts'
-                  ? isDark
-                    ? "bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] border border-white/[0.12]"
-                    : "bg-white text-slate-950 shadow-sm border border-slate-200/60"
-                  : isDark
-                    ? "text-slate-400 hover:text-slate-200"
-                    : "text-slate-600 hover:text-slate-900"
+                  ? "bg-arv-surface-raised text-arv-ink shadow-sm border border-arv-line"
+                  : "text-arv-ink-secondary hover:text-arv-ink"
               )}
             >
               <Bell className={cn("w-4 h-4 shrink-0", mainTab === 'alerts' && "text-arvdoul-purple")} />
@@ -1817,8 +1813,8 @@ export default function NotificationsScreen() {
                 <span className={cn(
                   "px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums",
                   mainTab === 'alerts'
-                    ? isDark ? "bg-purple-500/20 text-purple-200" : "bg-purple-50 text-purple-700"
-                    : isDark ? "text-slate-500" : "text-slate-500"
+                    ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
+                    : "text-arv-ink-muted"
                 )}>
                   {unreadCount}
                 </span>
@@ -1833,12 +1829,8 @@ export default function NotificationsScreen() {
               className={cn(
                 "relative flex-1 min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer",
                 mainTab === 'network'
-                  ? isDark
-                    ? "bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] border border-white/[0.12]"
-                    : "bg-white text-slate-950 shadow-sm border border-slate-200/60"
-                  : isDark
-                    ? "text-slate-400 hover:text-slate-200"
-                    : "text-slate-600 hover:text-slate-900"
+                  ? "bg-arv-surface-raised text-arv-ink shadow-sm border border-arv-line"
+                  : "text-arv-ink-secondary hover:text-arv-ink"
               )}
             >
               <Users className={cn("w-4 h-4 shrink-0", mainTab === 'network' && "text-arvdoul-purple")} />
@@ -1846,7 +1838,7 @@ export default function NotificationsScreen() {
               {totalPendingNetworkCount > 0 && (
                 <span className={cn(
                   "px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums",
-                  isDark ? "bg-purple-500/25 text-purple-200" : "bg-purple-100 text-purple-700"
+                  "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]"
                 )}>
                   {totalPendingNetworkCount}
                 </span>
@@ -1867,13 +1859,10 @@ export default function NotificationsScreen() {
                 >
                   <div className={cn(
                     "flex items-center gap-2 px-3.5 min-h-[44px] rounded-xl border",
-                    isDark
-                      ? blurEnabled
-                        ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08]"
-                        : "bg-[#0B1435] border-white/[0.08]"
-                      : "bg-white border-slate-200"
+                    "bg-arv-surface-raised border-arv-line",
+                    blurEnabled && "backdrop-blur"
                   )}>
-                    <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                    <Search className="w-4 h-4 text-arv-ink-muted shrink-0" />
                     <input
                       aria-label="Search in notifications..."
                       type="text"
@@ -1888,7 +1877,7 @@ export default function NotificationsScreen() {
                         type="button"
                         onClick={() => setSearchQuery('')}
                         aria-label="Clear search"
-                        className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-arv-ink-muted hover:text-arv-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1902,8 +1891,8 @@ export default function NotificationsScreen() {
           {/* Active TopAppBar search indicator */}
           {hasTopAppBar && searchQuery.trim() && (
             <div className="pt-2.5 flex items-center justify-between text-xs">
-              <span className={cn("truncate", isDark ? "text-slate-400" : "text-slate-500")}>
-                Filtering by <span className={cn("font-semibold", isDark ? "text-white" : "text-slate-900")}>&ldquo;{searchQuery.trim()}&rdquo;</span>
+              <span className="truncate text-arv-ink-muted">
+                Filtering by <span className="font-semibold text-arv-ink">&ldquo;{searchQuery.trim()}&rdquo;</span>
               </span>
             </div>
           )}
@@ -1928,12 +1917,8 @@ export default function NotificationsScreen() {
                     className={cn(
                       "min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
                       isActive
-                        ? isDark
-                          ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
-                          : "bg-purple-50 text-purple-700 border-purple-200"
-                        : isDark
-                          ? "bg-transparent text-slate-400 border-transparent hover:bg-white/[0.05] hover:text-white"
-                          : "bg-transparent text-slate-600 border-transparent hover:bg-slate-200/60 hover:text-slate-900"
+                        ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] border-arv-line-strong"
+                        : "bg-transparent text-arv-ink-muted border-transparent hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                     )}
                   >
                     {f.icon && <f.icon className="w-3.5 h-3.5 shrink-0" />}
@@ -1962,21 +1947,15 @@ export default function NotificationsScreen() {
                     className={cn(
                       "min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer border",
                       isActive
-                        ? isDark
-                          ? "bg-purple-500/15 text-purple-200 border-purple-400/30"
-                          : "bg-purple-50 text-purple-700 border-purple-200"
-                        : isDark
-                          ? "bg-transparent text-slate-400 border-transparent hover:bg-white/[0.05] hover:text-white"
-                          : "bg-transparent text-slate-600 border-transparent hover:bg-slate-200/60 hover:text-slate-900"
+                        ? "bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)] border-arv-line-strong"
+                        : "bg-transparent text-arv-ink-muted border-transparent hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
                     )}
                   >
                     <span>{nt.label}</span>
                     {nt.count > 0 && (
                       <span className={cn(
                         "text-[11px] font-bold tabular-nums",
-                        isActive
-                          ? isDark ? "text-purple-200" : "text-purple-700"
-                          : isDark ? "text-slate-500" : "text-slate-400"
+                        isActive ? "text-[var(--arv-brand-violet)]" : "text-arv-ink-muted"
                       )}>
                         {nt.count}
                       </span>
@@ -1992,7 +1971,7 @@ export default function NotificationsScreen() {
                 aria-label="Refresh network"
                 className={cn(
                   "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors ml-auto shrink-0 cursor-pointer",
-                  isDark ? "text-slate-400 hover:text-white bg-white/[0.04]" : "text-slate-600 hover:text-slate-900 bg-white border border-slate-200"
+                  "text-arv-ink-muted hover:text-arv-ink bg-arv-surface-inset border border-arv-line"
                 )}
               >
                 <RefreshCw className={cn("w-3.5 h-3.5", networkLoading && "animate-spin")} />
@@ -2046,14 +2025,7 @@ export default function NotificationsScreen() {
                     return (
                       <div
                         key={reqId}
-                        className={cn(
-                          "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors",
-                          isDark
-                            ? blurEnabled
-                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                              : "bg-[#0B1435] border-white/[0.08]"
-                            : "bg-white border-slate-200/80"
-                        )}
+                        className="arv-glass-c p-3.5 rounded-2xl flex items-center justify-between gap-3 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <ProfileAvatar
@@ -2073,7 +2045,7 @@ export default function NotificationsScreen() {
                             className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             <p className="font-semibold text-sm truncate">{reqName}</p>
-                            <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                            <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
                               {reqHandle ? `@${reqHandle}` : (reqUser.bio || 'Wants to connect with you')}
                             </p>
                           </button>
@@ -2083,7 +2055,7 @@ export default function NotificationsScreen() {
                             type="button"
                             onClick={() => handleNetworkRequest(reqId, true)}
                             disabled={pendingNetworkAction === reqId}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             Accept
@@ -2094,7 +2066,7 @@ export default function NotificationsScreen() {
                             disabled={pendingNetworkAction === reqId}
                             className={cn(
                               "min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
-                              isDark ? "border-white/15 hover:bg-white/5 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
+                              "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                             )}
                           >
                             Decline
@@ -2127,14 +2099,7 @@ export default function NotificationsScreen() {
                     return (
                       <div
                         key={req.id}
-                        className={cn(
-                          "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors",
-                          isDark
-                            ? blurEnabled
-                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                              : "bg-[#0B1435] border-white/[0.08]"
-                            : "bg-white border-slate-200/80"
-                        )}
+                        className="arv-glass-c p-3.5 rounded-2xl flex items-center justify-between gap-3 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <ProfileAvatar
@@ -2154,7 +2119,7 @@ export default function NotificationsScreen() {
                             className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                           >
                             <p className="font-semibold text-sm truncate">{reqName}</p>
-                            <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                            <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
                               {reqUser.username ? `@${reqUser.username} · ` : ''}
                               {reqUser.bio || 'Requested to follow you'}
                             </p>
@@ -2165,7 +2130,7 @@ export default function NotificationsScreen() {
                             type="button"
                             onClick={() => handleFollowRequestAction(req, true)}
                             disabled={busy}
-                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                             style={{ background: BRAND_GRADIENT }}
                           >
                             Approve
@@ -2176,7 +2141,7 @@ export default function NotificationsScreen() {
                             disabled={busy}
                             className={cn(
                               "min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
-                              isDark ? "border-white/15 hover:bg-white/5 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
+                              "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                             )}
                           >
                             Decline
@@ -2191,7 +2156,7 @@ export default function NotificationsScreen() {
               filteredFollowers.length === 0 ? (
                 <EmptyState
                   title={normalizedQuery ? 'No Matching Followers' : 'No Followers Yet'}
-                  description={normalizedQuery ? `No follower matched "${searchQuery}".` : 'Share great stories and posts to grow your audience on Arvdoul.'}
+                  description={normalizedQuery ? `No follower matched "${searchQuery}".` : 'Share great Vibes and posts to grow your audience on Arvdoul.'}
                   icon={<Users className="w-8 h-8" />}
                 />
               ) : (
@@ -2205,14 +2170,7 @@ export default function NotificationsScreen() {
                     return (
                       <div
                         key={fId}
-                        className={cn(
-                          "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                          isDark
-                            ? blurEnabled
-                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                              : "bg-[#0B1435] border-white/[0.08]"
-                            : "bg-white border-slate-200/80"
-                        )}
+                        className="arv-glass-c p-3.5 rounded-2xl flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <ProfileAvatar
@@ -2233,7 +2191,7 @@ export default function NotificationsScreen() {
                           >
                             <p className="font-semibold text-sm truncate">{fName}</p>
                             {(fUser.username || fUser.bio) && (
-                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
                                 {fUser.username ? `@${fUser.username}` : ''}
                                 {fUser.username && fUser.bio ? ' · ' : ''}
                                 {fUser.bio || ''}
@@ -2256,14 +2214,10 @@ export default function NotificationsScreen() {
                             className={cn(
                               "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
                               state.isFollowing
-                                ? isDark
-                                  ? "bg-white/10 text-slate-200 hover:bg-white/15"
-                                  : "bg-slate-200 text-slate-800 hover:bg-slate-300"
+                                ? "bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-hover)]"
                                 : isRequested
-                                  ? isDark
-                                    ? "bg-white/10 text-slate-300 border border-white/15"
-                                    : "bg-slate-100 text-slate-700 border border-slate-300"
-                                  : "text-white"
+                                  ? "bg-arv-surface-inset text-arv-ink-secondary border border-arv-line"
+                                  : "text-onmedia"
                             )}
                             style={!state.isFollowing && !isRequested ? { background: BRAND_GRADIENT } : undefined}
                           >
@@ -2298,14 +2252,7 @@ export default function NotificationsScreen() {
                     return (
                       <div
                         key={gId}
-                        className={cn(
-                          "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                          isDark
-                            ? blurEnabled
-                              ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                              : "bg-[#0B1435] border-white/[0.08]"
-                            : "bg-white border-slate-200/80"
-                        )}
+                        className="arv-glass-c p-3.5 rounded-2xl flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <ProfileAvatar
@@ -2326,7 +2273,7 @@ export default function NotificationsScreen() {
                           >
                             <p className="font-semibold text-sm truncate">{gName}</p>
                             {(gUser.username || gUser.bio) && (
-                              <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                              <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
                                 {gUser.username ? `@${gUser.username}` : ''}
                                 {gUser.username && gUser.bio ? ' · ' : ''}
                                 {gUser.bio || ''}
@@ -2344,9 +2291,7 @@ export default function NotificationsScreen() {
                             disabled={networkActionState[gId] === 'loading'}
                             className={cn(
                               "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer border",
-                              isDark
-                                ? "bg-white/[0.06] border-white/10 hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 text-slate-200"
-                                : "bg-slate-100 border-slate-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-slate-700"
+                              "bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] hover:text-[var(--arv-error)] hover:border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] dark:hover:text-[var(--arv-error)]"
                             )}
                           >
                             {networkActionState[gId] === 'loading' ? (
@@ -2376,14 +2321,7 @@ export default function NotificationsScreen() {
                   return (
                     <div
                       key={rId}
-                      className={cn(
-                        "p-3.5 rounded-2xl border flex items-center justify-between gap-3",
-                        isDark
-                          ? blurEnabled
-                            ? "bg-white/[0.025] backdrop-blur-2xl border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                            : "bg-[#0B1435] border-white/[0.08]"
-                          : "bg-white border-slate-200/80"
-                      )}
+                      className="arv-glass-c p-3.5 rounded-2xl flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <ProfileAvatar
@@ -2403,7 +2341,7 @@ export default function NotificationsScreen() {
                           className="min-w-0 flex-1 min-h-[44px] text-left rounded-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                         >
                           <p className="font-semibold text-sm truncate">{rName}</p>
-                          <p className={cn("text-xs truncate", isDark ? "text-slate-400" : "text-slate-500")}>
+                          <p className={cn("text-xs truncate", "text-arv-ink-muted")}>
                             {rUser.username ? `@${rUser.username} · ` : ''}
                             {rUser.bio || 'Suggested creator'}
                           </p>
@@ -2423,10 +2361,8 @@ export default function NotificationsScreen() {
                         className={cn(
                           "min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer",
                           actionStatus === 'requested' || actionStatus === 'connected' || actionStatus === 'following'
-                            ? isDark
-                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "text-white"
+                            ? "bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] text-[var(--arv-success)] border border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] dark:text-[var(--arv-success)]"
+                            : "text-onmedia"
                         )}
                         style={
                           actionStatus === 'requested' || actionStatus === 'connected' || actionStatus === 'following'
@@ -2456,28 +2392,21 @@ export default function NotificationsScreen() {
           <>
             {/* Push Notification Opt-In / Blocked Helper Banner */}
             {(pushStatus === 'default' || pushStatus === 'denied') && !dismissPushBanner && (
-              <div className={cn(
-                "p-4 rounded-2xl border flex items-center justify-between gap-3",
-                isDark
-                  ? (blurEnabled
-                      ? "bg-white/[0.03] backdrop-blur-2xl border-purple-500/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                      : "bg-[#0B1435] border-purple-500/35")
-                  : "bg-white border-purple-200"
-              )}>
+              <div className="arv-glass-c flex items-center justify-between gap-3 rounded-2xl p-4 ring-1 ring-[var(--arv-brand-violet)]">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={cn(
                     "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
                     pushStatus === 'denied'
-                      ? (isDark ? "bg-amber-500/15 text-amber-300" : "bg-amber-50 text-amber-700")
-                      : (isDark ? "bg-purple-500/15 text-purple-400" : "bg-purple-50 text-purple-700")
+                      ? ("bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] dark:text-[var(--arv-warning)]")
+                      : ("bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]")
                   )}>
                     <Bell className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className={cn("text-xs sm:text-sm font-bold", isDark ? "text-white" : "text-slate-900")}>
+                    <h3 className={cn("text-xs sm:text-sm font-bold", "text-arv-ink")}>
                       {pushStatus === 'denied' ? 'Push Alerts Blocked in Browser' : 'Enable Push Alerts'}
                     </h3>
-                    <p className={cn("text-xs line-clamp-2", isDark ? "text-slate-400" : "text-slate-600")}>
+                    <p className={cn("text-xs line-clamp-2", "text-arv-ink-muted")}>
                       {pushStatus === 'denied'
                         ? 'Allow Notifications for Arvdoul in your browser site settings to receive instant push alerts.'
                         : 'Get instant alerts for messages, coin gifts, and live broadcasts.'}
@@ -2490,7 +2419,7 @@ export default function NotificationsScreen() {
                       type="button"
                       onClick={handleEnablePush}
                       disabled={requestingPush}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                       style={{ background: BRAND_GRADIENT }}
                     >
                       {requestingPush ? 'Enabling…' : 'Enable'}
@@ -2501,7 +2430,7 @@ export default function NotificationsScreen() {
                     onClick={() => setDismissPushBanner(true)}
                     className={cn(
                       "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center cursor-pointer",
-                      isDark ? "text-slate-400 hover:text-white" : "text-slate-500 hover:text-slate-900"
+                      "text-arv-ink-muted hover:text-arv-ink"
                     )}
                     title="Dismiss"
                     aria-label="Dismiss push notification banner"
@@ -2541,7 +2470,7 @@ export default function NotificationsScreen() {
                     }}
                     className={cn(
                       "w-full min-h-[44px] flex items-center justify-between px-1 py-1 text-xs font-semibold uppercase tracking-wider cursor-pointer",
-                      isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-800"
+                      "text-arv-ink-muted hover:text-arv-ink"
                     )}
                   >
                     <span>{groupKey}</span>
@@ -2572,12 +2501,8 @@ export default function NotificationsScreen() {
                             className={cn(
                               "relative group rounded-2xl p-3.5 transition-colors border flex items-center justify-between gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                               item.unread
-                                ? isDark
-                                  ? "bg-[#0E1844]/90 border-purple-500/30 hover:border-purple-400/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-                                  : "bg-white border-purple-200"
-                                : isDark
-                                  ? "bg-[#0B1435]/85 border-white/[0.08] hover:border-white/15"
-                                  : "bg-white/80 border-slate-200/80 hover:border-slate-300"
+                                ? "bg-arv-surface-raised border-arv-line-strong hover:border-[var(--arv-brand-violet)]"
+                                : "bg-arv-surface-raised border-arv-line hover:border-[var(--arv-text-muted)]"
                             )}
                           >
                             {/* Avatar with type emblem and Stories Ring */}
@@ -2601,52 +2526,52 @@ export default function NotificationsScreen() {
                                 onPress={() => handleNotificationClick(item)}
                               />
                               {item.type === 'friend_request' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-success)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'follow' || item.type === 'follow_request') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'coin_gift' || item.type === 'tip' || item.type === 'tip_received' || item.type === 'ad_revenue' || item.type === 'creator_payout') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <DollarSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'missed_call' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <PhoneMissed className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'story_reply' || item.type === 'vibe_reply' || item.type === 'comment' || item.type === 'reply') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-pink-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <MessageCircle className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'post_like' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Heart className="w-2.5 h-2.5 fill-current" />
                                 </div>
                               )}
                               {(item.type === 'mention' || item.type === 'channel_mention') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <AtSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'story_view' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-cyan-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Eye className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'royal_promotion' || item.type === 'royalty_promotion' || item.type === 'royal_announcement') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Crown className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned' || item.type === 'daily_streak') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-white flex items-center justify-center ring-2", isDark ? "ring-[#03071B]" : "ring-white")}>
+                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Sparkles className="w-2.5 h-2.5" />
                                 </div>
                               )}
@@ -2655,19 +2580,19 @@ export default function NotificationsScreen() {
                             {/* Center Details */}
                             <div className="flex-1 min-w-0 pr-2">
                               <div className="flex items-center gap-1.5">
-                                <span className={cn("font-semibold text-xs sm:text-sm truncate", isDark ? "text-white" : "text-slate-900")}>
+                                <span className={cn("font-semibold text-xs sm:text-sm truncate", "text-arv-ink")}>
                                   {item.user.name}
                                 </span>
                                 {item.user.verified && (
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" />
                                 )}
                               </div>
 
-                              <p className={cn("text-xs mt-0.5", isDark ? "text-slate-300" : "text-slate-600")}>
+                              <p className={cn("text-xs mt-0.5", "text-arv-ink-secondary")}>
                                 {item.message}
                               </p>
 
-                              <span className={cn("text-[11px] mt-1 block", isDark ? "text-slate-500" : "text-slate-400")}>
+                              <span className={cn("text-[11px] mt-1 block", "text-arv-ink-muted")}>
                                 {item.timestamp}
                               </span>
                             </div>
@@ -2677,15 +2602,15 @@ export default function NotificationsScreen() {
                               {item.type === 'friend_request' && (
                                 <div className="flex items-center gap-1.5">
                                   {friendActions[item.id] === 'accepted' ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-emerald-400 bg-emerald-500/15" : "text-emerald-700 bg-emerald-50")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] dark:text-[var(--arv-success)]")}>
                                       Friends
                                     </span>
                                   ) : friendActions[item.id] === 'declined' ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-arv-ink-secondary bg-arv-surface-inset")}>
                                       Declined
                                     </span>
                                   ) : (requestsLoaded && item.requestId && !pendingRequestIds.has(item.requestId)) ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-arv-ink-secondary bg-arv-surface-inset")}>
                                       Processed
                                     </span>
                                   ) : (
@@ -2697,7 +2622,7 @@ export default function NotificationsScreen() {
                                           e.stopPropagation();
                                           handleFriendRequest(item.id, 'accepted', item.user, item.requestId);
                                         }}
-                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                                         style={{ background: BRAND_GRADIENT }}
                                       >
                                         Accept
@@ -2711,7 +2636,7 @@ export default function NotificationsScreen() {
                                         }}
                                         className={cn(
                                           "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
-                                          isDark ? "border-white/15 hover:bg-white/10 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
+                                          "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                                         )}
                                       >
                                         Decline
@@ -2724,15 +2649,15 @@ export default function NotificationsScreen() {
                               {item.type === 'follow_request' && (
                                 <div className="flex items-center gap-1.5">
                                   {followRequestActions[item.id] === 'accepted' ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-emerald-400 bg-emerald-500/15" : "text-emerald-700 bg-emerald-50")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_15%,transparent)] dark:text-[var(--arv-success)]")}>
                                       Approved
                                     </span>
                                   ) : followRequestActions[item.id] === 'declined' ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-arv-ink-secondary bg-arv-surface-inset")}>
                                       Declined
                                     </span>
                                   ) : (followRequestsLoaded && item.requestId && !pendingFollowRequestIds.has(item.requestId)) ? (
-                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", isDark ? "text-slate-400 bg-white/5" : "text-slate-600 bg-slate-100")}>
+                                    <span className={cn("px-2.5 py-1.5 rounded-xl text-xs font-semibold", "text-arv-ink-secondary bg-arv-surface-inset")}>
                                       Processed
                                     </span>
                                   ) : (
@@ -2744,7 +2669,7 @@ export default function NotificationsScreen() {
                                           e.stopPropagation();
                                           handleFollowRequestFromAlert(item.id, true, item.user, item.requestId);
                                         }}
-                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-onmedia whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                                         style={{ background: BRAND_GRADIENT }}
                                       >
                                         Approve
@@ -2758,7 +2683,7 @@ export default function NotificationsScreen() {
                                         }}
                                         className={cn(
                                           "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60",
-                                          isDark ? "border-white/15 hover:bg-white/10 text-slate-300" : "border-slate-300 hover:bg-slate-100 text-slate-700"
+                                          "border-arv-line hover:bg-[var(--arv-surface-hover)] text-arv-ink-secondary"
                                         )}
                                       >
                                         Decline
@@ -2809,7 +2734,7 @@ export default function NotificationsScreen() {
                                     handleMarkRead(item.id);
                                     navigate(`/call/${item.conversationId}`);
                                   }}
-                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-95"
+                                  className="min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-onmedia flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-95"
                                   style={{ background: BRAND_GRADIENT }}
                                 >
                                   <Phone className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2826,7 +2751,7 @@ export default function NotificationsScreen() {
                                   }}
                                   className={cn(
                                     "min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1 max-w-[150px] truncate transition-colors cursor-pointer",
-                                    isDark ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10" : "bg-slate-100 border-slate-200 text-slate-700"
+                                    "bg-arv-surface-inset border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]"
                                   )}
                                 >
                                   <span className="truncate">{item.commentQuote}</span>
@@ -2862,8 +2787,8 @@ export default function NotificationsScreen() {
                                     className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-200"
                                   />
                                   {item.type === 'coin_gift' && (
-                                    <div className="absolute inset-0 bg-slate-950/50 flex items-center justify-center">
-                                      <Gift className="w-5 h-5 text-amber-300" />
+                                    <div className="absolute inset-0 bg-[var(--arv-surface-overlay)] flex items-center justify-center">
+                                      <Gift className="w-5 h-5 text-[var(--arv-warning)]" />
                                     </div>
                                   )}
                                 </button>
@@ -2884,9 +2809,7 @@ export default function NotificationsScreen() {
                                 title="Delete notification"
                                 className={cn(
                                   "min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0",
-                                  isDark
-                                    ? "text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
-                                    : "text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                                  "text-arv-ink-muted hover:text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] dark:hover:text-[var(--arv-error)]"
                                 )}
                               >
                                 <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -2909,9 +2832,7 @@ export default function NotificationsScreen() {
                   disabled={loadingOlder}
                   className={cn(
                     "min-h-[44px] px-4 rounded-xl text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-60",
-                    isDark
-                      ? "border-white/15 text-slate-200 hover:bg-white/5"
-                      : "border-slate-300 text-slate-700 hover:bg-slate-100"
+                    "border-arv-line text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]"
                   )}
                 >
                   {loadingOlder ? 'Loading older notifications…' : 'Load older notifications'}
@@ -2972,10 +2893,10 @@ export default function NotificationsScreen() {
         size="sm"
       >
         <div className="text-center">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center mx-auto mb-3 border border-amber-500/25">
+          <div className="w-16 h-16 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] flex items-center justify-center mx-auto mb-3 border border-[color-mix(in_srgb,var(--arv-warning)_25%,transparent)]">
             <Gift className="w-8 h-8" aria-hidden="true" />
           </div>
-          <p className={cn("text-xs mt-1", isDark ? "text-slate-300" : "text-slate-600")}>
+          <p className={cn("text-xs mt-1", "text-arv-ink-secondary")}>
             {giftModal?.user?.name || 'A creator'}
             {Number.isFinite(giftModal?.amount)
               ? ` gifted you ${giftModal.amount} ARVDOUL Coins.`
@@ -2983,11 +2904,11 @@ export default function NotificationsScreen() {
           </p>
 
           {Number.isFinite(giftModal?.amount) && (
-            <div className="my-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center gap-3">
-              <span className="text-3xl font-black text-amber-600 dark:text-amber-400 tabular-nums">
+            <div className="my-5 p-4 rounded-2xl bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] flex items-center justify-center gap-3">
+              <span className="text-3xl font-black text-[var(--arv-warning)] dark:text-[var(--arv-warning)] tabular-nums">
                 +{giftModal.amount}
               </span>
-              <span className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-slate-300" : "text-slate-600")}>
+              <span className={cn("text-xs font-bold uppercase tracking-wider", "text-arv-ink-secondary")}>
                 Coins
               </span>
             </div>
@@ -2997,7 +2918,7 @@ export default function NotificationsScreen() {
             <button
               type="button"
               onClick={() => setGiftModal(null)}
-              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-semibold border border-arv-line-strong text-arv-ink hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer"
             >
               Close
             </button>
@@ -3007,7 +2928,7 @@ export default function NotificationsScreen() {
                 handleThankCreator(giftModal);
                 setGiftModal(null);
               }}
-              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-semibold text-onmedia cursor-pointer"
               style={{ background: BRAND_GRADIENT }}
             >
               Send Thank You

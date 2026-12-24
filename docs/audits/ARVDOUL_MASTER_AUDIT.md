@@ -76,7 +76,7 @@ drift), fabricated success, and silent data loss.
 
 See `ARVDOUL_DEFECT_REGISTER.md`. Batch 1 repaired: N657–N665, N671–N673. Batch 2 repaired: N674–N677 (live signalling, avatar reset, gift privacy, live viewer count). Batch 3 repaired: N678–N685 (Vibe gift policy, community mute/live thread/delete/moderation, gift and push destinations). Batch 4 repaired: N686–N688 (CI unit job scoping, allowDMs decline seed, jsdom prefetch isolation).
 Batch 5 repaired: N697–N703 and partially N704; N666 and N667 closed with guards.
-Remaining suspected / blocked: N668 (fail-open trade-off), N670 (dev-only fallback), N704 (semver-major dependency upgrades).
+Remaining suspected / blocked: N668 (fail-open trade-off), N704 (semver-major dependency upgrades). N670 closed by the `stories/{id}` fanout-task trigger (`functions/storyFanout.js`, `storyFanoutFallbackGuard.test.js`).
 
 ## 6. Verification status
 
@@ -104,9 +104,9 @@ Remaining suspected / blocked: N668 (fail-open trade-off), N670 (dev-only fallba
   read and navigates nowhere. Low impact, needs a product destination.
 - **N668** — hidden-author reads fail open on a graph error. Documented
   availability/privacy trade-off in `AGENTS.md`; not changed.
-- **N670** — the story client fallback (callable unavailable) writes the story
-  document but cannot write `fanout_tasks` (server-only). Production uses the
-  callable, so this only affects emulator/offline dev.
+- **N670** — fixed after this batch: `functions/storyFanout.js` ensures a
+  `fanout_tasks/story_{id}` row for every published public story, so the
+  callable-unavailable direct fallback reaches follower feeds.
 - **Emulator suites** — `twoAccountJourneys`, rules compile and adversarial
   shard checks require Java 21+. Not run.
 

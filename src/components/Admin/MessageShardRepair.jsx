@@ -54,12 +54,12 @@ export default function MessageShardRepair() {
   };
 
   return (
-    <div className="p-6 rounded-2xl bg-white dark:bg-[#080F2E] border border-gray-200/80 dark:border-gray-800 shadow-sm space-y-4">
+    <div className="p-6 rounded-2xl bg-white dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] dark:border-arv-line shadow-sm space-y-4">
       <h2 className="text-base font-semibold flex items-center gap-2">
-        <Database className="w-4 h-4 text-violet-500" />
+        <Database className="w-4 h-4 text-[var(--arv-brand-violet)]" />
         Legacy message shards
       </h2>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
+      <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">
         Supergroup messages were once written to monthly shard collections that could not be
         indexed. This copies them into the canonical message collection. It is idempotent, so it
         is safe to run again.
@@ -68,19 +68,19 @@ export default function MessageShardRepair() {
         type="button"
         onClick={run}
         disabled={running}
-        className="px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-medium disabled:opacity-60 flex items-center gap-2"
+        className="px-4 py-2 rounded-xl bg-[var(--arv-brand-violet)] text-onmedia text-sm font-medium disabled:opacity-60 flex items-center gap-2"
       >
         {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
         {running ? 'Repairing…' : 'Repair legacy shards'}
       </button>
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-[var(--arv-error)]">{error}</p>}
       {summary && (
         <dl className="grid grid-cols-2 gap-2 text-sm">
-          <dt className="text-gray-500">Conversations</dt><dd>{summary.conversations}</dd>
-          <dt className="text-gray-500">Shards</dt><dd>{summary.shards}</dd>
-          <dt className="text-gray-500">Scanned</dt><dd>{summary.scanned}</dd>
-          <dt className="text-gray-500">Copied</dt><dd>{summary.copied}</dd>
-          <dt className="text-gray-500">Already present</dt><dd>{summary.alreadyPresent}</dd>
+          <dt className="text-arv-ink-secondary">Conversations</dt><dd>{summary.conversations}</dd>
+          <dt className="text-arv-ink-secondary">Shards</dt><dd>{summary.shards}</dd>
+          <dt className="text-arv-ink-secondary">Scanned</dt><dd>{summary.scanned}</dd>
+          <dt className="text-arv-ink-secondary">Copied</dt><dd>{summary.copied}</dd>
+          <dt className="text-arv-ink-secondary">Already present</dt><dd>{summary.alreadyPresent}</dd>
         </dl>
       )}
     </div>

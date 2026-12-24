@@ -13,6 +13,7 @@ variable a runtime needs must not be missing from this matrix.
 | Supabase Edge Functions | `supabase/functions/*/index.ts` | Supabase Dashboard → Edge Functions → Secrets | Server-only |
 | Firebase CLI / GitHub Actions | `firebase.json`, `.github/workflows/*` | GitHub Environment secrets/vars | Server-only |
 | Legacy Firebase Functions | `functions/` | Functions runtime config/env | **Not deployed by the current CI**; see §5 |
+| Build tooling | `scripts/generate-crawler-files.mjs` | `SITE_ORIGIN` (optional) | Public origin only; never a secret |
 
 ## 2. Browser (`VITE_*`)
 
@@ -45,6 +46,15 @@ Optional integrations (empty disables the feature; the UI must fail honestly):
 - AdSense/AdMob ids and slots — the flags default off; no ad revenue is claimed.
 - `VITE_VECTOR_SEARCH_ENABLED`, `VITE_VECTOR_API_KEY` — vector search; flag off.
 - `VITE_ANALYTICS_RANKING_TOP_N`, `VITE_APP_VERSION`, `VITE_INVITE_BASE_URL`.
+
+## 2b. Build tooling
+
+- `SITE_ORIGIN` — canonical public origin used by
+  `npm run generate:crawler` / the `prebuild` hook for `sitemap.xml` and
+  `robots.txt`, and the Vite build for `index.html` canonical / Open Graph /
+  Twitter / JSON-LD URLs. It must be an absolute `http(s)` URL. When unset, the
+  build keeps the Firebase Hosting origin (`https://arvdoul-8057b.web.app`). Set
+  it at deploy time once the custom domain is final.
 
 ## 3. Supabase Edge secrets
 

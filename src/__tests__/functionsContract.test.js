@@ -111,8 +111,9 @@ describe('Cloud Functions deploy contract', () => {
     // mediaCosts.js is the shared modeled Mux cost ledger helper (no exports.*).
     // callableOptions.js / validation.js / ledgerMath.js are helper-only modules
     // (App Check options, payload bounds, pure ledger math) required by the
-    // modules that use them and never deployed standalone.
-    const shared = new Set(['callableOptions.js', 'validation.js', 'ledgerMath.js', 'rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js', 'postAccess.js', 'dmPolicy.js', 'turnCredentials.js']);
+    // modules that use them and never deployed standalone. storyFanout.js is
+    // the pure fanout-task ensurer used by the `stories/{id}` create trigger.
+    const shared = new Set(['callableOptions.js', 'validation.js', 'ledgerMath.js', 'rateLimit.js', 'withdrawalSettlement.js', 'xpAward.js', 'coinBalance.js', 'notificationWriter.js', 'pushLinks.js', 'userMetrics.js', 'logger.js', 'searchTokens.js', 'civicStanding.js', 'graphHelpers.js', 'giftPolicy.js', 'mediaCosts.js', 'concurrency.js', 'postAccess.js', 'dmPolicy.js', 'turnCredentials.js', 'storyFanout.js']);
     const missing = modules.filter((m) => !required.has(m) && m !== 'index.js' && m !== 'userDelete.js' && !shared.has(m));
     expect(missing).toEqual([]);
     // rateLimit.js must be required by at least the money-path modules.

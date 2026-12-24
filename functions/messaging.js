@@ -4,6 +4,7 @@
 // Algolia + Firestore search, and rate limiting.
 
 const functions = require('firebase-functions');
+const { callableOptions } = require('./callableOptions');
 const { log, logger } = require('./logger');
 const admin = require('firebase-admin');
 
@@ -132,7 +133,7 @@ async function canSendPushToRecipient(senderId, recipientId) {
 // ---------------------------------------------------------------------------
 const MESSAGE_SHARD_PATTERN = /^messages_\d{4}_\d{2}$/;
 
-exports.migrateMessageShards = functions.https.onCall(async (data, context) => {
+exports.migrateMessageShards = functions.https.onCall(callableOptions(), async (data, context) => {
   const actorUid = await assertAdmin(context);
   const { conversationId = null, shardId = null, afterId = null, pageSize: rawPage = 100 } = data || {};
   const pageSize = Math.min(Math.max(1, Number(rawPage) || 100), 200);
@@ -206,7 +207,7 @@ exports.migrateMessageShards = functions.https.onCall(async (data, context) => {
   return { success: true, scanned: page.size, copied, alreadyPresent, nextAfterId };
 });
 
-exports.searchMessages = functions.https.onCall(async (data, context) => {
+exports.searchMessages = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const { conversationId, query, limit = 20 } = data;
   if (!conversationId || !query || typeof query !== 'string') {
@@ -497,7 +498,7 @@ exports.recoverStuckScheduledDispatch = functions.pubsub
 // ======================================================================
 //  3. callSignaling (Callable)
 // ======================================================================
-exports.callSignaling = functions.https.onCall(async (data, context) => {
+exports.callSignaling = functions.https.onCall(callableOptions(), async (data, context) => {
   const userId = getUserIdFromContext(context);
   const { callId, sdp, type, conversationId } = data;
   if (!callId || !sdp || !type || !['offer', 'answer', 'ice-candidate'].includes(type)) {
@@ -844,7 +845,7 @@ exports.onShardedMessageDeletedForEveryone = functions.firestore
 // refuses for a non-admin, so the client `joinGroupViaInvite` transaction was
 // always denied and the invite link did nothing. The Admin SDK bypasses rules,
 // so the join is validated here (expiry, max uses) and applied atomically.
-exports.joinGroupViaInvite = functions.https.onCall(async (data, context) => {
+exports.joinGroupViaInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   const { inviteId } = data || {};
   if (!inviteId || typeof inviteId !== 'string') {
@@ -1070,7 +1071,7 @@ function normalizeGroupPolicy(val, allowed, fallback) {
   return allowed.includes(mapped) ? mapped : fallback;
 }
 
-exports.createGroupConversation = functions.https.onCall(async (data, context) => {
+exports.createGroupConversation = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createGroupConversation', 10, 60000);
 
@@ -1172,7 +1173,7 @@ exports.createGroupConversation = functions.https.onCall(async (data, context) =
   };
 });
 
-exports.manageGroupMember = functions.https.onCall(async (data, context) => {
+exports.manageGroupMember = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'manageGroupMember', 40, 60000);
 
@@ -1351,7 +1352,7 @@ exports.manageGroupMember = functions.https.onCall(async (data, context) => {
   return { success: true, conversationId, action, targetUserId: targetUid };
 });
 
-exports.updateGroupSettings = functions.https.onCall(async (data, context) => {
+exports.updateGroupSettings = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'updateGroupSettings', 25, 60000);
 
@@ -1426,7 +1427,7 @@ exports.updateGroupSettings = functions.https.onCall(async (data, context) => {
   return { success: true, conversationId };
 });
 
-exports.createGroupInvite = functions.https.onCall(async (data, context) => {
+exports.createGroupInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'createGroupInvite', 15, 60000);
 
@@ -1468,7 +1469,7 @@ exports.createGroupInvite = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.revokeGroupInvite = functions.https.onCall(async (data, context) => {
+exports.revokeGroupInvite = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'revokeGroupInvite', 20, 60000);
 
@@ -1500,7 +1501,7 @@ exports.revokeGroupInvite = functions.https.onCall(async (data, context) => {
 // caller to already be a participant), so an approval-required group could not
 // be joined at all. The canonical shape is the top-level `joinRequests` map and
 // `settings.approvalRequired`, written by the group creation callable.
-exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
+exports.requestGroupJoin = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'requestGroupJoin', 20, 60000);
 
@@ -1612,7 +1613,7 @@ exports.requestGroupJoin = functions.https.onCall(async (data, context) => {
   return { success: true, conversationId, ...outcome };
 });
 
-exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) => {
+exports.respondGroupJoinRequest = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'respondGroupJoinRequest', 30, 60000);
 
@@ -1676,7 +1677,7 @@ exports.respondGroupJoinRequest = functions.https.onCall(async (data, context) =
   return { success: true, conversationId, requesterId, decision };
 });
 
-exports.sendMentionNotifications = functions.https.onCall(async (data, context) => {
+exports.sendMentionNotifications = functions.https.onCall(callableOptions(), async (data, context) => {
   const uid = getUserIdFromContext(context);
   await checkRateLimit(uid, 'sendMentionNotifications', 30, 60000);
 
