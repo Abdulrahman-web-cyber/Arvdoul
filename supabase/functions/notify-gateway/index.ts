@@ -119,7 +119,14 @@ Deno.serve(async (req: Request) => {
   try {
     if (route === '/health' && req.method === 'GET') {
       const admin = getFirebaseAdminAvailability();
-      const hasCron = Boolean(String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim());
+      let hasCron = false;
+      try {
+        const { supabase } = createServiceSupabaseClient();
+        const { data, error } = await supabase.rpc('arvdoul_outbox_cron_secret_configured');
+        hasCron = !error && data === true;
+      } catch {
+        hasCron = false;
+      }
       return jsonResponse({
         success: true,
         service: SERVICE_NAME,
