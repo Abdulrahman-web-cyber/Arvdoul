@@ -2,7 +2,7 @@
 //
 // Shared runtime helpers for all Arvdoul Supabase Edge Functions:
 //   - Service-role Supabase client factory (never exposed to browser)
-//   - Dedicated cron-secret authorization guard
+//   - Firebase Auth + App Check request verification
 //   - Account status, admin, and mutual-block verification
 //   - Atomic PostgreSQL rate limiting via `arvdoul_check_rate_limit`
 //   - Structured request/event logging (redacts tokens & secrets)
