@@ -64,4 +64,30 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(handlers).toContain('Firestore coin allocation projection is missing');
     expect(handlers).not.toContain('buildFirestoreAllocationSpendWrites(\n      supabase,\n      { idempotencyKey: params.idempotencyKey },\n      allocations,\n    ).catch(() => [])');
   });
+
+  test('scheduled background work uses persisted cadence and fenced claims', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'outbox_dispatch')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'expired_media_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'account_lifecycle_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'push_notification_drain')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_prune')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'creator_earnings_release')");
+    expect(runner).toContain("update.lte('locked_until', now.toISOString())");
+    expect(runner).toContain(".eq('lock_token', claim.claimToken)");
+    expect(migration).toContain("('creator_earnings_release', '*/10 * * * *'");
+    expect(migration).toContain("WHERE job_name = 'stale_call_expiration'");
+  });
+
+  test('outbox worker uses the atomic SKIP LOCKED claim RPC', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261225000003_atomic_outbox_claim_v2.sql');
+    expect(worker).toContain("'arvdoul_claim_outbox_batch_v2'");
+    expect(worker).not.toContain(".from('cross_backend_outbox')\n    .select('id, event_id, event_type, payload, attempts, max_attempts')");
+    expect(migration).toContain('FOR UPDATE SKIP LOCKED');
+    expect(migration).toContain('lock_token = gen_random_uuid()');
+  });
 });
