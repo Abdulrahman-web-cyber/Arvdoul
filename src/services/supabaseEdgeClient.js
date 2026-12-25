@@ -171,6 +171,16 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   getFinancialHealthReport: { fn: 'commerce-gateway', path: '/rpc/getFinancialHealthReport' },
 
   // Migrated dispatch-backed operations previously falling through to Firebase.
+  adminAdjustCoinBalance: { fn: 'commerce-gateway', path: '/rpc/adminAdjustCoinBalance' },
+  adminAdvanceHistoricalPnlRollup: { fn: 'commerce-gateway', path: '/rpc/adminAdvanceHistoricalPnlRollup' },
+  adminClearPayoutHold: { fn: 'commerce-gateway', path: '/rpc/adminClearPayoutHold' },
+  adminDecideWithdrawal: { fn: 'commerce-gateway', path: '/rpc/adminDecideWithdrawal' },
+  adminInspectUserFinance: { fn: 'commerce-gateway', path: '/rpc/adminInspectUserFinance' },
+  adminListFinancialReconciliations: { fn: 'commerce-gateway', path: '/rpc/adminListFinancialReconciliations' },
+  adminQueryFinancialLedger: { fn: 'commerce-gateway', path: '/rpc/adminQueryFinancialLedger' },
+  adminRunFinancialReconciliation: { fn: 'commerce-gateway', path: '/rpc/adminRunFinancialReconciliation' },
+  adminUpdateReconciliationFinding: { fn: 'commerce-gateway', path: '/rpc/adminUpdateReconciliationFinding' },
+  getEconomySummary: { fn: 'commerce-gateway', path: '/rpc/getEconomySummary' },
   spendCoins: { fn: 'commerce-gateway', path: '/rpc/spendCoins' },
   createCollaborationProject: { fn: 'social-gateway', path: '/rpc/createCollaborationProject' },
   updateCollaborationProject: { fn: 'social-gateway', path: '/rpc/updateCollaborationProject' },
