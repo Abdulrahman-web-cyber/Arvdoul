@@ -484,12 +484,6 @@ async function startServer() {
     const supabaseCfg = getSupabaseConfig();
     const configValidation = validateServerConfig({ cwd: process.cwd() });
     const isProd = process.env.NODE_ENV === 'production';
-    const outboxSecretConfigured = Boolean(
-      process.env.OUTBOX_CRON_SECRET &&
-      process.env.OUTBOX_CRON_SECRET.trim() &&
-      process.env.OUTBOX_CRON_SECRET !== process.env.SUPABASE_SECRET_KEY &&
-      process.env.OUTBOX_CRON_SECRET !== process.env.SUPABASE_SERVICE_ROLE_KEY
-    );
     const healthy = configValidation.ok && (!isProd || supabaseCfg.configured);
     res.status(healthy ? 200 : 503).json({
       status: healthy ? 'ok' : 'degraded',
@@ -499,7 +493,6 @@ async function startServer() {
         config: configValidation.ok ? 'ok' : 'error',
         supabaseMedia: supabaseCfg.configured ? 'configured' : 'unconfigured',
         ai: process.env.GEMINI_API_KEY ? 'configured' : 'unconfigured',
-        outboxCronSecret: outboxSecretConfigured ? 'configured' : 'unconfigured',
       },
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
       supabaseMediaConfigured: supabaseCfg.configured,
