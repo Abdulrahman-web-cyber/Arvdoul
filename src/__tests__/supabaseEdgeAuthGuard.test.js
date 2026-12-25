@@ -51,6 +51,11 @@ describe('Supabase edge authentication', () => {
     expect(auth).toContain('projects/\u0024{expectedProjectNumber}');
     expect(auth).toContain('isFirebaseAppCheckEnforced');
     expect(gateway).toContain('Valid Firebase App Check attestation required');
+
+    const expressMediaAuth = readFileSync(path.join(root, 'server/mediaAuth.mjs'), 'utf8');
+    const expressMediaRoutes = readFileSync(path.join(root, 'server/mediaRoutes.mjs'), 'utf8');
+    expect(expressMediaAuth).toContain('verifyFirebaseAppCheckTokenViaGoogleJwks');
+    expect(expressMediaRoutes).toContain("req.headers['x-firebase-appcheck']");
   });
 
   it('never trusts a caller-supplied user id header', () => {
