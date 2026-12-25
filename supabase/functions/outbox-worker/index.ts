@@ -27,6 +27,7 @@ import {
   aggregateUserCounters,
   archiveExpiredPosts,
   dispatchScheduledPostNotifications,
+  drainBulkNotificationJobs,
   expireStaleLiveStreams,
   publishDueScheduledPosts,
   purgeExpiredOperationalRows,
@@ -835,6 +836,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const bulkNotificationDrainClaim = await claimScheduledJob(supabase, 'bulk_notification_drain');
+  let bulkNotificationDrain = { jobsScanned: 0, recipientsProcessed: 0, delivered: 0, skipped: 0, failed: 0 };
+  if (bulkNotificationDrainClaim) {
+    bulkNotificationDrain = await drainBulkNotificationJobs(supabase).catch((err) => {
+      warnings.push(`bulk notification drain failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { jobsScanned: 0, recipientsProcessed: 0, delivered: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      bulkNotificationDrainClaim,
+      bulkNotificationDrain.failed > 0 ? 'partial' : 'ok',
+      bulkNotificationDrain,
+    );
+  }
+
   const liveRoomSweepClaim = await claimScheduledJob(supabase, 'live_room_transport_sweep');
   let liveRoomSweep = { roomsScanned: 0, roomsDeleted: 0, rowsDeleted: 0, failures: 0 };
   if (liveRoomSweepClaim) {
@@ -951,6 +967,7 @@ Deno.serve(async (req: Request) => {
     operationalRetention,
     liveRoomSweep,
     liveStreamExpiry,
+    bulkNotificationDrain,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
