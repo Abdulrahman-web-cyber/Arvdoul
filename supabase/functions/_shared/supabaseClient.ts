@@ -10,10 +10,8 @@
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
-  constantTimeEqual,
   extractBearerToken,
   isVerifiedSessionClaims,
-  jsonResponse,
   verifyFirebaseIdToken,
   type VerifiedFirebaseCaller,
 } from './firebaseAuth.ts';
@@ -38,13 +36,12 @@ export class GatewayHttpError extends Error {
   }
 }
 
-export function getSupabaseEnv(): { url: string; serviceKey: string; cronSecret: string } {
+export function getSupabaseEnv(): { url: string; serviceKey: string } {
   const url = String(Deno.env.get('SUPABASE_URL') || '').trim().replace(/\/+$/, '');
   const serviceKey = String(
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '',
   ).trim();
-  const cronSecret = String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim();
-  return { url, serviceKey, cronSecret };
+  return { url, serviceKey };
 }
 
 export function createServiceSupabaseClient(): {
@@ -103,22 +100,6 @@ export function logStructured(
   else console.log(line);
 }
 
-export function requireDedicatedCronSecret(req: Request): Response | null {
-  const { serviceKey, cronSecret } = getSupabaseEnv();
-  if (!cronSecret || (serviceKey && cronSecret === serviceKey)) {
-    return jsonResponse(
-      { success: false, error: 'OUTBOX_CRON_SECRET must be configured as a dedicated secret.' },
-      503,
-      req,
-    );
-  }
-  const bearer = extractBearerToken(req);
-  const supplied = (req.headers.get('x-outbox-secret') || bearer).trim();
-  if (!supplied || !constantTimeEqual(supplied, cronSecret)) {
-    return jsonResponse({ success: false, error: 'Unauthorized worker invocation.' }, 401, req);
-  }
-  return null;
-}
 
 export async function authenticateFirebaseRequest(
   req: Request,
