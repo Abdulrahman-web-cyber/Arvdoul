@@ -90,4 +90,15 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('FOR UPDATE SKIP LOCKED');
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
+
+  test('account lifecycle jobs have recoverable fenced leases and bounded retries', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261225000005_account_lifecycle_job_leases.sql');
+    expect(worker).toContain(".eq('status', 'in_progress')");
+    expect(worker).toContain('locked_until.is.null,locked_until.lte.');
+    expect(worker).toContain(".eq('lock_token', claimToken)");
+    expect(worker).toContain("status: terminal ? 'failed' : 'partial'");
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS lock_token uuid');
+    expect(migration).toContain('max_attempts BETWEEN 1 AND 20');
+  });
 });
