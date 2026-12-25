@@ -174,14 +174,30 @@ export async function archiveExpiredPosts(): Promise<{
       continue;
     }
     try {
-      await firestoreCommitWrites([
+      const writes: Array<Record<string, unknown>> = [
         updateWrite(path, {
           isDeleted: true,
           deletionReason: 'expired',
           deletedAt: now,
           updatedAt: now,
         }, typeof post.__updateTime === 'string' ? post.__updateTime : undefined),
-      ]);
+      ];
+      const authorId = String(post.authorId || '').trim();
+      if (authorId) {
+        const authorDoc = await firestoreGetDoc(`users/${authorId}`, { useAdmin: true }).catch(() => null);
+        if (authorDoc) {
+          writes.push({
+            transform: {
+              document: fullFirestoreDocResourceName(`users/${authorId}`),
+              fieldTransforms: [
+                { fieldPath: 'postCount', increment: { integerValue: '-1' } },
+                { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+              ],
+            },
+          });
+        }
+      }
+      await firestoreCommitWrites(writes);
       archived += 1;
     } catch (error) {
       if (isFirestoreConflictError(error)) skipped += 1;
