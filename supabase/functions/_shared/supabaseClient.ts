@@ -12,6 +12,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import {
   extractBearerToken,
   isVerifiedSessionClaims,
+  jsonResponse,
   isFirebaseAppCheckEnforced,
   verifyFirebaseAppCheckToken,
   verifyFirebaseIdToken,
