@@ -505,6 +505,46 @@ export async function firestoreRunQuery(
   return docs;
 }
 
+export async function firestoreRunAggregationQuery(
+  parentPath: string,
+  structuredAggregationQuery: Record<string, unknown>,
+  options: { callerToken?: string; useAdmin?: boolean } = {},
+): Promise<Record<string, number>> {
+  const authHeader = options.useAdmin === false
+    ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
+    : await resolveFirestoreAuthHeader(options.callerToken);
+  if (!authHeader) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+
+  const cleanParent = parentPath.replace(/^\\/+|\\/+$/g, '');
+  const base = firestoreDocBaseUrl();
+  const url = cleanParent
+    ? `${base}/${cleanParent.split('/').map((s) => encodeURIComponent(s)).join('/')}:runAggregationQuery`
+    : `${base}:runAggregationQuery`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredAggregationQuery }),
+  });
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`Firestore runAggregationQuery failed (${response.status}): ${errorText.slice(0, 240)}`);
+  }
+
+  const rows = await response.json() as Array<{
+    result?: { aggregateFields?: Record<string, FirestoreValue> };
+  }>;
+  const fields = rows.find((row) => row?.result?.aggregateFields)?.result?.aggregateFields || {};
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    const decoded = decodeFirestoreRestValue(value);
+    result[key] = Number.isFinite(Number(decoded)) ? Number(decoded) : 0;
+  }
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 // Firebase Auth Identity Toolkit REST (revocation check & lookup)
 // ---------------------------------------------------------------------------
