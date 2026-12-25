@@ -694,6 +694,9 @@ export async function buildFirestoreAllocationSpendWrites(
   const keyById = new Map<string, string>(
     (rows || []).map((row: Record<string, unknown>) => [String(row.id), String(row.allocation_key || '')]),
   );
+  if (keyById.size !== new Set(allocationIds).size) {
+    throw new Error('One or more PostgreSQL coin allocations could not be resolved for Firestore projection.');
+  }
 
   const writes: Array<Record<string, unknown>> = [];
   const paths = allocations
@@ -704,14 +707,21 @@ export async function buildFirestoreAllocationSpendWrites(
     ? await firestoreBatchGetDocs(paths, { useAdmin: true })
     : {};
 
-  allocations.forEach((part) => {
-    const key = keyById.get(String(part.allocationId || ''));
-    if (!key) return;
+  for (const part of allocations) {
+    const allocationId = String(part.allocationId || '');
+    const key = keyById.get(allocationId);
+    if (!key) {
+      throw new Error(`Coin allocation ${allocationId || '(missing id)'} has no canonical allocation key.`);
+    }
     const path = `coin_allocations/${safeKey(key, 'alloc')}`;
-    if (!docs[path]) return;
+    if (!docs[path]) {
+      throw new Error(`Firestore coin allocation projection is missing for ${key}.`);
+    }
     const coins = Math.max(0, Math.round(Number(part.coins) || 0));
     const valueMinor = Math.max(0, Math.round(Number(part.valueMinor) || 0));
-    if (coins <= 0) return;
+    if (coins <= 0) {
+      throw new Error(`Coin allocation spend for ${key} is invalid.`);
+    }
     writes.push({
       update: {
         name: fullFirestoreDocResourceName(path),
@@ -723,7 +733,7 @@ export async function buildFirestoreAllocationSpendWrites(
         ],
       },
     });
-  });
+  }
 
   if (writes.length === 0) return [];
   writes.push({
@@ -836,7 +846,7 @@ async function applyInternalCoinSpend(
       supabase,
       { idempotencyKey: params.idempotencyKey },
       allocations,
-    ).catch(() => []);
+    );
     writes.push(...allocationWrites);
     if (writes.length > 0) {
       try {
