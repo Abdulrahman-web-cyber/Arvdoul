@@ -595,8 +595,8 @@ Deno.serve(async (req: Request) => {
         .select('id, firebase_uid, job_type, status, deleted_object_count, attempts, max_attempts, locked_until')
         .eq('status', 'in_progress')
         .eq('job_type', 'delete')
-        .lte('locked_until', nowIso)
-        .order('locked_until', { ascending: true })
+        .or(`locked_until.is.null,locked_until.lte.${nowIso}`)
+        .order('locked_until', { ascending: true, nullsFirst: true })
         .limit(10),
     ]);
 
@@ -627,7 +627,7 @@ Deno.serve(async (req: Request) => {
           .eq('id', job.id);
 
         claimQuery = wasStale
-          ? claimQuery.eq('status', 'in_progress').lte('locked_until', nowIso)
+          ? claimQuery.eq('status', 'in_progress').or(`locked_until.is.null,locked_until.lte.${nowIso}`)
           : claimQuery.in('status', ['queued', 'partial']);
 
         const { data: claimedJob, error: jobClaimErr } = await claimQuery
