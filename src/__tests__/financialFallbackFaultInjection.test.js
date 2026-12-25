@@ -44,14 +44,14 @@ describe('ambiguous Edge financial failures', () => {
     expect(httpsCallable).not.toHaveBeenCalled();
   });
 
-  it('still allows an explicitly read-only callable to use the Firebase fallback', async () => {
+  it('never falls back to Firebase Functions for read-only calls either', async () => {
     invokeEdge.mockRejectedValueOnce(Object.assign(new Error('edge down'), {
       code: 'functions/unavailable',
       status: 503,
     }));
-    httpsCallable.mockReturnValueOnce(async () => ({ data: { ok: true } }));
 
-    await expect(callFunction('getAdminStatus')).resolves.toEqual({ ok: true });
-    expect(httpsCallable).toHaveBeenCalledWith({ app: 'test' }, 'getAdminStatus');
+    await expect(callFunction('getAdminStatus'))
+      .rejects.toMatchObject({ edgeAttempted: true, edgeSingleAuthority: true });
+    expect(httpsCallable).not.toHaveBeenCalled();
   });
 });
