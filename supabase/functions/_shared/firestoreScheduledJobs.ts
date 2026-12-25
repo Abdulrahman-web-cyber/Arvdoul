@@ -184,7 +184,7 @@ export async function archiveExpiredPosts(): Promise<{
       ];
       const authorId = String(post.authorId || '').trim();
       if (authorId) {
-        const authorDoc = await firestoreGetDoc(`users/${authorId}`, { useAdmin: true }).catch(() => null);
+        const authorDoc = await firestoreGetDoc(`users/${authorId}`, { useAdmin: true });
         if (authorDoc) {
           writes.push({
             transform: {
