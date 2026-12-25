@@ -204,9 +204,10 @@ describe('Dual-Backend Hardening & Production Contracts', () => {
     const workerSrc = read('supabase/functions/outbox-worker/index.ts');
     const lifecycleSrc = read('supabase/functions/media-lifecycle/index.ts');
 
-    // Dedicated secret only — never fall back to SUPABASE_SERVICE_ROLE_KEY
-    expect(workerSrc).not.toMatch(/OUTBOX_CRON_SECRET.*\|\|\s*serviceKey/);
-    expect(workerSrc).toContain('!cronSecret || cronSecret === serviceKey');
+    // The worker verifies a dedicated Vault secret through a service-role-only RPC.
+    expect(workerSrc).toContain("'arvdoul_verify_outbox_cron_secret'");
+    expect(workerSrc).toContain('constantTimeEqual(headerSecret, serviceKey)');
+    expect(workerSrc).not.toContain("Deno.env.get('OUTBOX_CRON_SECRET')");
     expect(workerSrc).toContain('locked_at.is.null');
     expect(workerSrc).toContain('deleteUserMediaAssetsPaginated');
     expect(workerSrc).toContain("status: fullyCleaned ? 'completed' : 'partial'");
