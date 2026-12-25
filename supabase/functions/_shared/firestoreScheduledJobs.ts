@@ -513,29 +513,31 @@ export async function aggregateUserCounters(): Promise<{
       if (hasAnyShard || value > 0) {
         const shardZeroPath = paths[0];
         const shardZero = existing[0];
-        const shardZeroWrite = {
-          update: {
-            name: fullFirestoreDocResourceName(shardZeroPath),
-            fields: encodeFirestoreFields({ value, updatedAt: now }),
-          },
-          updateMask: { fieldPaths: ['value', 'updatedAt'] },
-          currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
-            ? { updateTime: shardZero.__updateTime }
-            : shardZero ? { exists: true } : { exists: false },
-        };
-        writes.push(shardZeroWrite);
-        for (let shard = 1; shard < USER_COUNTER_SHARDS; shard += 1) {
-          const existingShard = existing[shard];
-          if (!existingShard) continue;
-          const path = paths[shard];
+        const otherShardsExist = existing.slice(1).some(Boolean);
+        const shardZeroValue = Number(shardZero?.value || 0);
+        if (!shardZero || shardZeroValue !== value || otherShardsExist) {
           writes.push({
-            delete: fullFirestoreDocResourceName(path),
-            currentDocument: typeof existingShard.__updateTime === 'string'
-              ? { updateTime: existingShard.__updateTime }
-              : { exists: true },
+            update: {
+              name: fullFirestoreDocResourceName(shardZeroPath),
+              fields: encodeFirestoreFields({ value, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['value', 'updatedAt'] },
+            currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
+              ? { updateTime: shardZero.__updateTime }
+              : shardZero ? { exists: true } : { exists: false },
           });
+          for (let shard = 1; shard < USER_COUNTER_SHARDS; shard += 1) {
+            const existingShard = existing[shard];
+            if (!existingShard) continue;
+            writes.push({
+              delete: fullFirestoreDocResourceName(paths[shard]),
+              currentDocument: typeof existingShard.__updateTime === 'string'
+                ? { updateTime: existingShard.__updateTime }
+                : { exists: true },
+            });
+          }
+          shardsReconciled += 1;
         }
-        shardsReconciled += 1;
         if (Number(user[field] || 0) !== value) userPatch[field] = value;
       }
     }
