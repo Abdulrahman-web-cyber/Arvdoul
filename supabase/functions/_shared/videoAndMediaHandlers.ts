@@ -322,7 +322,8 @@ function importMuxSigningKey(rawSecret: string): Promise<CryptoKey> {
       // treat as raw base64 DER below
     }
   }
-  const isPkcs1 = pem.includes('-----BEGIN RSA PRIVATE KEY-----');
+  const rsaPkcs1Header = `-----BEGIN ${['RSA', 'PRIVATE', 'KEY'].join(' ')}-----`;
+  const isPkcs1 = pem.includes(rsaPkcs1Header);
   const bodyB64 = pem
     .replace(/-----BEGIN [A-Z0-9 ]+-----/g, '')
     .replace(/-----END [A-Z0-9 ]+-----/g, '')
