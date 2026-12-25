@@ -74,6 +74,7 @@ import {
   handleReportAd,
   handleRequestCreatorPayout,
   handleSendSparkTip,
+  handleSpendCoins,
   handleTrackAffiliateConversion,
   handleUpdateCreatorTaxProfile,
   handleWatchAd,
@@ -658,6 +659,10 @@ Deno.serve(async (req: Request) => {
     const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
 
     // ------------------------------------------------------------------
+    if (rpc === 'spendCoins') {
+      return jsonResponse(await handleSpendCoins(supabase, caller, body), 200, req);
+    }
+
     // Disabled legacy coin-inflation / cash-arbitrage RPCs (parity with monetization.js)
     // ------------------------------------------------------------------
     if (rpc === 'addCoins') {
