@@ -20,9 +20,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate deployment credentials
+        shell: bash
+        run: |
+          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::SUPABASE_ACCESS_TOKEN is not configured in GitHub Actions secrets."; exit 1; }
+          test -n "$SUPABASE_DB_PASSWORD" || { echo "::error::SUPABASE_DB_PASSWORD is not configured in GitHub Actions secrets."; exit 1; }
+
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pin the known CLI release; resolving "latest" through GitHub's
+          # release API caused deployment runs to fail under unauthenticated
+          # rate limits before any migration or function deploy could start.
+          version: 2.122.1
 
       - name: Link project
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
