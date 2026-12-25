@@ -528,6 +528,12 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
     }
   });
 
+  test('direct media gateway requests include Firebase App Check attestation', () => {
+    const source = read('src/services/supabaseMediaClient.js');
+    expect(source).toContain('getFirebaseAppCheckToken');
+    expect(source).toContain("headers['X-Firebase-AppCheck']");
+  });
+
   test('buildMediaEndpoint strips /api/media prefix when targeting Supabase Edge media-gateway', () => {
     expect(
       supabaseMediaClient.buildMediaEndpoint('/api/media/upload-url', 'https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/media-gateway')
