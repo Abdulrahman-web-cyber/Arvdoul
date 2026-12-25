@@ -82,6 +82,18 @@ import {
   patchSubscriptionByStripeId,
   resolveStripeChargeInvoiceId,
 } from '../_shared/stripeAndMonetization.ts';
+import {
+  handleAdminAdjustCoinBalance,
+  handleAdminAdvanceHistoricalPnlRollup,
+  handleAdminClearPayoutHold,
+  handleAdminDecideWithdrawal,
+  handleAdminInspectUserFinance,
+  handleAdminListFinancialReconciliations,
+  handleAdminQueryFinancialLedger,
+  handleAdminRunFinancialReconciliation,
+  handleAdminUpdateReconciliationFinding,
+  handleGetEconomySummary,
+} from '../_shared/adminGovernanceHandlers.ts';
 import { firestorePatchDoc } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import {
@@ -886,6 +898,38 @@ Deno.serve(async (req: Request) => {
           generatedAt: new Date().toISOString(),
         },
       }, 200, req);
+    }
+
+    // Financial administration: each handler enforces its own trusted admin/finance role.
+    if (rpc === 'getEconomySummary') {
+      return jsonResponse(await handleGetEconomySummary(supabase, caller), 200, req);
+    }
+    if (rpc === 'adminAdjustCoinBalance') {
+      return jsonResponse(await handleAdminAdjustCoinBalance(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminAdvanceHistoricalPnlRollup') {
+      return jsonResponse(await handleAdminAdvanceHistoricalPnlRollup(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminClearPayoutHold') {
+      return jsonResponse(await handleAdminClearPayoutHold(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminDecideWithdrawal') {
+      return jsonResponse(await handleAdminDecideWithdrawal(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminInspectUserFinance') {
+      return jsonResponse(await handleAdminInspectUserFinance(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminListFinancialReconciliations') {
+      return jsonResponse(await handleAdminListFinancialReconciliations(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminQueryFinancialLedger') {
+      return jsonResponse(await handleAdminQueryFinancialLedger(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'adminRunFinancialReconciliation') {
+      return jsonResponse(await handleAdminRunFinancialReconciliation(supabase, caller), 200, req);
+    }
+    if (rpc === 'adminUpdateReconciliationFinding') {
+      return jsonResponse(await handleAdminUpdateReconciliationFinding(supabase, caller, body), 200, req);
     }
 
     return jsonResponse({ success: false, error: { code: 'functions/not-found', message: `Unsupported commerce-gateway route: ${route}` } }, 404, req);
