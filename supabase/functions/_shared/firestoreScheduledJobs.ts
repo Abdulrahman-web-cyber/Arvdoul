@@ -1011,7 +1011,7 @@ async function processOneBulkNotificationJob(
       });
       if (result.inAppPersisted) return 'delivered';
       if (result.skippedReason) return 'skipped';
-      throw new Error(result.lastError || 'Bulk notification could not be persisted');
+      throw new Error(result.skippedReason || 'Bulk notification could not be persisted');
     });
 
     const delivered = deliveryResults.filter((value) => value === 'delivered').length;
