@@ -16,6 +16,12 @@ function nextCronRun(scheduleExpr: string, from: Date): Date {
       from.getUTCHours(), from.getUTCMinutes() + 1, 0, 0,
     ));
   }
+  if (scheduleExpr === '0 * * * *') {
+    return new Date(Date.UTC(
+      from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(),
+      from.getUTCHours() + 1, 0, 0, 0,
+    ));
+  }
   if (minuteInterval) {
     const interval = Number(minuteInterval[1]);
     if (!Number.isInteger(interval) || interval < 1 || interval > 59) {
