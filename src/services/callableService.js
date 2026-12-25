@@ -583,7 +583,8 @@ export async function callFunction(functionName, data = {}) {
     throw cachedErr;
   }
 
-  const edgeRoute = resolveEdgeRoute(functionName);
+  try {
+    const edgeRoute = resolveEdgeRoute(functionName);
   if (!edgeRoute) {
     const missingRoute = new Error(`Supabase Edge route is not registered for ${functionName}.`);
     missingRoute.code = 'functions/unimplemented';
