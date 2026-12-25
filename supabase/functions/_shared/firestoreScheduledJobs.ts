@@ -572,3 +572,112 @@ export async function aggregateUserCounters(): Promise<{
   }
   return { processed: users.length, mirrored, shardsReconciled, nextCursor };
 }
+
+const RETENTION_PAGE_SIZE = 300;
+const RETENTION_MAX_PAGES = 10;
+const PUSH_SENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PUSH_DEAD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function timestampMs(value: unknown): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+async function drainExpiredFirestoreCollection(
+  collectionId: string,
+  now: Date,
+  filter?: (doc: FirestoreDoc) => boolean,
+): Promise<number> {
+  let deleted = 0;
+  let cursorExpireAt: string | null = null;
+  let cursorPath: string | null = null;
+
+  for (let page = 0; page < RETENTION_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'expireAt' },
+          op: 'LESS_THAN',
+          value: { timestampValue: now.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath: 'expireAt' }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: RETENTION_PAGE_SIZE,
+    };
+    if (cursorExpireAt && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorExpireAt },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    const eligible = rows.filter((doc) => !filter || filter(doc));
+    const deletes = eligible
+      .filter((doc) => typeof doc.__path === 'string')
+      .map((doc) => ({
+        delete: fullFirestoreDocResourceName(String(doc.__path)),
+        ...(typeof doc.__updateTime === 'string'
+          ? { currentDocument: { updateTime: doc.__updateTime } }
+          : {}),
+      }));
+
+    for (let index = 0; index < deletes.length; index += 400) {
+      try {
+        await firestoreCommitWrites(deletes.slice(index, index + 400));
+        deleted += deletes.slice(index, index + 400).length;
+      } catch (error) {
+        if (!isFirestoreConflictError(error)) throw error;
+      }
+    }
+
+    const tail = rows[rows.length - 1];
+    cursorExpireAt = typeof tail.expireAt === 'string' ? tail.expireAt : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < RETENTION_PAGE_SIZE || !cursorExpireAt || !cursorPath) break;
+  }
+  return deleted;
+}
+
+export async function purgeExpiredOperationalRows(): Promise<{
+  pushQueue: number;
+  notificationDedupe: number;
+  systemLoadShards: number;
+  answerIdempotency: number;
+  total: number;
+}> {
+  const now = new Date();
+  const sentCutoff = now.getTime() - PUSH_SENT_TTL_MS;
+  const deadCutoff = now.getTime() - PUSH_DEAD_TTL_MS;
+  const [pushQueue, notificationDedupe, systemLoadShards, answerIdempotency] = await Promise.all([
+    drainExpiredFirestoreCollection('push_queue', now, (doc) => {
+      const status = String(doc.status || '').toLowerCase();
+      if (status === 'pending' || status === 'processing') return false;
+      const updated = timestampMs(doc.updatedAt) || timestampMs(doc.createdAt);
+      if (status === 'dead_letter') return updated === 0 || updated < deadCutoff;
+      return updated === 0 || updated < sentCutoff;
+    }),
+    drainExpiredFirestoreCollection('notification_dedupe', now),
+    drainExpiredFirestoreCollection('system_load_shards', now),
+    drainExpiredFirestoreCollection('answer_idempotency', now),
+  ]);
+  return {
+    pushQueue,
+    notificationDedupe,
+    systemLoadShards,
+    answerIdempotency,
+    total: pushQueue + notificationDedupe + systemLoadShards + answerIdempotency,
+  };
+}
