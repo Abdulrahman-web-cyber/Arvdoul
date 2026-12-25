@@ -101,4 +101,12 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('ADD COLUMN IF NOT EXISTS lock_token uuid');
     expect(migration).toContain('max_attempts BETWEEN 1 AND 20');
   });
+
+  test('outbox completion and retry writes verify that the worker still owns its lease', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain("if (!completedOutbox)");
+    expect(worker).toContain("if (!acknowledged)");
+    expect(worker).toContain("if (failUpdErr || !failedOutbox)");
+    expect(worker).toContain(".eq('lock_token', claimToken)\n        .select('id')\n        .maybeSingle()");
+  });
 });
