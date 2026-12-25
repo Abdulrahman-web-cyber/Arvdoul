@@ -12,6 +12,8 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import {
   extractBearerToken,
   isVerifiedSessionClaims,
+  isFirebaseAppCheckEnforced,
+  verifyFirebaseAppCheckToken,
   verifyFirebaseIdToken,
   type VerifiedFirebaseCaller,
 } from './firebaseAuth.ts';
@@ -113,6 +115,13 @@ export async function authenticateFirebaseRequest(
   const verified = await verifyFirebaseIdToken(token, getFirebaseProjectId());
   if (!verified?.uid) {
     throw new GatewayHttpError(401, 'functions/unauthenticated', 'Invalid or expired Firebase ID token.');
+  }
+  if (isFirebaseAppCheckEnforced()) {
+    const appCheckToken = String(req.headers.get('x-firebase-appcheck') || '').trim();
+    const appId = await verifyFirebaseAppCheckToken(appCheckToken);
+    if (!appId) {
+      throw new GatewayHttpError(401, 'functions/unauthenticated', 'Valid Firebase App Check attestation required.');
+    }
   }
   if (options.requireVerified !== false && !isVerifiedSessionClaims(verified.claims)) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'Verified account required.');
