@@ -9,7 +9,9 @@ import {
   buildCorsHeaders,
   extractBearerToken,
   isVerifiedSessionClaims,
+  isFirebaseAppCheckEnforced,
   jsonResponse,
+  verifyFirebaseAppCheckToken,
   verifyFirebaseIdToken,
 } from '../_shared/firebaseAuth.ts';
 
