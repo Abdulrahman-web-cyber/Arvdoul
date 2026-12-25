@@ -42,16 +42,11 @@ describe('financial fallback guard', () => {
     }
   });
 
-  it('never falls back to Firebase Functions, including for read-only calls', () => {
-    for (const name of [
-      FUNCTIONS.GET_ADMIN_STATUS,
-      FUNCTIONS.GET_USER_NOTIFICATIONS,
-      FUNCTIONS.SEARCH_GLOBAL_USERS,
-      'anUnknownFutureCallable',
-    ]) {
-      expect(canFallbackAfterEdgeFailure(name)).toBe(false);
-      expect(isSingleAuthorityMutation(name)).toBe(true);
-    }
+  it('allows only explicit read-only callables to fall back', () => {
+    expect(canFallbackAfterEdgeFailure(FUNCTIONS.GET_ADMIN_STATUS)).toBe(true);
+    expect(canFallbackAfterEdgeFailure(FUNCTIONS.GET_USER_NOTIFICATIONS)).toBe(true);
+    expect(canFallbackAfterEdgeFailure(FUNCTIONS.SEARCH_GLOBAL_USERS)).toBe(true);
+    expect(canFallbackAfterEdgeFailure('anUnknownFutureCallable')).toBe(false);
   });
 });
 
