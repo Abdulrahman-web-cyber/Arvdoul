@@ -1,15 +1,4 @@
 {
-  "_note": "Remaining client callables without a registered Supabase Edge implementation. This baseline must shrink to zero before Firebase Functions can be retired.",
-  "keys": [
-    "ADMIN_ADJUST_COIN_BALANCE",
-    "ADMIN_ADVANCE_HISTORICAL_PNL_ROLLUP",
-    "ADMIN_CLEAR_PAYOUT_HOLD",
-    "ADMIN_DECIDE_WITHDRAWAL",
-    "ADMIN_INSPECT_USER_FINANCE",
-    "ADMIN_LIST_FINANCIAL_RECONCILIATIONS",
-    "ADMIN_QUERY_FINANCIAL_LEDGER",
-    "ADMIN_RUN_FINANCIAL_RECONCILIATION",
-    "ADMIN_UPDATE_RECONCILIATION_FINDING",
-    "GET_ECONOMY_SUMMARY"
-  ]
+  "_note": "All client-used callable operations are registered to Supabase Edge. Keep this list empty; Firebase Functions must not be a production fallback.",
+  "keys": []
 }
