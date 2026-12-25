@@ -38,6 +38,21 @@ describe('Supabase edge authentication', () => {
     }
   );
 
+  it('sends and verifies Firebase App Check attestation on Edge requests', () => {
+    const client = readFileSync(path.join(root, 'src/services/supabaseEdgeClient.js'), 'utf8');
+    const firebase = readFileSync(path.join(root, 'src/firebase/firebase.js'), 'utf8');
+    const auth = readFileSync(path.join(functionsDir, '_shared/firebaseAuth.ts'), 'utf8');
+    const gateway = readFileSync(path.join(functionsDir, '_shared/supabaseClient.ts'), 'utf8');
+
+    expect(client).toContain('getCallerFirebaseAppCheckToken');
+    expect(client).toContain('X-Firebase-AppCheck');
+    expect(firebase).toContain('export async function getAppCheckInstance');
+    expect(auth).toContain('https://firebaseappcheck.googleapis.com/v1/jwks');
+    expect(auth).toContain('projects/\u0024{expectedProjectNumber}');
+    expect(auth).toContain('isFirebaseAppCheckEnforced');
+    expect(gateway).toContain('Valid Firebase App Check attestation required');
+  });
+
   it('never trusts a caller-supplied user id header', () => {
     for (const file of entrypoints) {
       const src = readFileSync(file, 'utf8');
