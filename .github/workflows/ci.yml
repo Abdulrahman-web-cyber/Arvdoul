@@ -16,6 +16,8 @@ jobs:
   lockfile-repair:
     name: Regenerate npm lockfile (migration branch only)
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'migration/step-2-completion')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR head
@@ -28,6 +30,15 @@ jobs:
           node-version: '22'
       - name: Regenerate package-lock.json
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit synchronized lockfile to this migration branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- package-lock.json; then
+            git add package-lock.json
+            git commit -m "chore: synchronize npm lockfile"
+            git push origin migration/step-2-completion
+          fi
       - name: Upload regenerated lockfile
         uses: actions/upload-artifact@v4
         with:
