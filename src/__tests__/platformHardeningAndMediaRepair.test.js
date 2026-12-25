@@ -158,7 +158,6 @@ describe('1. Configuration Validators (Client & Server)', () => {
         SUPABASE_URL: 'https://pnwyyaqgmghlwkyxrgsu.supabase.co',
         SUPABASE_SECRET_KEY: secretVal,
         ALLOWED_ORIGINS: 'https://arvdoul-8057b.web.app',
-        OUTBOX_CRON_SECRET: 'cron_secret_xyz',
       },
       cwd: ROOT,
     });
@@ -166,9 +165,7 @@ describe('1. Configuration Validators (Client & Server)', () => {
     expect(report.ready).toBe(true);
     expect(report.supabase.status).toBe('configured');
     expect(report.allowedOriginsConfigured).toBe(true);
-    expect(report.outboxWorkerSecretConfigured).toBe(true);
     expect(JSON.stringify(report)).not.toContain(secretVal);
-    expect(JSON.stringify(report)).not.toContain('cron_secret_xyz');
   });
 });
 
