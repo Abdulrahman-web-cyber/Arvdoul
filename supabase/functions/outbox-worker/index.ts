@@ -320,7 +320,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (alreadyProcessed) {
-      const { error: ackErr } = await supabase
+      const { data: acknowledged, error: ackErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: 'completed',
@@ -330,9 +330,13 @@ Deno.serve(async (req: Request) => {
           lock_token: null,
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
       if (ackErr) {
         warnings.push(`Idempotent ack failed for ${row.id}: ${ackErr.message}`);
+      } else if (!acknowledged) {
+        warnings.push(`Idempotent ack lease was lost for ${row.id}`);
       } else {
         skipped += 1;
       }
@@ -467,7 +471,7 @@ Deno.serve(async (req: Request) => {
         throw new Error(`cross_backend_inbox insert failed: ${inboxErr.message}`);
       }
 
-      const { error: doneErr } = await supabase
+      const { data: completedOutbox, error: doneErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: 'completed',
@@ -478,10 +482,15 @@ Deno.serve(async (req: Request) => {
           last_error: null,
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
 
       if (doneErr) {
         throw new Error(`cross_backend_outbox completion update failed: ${doneErr.message}`);
+      }
+      if (!completedOutbox) {
+        throw new Error('Outbox lease was lost before completion acknowledgement');
       }
 
       completed += 1;
@@ -491,7 +500,7 @@ Deno.serve(async (req: Request) => {
       const isDead = nextAttempts >= maxAttempts;
       const errorMsg = err instanceof Error ? err.message : String(err);
 
-      const { error: failUpdErr } = await supabase
+      const { data: failedOutbox, error: failUpdErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
@@ -503,10 +512,12 @@ Deno.serve(async (req: Request) => {
           last_error: errorMsg.slice(0, 500),
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
 
-      if (failUpdErr) {
-        warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr.message}`);
+      if (failUpdErr || !failedOutbox) {
+        warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr?.message || 'lease lost'}`);
       }
 
       if (isDead) deadLettered += 1;
