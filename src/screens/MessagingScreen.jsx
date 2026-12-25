@@ -816,9 +816,14 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       } catch (error) { logIgnored('src/screens/MessagingScreen.jsx:802')(error); /* keep cached presence */ }
     };
 
+    let lastFocusRefreshAt = 0;
     const handleFocus = () => {
       if (document.visibilityState === 'visible') {
-        load(false);
+        const now = Date.now();
+        if (now - lastFocusRefreshAt >= 12000) {
+          lastFocusRefreshAt = now;
+          load(false);
+        }
         void refreshInboxPresence();
       }
     };
@@ -830,8 +835,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         setConversations((prev) =>
           prev.map((c) => (c.id === readConvId ? { ...c, unread: 0, needsUnreadResync: false } : c))
         );
+        if (event?.type === 'arvdoul:messages-read') return;
       }
-      load(true);
+      load(false);
     };
     const handleMessageSent = (event) => {
       const detail = event?.detail;

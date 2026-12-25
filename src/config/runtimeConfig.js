@@ -29,6 +29,7 @@ export function getPlatformConfigReport() {
   const aiGatewayUrl = readClientEnv('VITE_AI_GATEWAY_URL');
   const adsenseClientId = readClientEnv('VITE_ADSENSE_CLIENT_ID');
   const adsensePublisherId = readClientEnv('VITE_ADSENSE_PUBLISHER_ID');
+  const vapidKey = readClientEnv('VITE_FIREBASE_VAPID_KEY');
   const appVersion = readClientEnv('VITE_APP_VERSION') || '1.0.0';
 
   const firebaseConfigured = Boolean(projectId);
@@ -45,6 +46,10 @@ export function getPlatformConfigReport() {
       status: firebaseConfigured ? 'configured' : 'unconfigured',
       projectId: projectId || null,
       databaseId: databaseId || '(default)',
+    },
+    notifications: {
+      status: vapidKey ? 'configured' : 'unconfigured',
+      vapidConfigured: Boolean(vapidKey),
     },
     media: {
       provider: 'supabase',

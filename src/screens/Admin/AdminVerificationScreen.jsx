@@ -27,11 +27,12 @@ import ErrorState from '../../design-system/ErrorState.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 import { resolveMediaUrl } from '../../services/supabaseMediaClient.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const AdminVerificationScreen = () => {
   const prompt = usePrompt();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [filter, setFilter] = useState('pending');
@@ -43,17 +44,22 @@ const AdminVerificationScreen = () => {
   const [resolvingDocId, setResolvingDocId] = useState(null);
 
   useEffect(() => {
+    if (!authInitialized) return;
     const loadApplications = async () => {
       setLoading(true);
       setLoadError(null);
+      setDenied(false);
       try {
-        if (!user?.uid || !(await fetchAdminStatus())) {
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) {
           setDenied(true);
           setLoading(false);
           return;
         }
         const { getAdminService } = await import('../../services/adminService.js');
-        const rows = await getAdminService().listVerificationApplications(50);
+        const rows = await raceWithTimeout(getAdminService().listVerificationApplications(50), 10000);
         setApplicants(rows);
       } catch (err) {
         __log.warn('Failed to load verification applications:', err);
@@ -65,7 +71,7 @@ const AdminVerificationScreen = () => {
       }
     };
     loadApplications();
-  }, [user?.uid, loadNonce]);
+  }, [authInitialized, user?.uid, loadNonce]);
 
   const decide = async (applicant, decision, reason) => {
     try {

@@ -1173,13 +1173,26 @@ class UltimateStoryService {
 
     const isFirstPage = !lastDocId && !publicCursor;
     const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
+    const canonicalFirstKey = isFirstPage ? `feed_${effectiveUid}_first` : null;
     if (cacheFirst) {
+      const now = Date.now();
       const cached = this.feedCache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+      if (cached && now - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
         this.metrics.cacheHits++;
         return { ...cached.data, cached: true };
       }
-      const inflight = this._inflightRequests.get(cacheKey);
+      if (canonicalFirstKey) {
+        const canonicalCached = this.feedCache.get(canonicalFirstKey);
+        if (
+          canonicalCached &&
+          now - canonicalCached.timestamp < STORY_CONFIG.FEED.CACHE_TTL &&
+          ((canonicalCached.limit || 0) >= feedLimit || !canonicalCached.data?.hasMore)
+        ) {
+          this.metrics.cacheHits++;
+          return { ...canonicalCached.data, cached: true };
+        }
+      }
+      const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
       if (inflight) return inflight;
     }
     this.metrics.cacheMisses++;
@@ -1276,7 +1289,14 @@ class UltimateStoryService {
         count: withAds.length,
       };
       if (withAds.length > 0) {
-        this.feedCache.set(cacheKey, { data: result, timestamp: Date.now() });
+        const cachedAt = Date.now();
+        this.feedCache.set(cacheKey, { data: result, timestamp: cachedAt, limit: feedLimit });
+        if (canonicalFirstKey) {
+          const prevFirst = this.feedCache.get(canonicalFirstKey);
+          if (!prevFirst || feedLimit >= (prevFirst.limit || 0) || cachedAt - prevFirst.timestamp >= STORY_CONFIG.FEED.CACHE_TTL) {
+            this.feedCache.set(canonicalFirstKey, { data: result, timestamp: cachedAt, limit: feedLimit });
+          }
+        }
       }
       return result;
     };
@@ -1285,9 +1305,15 @@ class UltimateStoryService {
       if (this._inflightRequests.get(cacheKey) === feedPromise) {
         this._inflightRequests.delete(cacheKey);
       }
+      if (canonicalFirstKey && this._inflightRequests.get(canonicalFirstKey) === feedPromise) {
+        this._inflightRequests.delete(canonicalFirstKey);
+      }
     });
     if (cacheFirst) {
       this._inflightRequests.set(cacheKey, feedPromise);
+      if (canonicalFirstKey && !this._inflightRequests.has(canonicalFirstKey)) {
+        this._inflightRequests.set(canonicalFirstKey, feedPromise);
+      }
     }
     return feedPromise;
   }

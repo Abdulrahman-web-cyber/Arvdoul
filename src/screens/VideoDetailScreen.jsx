@@ -34,6 +34,7 @@ import {
   shareSpark,
   adjustSparkCounter,
 } from '../hooks/useSparkInteractions.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export default function VideoDetailScreen() {
   const { videoId } = useParams();
@@ -95,7 +96,11 @@ export default function VideoDetailScreen() {
       try {
         let data = null;
         if (videoId) {
-          const res = await videoService.getVideo(videoId);
+          const res = await raceWithTimeout(
+            videoService.getVideo(videoId),
+            10000,
+            { timeoutError: 'Loading Spark timed out. Please retry.' }
+          );
           if (cancelled) return;
           if (res?.success && res.video) data = res.video;
         }

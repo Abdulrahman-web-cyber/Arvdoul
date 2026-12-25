@@ -10,6 +10,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { AD_OBJECTIVES, INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatCurrency = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
@@ -34,14 +35,18 @@ export default function AdvertisingDashboardScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [accRes, campRes, adminFlag] = await Promise.all([
-        advertisingService.getOrCreateAdAccount('USD'),
-        advertisingService.listAdCampaigns(50),
-        fetchAdminStatus().catch((err) => {
-          __log.warn('[AdvertisingDashboard] Admin check skipped:', err?.message);
-          return false;
-        }),
-      ]);
+      const [accRes, campRes, adminFlag] = await raceWithTimeout(
+        Promise.all([
+          advertisingService.getOrCreateAdAccount('USD'),
+          advertisingService.listAdCampaigns(50),
+          fetchAdminStatus().catch((err) => {
+            __log.warn('[AdvertisingDashboard] Admin check skipped:', err?.message);
+            return false;
+          }),
+        ]),
+        10000,
+        { timeoutError: 'Advertising Center timed out. Please retry.' }
+      );
       setAccount(accRes?.account || null);
       setCampaigns(Array.isArray(campRes?.campaigns) ? campRes.campaigns : []);
       setIsAdmin(Boolean(adminFlag));

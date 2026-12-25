@@ -330,36 +330,42 @@ export async function dispatchAuthoritativeNotification(
       storyId: typeof meta.storyId === 'string' ? meta.storyId : undefined,
     });
     const safeLink = normalizeSafeActionUrl(input.actionUrl) || normalizeSafeActionUrl(meta.actionUrl) || '/notifications';
-    const { error: qErr } = await supabase.from('notification_dispatch_queue').upsert(
-      {
-        idempotency_key: `fcm:${safeIdemKey}`,
-        recipient_uid: recipientId,
-        notification_id: notificationId,
-        event_type: type,
-        channel: 'fcm',
-        payload: {
-          title: String(input.title || 'Notification').slice(0, 120),
-          body: String(input.message || '').slice(0, 300),
-          type,
-          priority: input.priority || 'normal',
-          collapseKey,
-          link: safeLink,
-          senderId: input.senderId || null,
-          data: {
+    const { data: queuedRow, error: qErr } = await supabase
+      .from('notification_dispatch_queue')
+      .upsert(
+        {
+          idempotency_key: `fcm:${safeIdemKey}`,
+          recipient_uid: recipientId,
+          notification_id: notificationId,
+          event_type: type,
+          channel: 'fcm',
+          payload: {
+            title: String(input.title || 'Notification').slice(0, 120),
+            body: String(input.message || '').slice(0, 300),
             type,
-            notificationId,
-            clickAction: safeLink,
-            ...(meta.conversationId ? { conversationId: String(meta.conversationId) } : {}),
-            ...(meta.callId ? { callId: String(meta.callId) } : {}),
-            ...(meta.postId ? { postId: String(meta.postId) } : {}),
-            ...(meta.storyId ? { storyId: String(meta.storyId) } : {}),
+            priority: input.priority || 'normal',
+            collapseKey,
+            link: safeLink,
+            senderId: input.senderId || null,
+            data: {
+              type,
+              notificationId,
+              clickAction: safeLink,
+              click_action: safeLink,
+              url: safeLink,
+              ...(meta.conversationId ? { conversationId: String(meta.conversationId) } : {}),
+              ...(meta.callId ? { callId: String(meta.callId) } : {}),
+              ...(meta.postId ? { postId: String(meta.postId) } : {}),
+              ...(meta.storyId ? { storyId: String(meta.storyId) } : {}),
+            },
           },
+          status: 'queued',
+          next_retry_at: new Date().toISOString(),
         },
-        status: 'queued',
-        next_retry_at: new Date().toISOString(),
-      },
-      { onConflict: 'idempotency_key', ignoreDuplicates: true },
-    );
+        { onConflict: 'idempotency_key', ignoreDuplicates: true },
+      )
+      .select('id, recipient_uid, event_type, payload, attempts, max_attempts, status')
+      .maybeSingle();
     if (qErr) {
       pushQueueReason = qErr.message;
       logStructured('WARN', 'notification-pipeline', 'push_queue_insert_failed', {
@@ -369,6 +375,35 @@ export async function dispatchAuthoritativeNotification(
       });
     } else {
       pushQueued = true;
+      if (queuedRow?.id && queuedRow.status === 'queued' && getFirebaseAdminAvailability().configured) {
+        const deliverImmediate = async () => {
+          try {
+            const { data: claimed } = await supabase
+              .from('notification_dispatch_queue')
+              .update({ status: 'processing', locked_at: new Date().toISOString() })
+              .eq('id', queuedRow.id)
+              .eq('status', 'queued')
+              .select('id, recipient_uid, event_type, payload, attempts, max_attempts')
+              .maybeSingle();
+            if (!claimed) return;
+            await deliverClaimedPushRow(supabase, claimed);
+          } catch (immErr) {
+            logStructured('WARN', 'notification-pipeline', 'immediate_push_dispatch_deferred', {
+              queueId: queuedRow.id,
+              error: immErr instanceof Error ? immErr.message : String(immErr),
+            });
+          }
+        };
+        const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+        if (typeof edgeRuntime?.waitUntil === 'function') {
+          edgeRuntime.waitUntil(deliverImmediate());
+        } else {
+          await Promise.race([
+            deliverImmediate(),
+            new Promise((resolve) => setTimeout(resolve, 2500)),
+          ]);
+        }
+      }
     }
   }
 
@@ -380,6 +415,118 @@ export async function dispatchAuthoritativeNotification(
     pushQueued,
     pushQueueReason,
   };
+}
+
+interface ClaimedPushRow {
+  id: string;
+  recipient_uid: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  attempts: number;
+  max_attempts: number;
+}
+
+async function deliverClaimedPushRow(
+  supabase: SupabaseClient,
+  row: ClaimedPushRow,
+): Promise<{ outcome: 'sent' | 'skipped' | 'retried' | 'dead_letter'; invalidTokensDeactivated: number }> {
+  const payload = row.payload || {};
+  const senderId = typeof payload.senderId === 'string' ? payload.senderId : null;
+
+  // Re-check mutual blocks & prefs at delivery time so changes since enqueue are honored.
+  if (senderId && await checkBlockedPairServer(senderId, row.recipient_uid)) {
+    await supabase
+      .from('notification_dispatch_queue')
+      .update({ status: 'skipped', last_error: 'blocked_at_delivery' })
+      .eq('id', row.id);
+    return { outcome: 'skipped', invalidTokensDeactivated: 0 };
+  }
+
+  const { data: tokens, error: tokErr } = await supabase
+    .from('push_device_tokens')
+    .select('id, token_value')
+    .eq('firebase_uid', row.recipient_uid)
+    .eq('is_active', true)
+    .limit(10);
+
+  if (tokErr) {
+    const nextAttempts = Number(row.attempts || 0) + 1;
+    const isDead = nextAttempts >= Number(row.max_attempts || 5);
+    await supabase
+      .from('notification_dispatch_queue')
+      .update({
+        status: isDead ? 'dead_letter' : 'failed',
+        attempts: nextAttempts,
+        next_retry_at: new Date(Date.now() + Math.min(3600, Math.pow(2, nextAttempts) * 15) * 1000).toISOString(),
+        last_error: tokErr.message.slice(0, 300),
+      })
+      .eq('id', row.id);
+    return { outcome: isDead ? 'dead_letter' : 'retried', invalidTokensDeactivated: 0 };
+  }
+
+  if (!tokens || tokens.length === 0) {
+    await supabase
+      .from('notification_dispatch_queue')
+      .update({ status: 'skipped', last_error: 'no_active_device_tokens' })
+      .eq('id', row.id);
+    return { outcome: 'skipped', invalidTokensDeactivated: 0 };
+  }
+
+  let anySent = false;
+  let transientError: string | null = null;
+  let invalidTokensDeactivated = 0;
+
+  for (const dev of tokens) {
+    const res = await sendFcmV1Message({
+      token: String(dev.token_value),
+      title: String(payload.title || 'Arvdoul'),
+      body: String(payload.body || ''),
+      data: (payload.data as Record<string, string>) || {},
+      collapseKey: typeof payload.collapseKey === 'string' ? payload.collapseKey : undefined,
+      link: typeof payload.link === 'string' ? payload.link : undefined,
+      priority: payload.priority === 'high' ? 'high' : 'normal',
+    });
+    if (res.ok) {
+      anySent = true;
+    } else if (res.invalidToken) {
+      await supabase
+        .from('push_device_tokens')
+        .update({ is_active: false, invalidated_at: new Date().toISOString() })
+        .eq('id', dev.id);
+      invalidTokensDeactivated += 1;
+    } else if (res.errorCode !== 'FCM_UNCONFIGURED') {
+      transientError = `${res.errorCode || res.status}: ${res.errorMessage || 'FCM failure'}`;
+    }
+  }
+
+  if (anySent) {
+    await supabase
+      .from('notification_dispatch_queue')
+      .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
+      .eq('id', row.id);
+    return { outcome: 'sent', invalidTokensDeactivated };
+  }
+
+  if (transientError) {
+    const nextAttempts = Number(row.attempts || 0) + 1;
+    const isDead = nextAttempts >= Number(row.max_attempts || 5);
+    await supabase
+      .from('notification_dispatch_queue')
+      .update({
+        status: isDead ? 'dead_letter' : 'failed',
+        attempts: nextAttempts,
+        next_retry_at: new Date(Date.now() + Math.min(3600, Math.pow(2, nextAttempts) * 15) * 1000).toISOString(),
+        last_error: transientError.slice(0, 300),
+      })
+      .eq('id', row.id);
+    return { outcome: isDead ? 'dead_letter' : 'retried', invalidTokensDeactivated };
+  }
+
+  await supabase
+    .from('notification_dispatch_queue')
+    .update({ status: 'skipped', last_error: 'all_tokens_invalidated' })
+    .eq('id', row.id);
+  return { outcome: 'skipped', invalidTokensDeactivated };
 }
 
 export async function drainNotificationPushQueue(
@@ -419,112 +566,13 @@ export async function drainNotificationPushQueue(
 
   stats.claimed = claimedRows.length;
 
-  for (const row of claimedRows as Array<{
-    id: string;
-    recipient_uid: string;
-    event_type: string;
-    payload: Record<string, unknown>;
-    attempts: number;
-    max_attempts: number;
-  }>) {
-    const payload = row.payload || {};
-    const senderId = typeof payload.senderId === 'string' ? payload.senderId : null;
-
-    // Re-check mutual blocks & prefs at delivery time so changes since enqueue are honored.
-    if (senderId && await checkBlockedPairServer(senderId, row.recipient_uid)) {
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({ status: 'skipped', last_error: 'blocked_at_delivery' })
-        .eq('id', row.id);
-      stats.skipped += 1;
-      continue;
-    }
-
-    const { data: tokens, error: tokErr } = await supabase
-      .from('push_device_tokens')
-      .select('id, token_value')
-      .eq('firebase_uid', row.recipient_uid)
-      .eq('is_active', true)
-      .limit(10);
-
-    if (tokErr) {
-      const nextAttempts = Number(row.attempts || 0) + 1;
-      const isDead = nextAttempts >= Number(row.max_attempts || 5);
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({
-          status: isDead ? 'dead_letter' : 'failed',
-          attempts: nextAttempts,
-          next_retry_at: new Date(Date.now() + Math.min(3600, Math.pow(2, nextAttempts) * 15) * 1000).toISOString(),
-          last_error: tokErr.message.slice(0, 300),
-        })
-        .eq('id', row.id);
-      if (isDead) stats.deadLettered += 1;
-      else stats.retried += 1;
-      continue;
-    }
-
-    if (!tokens || tokens.length === 0) {
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({ status: 'skipped', last_error: 'no_active_device_tokens' })
-        .eq('id', row.id);
-      stats.skipped += 1;
-      continue;
-    }
-
-    let anySent = false;
-    let transientError: string | null = null;
-    for (const dev of tokens) {
-      const res = await sendFcmV1Message({
-        token: String(dev.token_value),
-        title: String(payload.title || 'Arvdoul'),
-        body: String(payload.body || ''),
-        data: (payload.data as Record<string, string>) || {},
-        collapseKey: typeof payload.collapseKey === 'string' ? payload.collapseKey : undefined,
-        link: typeof payload.link === 'string' ? payload.link : undefined,
-        priority: payload.priority === 'high' ? 'high' : 'normal',
-      });
-      if (res.ok) {
-        anySent = true;
-      } else if (res.invalidToken) {
-        await supabase
-          .from('push_device_tokens')
-          .update({ is_active: false, invalidated_at: new Date().toISOString() })
-          .eq('id', dev.id);
-        stats.invalidTokensDeactivated += 1;
-      } else if (res.errorCode !== 'FCM_UNCONFIGURED') {
-        transientError = `${res.errorCode || res.status}: ${res.errorMessage || 'FCM failure'}`;
-      }
-    }
-
-    if (anySent) {
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({ status: 'sent', sent_at: new Date().toISOString(), last_error: null })
-        .eq('id', row.id);
-      stats.sent += 1;
-    } else if (transientError) {
-      const nextAttempts = Number(row.attempts || 0) + 1;
-      const isDead = nextAttempts >= Number(row.max_attempts || 5);
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({
-          status: isDead ? 'dead_letter' : 'failed',
-          attempts: nextAttempts,
-          next_retry_at: new Date(Date.now() + Math.min(3600, Math.pow(2, nextAttempts) * 15) * 1000).toISOString(),
-          last_error: transientError.slice(0, 300),
-        })
-        .eq('id', row.id);
-      if (isDead) stats.deadLettered += 1;
-      else stats.retried += 1;
-    } else {
-      await supabase
-        .from('notification_dispatch_queue')
-        .update({ status: 'skipped', last_error: 'all_tokens_invalidated' })
-        .eq('id', row.id);
-      stats.skipped += 1;
-    }
+  for (const row of claimedRows as ClaimedPushRow[]) {
+    const result = await deliverClaimedPushRow(supabase, row);
+    stats.invalidTokensDeactivated += result.invalidTokensDeactivated;
+    if (result.outcome === 'sent') stats.sent += 1;
+    else if (result.outcome === 'skipped') stats.skipped += 1;
+    else if (result.outcome === 'dead_letter') stats.deadLettered += 1;
+    else stats.retried += 1;
   }
 
   return stats;

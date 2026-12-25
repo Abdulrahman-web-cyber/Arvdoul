@@ -7,6 +7,7 @@ import advertisingService from '../../services/advertisingService.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import { formatMoneyMinor } from '../../lib/displayValue.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 export default function AdReviewQueueScreen() {
   const navigate = useNavigate();
@@ -20,7 +21,11 @@ export default function AdReviewQueueScreen() {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await advertisingService.listAdModerationQueue(statusFilter);
+      const res = await raceWithTimeout(
+        advertisingService.listAdModerationQueue(statusFilter),
+        10000,
+        { timeoutError: 'Loading ad moderation queue timed out.' }
+      );
       setReviews(Array.isArray(res?.reviews) ? res.reviews : []);
       setDisputes(Array.isArray(res?.disputes) ? res.disputes : []);
     } catch (err) {

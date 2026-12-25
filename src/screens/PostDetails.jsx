@@ -21,6 +21,7 @@ import { countersManager } from '../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../utils/localContentCache.js';
 import { getPostUrl, shareUrl } from '../utils/shareUtils.js';
 import { lazyWithRetry } from '../utils/lazyWithRetry.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const CommentsDrawer = lazyWithRetry(() => import('./CommentsDrawer.jsx'), 'CommentsDrawer');
 const PostOptionsDrawer = lazyWithRetry(() => import('./PostOptionsDrawer.jsx'), 'PostOptionsDrawer');
@@ -77,9 +78,19 @@ export default function PostDetails() {
   }, [post?.authorId, post?.userId, post?.author?.id, post?.creatorId, currentUser?.uid]);
 
   const loadPost = useCallback(async () => {
+    if (!postId) {
+      setError('Post not found');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    setError(null);
     try {
-      const result = await firestoreService.getPost(postId, { viewerId: currentUser?.uid || null });
+      const result = await raceWithTimeout(
+        firestoreService.getPost(postId, { viewerId: currentUser?.uid || null }),
+        10000,
+        { timeoutError: 'Loading post timed out.' }
+      );
       if (result.success) setPost(result.post);
       else setError('Post not found');
     } catch {

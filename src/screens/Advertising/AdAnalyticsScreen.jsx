@@ -8,32 +8,37 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConstants.js';
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const fmtMoney = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
 export default function AdAnalyticsScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const initialCampaignId = searchParams.get('campaignId') || '';
   const [campaigns, setCampaigns] = useState([]);
-  const [selectedId, setSelectedId] = useState(searchParams.get('campaignId') || '');
+  const [selectedId, setSelectedId] = useState(initialCampaignId);
   const [analytics, setAnalytics] = useState(null);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
 
   useEffect(() => {
     let active = true;
-    advertisingService
-      .listAdCampaigns(50)
+    raceWithTimeout(
+      advertisingService.listAdCampaigns(50),
+      10000,
+      { timeoutError: 'Loading campaigns timed out.' }
+    )
       .then((res) => {
         if (!active) return;
         const list = Array.isArray(res?.campaigns) ? res.campaigns : [];
         setCampaigns(list);
-        if (!selectedId && list.length > 0) {
-          setSelectedId(list[0].id);
+        if (!initialCampaignId && list.length > 0) {
+          setSelectedId((prev) => prev || list[0].id);
         }
       })
       .catch((err) => {
-        toast.error(err?.message || 'Failed to load campaigns.');
+        if (active) toast.error(err?.message || 'Failed to load campaigns.');
       })
       .finally(() => {
         if (active) setLoadingList(false);
@@ -41,13 +46,18 @@ export default function AdAnalyticsScreen() {
     return () => {
       active = false;
     };
-  }, [selectedId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial campaign list loads once on mount
+  }, []);
 
   const loadAnalytics = useCallback(async (id) => {
     if (!id) return;
     setLoadingMetrics(true);
     try {
-      const res = await advertisingService.getAdCampaignAnalytics(id);
+      const res = await raceWithTimeout(
+        advertisingService.getAdCampaignAnalytics(id),
+        10000,
+        { timeoutError: 'Loading campaign analytics timed out.' }
+      );
       setAnalytics(res || null);
     } catch (err) {
       toast.error(err?.message || 'Unable to load campaign analytics.');

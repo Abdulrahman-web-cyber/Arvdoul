@@ -706,7 +706,11 @@ export default function SettingsScreen() {
           return;
         }
         if (permission?.tokenUnavailable) {
-          toast.info('In-app & browser alerts enabled. Background push activates when web push keys are active.');
+          toast.info(
+            permission?.reason === 'vapid-key-missing'
+              ? 'Browser alerts enabled. Background push requires VITE_FIREBASE_VAPID_KEY to be configured.'
+              : 'Browser alerts enabled, but background device token registration did not complete yet. Try reloading if needed.'
+          );
         }
       }
       await updateSetting(path, value);

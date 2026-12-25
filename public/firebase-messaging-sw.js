@@ -42,8 +42,12 @@ self.addEventListener('push', (event) => {
 
   const rawUrl = safeNotificationUrl(
     data.notification?.click_action
+    || data.fcmOptions?.link
+    || data.webpush?.fcm_options?.link
+    || data.clickAction
     || data.click_action
     || data.url
+    || data.data?.clickAction
     || data.data?.click_action
     || data.data?.url
     || '/notifications'
@@ -84,12 +88,20 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const raw = event.notification.data?.url || event.notification.data?.click_action || '/notifications';
+  const raw =
+    event.notification.data?.url ||
+    event.notification.data?.clickAction ||
+    event.notification.data?.click_action ||
+    '/notifications';
   const url = safeNotificationUrl(raw);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
+      const sorted = [...clients].sort((a, b) => {
+        const score = (c) => (c.focused ? 2 : (c.visibilityState === 'visible' ? 1 : 0));
+        return score(b) - score(a);
+      });
+      for (const client of sorted) {
         if ('focus' in client) {
           try {
             client.postMessage({ type: 'ARVDOUL_NAVIGATE', url });

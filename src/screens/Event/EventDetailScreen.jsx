@@ -22,6 +22,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
 import { formatCountUnknown } from '../../lib/displayValue.js';
 import { readWarmEvent, removeWarmEvent, writeWarmEvent } from '../../utils/localContentCache.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const toValidDate = (value) => {
   if (!value) return null;
@@ -75,14 +76,24 @@ const EventDetailScreen = () => {
 
   // Load event
   const loadEvent = useCallback(async () => {
+    if (!eventId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       
-      let data = await eventService.getEvent(eventId, { viewerId: user?.uid });
+      let data = await raceWithTimeout(
+        eventService.getEvent(eventId, { viewerId: user?.uid }),
+        10000
+      );
       if (data && !data.attendees) {
         // The warm snapshot carries display fields only; re-read the full
         // document before deriving the viewer's RSVP/ticket state.
-        data = await eventService.getEvent(eventId, { viewerId: user?.uid, forceRefresh: true });
+        data = await raceWithTimeout(
+          eventService.getEvent(eventId, { viewerId: user?.uid, forceRefresh: true }),
+          10000
+        );
       }
       if (!data) {
         toast.error('Event not found');
@@ -99,7 +110,11 @@ const EventDetailScreen = () => {
       }
 
       // Load stats
-      const eventStats = await eventService.getEventStats(eventId);
+      const eventStats = await raceWithTimeout(
+        eventService.getEventStats(eventId),
+        8000,
+        { fallback: null }
+      );
       setStats(eventStats);
 
       // Load the viewer's own feedback and paid ticket pass (if any)
@@ -170,7 +185,10 @@ const EventDetailScreen = () => {
       setRosterLoading(true);
       setRosterError(null);
       try {
-        const roster = await eventService.getEventAttendees(eventId, { viewerId: user?.uid });
+        const roster = await raceWithTimeout(
+          eventService.getEventAttendees(eventId, { viewerId: user?.uid }),
+          10000
+        );
         if (!cancelled) setAttendeeRoster(roster);
       } catch (err) {
         if (!cancelled) {

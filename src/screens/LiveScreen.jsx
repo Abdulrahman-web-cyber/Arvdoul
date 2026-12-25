@@ -32,6 +32,7 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import LiveDiscoveryCard, { LiveDiscoverySkeleton } from '../components/live/LiveDiscoveryCard';
 import LiveMonetizationSheet from '../components/live/LiveMonetizationSheet';
 import LiveStudioControlsModal from '../components/live/LiveStudioControlsModal';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import {
   Video,
   VideoOff,
@@ -265,7 +266,11 @@ export default function LiveScreen() {
   // Load Discovery Active Streams
   const loadStreams = useCallback(async () => {
     try {
-      const streams = await svc().getActiveLiveStreams({ limit: 30, viewerId: user?.uid });
+      const streams = await raceWithTimeout(
+        svc().getActiveLiveStreams({ limit: 30, viewerId: user?.uid }),
+        10000,
+        { timeoutError: 'Could not load live streams — connection timed out.' }
+      );
       setActiveStreams(streams || []);
       setError(null);
     } catch (err) {
@@ -286,14 +291,21 @@ export default function LiveScreen() {
 
   // Load Creator Live Analytics & History when Studio tab opens
   const loadStudioOverview = useCallback(async () => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setStudioLoading(false);
+      return;
+    }
     setStudioLoading(true);
     setStudioError(null);
     try {
-      const [analyticsRes, historyRes] = await Promise.all([
-        svc().getUserLiveAnalytics(user.uid, 30),
-        svc().getLiveHistory(user.uid, { limit: 20 }),
-      ]);
+      const [analyticsRes, historyRes] = await raceWithTimeout(
+        Promise.all([
+          svc().getUserLiveAnalytics(user.uid, 30),
+          svc().getLiveHistory(user.uid, { limit: 20 }),
+        ]),
+        10000,
+        { timeoutError: 'Loading live analytics timed out.' }
+      );
       setStudioAnalytics(analyticsRes);
       setStudioHistory(Array.isArray(historyRes) ? historyRes : []);
     } catch (err) {
@@ -318,10 +330,17 @@ export default function LiveScreen() {
 
   // Eligibility check when Go Live modal opens
   const checkEligibility = useCallback(async () => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setEligibilityLoading(false);
+      return;
+    }
     setEligibilityLoading(true);
     try {
-      const res = await svc().canStartLive(user.uid);
+      const res = await raceWithTimeout(
+        svc().canStartLive(user.uid),
+        8000,
+        { timeoutError: 'Could not verify live eligibility right now.' }
+      );
       setEligibility(res);
     } catch (e) {
       setEligibility({ canStart: false, reason: e?.message || 'Could not verify live eligibility.' });

@@ -18,10 +18,11 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { useDialogA11y } from '../hooks/useDialogA11y.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export default function CollectionsScreen() {
   const { isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const confirm = useConfirm();
 
@@ -40,6 +41,7 @@ export default function CollectionsScreen() {
 
   // Load collections from collectionsService (Firestore-backed)
   useEffect(() => {
+    if (!authInitialized) return undefined;
     let cancelled = false;
     const load = async () => {
       if (!user?.uid) { setLoading(false); return; }
@@ -47,8 +49,12 @@ export default function CollectionsScreen() {
       setLoadError(null);
       try {
         const { getCollectionsService } = await import('../services/collectionsService.js');
-      const collectionsService = getCollectionsService();
-        const res = await collectionsService.getCollections(user?.uid, { cacheFirst: false });
+        const collectionsService = getCollectionsService();
+        const res = await raceWithTimeout(
+          collectionsService.getCollections(user?.uid, { cacheFirst: false }),
+          10000,
+          { timeoutError: 'Loading collections timed out.' }
+        );
         if (cancelled) return;
         if (res && res.success === false) throw new Error(res.error || 'Could not load collections.');
         const mapped = (res.collections || []).map((c) => ({
@@ -74,7 +80,7 @@ export default function CollectionsScreen() {
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, reloadNonce]);
+  }, [user?.uid, authInitialized, reloadNonce]);
 
   // Create Collection ( persists via collectionsService)
   const handleCreateCollection = async (e) => {

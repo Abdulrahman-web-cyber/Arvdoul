@@ -9,6 +9,7 @@ import { INPUT_CLASS, SURFACE_GLASS_CLASS } from '../CreatePost/createPostConsta
 import LoadingSpinner from '../../components/Shared/LoadingSpinner.jsx';
 import PaymentModal from '../../components/Shared/PaymentModal.jsx';
 import { formatMoneyMinor } from '../../lib/displayValue.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatMoney = (cents, currency = 'USD') => formatMoneyMinor(cents, currency);
 
@@ -35,12 +36,20 @@ export default function AdBillingScreen() {
   const loadBilling = useCallback(async () => {
     setLoading(true);
     try {
-      await advertisingService.getOrCreateAdAccount('USD');
-      const [ledgerRes, campRes, invRes] = await Promise.all([
-        advertisingService.getAdBillingLedger(50),
-        advertisingService.listAdCampaigns(50),
-        advertisingService.listAdInvoices(50).catch(() => null),
-      ]);
+      await raceWithTimeout(
+        advertisingService.getOrCreateAdAccount('USD'),
+        8000,
+        { timeoutError: 'Loading ad account timed out.' }
+      );
+      const [ledgerRes, campRes, invRes] = await raceWithTimeout(
+        Promise.all([
+          advertisingService.getAdBillingLedger(50),
+          advertisingService.listAdCampaigns(50),
+          advertisingService.listAdInvoices(50).catch(() => null),
+        ]),
+        10000,
+        { timeoutError: 'Loading ad billing ledger timed out.' }
+      );
       setAccount(ledgerRes?.account || null);
       setEntries(Array.isArray(ledgerRes?.entries) ? ledgerRes.entries : []);
       setDisputes(Array.isArray(ledgerRes?.disputes) ? ledgerRes.disputes : []);

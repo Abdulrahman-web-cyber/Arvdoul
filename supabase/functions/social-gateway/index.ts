@@ -54,6 +54,86 @@ import {
   handleRevokeDeviceSession,
 } from '../_shared/sessionAndPrivacyHandlers.ts';
 import {
+  handleDeleteUserData,
+  handleGenerateAIContent,
+  handleGenerateCaptionForImage,
+  handleGenerateFriendRecommendations,
+  handleGetPersonalizedFeedML,
+  handlePersonalizeFeed,
+  handlePublishVibe,
+  handleSearchGlobalUsers,
+  handleSearchMessages,
+} from '../_shared/socialDiscoveryHandlers.ts';
+import {
+  handleAcceptCollaborationInvite,
+  handleAddCollaborationTeamMember,
+  handleCreateBrandPartnership,
+  handleCreateCollaborationContent,
+  handleCreateCollaborationInvite,
+  handleCreateCollaborationMilestone,
+  handleCreateCollaborationProject,
+  handleDeclineCollaborationInvite,
+  handleDeleteCollaborationProject,
+  handleFundCollaborationMilestone,
+  handleGetPartnershipAnalytics,
+  handleGrantAdAuthorization,
+  handleListAdAuthorizations,
+  handleListBrandPartnerships,
+  handlePublishCollaborationContent,
+  handleReleaseCollaborationMilestone,
+  handleRemoveCollaborationTeamMember,
+  handleRespondBrandPartnership,
+  handleReviewCollaborationContent,
+  handleRevokeAdAuthorization,
+  handleSubmitCollaborationContentForReview,
+  handleUpdateCollaborationMemberRole,
+  handleUpdateCollaborationProject,
+  handleUpdatePartnershipDeliverable,
+} from '../_shared/collaborationHandlers.ts';
+import {
+  handleCreateDuet,
+  handleCreateMuxUpload,
+  handleCreateStitch,
+  handleDeleteVideo,
+  handleGetMuxPlaybackUrl,
+  handleGetVideoRecommendations,
+  handleLikeVideo,
+  handleModerateVideo,
+  handleProcessVideoEvent,
+  handleRecordVideoView,
+  handleSetVideoChapters,
+  handleShareVideo,
+  handleToggleVideoSave,
+  handleWatermarkVideo,
+} from '../_shared/videoAndMediaHandlers.ts';
+import {
+  handleAdminIssueCommunityStrike,
+  handleAdminListCommunities,
+  handleAdminListModerationReports,
+  handleAdminListSupportTickets,
+  handleAdminModerateContent,
+  handleAdminReportSummary,
+  handleAdminResolveSupportTicket,
+  handleAdminSetCommunityVerified,
+  handleApplyUserAdminAction,
+  handleApplyVerificationDecision,
+  handleBackfillPostPrivacy,
+  handleBootstrapOwner,
+  handleGetFeatureFlagOverrides,
+  handleGetPostSeparatedAnalytics,
+  handleGrantAdmin,
+  handleListAdmins,
+  handleListUsers,
+  handleMigrateLegacyVideosToPosts,
+  handleMigrateMessageShards,
+  handleModeratePost,
+  handlePredictPostPerformance,
+  handleResolveUserReport,
+  handleRevokeAdmin,
+  handleRollbackLegacyVideoMigration,
+  handleSetFeatureFlagOverride,
+} from '../_shared/adminGovernanceHandlers.ts';
+import {
   GatewayHttpError,
   assertActiveFirestoreAccount,
   authenticateFirebaseRequest,
@@ -323,12 +403,12 @@ Deno.serve(async (req: Request) => {
       }, env.url && env.serviceKey ? 200 : 503, req);
     }
 
-    const caller = await authenticateFirebaseRequest(req, { requireVerified: true });
+    const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
+    const caller = await authenticateFirebaseRequest(req, { requireVerified: rpc !== 'deleteUserData' });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
     const callerDoc = await assertActiveFirestoreAccount(caller.uid, caller.token);
     const { supabase } = createServiceSupabaseClient();
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
-    const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
 
     // ------------------------------------------------------------------
     // Admin status
@@ -1372,6 +1452,94 @@ Deno.serve(async (req: Request) => {
       if (writes.length > 0) await firestoreCommitWrites(writes);
       return jsonResponse({ success: true, updatedCount: writes.length, authorIsPrivate: isPrivate }, 200, req);
     }
+
+    // ------------------------------------------------------------------
+    // Social, Discovery, Search, AI Studio & Account Deletion
+    // ------------------------------------------------------------------
+    if (rpc === 'publishVibe') return jsonResponse(await handlePublishVibe(supabase, caller, body), 200, req);
+    if (rpc === 'personalizeFeed') return jsonResponse(await handlePersonalizeFeed(supabase, caller, body), 200, req);
+    if (rpc === 'getPersonalizedFeedML') return jsonResponse(await handleGetPersonalizedFeedML(supabase, caller, body), 200, req);
+    if (rpc === 'generateFriendRecommendations') return jsonResponse(await handleGenerateFriendRecommendations(supabase, caller, body), 200, req);
+    if (rpc === 'searchGlobalUsers') return jsonResponse(await handleSearchGlobalUsers(supabase, caller, body), 200, req);
+    if (rpc === 'searchMessages') return jsonResponse(await handleSearchMessages(supabase, caller, body), 200, req);
+    if (rpc === 'deleteUserData') return jsonResponse(await handleDeleteUserData(supabase, caller, body), 200, req);
+    if (rpc === 'generateCaptionForImage') return jsonResponse(await handleGenerateCaptionForImage(supabase, caller, body), 200, req);
+    if (rpc === 'generateAIContent') return jsonResponse(await handleGenerateAIContent(supabase, caller, body), 200, req);
+
+    // ------------------------------------------------------------------
+    // Collaborations, Brand Partnerships, Ad Authorizations & Milestones
+    // ------------------------------------------------------------------
+    if (rpc === 'createCollaborationProject') return jsonResponse(await handleCreateCollaborationProject(supabase, caller, body), 200, req);
+    if (rpc === 'updateCollaborationProject') return jsonResponse(await handleUpdateCollaborationProject(supabase, caller, body), 200, req);
+    if (rpc === 'deleteCollaborationProject') return jsonResponse(await handleDeleteCollaborationProject(supabase, caller, body), 200, req);
+    if (rpc === 'addCollaborationTeamMember') return jsonResponse(await handleAddCollaborationTeamMember(supabase, caller, body), 200, req);
+    if (rpc === 'updateCollaborationMemberRole') return jsonResponse(await handleUpdateCollaborationMemberRole(supabase, caller, body), 200, req);
+    if (rpc === 'removeCollaborationTeamMember') return jsonResponse(await handleRemoveCollaborationTeamMember(supabase, caller, body), 200, req);
+    if (rpc === 'createCollaborationInvite') return jsonResponse(await handleCreateCollaborationInvite(supabase, caller, body), 200, req);
+    if (rpc === 'acceptCollaborationInvite') return jsonResponse(await handleAcceptCollaborationInvite(supabase, caller, body), 200, req);
+    if (rpc === 'declineCollaborationInvite') return jsonResponse(await handleDeclineCollaborationInvite(supabase, caller, body), 200, req);
+    if (rpc === 'createCollaborationContent') return jsonResponse(await handleCreateCollaborationContent(supabase, caller, body), 200, req);
+    if (rpc === 'submitCollaborationContentForReview') return jsonResponse(await handleSubmitCollaborationContentForReview(supabase, caller, body), 200, req);
+    if (rpc === 'reviewCollaborationContent') return jsonResponse(await handleReviewCollaborationContent(supabase, caller, body), 200, req);
+    if (rpc === 'publishCollaborationContent') return jsonResponse(await handlePublishCollaborationContent(supabase, caller, body), 200, req);
+    if (rpc === 'createBrandPartnership') return jsonResponse(await handleCreateBrandPartnership(supabase, caller, body), 200, req);
+    if (rpc === 'respondBrandPartnership') return jsonResponse(await handleRespondBrandPartnership(supabase, caller, body), 200, req);
+    if (rpc === 'updatePartnershipDeliverable') return jsonResponse(await handleUpdatePartnershipDeliverable(supabase, caller, body), 200, req);
+    if (rpc === 'listBrandPartnerships') return jsonResponse(await handleListBrandPartnerships(supabase, caller, body), 200, req);
+    if (rpc === 'grantAdAuthorization') return jsonResponse(await handleGrantAdAuthorization(supabase, caller, body), 200, req);
+    if (rpc === 'revokeAdAuthorization') return jsonResponse(await handleRevokeAdAuthorization(supabase, caller, body), 200, req);
+    if (rpc === 'listAdAuthorizations') return jsonResponse(await handleListAdAuthorizations(supabase, caller, body), 200, req);
+    if (rpc === 'getPartnershipAnalytics') return jsonResponse(await handleGetPartnershipAnalytics(supabase, caller, body), 200, req);
+    if (rpc === 'createCollaborationMilestone') return jsonResponse(await handleCreateCollaborationMilestone(supabase, caller, body), 200, req);
+    if (rpc === 'fundCollaborationMilestone') return jsonResponse(await handleFundCollaborationMilestone(supabase, caller, body), 200, req);
+    if (rpc === 'releaseCollaborationMilestone') return jsonResponse(await handleReleaseCollaborationMilestone(supabase, caller, body), 200, req);
+
+    // ------------------------------------------------------------------
+    // Sparks & Video Media Lifecycle
+    // ------------------------------------------------------------------
+    if (rpc === 'createMuxUpload') return jsonResponse(await handleCreateMuxUpload(supabase, caller, body), 200, req);
+    if (rpc === 'getMuxPlaybackUrl') return jsonResponse(await handleGetMuxPlaybackUrl(supabase, caller, body), 200, req);
+    if (rpc === 'likeVideo') return jsonResponse(await handleLikeVideo(supabase, caller, body), 200, req);
+    if (rpc === 'shareVideo') return jsonResponse(await handleShareVideo(supabase, caller, body), 200, req);
+    if (rpc === 'toggleVideoSave') return jsonResponse(await handleToggleVideoSave(supabase, caller, body), 200, req);
+    if (rpc === 'recordVideoView') return jsonResponse(await handleRecordVideoView(supabase, caller, body), 200, req);
+    if (rpc === 'setVideoChapters') return jsonResponse(await handleSetVideoChapters(supabase, caller, body), 200, req);
+    if (rpc === 'createDuet') return jsonResponse(handleCreateDuet(supabase, caller, body), 200, req);
+    if (rpc === 'createStitch') return jsonResponse(handleCreateStitch(supabase, caller, body), 200, req);
+    if (rpc === 'getVideoRecommendations') return jsonResponse(await handleGetVideoRecommendations(supabase, caller, body), 200, req);
+    if (rpc === 'processVideoEvent') return jsonResponse(await handleProcessVideoEvent(supabase, caller, body), 200, req);
+    if (rpc === 'watermarkVideo') return jsonResponse(await handleWatermarkVideo(supabase, caller, body), 200, req);
+    if (rpc === 'moderateVideo') return jsonResponse(await handleModerateVideo(supabase, caller, body), 200, req);
+    if (rpc === 'deleteVideo') return jsonResponse(await handleDeleteVideo(supabase, caller, body), 200, req);
+
+    // ------------------------------------------------------------------
+    // Admin Governance, Moderation, Flags, Migrations & Separated Analytics
+    // ------------------------------------------------------------------
+    if (rpc === 'bootstrapOwner') return jsonResponse(await handleBootstrapOwner(supabase, caller), 200, req);
+    if (rpc === 'grantAdmin') return jsonResponse(await handleGrantAdmin(supabase, caller, body), 200, req);
+    if (rpc === 'revokeAdmin') return jsonResponse(await handleRevokeAdmin(supabase, caller, body), 200, req);
+    if (rpc === 'listAdmins') return jsonResponse(await handleListAdmins(supabase, caller), 200, req);
+    if (rpc === 'listUsers') return jsonResponse(await handleListUsers(supabase, caller, body), 200, req);
+    if (rpc === 'applyUserAdminAction') return jsonResponse(await handleApplyUserAdminAction(supabase, caller, body), 200, req);
+    if (rpc === 'resolveUserReport') return jsonResponse(await handleResolveUserReport(supabase, caller, body), 200, req);
+    if (rpc === 'applyVerificationDecision') return jsonResponse(await handleApplyVerificationDecision(supabase, caller, body), 200, req);
+    if (rpc === 'adminListCommunities') return jsonResponse(await handleAdminListCommunities(supabase, caller, body), 200, req);
+    if (rpc === 'adminSetCommunityVerified') return jsonResponse(await handleAdminSetCommunityVerified(supabase, caller, body), 200, req);
+    if (rpc === 'adminIssueCommunityStrike') return jsonResponse(await handleAdminIssueCommunityStrike(supabase, caller, body), 200, req);
+    if (rpc === 'adminModerateContent') return jsonResponse(await handleAdminModerateContent(supabase, caller, body), 200, req);
+    if (rpc === 'adminListModerationReports') return jsonResponse(await handleAdminListModerationReports(supabase, caller, body), 200, req);
+    if (rpc === 'adminReportSummary') return jsonResponse(await handleAdminReportSummary(supabase, caller), 200, req);
+    if (rpc === 'adminListSupportTickets') return jsonResponse(await handleAdminListSupportTickets(supabase, caller, body), 200, req);
+    if (rpc === 'adminResolveSupportTicket') return jsonResponse(await handleAdminResolveSupportTicket(supabase, caller, body), 200, req);
+    if (rpc === 'getFeatureFlagOverrides') return jsonResponse(await handleGetFeatureFlagOverrides(supabase, caller), 200, req);
+    if (rpc === 'setFeatureFlagOverride') return jsonResponse(await handleSetFeatureFlagOverride(supabase, caller, body), 200, req);
+    if (rpc === 'moderatePost') return jsonResponse(await handleModeratePost(supabase, caller, body), 200, req);
+    if (rpc === 'predictPostPerformance') return jsonResponse(await handlePredictPostPerformance(supabase, caller, body), 200, req);
+    if (rpc === 'backfillPostPrivacy') return jsonResponse(await handleBackfillPostPrivacy(supabase, caller, body), 200, req);
+    if (rpc === 'migrateLegacyVideosToPosts') return jsonResponse(await handleMigrateLegacyVideosToPosts(supabase, caller, body), 200, req);
+    if (rpc === 'rollbackLegacyVideoMigration') return jsonResponse(await handleRollbackLegacyVideoMigration(supabase, caller, body), 200, req);
+    if (rpc === 'migrateMessageShards') return jsonResponse(await handleMigrateMessageShards(supabase, caller, body), 200, req);
+    if (rpc === 'getPostSeparatedAnalytics') return jsonResponse(await handleGetPostSeparatedAnalytics(supabase, caller, body), 200, req);
 
     return jsonResponse({ success: false, error: { code: 'functions/not-found', message: `Unsupported social-gateway route: ${route}` } }, 404, req);
   } catch (err) {

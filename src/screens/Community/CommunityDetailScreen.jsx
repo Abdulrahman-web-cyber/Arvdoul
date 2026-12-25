@@ -18,6 +18,7 @@ import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
 import CommunityChannels from '../../components/Community/CommunityChannels';
 import { readWarmCommunity, removeWarmCommunity, writeWarmCommunity } from '../../utils/localContentCache.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const CommunityDetailScreen = () => {
   const { communityId } = useParams();
@@ -56,11 +57,18 @@ const CommunityDetailScreen = () => {
 
   // Load community
   const loadCommunity = useCallback(async () => {
+    if (!communityId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       setAccessDenied(false);
       
-      const data = await communityService.getCommunity(communityId, { viewerId: user?.uid });
+      const data = await raceWithTimeout(
+        communityService.getCommunity(communityId, { viewerId: user?.uid }),
+        10000
+      );
       if (!data) {
         toast.error('Community not found');
         navigate('/community');
@@ -79,7 +87,10 @@ const CommunityDetailScreen = () => {
 
       // Load posts. Warm posts are already on screen; this refreshes them.
       if (data.privacy === 'public' || membership) {
-        const page = await communityService.getCommunityPostsPage(communityId, { viewerId: user?.uid });
+        const page = await raceWithTimeout(
+          communityService.getCommunityPostsPage(communityId, { viewerId: user?.uid }),
+          10000
+        );
         setPosts(page.posts);
         setPostsCursor(page.nextCursor);
         setPostsHasMore(page.hasMore);

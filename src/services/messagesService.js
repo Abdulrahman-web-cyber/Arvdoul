@@ -4843,7 +4843,7 @@ class UltimateMessagingService {
     }
   }
 
-  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 15000 } = {}) {
+  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 30000 } = {}) {
     const map = new Map();
     if (!userId) return map;
     const ids = [...new Set((conversationIds || []).filter(Boolean))]

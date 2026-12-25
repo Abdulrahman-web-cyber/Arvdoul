@@ -22,6 +22,7 @@ import ErrorState from '../design-system/ErrorState.jsx';
 import { offlineQueue } from '../utils/OfflineQueue.js';
 import { syncQueue } from '../offline/syncEngine.js';
 import { toast } from 'sonner';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 /** Human summary of an operation payload — real fields only. */
 function summarizePayload(op) {
@@ -48,7 +49,11 @@ export const ConflictResolutionScreen = () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const pending = await offlineQueue.getPending();
+      const pending = await raceWithTimeout(
+        offlineQueue.getPending(),
+        8000,
+        { timeoutError: 'Reading pending offline changes timed out.' }
+      );
       setConflicts(
         pending.map((op) => ({
           id: String(op.id),

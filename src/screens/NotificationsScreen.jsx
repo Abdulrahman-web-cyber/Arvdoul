@@ -757,14 +757,20 @@ export default function NotificationsScreen() {
       const res = await notificationsService.requestPushPermission(user.uid);
       if (res?.success || Notification.permission === 'granted') {
         setPushStatus('granted');
-        toast.success(
-          res?.tokenUnavailable
-            ? 'In-app & browser alerts enabled. Background device push activates once web push keys are configured.'
-            : 'Push notifications enabled'
-        );
+        if (res?.reason === 'vapid-key-missing') {
+          toast.success('In-app & browser alerts enabled. Background push activates once web push keys are configured.');
+        } else if (res?.tokenUnavailable) {
+          toast.info('Browser alerts enabled, but background push registration did not complete — try again shortly.');
+        } else {
+          toast.success('Push notifications enabled');
+        }
       } else {
         setPushStatus(Notification.permission);
-        toast.info('Push notification permission was not granted.');
+        toast.info(
+          res?.reason === 'unsupported'
+            ? 'Push notifications are not supported in this browser.'
+            : 'Push notification permission was not granted.'
+        );
       }
     } catch (err) {
       __log.error(err);

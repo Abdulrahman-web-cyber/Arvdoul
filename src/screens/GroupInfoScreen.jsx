@@ -46,12 +46,13 @@ import {
   getFileExtensionForMime,
   extractUploadedUrl,
 } from '../utils/imageUploadUtils.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export default function GroupInfoScreen() {
   const confirm = useConfirm();
   const { conversationId } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const { isDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const { tier } = useAdaptiveMaterial();
@@ -87,11 +88,24 @@ export default function GroupInfoScreen() {
 
   // Load conversation details directly from service
   const loadGroupDetails = useCallback(async () => {
-    if (!conversationId || !user?.uid) return;
+    if (!conversationId) {
+      setLoading(false);
+      navigate('/messages', { replace: true });
+      return;
+    }
+    if (!authInitialized) return;
+    if (!user?.uid) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const svc = getMessagingService();
-      const res = await svc.getConversation(conversationId, { cacheFirst: false, refreshParticipants: true });
+      const res = await raceWithTimeout(
+        svc.getConversation(conversationId, { cacheFirst: false, refreshParticipants: true }),
+        10000,
+        { timeoutError: 'Loading group details timed out.' }
+      );
       if (res?.success && res.conversation) {
         const conv = res.conversation;
         setConversation(conv);
@@ -205,7 +219,7 @@ export default function GroupInfoScreen() {
     } finally {
       setLoading(false);
     }
-  }, [conversationId, user?.uid, navigate]);
+  }, [conversationId, user?.uid, authInitialized, navigate]);
 
   const handleRespondJoinRequest = useCallback(async (requesterId, decision) => {
     if (!conversationId || !requesterId) return;

@@ -10,11 +10,12 @@ import { featureFlagService, DEFAULT_FLAGS } from '../../services/featureFlagSer
 import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const AdminFeatureFlagsScreen = () => {
   const navigate = useNavigate();
   const confirm = useConfirm();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [denied, setDenied] = useState(false);
   const [flags, setFlags] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
@@ -22,18 +23,26 @@ const AdminFeatureFlagsScreen = () => {
   const [busyFlag, setBusyFlag] = useState(null);
 
   const loadGovernedOverrides = useCallback(async () => {
+    if (!authInitialized) return;
+    setDenied(false);
     try {
-      if (!user?.uid || !(await fetchAdminStatus())) {
+      const isAdmin = user?.uid
+        ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+        : false;
+      if (!isAdmin) {
         setDenied(true);
         return;
       }
-      const res = await callFunction(FUNCTIONS.GET_FEATURE_FLAG_OVERRIDES, {});
+      const res = await raceWithTimeout(
+        callFunction(FUNCTIONS.GET_FEATURE_FLAG_OVERRIDES, {}),
+        10000
+      );
       featureFlagService.applyRemoteOverrides(res?.overrides || {});
       setFlags(featureFlagService.getAll());
     } catch {
       toast.error('Could not load platform feature flags.');
     }
-  }, [user?.uid]);
+  }, [authInitialized, user?.uid]);
 
   useEffect(() => {
     loadGovernedOverrides();

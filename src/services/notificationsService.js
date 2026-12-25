@@ -895,7 +895,13 @@ class UltimateNotificationsService {
       this._startPeriodicTokenRefresh(userId);
       return { success: true, permission, token };
     }
-    return { success: true, permission: 'granted', token: null, tokenUnavailable: true };
+    return {
+      success: true,
+      permission: 'granted',
+      token: null,
+      tokenUnavailable: true,
+      reason: this._lastPushErrorReason || 'token-unavailable',
+    };
   }
 
   /**
@@ -930,7 +936,9 @@ class UltimateNotificationsService {
     }
     const promise = (async () => {
       const token = await this._getFreshPushToken();
-      if (!token) return { success: false, reason: 'token-unavailable' };
+      if (!token) {
+        return { success: false, reason: this._lastPushErrorReason || 'token-unavailable' };
+      }
       await this._savePushToken(userId, token);
       this._setupPushMessageListener();
       this._startPeriodicTokenRefresh(userId);
@@ -946,38 +954,104 @@ class UltimateNotificationsService {
     }
   }
 
+  async _waitForServiceWorkerActive(registration, timeoutMs = 4000) {
+    if (!registration) return null;
+    if (registration.active && registration.active.state === 'activated') {
+      return registration;
+    }
+    const pendingWorker = registration.active || registration.installing || registration.waiting;
+    if (!pendingWorker) return registration;
+    if (pendingWorker.state === 'activated') return registration;
+
+    await new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { pendingWorker.removeEventListener('statechange', onStateChange); } catch { /* noop */ }
+        resolve();
+      };
+      const onStateChange = () => {
+        if (registration.active?.state === 'activated' || pendingWorker.state === 'activated' || pendingWorker.state === 'redundant') {
+          done();
+        }
+      };
+      const timer = setTimeout(done, timeoutMs);
+      pendingWorker.addEventListener('statechange', onStateChange);
+      if (registration.waiting && typeof registration.waiting.postMessage === 'function') {
+        try { registration.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch { /* noop */ }
+      }
+    });
+    return registration;
+  }
+
   async _getFreshPushToken() {
-    if (!this.messaging || !this.messagingMethods) return null;
-    if (!hasNotification || Notification.permission !== 'granted') return null;
+    this._lastPushErrorReason = null;
+    if (!this.messaging || !this.messagingMethods) {
+      this._lastPushErrorReason = 'messaging-unavailable';
+      return null;
+    }
+    if (!hasNotification || Notification.permission !== 'granted') {
+      this._lastPushErrorReason = 'permission-not-granted';
+      return null;
+    }
+    const vapidKey = String(import.meta.env?.VITE_FIREBASE_VAPID_KEY || '').trim();
+    if (!vapidKey) {
+      this._lastPushErrorReason = 'vapid-key-missing';
+      if (!this._warnedMissingVapid) {
+        this._warnedMissingVapid = true;
+        logger.warn('[Notifications] Web Push VAPID key (VITE_FIREBASE_VAPID_KEY) is not configured; background FCM token registration skipped');
+      }
+      return null;
+    }
     try {
-      const vapidKey = import.meta.env?.VITE_FIREBASE_VAPID_KEY;
       let registration = null;
       if (hasServiceWorker) {
-        registration = await navigator.serviceWorker.getRegistration?.().catch(() => null);
-        if (!registration && navigator.serviceWorker.ready) {
-          registration = await raceWithTimeout(
-            navigator.serviceWorker.ready.catch(() => null),
-            1500,
-            { fallback: null },
-          );
-        }
+        registration = await navigator.serviceWorker.getRegistration?.('/').catch(() => null)
+          || await navigator.serviceWorker.getRegistration?.().catch(() => null);
         if (!registration && typeof navigator.serviceWorker.register === 'function') {
           registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
         }
+        if (registration) {
+          await this._waitForServiceWorkerActive(registration, 4000);
+        }
+        if ((!registration || !registration.active) && navigator.serviceWorker.ready) {
+          registration = await raceWithTimeout(
+            navigator.serviceWorker.ready.catch(() => registration),
+            2000,
+            { fallback: registration },
+          );
+        }
+        if (registration && !registration.active) {
+          this._lastPushErrorReason = 'sw-activation-timeout';
+          logger.warn('[Notifications] Service worker did not reach active state before push token request');
+          return null;
+        }
       }
       const tokenOptions = {
-        ...(vapidKey ? { vapidKey } : {}),
+        vapidKey,
         ...(registration ? { serviceWorkerRegistration: registration } : {}),
       };
-      const token = await this.messagingMethods.getToken(this.messaging, tokenOptions);
+      const token = await raceWithTimeout(
+        this.messagingMethods.getToken(this.messaging, tokenOptions),
+        8000,
+        { fallback: null },
+      );
+      if (!token) {
+        this._lastPushErrorReason = 'token-unavailable';
+        return null;
+      }
       return token;
     } catch (err) {
       if (
         err?.code === 'messaging/permission-blocked' ||
         err?.code === 'messaging/unsupported-browser'
       ) {
+        this._lastPushErrorReason = err.code;
         logger.warn('[Notifications] Push token unavailable', { code: err.code });
       } else {
+        this._lastPushErrorReason = err?.code || 'token-error';
         logger.error('[Notifications] Failed to get token', err);
       }
       return null;
@@ -1065,8 +1139,14 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     const deviceId = safeLocalStorageGet('device_id');
     if (!deviceId) return { success: false, reason: 'No device ID' };
+    await syncPushDeviceToSupabase({
+      deviceId,
+      action: 'unregister',
+    }).catch(logIgnored('src/services/notificationsService.js:unregisterPushDeviceFromSupabase'));
     const tokenRef = this.fs.doc(this.firestore, 'push_tokens', userId, 'devices', deviceId);
-    await this.fs.deleteDoc(tokenRef);
+    await this.fs.deleteDoc(tokenRef).catch((err) => {
+      logger.warn('Firestore push token delete failed', { userId, error: err?.message });
+    });
     try {
       if (this.messaging && this.messagingMethods?.deleteToken) {
         await this.messagingMethods.deleteToken(this.messaging);
@@ -1095,7 +1175,12 @@ class UltimateNotificationsService {
       const title = payload?.notification?.title || payload?.data?.title;
       const body = payload?.notification?.body || payload?.data?.body || payload?.data?.message || '';
       const notifId = payload?.data?.notificationId || payload?.data?.pushId || Date.now().toString();
-      const actionUrl = this._validateActionUrl(payload?.data?.click_action || payload?.data?.url);
+      const actionUrl = this._validateActionUrl(
+        payload?.data?.clickAction ||
+        payload?.data?.click_action ||
+        payload?.data?.url ||
+        payload?.fcmOptions?.link
+      );
       const pushType = payload?.data?.type || 'general';
       const convId = payload?.data?.conversationId || null;
       if (title || body || payload?.data?.notificationId) {

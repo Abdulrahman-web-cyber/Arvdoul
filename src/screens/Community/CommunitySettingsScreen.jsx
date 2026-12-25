@@ -19,6 +19,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const ROLE_BADGE_STYLES = {
   owner: 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]',
@@ -80,10 +81,17 @@ export default function CommunitySettingsScreen() {
 
   // Load Community Data
   const loadData = useCallback(async () => {
-    if (!communityId) return;
+    if (!communityId) {
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
-      const data = await communityService.getCommunity(communityId);
+      const data = await raceWithTimeout(
+        communityService.getCommunity(communityId),
+        10000,
+        { timeoutError: 'Loading community settings timed out.' }
+      );
       if (!data) {
         toast.error('Community not found');
         navigate('/community');

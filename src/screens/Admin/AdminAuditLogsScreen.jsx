@@ -11,6 +11,7 @@ import { fetchAdminStatus } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import ErrorState from '../../design-system/ErrorState.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatTimestamp = (value) => {
   if (!value) return 'unknown time';
@@ -24,7 +25,7 @@ const formatTimestamp = (value) => {
 
 const AdminAuditLogsScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [logs, setLogs] = useState([]);
@@ -34,16 +35,21 @@ const AdminAuditLogsScreen = () => {
   const [expandedLogId, setExpandedLogId] = useState(null);
 
   const fetchLogs = useCallback(async () => {
+    if (!authInitialized) return;
     try {
       setLoading(true);
       setLoadError(null);
-      if (!user?.uid || !(await fetchAdminStatus())) {
+      setDenied(false);
+      const isAdmin = user?.uid
+        ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+        : false;
+      if (!isAdmin) {
         setDenied(true);
         setLoading(false);
         return;
       }
       const { getAdminService } = await import('../../services/adminService.js');
-      const rows = await getAdminService().listAuditLogs(100);
+      const rows = await raceWithTimeout(getAdminService().listAuditLogs(100), 10000);
       setLogs(rows);
     } catch (err) {
       __log.warn('Failed to load audit trail:', err);
@@ -53,7 +59,7 @@ const AdminAuditLogsScreen = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.uid]);
+  }, [authInitialized, user?.uid]);
 
   useEffect(() => {
     fetchLogs();

@@ -32,6 +32,7 @@ import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { useDialogA11y } from '../hooks/useDialogA11y.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 // Presentation-only icon/accent, keyed by the canonical package id. Amounts and
 // prices come from COIN_PACKAGES in the shared levelConfig (same table the
 // server prices from), so the client can never advertise a price or coin amount
@@ -143,7 +144,11 @@ export default function CoinsScreen() {
     }
     try {
       const svc = await getMonSvc();
-      const bal = await svc.getBalance(targetUid);
+      const bal = await raceWithTimeout(
+        svc.getBalance(targetUid),
+        10000,
+        { timeoutError: 'Loading coin balance timed out.' }
+      );
       if (!mountedRef.current || seq !== balanceSeqRef.current) return;
       // An unknown balance stays null (renders —); coercing it to 0 would
       // claim an empty wallet the read never confirmed.
@@ -189,7 +194,11 @@ export default function CoinsScreen() {
       setTransactionsLoading(true);
       setTransactionsError(null);
       const svc = await getMonSvc();
-      const page = await svc.getTransactionHistory(targetUid, 15);
+      const page = await raceWithTimeout(
+        svc.getTransactionHistory(targetUid, 15),
+        10000,
+        { timeoutError: 'Loading transaction history timed out.' }
+      );
       if (!mountedRef.current || seq !== txSeqRef.current) return;
       setTransactions(Array.isArray(page?.items) ? page.items : []);
       setTransactionsCursor(page?.nextCursor ?? null);

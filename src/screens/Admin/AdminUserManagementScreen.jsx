@@ -14,6 +14,7 @@ import { resolveActorName } from '../../services/profileReadModel.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatJoined = (createdAt) => {
   if (!createdAt) return '—';
@@ -25,7 +26,7 @@ const formatJoined = (createdAt) => {
 
 const AdminUserManagementScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [users, setUsers] = useState([]);
@@ -39,14 +40,19 @@ const AdminUserManagementScreen = () => {
   const [payoutHoldReason, setPayoutHoldReason] = useState('');
 
   useEffect(() => {
+    if (!authInitialized) return;
     const loadUsers = async () => {
+      setDenied(false);
       try {
-        if (!user?.uid || !(await fetchAdminStatus())) {
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) {
           setDenied(true);
           setLoading(false);
           return;
         }
-        const res = await listUsers(100);
+        const res = await raceWithTimeout(listUsers(100), 10000);
         setUsers(Array.isArray(res?.users) ? res.users : []);
         setNextCursor(res?.nextCursor || null);
       } catch {
@@ -56,7 +62,7 @@ const AdminUserManagementScreen = () => {
       }
     };
     loadUsers();
-  }, [user?.uid]);
+  }, [authInitialized, user?.uid]);
 
   const loadMoreUsers = async () => {
     if (!nextCursor || loadingMore) return;

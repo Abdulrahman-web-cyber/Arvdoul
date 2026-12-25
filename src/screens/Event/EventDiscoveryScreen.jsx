@@ -20,6 +20,7 @@ import ScreenHeader from '../../components/Shared/ScreenHeader';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { readWarmEvents } from '../../utils/localContentCache.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const toValidEventDate = (value) => {
   if (!value) return null;
@@ -97,7 +98,7 @@ const EventDiscoveryScreen = () => {
         options.notPast = true;
       }
 
-      const result = await eventService.listEvents(options);
+      const result = await raceWithTimeout(eventService.listEvents(options), 10000);
       const batch = Array.isArray(result?.events) ? result.events : [];
 
       if (reset) {

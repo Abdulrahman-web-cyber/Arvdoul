@@ -29,6 +29,7 @@ import {
   CLIENT_ALLOWED_SOCIAL_TYPES,
   NOTIFICATION_SHARDS,
   dispatchAuthoritativeNotification,
+  sendTestPushToUser,
 } from '../_shared/notificationPipeline.ts';
 import {
   GatewayHttpError,
@@ -193,6 +194,54 @@ Deno.serve(async (req: Request) => {
         .limit(25);
       if (error) throw new GatewayHttpError(500, 'functions/internal', error.message);
       return jsonResponse({ success: true, devices: data || [] }, 200, req);
+    }
+
+    if (rpcAction === 'push/test' && req.method === 'POST') {
+      await enforceRateLimit(supabase, `push_test:${caller.uid}`, 6, 60);
+      const diag = await sendTestPushToUser(supabase, caller.uid);
+      return jsonResponse(diag, 200, req);
+    }
+
+    if (rpcAction === 'createBulkNotificationJob' && req.method === 'POST') {
+      const isAdmin = await checkIsAdminCaller(caller);
+      if (!isAdmin) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Admin access required.');
+      }
+      await enforceRateLimit(supabase, `bulk_notif:${caller.uid}`, 10, 60);
+      const audience = typeof body.audience === 'string' ? body.audience.trim().slice(0, 80) : 'all_users';
+      const template = body.template ?? null;
+      const filters = body.filters ?? null;
+      const jobId = crypto.randomUUID();
+      await firestorePatchDoc(
+        `bulk_notification_jobs/${jobId}`,
+        {
+          status: 'pending',
+          audience,
+          template,
+          filters,
+          createdBy: caller.uid,
+          createdAt: new Date(),
+          totalTargets: 0,
+          processed: 0,
+        },
+        { useAdmin: true },
+      );
+      await firestorePatchDoc(
+        `moderation_logs/${crypto.randomUUID()}`,
+        {
+          adminId: caller.uid,
+          action: 'create_bulk_notification_job',
+          targetId: jobId,
+          targetType: 'notification',
+          details: {
+            audience,
+            template: typeof template === 'string' ? template.slice(0, 120) : null,
+          },
+          createdAt: new Date(),
+        },
+        { useAdmin: true },
+      ).catch(() => null);
+      return jsonResponse({ success: true, jobId }, 200, req);
     }
 
     // ------------------------------------------------------------------

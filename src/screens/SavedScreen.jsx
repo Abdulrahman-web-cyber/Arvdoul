@@ -17,6 +17,7 @@ import { logger } from '../utils/Logger.js';
 import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { readWarmSaved, writeWarmSaved, patchWarmSaved } from '../utils/localContentCache.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 // Media-type filters. Every option maps to a real saved item type: posts carry
 // `type` from `{text,image,video,audio,poll,link}` and saved videos are typed
@@ -79,7 +80,7 @@ function mapSavedVideo(v, i) {
 export default function SavedScreen() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const { tier: materialTier, blurEnabled } = useAdaptiveMaterial();
 
   const [warmSaved] = useState(() => (user?.uid ? readWarmSaved(user.uid) : null));
@@ -128,6 +129,7 @@ export default function SavedScreen() {
 
   // Load the first page of saved posts and saved videos.
   useEffect(() => {
+    if (!authInitialized) return undefined;
     let cancelled = false;
     const load = async () => {
       if (!user?.uid) { setSavedLoading(false); return; }
@@ -140,7 +142,7 @@ export default function SavedScreen() {
       setSavedLoading(!hasWarm);
       setSavedError(null);
       try {
-        const page = await appendSavedPage({ posts: null, videos: null });
+        const page = await raceWithTimeout(appendSavedPage({ posts: null, videos: null }), 10000);
         if (cancelled) return;
         const firstPage = [...page.videoItems, ...page.postItems];
         setItems(firstPage);
@@ -165,7 +167,7 @@ export default function SavedScreen() {
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, savedNonce, appendSavedPage, hasWarmSaved]);
+  }, [authInitialized, user?.uid, savedNonce, appendSavedPage, hasWarmSaved]);
 
   const handleLoadMoreSaved = async () => {
     if (!user?.uid || savedLoadingMore || !savedHasMore) return;

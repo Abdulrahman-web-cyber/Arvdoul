@@ -15,10 +15,11 @@ import {
 } from '../../services/callableService.js';
 import { Shield, Key, UserCheck, UserX, AlertCircle, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 export default function AdminAccessScreen() {
   const confirm = useConfirm();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
@@ -28,13 +29,16 @@ export default function AdminAccessScreen() {
   const [submittingGrant, setSubmittingGrant] = useState(false);
 
   const loadStatus = useCallback(async () => {
+    if (!authInitialized) return;
     setLoading(true);
     try {
-      const status = await fetchAdminStatus();
+      const status = user?.uid
+        ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+        : false;
       setIsAdmin(status);
       if (status) {
         try {
-          const res = await listAdmins();
+          const res = await raceWithTimeout(listAdmins(), 8000, { fallback: null });
           if (res?.admins) {
             setAdminsList(res.admins);
           }
@@ -47,7 +51,7 @@ export default function AdminAccessScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [authInitialized, user?.uid]);
 
   useEffect(() => {
     loadStatus();

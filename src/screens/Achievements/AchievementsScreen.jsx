@@ -12,6 +12,7 @@ import { CheckCircle2, Lock, Sparkles, Share2, Search, X, Loader2, RefreshCw } f
 import { toast } from 'sonner';
 import { copyToClipboard } from '../../utils/shareUtils.js';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const CATEGORIES = [
   { id: 'all', label: 'All' },
@@ -26,7 +27,7 @@ const CATEGORIES = [
 ];
 
 export default function AchievementsScreen() {
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, authInitialized } = useAuth();
   const { theme } = useTheme();
 
   const [loading, setLoading] = useState(true);
@@ -42,6 +43,7 @@ export default function AchievementsScreen() {
   const isDark = theme === 'dark' || theme === 'midnight';
 
   const loadAchievements = useCallback(async ({ forceProfile = false } = {}) => {
+    if (!authInitialized) return;
     if (!user?.uid) {
       setLoading(false);
       return;
@@ -51,24 +53,32 @@ export default function AchievementsScreen() {
       let source = userProfile || user;
       if (forceProfile || !userProfile?.level) {
         const { getUserService } = await import('../../services/userService.js');
-        const freshProfile = await getUserService().getUserProfile(user.uid, user.uid).catch(() => null);
+        const freshProfile = await raceWithTimeout(
+          getUserService().getUserProfile(user.uid, user.uid).catch(() => null),
+          6000,
+          { fallback: null }
+        );
         if (freshProfile) source = freshProfile;
       }
 
-      const items = await achievementService.getEnrichedAchievements(user.uid, {
-        level: source.level,
-        activeStreak: source.activeStreak,
-        activeDaysCount: source.activeDaysCount,
-        postsCount: source.postsCount ?? source.postCount,
-        likesCount: source.likesCount,
-        commentsCount: source.commentsCount,
-        friendsCount: source.friendsCount,
-        storiesCount: source.storiesCount,
-        pollVotesCount: source.pollVotesCount,
-        giftsSentCount: source.giftsSentCount,
-        profilesVisitedCount: source.profilesVisitedCount,
-        lifetimeCoinsEarned: source.lifetimeCoinsEarned ?? source.totalEarned,
-      });
+      const items = await raceWithTimeout(
+        achievementService.getEnrichedAchievements(user.uid, {
+          level: source.level,
+          activeStreak: source.activeStreak,
+          activeDaysCount: source.activeDaysCount,
+          postsCount: source.postsCount ?? source.postCount,
+          likesCount: source.likesCount,
+          commentsCount: source.commentsCount,
+          friendsCount: source.friendsCount,
+          storiesCount: source.storiesCount,
+          pollVotesCount: source.pollVotesCount,
+          giftsSentCount: source.giftsSentCount,
+          profilesVisitedCount: source.profilesVisitedCount,
+          lifetimeCoinsEarned: source.lifetimeCoinsEarned ?? source.totalEarned,
+        }),
+        10000,
+        { timeoutError: 'Loading achievements timed out.' }
+      );
       setAchievements(items);
     } catch {
       setLoadError('Failed to load achievements.');
@@ -76,7 +86,7 @@ export default function AchievementsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [user, userProfile]);
+  }, [user, userProfile, authInitialized]);
 
   useEffect(() => {
     loadAchievements();

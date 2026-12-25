@@ -18,10 +18,11 @@ import { rumService } from '../../services/rumService.js';
 import { backfillPostPrivacy, callFunction, fetchAdminStatus, FUNCTIONS } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const AdminSystemHealthScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [denied, setDenied] = useState(false);
   const [runningDiagnostics, setRunningDiagnostics] = useState(false);
   const [lastCheckTime, setLastCheckTime] = useState(new Date().toLocaleTimeString());
@@ -86,15 +87,20 @@ const AdminSystemHealthScreen = () => {
   }, []);
 
   useEffect(() => {
+    if (!authInitialized) return;
     const check = async () => {
-      if (!user?.uid || !(await fetchAdminStatus())) {
+      setDenied(false);
+      const isAdmin = user?.uid
+        ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+        : false;
+      if (!isAdmin) {
         setDenied(true);
         return;
       }
       readSessionTelemetry();
     };
     check();
-  }, [user?.uid, readSessionTelemetry]);
+  }, [authInitialized, user?.uid, readSessionTelemetry]);
 
   const runPrivacyBackfill = async () => {
     setBackfillRunning(true);

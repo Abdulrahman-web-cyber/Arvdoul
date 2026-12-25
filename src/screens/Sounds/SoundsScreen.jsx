@@ -14,6 +14,7 @@ import soundService from '../../services/soundService';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const GENRES = ['All', 'Hyperpop', 'Lo-Fi / Chill', 'Cyberpunk', 'Afrobeat', 'Cinematic'];
 
@@ -45,11 +46,19 @@ export default function SoundsScreen() {
   const loadSounds = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await soundService.getTrendingSounds(selectedGenre, user?.uid);
+      const data = await raceWithTimeout(
+        soundService.getTrendingSounds(selectedGenre, user?.uid),
+        10000,
+        { timeoutError: 'Loading audio library timed out.' }
+      );
       setSounds(data);
       setCurrentSound((prev) => prev || data[0] || null);
       if (user?.uid) {
-        const saved = await soundService.getSavedSounds(user.uid);
+        const saved = await raceWithTimeout(
+          soundService.getSavedSounds(user.uid),
+          8000,
+          { fallback: [] }
+        );
         setSavedIds(new Set(saved.map(s => s.id)));
       }
     } catch {

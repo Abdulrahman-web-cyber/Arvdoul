@@ -10,12 +10,13 @@ import { CheckCircle, XCircle, Flag, AlertTriangle, User, MessageSquare, Image a
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
 import { resolveMediaUrl } from '../../services/supabaseMediaClient.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const MODERATABLE_REPORT_TYPES = new Set(['post', 'comment', 'video', 'story', 'vibe_reply', 'ad']);
 
 const AdminModerationQueueScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [reports, setReports] = useState([]);
   const [queueWarning, setQueueWarning] = useState('');
@@ -27,14 +28,22 @@ const AdminModerationQueueScreen = () => {
   const [loadingEvidence, setLoadingEvidence] = useState(false);
 
   useEffect(() => {
+    if (!authInitialized) return;
     const load = async () => {
+      setDenied(false);
       try {
-        if (!user?.uid || !(await fetchAdminStatus())) {
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) {
           setDenied(true);
           setLoading(false);
           return;
         }
-        const res = await callFunction(FUNCTIONS.ADMIN_LIST_MODERATION_REPORTS, { limit: 100 });
+        const res = await raceWithTimeout(
+          callFunction(FUNCTIONS.ADMIN_LIST_MODERATION_REPORTS, { limit: 100 }),
+          10000
+        );
         setReports(Array.isArray(res?.reports) ? res.reports : []);
         setQueueWarning(
           res?.partial
@@ -48,7 +57,7 @@ const AdminModerationQueueScreen = () => {
       }
     };
     load();
-  }, [user?.uid]);
+  }, [authInitialized, user?.uid]);
 
   useEffect(() => {
     if (!showDetailModal || !selectedReport) {

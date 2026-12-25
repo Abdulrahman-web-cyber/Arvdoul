@@ -12,11 +12,12 @@ import { unknownNumber } from '../../lib/unknownNumber.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import ErrorState from '../../design-system/ErrorState.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const AdminCommunityManagementScreen = () => {
   const prompt = usePrompt();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,16 +27,24 @@ const AdminCommunityManagementScreen = () => {
   const [loadNonce, setLoadNonce] = useState(0);
 
   useEffect(() => {
+    if (!authInitialized) return;
     const loadCommunities = async () => {
       setLoading(true);
       setLoadError(null);
+      setDenied(false);
       try {
-        if (!user?.uid || !(await fetchAdminStatus())) {
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) {
           setDenied(true);
           setLoading(false);
           return;
         }
-        const res = await callFunction(FUNCTIONS.ADMIN_LIST_COMMUNITIES, { limit: 50 });
+        const res = await raceWithTimeout(
+          callFunction(FUNCTIONS.ADMIN_LIST_COMMUNITIES, { limit: 50 }),
+          10000
+        );
         setCommunities(Array.isArray(res?.communities) ? res.communities : []);
       } catch (err) {
         __log.warn('Failed to load community directory:', err);
@@ -47,7 +56,7 @@ const AdminCommunityManagementScreen = () => {
       }
     };
     loadCommunities();
-  }, [user?.uid, loadNonce]);
+  }, [authInitialized, user?.uid, loadNonce]);
 
   const handleToggleVerified = async (comm) => {
     const newStatus = !comm.isVerified;

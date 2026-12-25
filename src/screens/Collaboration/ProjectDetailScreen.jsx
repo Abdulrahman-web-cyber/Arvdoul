@@ -17,6 +17,7 @@ import { copyToClipboard } from '../../utils/shareUtils';
 import { Dialog } from '../../components/UI/Dialog';
 import { ArrowLeft, Users, Clock, FileText, CheckCircle, XCircle, Share2, MoreVertical, Plus, Eye, Loader2 } from "lucide-react";
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatRelativeTime = (value) => {
   // No timestamp means the age is unknown; return null so the caller omits it
@@ -82,11 +83,19 @@ export default function ProjectDetailScreen() {
     try {
       setLoading(true);
       setError(null);
-      const projectData = await collaborationService.getProject(projectId);
-      const [teamData, contentData] = await Promise.all([
-        collaborationService.getTeam(projectId, { viewerId: user?.uid }),
-        collaborationService.getContentVersions(projectId),
-      ]);
+      const projectData = await raceWithTimeout(
+        collaborationService.getProject(projectId),
+        10000,
+        { timeoutError: 'Loading project timed out.' }
+      );
+      const [teamData, contentData] = await raceWithTimeout(
+        Promise.all([
+          collaborationService.getTeam(projectId, { viewerId: user?.uid }),
+          collaborationService.getContentVersions(projectId),
+        ]),
+        10000,
+        { timeoutError: 'Loading project details timed out.' }
+      );
 
       setProject(projectData);
       setTeam(teamData || []);

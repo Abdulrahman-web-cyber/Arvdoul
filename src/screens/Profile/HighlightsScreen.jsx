@@ -19,6 +19,7 @@ import { unknownNumber } from '../../lib/unknownNumber.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const EMOJI_OPTIONS = ['✨', '🔥', '💖', '🎵', '✈️', '📸', '⚡', '🏆', '🌴', '🎨', '🚀', '🌟'];
 
@@ -108,7 +109,11 @@ export default function HighlightsScreen() {
       setLoadError(null);
       try {
         const storyService = (await import('../../services/storyService.js')).getStoryService();
-        const userHighlights = await storyService.getHighlights(currentUserId);
+        const userHighlights = await raceWithTimeout(
+          storyService.getHighlights(currentUserId),
+          10000,
+          { timeoutError: 'Loading highlights timed out.' }
+        );
         const list = Array.isArray(userHighlights) ? userHighlights : (userHighlights?.highlights || []);
         setHighlights(list);
       } catch (error) {

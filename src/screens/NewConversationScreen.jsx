@@ -44,6 +44,7 @@ import {
   getFileExtensionForMime,
   extractUploadedUrl,
 } from '../utils/imageUploadUtils.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 function normalizeContact(u, selfUid, source = 'contact') {
   if (!u || typeof u !== 'object') return null;
@@ -97,7 +98,7 @@ const DirectorySkeleton = ({ count = 6 }) => (
 const NewConversationScreen = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const { loadConversations } = useMessagingStore();
   const { hasTopAppBar } = useLayoutChrome();
 
@@ -245,7 +246,12 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
   // If a specific recipient UID was passed (e.g. from a user's profile "Message" button),
   // check known active threads for instant navigation or open directly without redundant profile awaits.
   useEffect(() => {
-    if (!user?.uid || !toUserId) return;
+    if (!toUserId) return;
+    if (!authInitialized) return;
+    if (!user?.uid) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     const directId = `direct_${[user.uid, toUserId].sort().join('_')}`;
     const storeConvs = useMessagingStore.getState()?.conversations || [];
@@ -269,10 +275,13 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
     const openDirectChat = async () => {
       try {
         setLoading(true);
-        const [result, peerProf] = await Promise.all([
-          messagingService.startDirectConversation(toUserId, user.uid),
-          userService.getUserProfile(toUserId, user.uid).catch(() => null),
-        ]);
+        const [result, peerProf] = await raceWithTimeout(
+          Promise.all([
+            messagingService.startDirectConversation(toUserId, user.uid),
+            userService.getUserProfile(toUserId, user.uid).catch(() => null),
+          ]),
+          10000
+        );
         if (cancelled) return;
         if (result.status === 'blocked') {
           toast.error('You cannot message this user.');
@@ -309,11 +318,16 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid, toUserId, sharePostId, shareProfileId, buildSeedConversation, deliverSharedPayloads, loadConversations, navigate]);
+  }, [authInitialized, user?.uid, toUserId, sharePostId, shareProfileId, buildSeedConversation, deliverSharedPayloads, loadConversations, navigate]);
 
   // Load Friends + Following/Suggestions via socialGraphService/userService and hydrate live presence
   useEffect(() => {
-    if (!user?.uid || toUserId) return;
+    if (toUserId) return;
+    if (!authInitialized) return;
+    if (!user?.uid) {
+      setLoadingFriends(false);
+      return;
+    }
     let cancelled = false;
     const warm = readWarmConnections(user.uid, user.uid);
     const hasWarmFriends = Array.isArray(warm?.friends) && warm.friends.length > 0;
@@ -330,15 +344,18 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
         if (!hasWarmFriends && recentContacts.length === 0) setLoadingFriends(true);
         setFriendsError(null);
 
-        const [friendsRes, followingRes, suggRes] = await Promise.allSettled([
-          userService.getFriends(user.uid, { limit: 50 }),
-          typeof userService.getFollowing === 'function'
-            ? userService.getFollowing(user.uid, { viewerId: user.uid, limit: 30 })
-            : Promise.resolve(null),
-          typeof userService.getSuggestions === 'function'
-            ? userService.getSuggestions(user.uid, 20)
-            : Promise.resolve(null),
-        ]);
+        const [friendsRes, followingRes, suggRes] = await raceWithTimeout(
+          Promise.allSettled([
+            userService.getFriends(user.uid, { limit: 50 }),
+            typeof userService.getFollowing === 'function'
+              ? userService.getFollowing(user.uid, { viewerId: user.uid, limit: 30 })
+              : Promise.resolve(null),
+            typeof userService.getSuggestions === 'function'
+              ? userService.getSuggestions(user.uid, 20)
+              : Promise.resolve(null),
+          ]),
+          10000
+        );
 
         if (cancelled) return;
 
@@ -417,7 +434,7 @@ function sanitizeDirectoryError(err, fallback = 'Could not load contacts.') {
     return () => {
       cancelled = true;
     };
-  }, [user?.uid, toUserId, friendsNonce, recentContacts]);
+  }, [authInitialized, user?.uid, toUserId, friendsNonce, recentContacts]);
 
   // Debounced server-side user search
   useEffect(() => {

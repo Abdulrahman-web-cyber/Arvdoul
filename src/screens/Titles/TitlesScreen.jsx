@@ -17,6 +17,7 @@ import { cn } from '../../lib/utils';
 import { Check, Lock, Info, ShieldCheck, X, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 import { toast } from 'sonner';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const DOMAINS = [
   { id: 'all', label: 'All Titles' },
@@ -28,7 +29,7 @@ const DOMAINS = [
 
 export default function TitlesScreen() {
   const navigate = useNavigate();
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, authInitialized } = useAuth();
   const { theme } = useTheme();
 
   const [loading, setLoading] = useState(true);
@@ -66,6 +67,7 @@ export default function TitlesScreen() {
   const catalog = useMemo(() => titleService.getCatalog(), []);
 
   const loadTitles = useCallback(async ({ force = false } = {}) => {
+    if (!authInitialized) return;
     if (!uid) {
       setLoading(false);
       return;
@@ -75,10 +77,14 @@ export default function TitlesScreen() {
     }
     setLoadError(null);
     try {
-      const [titlesRes, achRes] = await Promise.allSettled([
-        titleService.getUserTitles(uid),
-        achievementService.getUserAchievements(uid),
-      ]);
+      const [titlesRes, achRes] = await raceWithTimeout(
+        Promise.allSettled([
+          titleService.getUserTitles(uid),
+          achievementService.getUserAchievements(uid),
+        ]),
+        10000,
+        { timeoutError: 'Loading titles timed out.' }
+      );
       if (titlesRes.status === 'fulfilled') {
         setEarnedTitles(Array.isArray(titlesRes.value) ? titlesRes.value : []);
       } else {
@@ -94,7 +100,7 @@ export default function TitlesScreen() {
     } finally {
       setLoading(false);
     }
-  }, [uid]);
+  }, [uid, authInitialized]);
 
   useEffect(() => {
     loadTitles();

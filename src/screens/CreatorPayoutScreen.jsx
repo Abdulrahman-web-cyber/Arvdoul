@@ -28,6 +28,7 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { logger } from '../utils/Logger.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 // The earnings breakdown must come from the real coin ledger, never a fixed
 // ratio. Gifts/tips and ad revenue are credited with these reasons by
@@ -118,21 +119,29 @@ export default function CreatorPayoutScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async () => {
-    if (!user?.uid) return;
+    if (!authInitialized) return;
+    if (!user?.uid) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
-      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes, payoutSettingsRes] = await Promise.allSettled([
-        monSvc.getTransactionHistory(user.uid, 20),
-        anaSvc?.getCoinEarningHistory?.(user.uid, 200),
-        creatorEarningsService.getEarningsLedger(30),
-        creatorEarningsService.listAffiliateAssets(),
-        creatorEarningsService.getCashBalance(),
-        creatorEarningsService.getPayouts(25),
-        callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY),
-        monSvc.getPayoutSettings(),
-      ]);
+      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes, payoutSettingsRes] = await raceWithTimeout(
+        Promise.allSettled([
+          monSvc.getTransactionHistory(user.uid, 20),
+          anaSvc?.getCoinEarningHistory?.(user.uid, 200),
+          creatorEarningsService.getEarningsLedger(30),
+          creatorEarningsService.listAffiliateAssets(),
+          creatorEarningsService.getCashBalance(),
+          creatorEarningsService.getPayouts(25),
+          callFunction(FUNCTIONS.GET_USER_BILLING_HISTORY),
+          monSvc.getPayoutSettings(),
+        ]),
+        12000,
+        { timeoutError: 'Loading payout data timed out.' }
+      );
 
       if (cashRes.status === 'fulfilled' && cashRes.value?.success) {
         setCashBalance(cashRes.value);
@@ -197,7 +206,7 @@ export default function CreatorPayoutScreen() {
     } finally {
       setLoading(false);
     }
-  }, [user?.uid]);
+  }, [user?.uid, authInitialized]);
 
   useEffect(() => {
     loadData();

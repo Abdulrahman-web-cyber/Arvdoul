@@ -58,6 +58,7 @@ import {
 import { cn } from "../lib/utils";
 import { readWarmSearch, writeWarmSearch } from "../utils/localContentCache.js";
 import { prefetchRoute } from "../utils/routePrefetcher.js";
+import { raceWithTimeout } from "../utils/raceWithTimeout.js";
 
 const EXPLORE_SCOPES = [
   { id: "all", label: "All Discovery", icon: Compass },
@@ -224,6 +225,7 @@ export default function ExploreScreen() {
     else if (!hasExploreContentRef.current) setLoading(true);
     setFatalError(null);
 
+    const bounded = (p, label) => raceWithTimeout(p, 9000, { timeoutError: `${label} timed out` });
     const [
       peopleRes,
       tagsRes,
@@ -231,7 +233,7 @@ export default function ExploreScreen() {
       communitiesRes,
       eventsRes,
     ] = await Promise.allSettled([
-      searchService.search("", {
+      bounded(searchService.search("", {
         indices: ["users"],
         hitsPerPage: 16,
         sortBy: "followers_desc",
@@ -239,22 +241,22 @@ export default function ExploreScreen() {
         immediate: true,
         background: true,
         userId: viewerId,
-      }),
-      searchService.getFacetValues("posts", "hashtags", "", { hitsPerPage: 12 }),
-      getVideoService().getVideoFeed(viewerId, { feedType: "sparks", limit: 8 }),
-      getCommunityService().listCommunities({
+      }), "People"),
+      bounded(searchService.getFacetValues("posts", "hashtags", "", { hitsPerPage: 12 }), "Topics"),
+      bounded(getVideoService().getVideoFeed(viewerId, { feedType: "sparks", limit: 8 }), "Sparks"),
+      bounded(getCommunityService().listCommunities({
         sortBy: "popular",
         viewerId,
         page: 1,
         forceRefresh: force,
-      }),
-      getEventService().listEvents({
+      }), "Communities"),
+      bounded(getEventService().listEvents({
         sortBy: "upcoming",
         notPast: true,
         viewerId,
         page: 1,
         forceRefresh: force,
-      }),
+      }), "Events"),
     ]);
 
     if (seq !== loadSeqRef.current) return;

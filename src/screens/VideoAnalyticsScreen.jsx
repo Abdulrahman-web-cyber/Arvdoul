@@ -33,6 +33,7 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import ScreenHeader from '../components/Shared/ScreenHeader.jsx';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 const sumKnownMetric = (list, selector) => {
   let seen = false;
@@ -61,13 +62,14 @@ const VideoAnalyticsScreen = () => {
   const [analytics, setAnalytics] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
 
   // Load analytics from analyticsService & videoService (Firestore-backed, sharded
   // counters). Unknown metrics stay null - never fabricated zeros.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (!authInitialized) return;
       if (!user?.uid) { setLoading(false); return; }
       try {
         setLoading(true);
@@ -84,12 +86,16 @@ const VideoAnalyticsScreen = () => {
           import('../services/monetizationService.js'),
         ]);
         const monetizationService = getMonetizationService();
-        const [data, sparksRes, ledgerRes, historyRes] = await Promise.all([
-          analyticsService.getUserAnalytics(user.uid, timeRange === '7d' ? '7d' : timeRange === '28d' ? '30d' : '90d'),
-          videoService.getVideosByUser(user.uid, { viewerId: user.uid, limit: 25 }).catch(() => ({ videos: [] })),
-          creatorEarningsService.getEarningsLedger(100).catch(() => null),
-          monetizationService.getTransactionHistory(user.uid, 100).catch(() => null),
-        ]);
+        const [data, sparksRes, ledgerRes, historyRes] = await raceWithTimeout(
+          Promise.all([
+            analyticsService.getUserAnalytics(user.uid, timeRange === '7d' ? '7d' : timeRange === '28d' ? '30d' : '90d'),
+            videoService.getVideosByUser(user.uid, { viewerId: user.uid, limit: 25 }).catch(() => ({ videos: [] })),
+            creatorEarningsService.getEarningsLedger(100).catch(() => null),
+            monetizationService.getTransactionHistory(user.uid, 100).catch(() => null),
+          ]),
+          12000,
+          { timeoutError: 'Loading Sparks analytics timed out.' }
+        );
         if (cancelled) return;
 
         const mergedMap = new Map();
@@ -222,7 +228,7 @@ const VideoAnalyticsScreen = () => {
     };
     load();
     return () => { cancelled = true; };
-  }, [user?.uid, timeRange, reloadNonce]);
+  }, [user?.uid, authInitialized, timeRange, reloadNonce]);
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: TrendingUp },

@@ -231,7 +231,7 @@ function buildEdgeError(status, payload, functionName) {
 
 const EDGE_GATEWAY_CIRCUIT_KEY = 'arvdoul_edge_gateway_circuit_v1';
 const EDGE_GATEWAY_CIRCUIT_TTL_MS = 45_000;
-const EDGE_GATEWAY_FAILURE_THRESHOLD = 3;
+const EDGE_GATEWAY_FAILURE_THRESHOLD = 2;
 const _edgeGatewayCircuit = new Map();
 const _transientFailureCounts = new Map();
 
@@ -321,7 +321,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
 
   const perform = async (bearer) => {
     const controller = new AbortController();
-    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 12000));
+    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 7000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(endpoint, {
@@ -380,6 +380,8 @@ export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'we
   const idToken = await getCallerFirebaseIdToken(false);
   if (!idToken) return { synced: false, reason: 'unauthenticated' };
   const subpath = action === 'unregister' ? '/devices/unregister' : '/devices/register';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const res = await fetch(`${baseUrl}/notify-gateway${subpath}`, {
       method: 'POST',
@@ -388,6 +390,7 @@ export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'we
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify(action === 'unregister' ? { deviceId } : { deviceId, token, platform }),
+      signal: controller.signal,
     });
     if (!res.ok) {
       return { synced: false, status: res.status };
@@ -396,6 +399,8 @@ export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'we
   } catch (err) {
     logger.debug('[supabaseEdgeClient] push device sync skipped', { error: err?.message });
     return { synced: false, reason: 'network' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

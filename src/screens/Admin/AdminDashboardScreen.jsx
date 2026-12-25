@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchAdminStatus, callFunction, FUNCTIONS } from '../../services/callableService.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatLogTime = (value) => {
   if (!value) return 'Unknown time';
@@ -24,7 +25,7 @@ const formatLogTime = (value) => {
 
 const AdminDashboardScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState(null);
@@ -46,18 +47,21 @@ const AdminDashboardScreen = () => {
 
   // Check admin access + load real platform stats & audit trail
   useEffect(() => {
+    if (!authInitialized) return;
     if (!isPermitted) {
+      setDenied(true);
       setLoading(false);
       return;
     }
     const init = async () => {
       try {
+        setDenied(false);
         if (!user?.uid) {
           setDenied(true);
           setLoading(false);
           return;
         }
-        const isAdmin = await fetchAdminStatus();
+        const isAdmin = await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false });
         if (!isAdmin) {
           setDenied(true);
           setError('You do not have admin access.');
@@ -80,16 +84,20 @@ const AdminDashboardScreen = () => {
           communities,
           events,
           auditRows,
-        ] = await Promise.all([
-          count('users'),
-          count('user_presence', [await where('lastActive', '>=', thirtyDaysAgo)]),
-          count('posts'),
-          count('comment_reports'),
-          callFunction(FUNCTIONS.ADMIN_REPORT_SUMMARY).catch(() => null),
-          count('communities'),
-          count('events'),
-          admin.listAuditLogs(8).catch(() => []),
-        ]);
+        ] = await raceWithTimeout(
+          Promise.all([
+            count('users'),
+            count('user_presence', [await where('lastActive', '>=', thirtyDaysAgo)]),
+            count('posts'),
+            count('comment_reports'),
+            callFunction(FUNCTIONS.ADMIN_REPORT_SUMMARY).catch(() => null),
+            count('communities'),
+            count('events'),
+            admin.listAuditLogs(8).catch(() => []),
+          ]),
+          12000,
+          { timeoutError: 'Could not load admin telemetry in time.' }
+        );
 
         const pendingTotal = reportSummary?.success ? reportSummary.total : null;
 
@@ -111,7 +119,7 @@ const AdminDashboardScreen = () => {
       }
     };
     init();
-  }, [user, isPermitted]);
+  }, [authInitialized, user, isPermitted]);
 
   const StatCard = ({ title, value, icon: Icon, trend, trendUp, color }) => (
     <div className="bg-arv-surface-raised rounded-xl p-5 border border-arv-line dark:border-arv-line">

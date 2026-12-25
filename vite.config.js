@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveOrigin, rewriteOrigin } from './scripts/generate-crawler-files.mjs';
@@ -152,14 +154,52 @@ function adsTxtBuildPlugin() {
   };
 }
 
-export default defineConfig({
+function serviceWorkerStampPlugin() {
+  return {
+    name: 'arvdoul-sw-stamp',
+    apply: 'build',
+    writeBundle(outputOptions) {
+      const outDir = outputOptions?.dir ? path.resolve(outputOptions.dir) : path.resolve(__dirname, 'dist');
+      const swPath = path.join(outDir, 'sw.js');
+      if (!fs.existsSync(swPath)) return;
+
+      const hash = crypto.createHash('sha256');
+      const indexPath = path.join(outDir, 'index.html');
+      if (fs.existsSync(indexPath)) {
+        hash.update(fs.readFileSync(indexPath));
+      }
+      const assetsDir = path.join(outDir, 'assets');
+      if (fs.existsSync(assetsDir)) {
+        const files = fs.readdirSync(assetsDir).sort();
+        hash.update(files.join('\n'));
+      }
+      const buildStamp = hash.digest('hex').slice(0, 8);
+      const swSrc = fs.readFileSync(swPath, 'utf8');
+      const stamped = swSrc.replace(
+        /const CACHE_NAME = '(arvdoul-v\d+)'/,
+        `const CACHE_NAME = '$1-${buildStamp}'`,
+      );
+      if (stamped !== swSrc) {
+        fs.writeFileSync(swPath, stamped, 'utf8');
+      }
+    },
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
+  const isBuild = command === 'build' && mode !== 'development';
+  if (isBuild) {
+    process.env.NODE_ENV = 'production';
+  }
+  return {
   plugins: [
     cjsToEsmPlugin(),
     canonicalOriginPlugin(),
     emulatorCspPlugin(),
     react(),
-    process.env.NODE_ENV === 'production' ? stripConsolePlugin() : null,
+    isBuild ? stripConsolePlugin() : null,
     adsTxtBuildPlugin(),
+    serviceWorkerStampPlugin(),
     metricsEndpointPlugin(),
   ].filter(Boolean),
   server: {
@@ -358,7 +398,9 @@ export default defineConfig({
       '@data': path.resolve(__dirname, './src/data'),
       '@assets': path.resolve(__dirname, './src/assets'),
       '@app-firebase': path.resolve(__dirname, './src/firebase'),
-      '@styles': path.resolve(__dirname, './src/styles')
+      '@styles': path.resolve(__dirname, './src/styles'),
+      'hls.js': path.resolve(__dirname, 'node_modules/hls.js/dist/hls.light.min.mjs')
     }
   }
+};
 });

@@ -11,12 +11,13 @@ import { LazyImage } from '../components/Shared/LazyImage';
 import postAnalyticsService from '../services/postAnalyticsService.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { logger } from '../utils/Logger.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export default function PostAnalyticsScreen() {
   const { postId } = useParams();
   const navigate = useNavigate();
   const { hasTopAppBar } = useLayoutChrome();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [post, setPost] = useState(null);
@@ -36,18 +37,36 @@ export default function PostAnalyticsScreen() {
   useEffect(() => {
     let active = true;
     const fetchPostData = async () => {
-      if (!postId || !user?.uid) return;
+      if (!postId) {
+        setLoadError('Missing post identifier.');
+        setLoading(false);
+        return;
+      }
+      if (!authInitialized) return;
+      if (!user?.uid) {
+        setLoadError('Please sign in to view post analytics.');
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setLoadError(null);
       try {
-        const [{ default: postService }, sepRes] = await Promise.all([
-          import('../services/postService.js'),
-          postAnalyticsService.getPostSeparatedAnalytics(postId).catch((err) => {
-            logger.warn('Separated post analytics unavailable', { postId, error: err?.message });
-            return null;
-          }),
-        ]);
-        const postDoc = await postService.getPost(postId);
+        const [{ default: postService }, sepRes] = await raceWithTimeout(
+          Promise.all([
+            import('../services/postService.js'),
+            postAnalyticsService.getPostSeparatedAnalytics(postId).catch((err) => {
+              logger.warn('Separated post analytics unavailable', { postId, error: err?.message });
+              return null;
+            }),
+          ]),
+          10000,
+          { timeoutError: 'Loading post analytics timed out. Please try again.' }
+        );
+        const postDoc = await raceWithTimeout(
+          postService.getPost(postId),
+          10000,
+          { timeoutError: 'Loading post analytics timed out. Please try again.' }
+        );
         if (!active) return;
         if (sepRes?.success) {
           setSeparated(sepRes);
@@ -105,7 +124,7 @@ export default function PostAnalyticsScreen() {
     return () => {
       active = false;
     };
-  }, [postId, user?.uid]);
+  }, [postId, user?.uid, authInitialized]);
 
   const show = (value, suffix = '') => (value == null ? '—' : `${value.toLocaleString()}${suffix}`);
   const isVideoPost = Boolean(

@@ -12,10 +12,11 @@ import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callab
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import ErrorState from '../../design-system/ErrorState.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const AdminSupportTicketsScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [statusFilter, setStatusFilter] = useState('open');
@@ -27,15 +28,23 @@ const AdminSupportTicketsScreen = () => {
   const [loadNonce, setLoadNonce] = useState(0);
 
   useEffect(() => {
+    if (!authInitialized) return;
     const loadTickets = async () => {
       setLoadError(null);
+      setDenied(false);
       try {
-        if (!user?.uid || !(await fetchAdminStatus())) {
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) {
           setDenied(true);
           setLoading(false);
           return;
         }
-        const res = await callFunction(FUNCTIONS.ADMIN_LIST_SUPPORT_TICKETS, { limit: 50 });
+        const res = await raceWithTimeout(
+          callFunction(FUNCTIONS.ADMIN_LIST_SUPPORT_TICKETS, { limit: 50 }),
+          10000
+        );
         setTickets(Array.isArray(res?.tickets) ? res.tickets : []);
       } catch (err) {
         __log.warn('Failed to load support queue:', err);
@@ -47,7 +56,7 @@ const AdminSupportTicketsScreen = () => {
       }
     };
     loadTickets();
-  }, [user?.uid, loadNonce]);
+  }, [authInitialized, user?.uid, loadNonce]);
 
   const handleSendReply = async () => {
     if (!replyMessage.trim() || !selectedTicket) return;

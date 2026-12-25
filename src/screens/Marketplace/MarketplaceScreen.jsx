@@ -20,6 +20,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { sanitizeExternalUrl } from '../../config/messagingContracts.js';
 import { readWarmMarketplace, writeWarmMarketplace, removeWarmMarketplace } from '../../utils/localContentCache.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
@@ -52,7 +53,10 @@ export default function MarketplaceScreen() {
   const loadProducts = useCallback(async ({ hasWarm = false } = {}) => {
     setLoading(!hasWarm);
     try {
-      const page = await marketplaceService.getProductsPage(selectedCategory, user?.uid);
+      const page = await raceWithTimeout(
+        marketplaceService.getProductsPage(selectedCategory, user?.uid),
+        10000
+      );
       setProducts(page.items);
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);

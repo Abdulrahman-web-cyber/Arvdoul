@@ -17,6 +17,7 @@ import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBa
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn } from '../../lib/utils';
 import { toast } from 'sonner';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 export default function ReputationScreen() {
   const { isDark } = useTheme();
@@ -38,7 +39,11 @@ export default function ReputationScreen() {
     setLoading(true);
     setError(null);
     try {
-      const data = await reputationService.getReputationProfile(targetUserId, null, user?.uid || null);
+      const data = await raceWithTimeout(
+        reputationService.getReputationProfile(targetUserId, null, user?.uid || null),
+        10000,
+        { timeoutError: 'Loading reputation profile timed out.' }
+      );
       setProfile(data);
     } catch (err) {
       setError(err?.message || 'Failed to load reputation profile');

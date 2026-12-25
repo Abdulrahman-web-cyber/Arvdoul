@@ -20,15 +20,18 @@ export function isCallableUnavailableError(error) {
     code === 'functions/unavailable' ||
     code === 'functions/not-found' ||
     code === 'functions/unimplemented' ||
+    code === 'functions/deadline-exceeded' ||
     code === 'internal' ||
     code === 'unavailable' ||
     code === 'not-found' ||
     code === 'unimplemented' ||
+    code === 'deadline-exceeded' ||
     /^internal\b/.test(msg) ||
     /^unavailable\b/.test(msg) ||
     msg.includes('failed to fetch') ||
     msg.includes('networkerror') ||
     msg.includes('load failed') ||
+    msg.includes('timed out') ||
     msg.includes('cors') ||
     msg.includes('access-control-allow-origin')
   );
@@ -489,8 +492,9 @@ export const FUNCTIONS = {
 
 const _unavailableCircuit = new Map();
 const CALLABLE_CIRCUIT_STORAGE_KEY = 'arvdoul_callable_circuit_v1';
-const HARD_UNAVAILABLE_TTL_MS = 300_000;
-const SOFT_UNAVAILABLE_TTL_MS = 180_000;
+const HARD_UNAVAILABLE_TTL_MS = 600_000;
+const SOFT_UNAVAILABLE_TTL_MS = 240_000;
+const FIREBASE_CALLABLE_TIMEOUT_MS = 4_500;
 const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getEligibleFeedAds',
   'getUserNotifications',
@@ -508,6 +512,25 @@ const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getMutualFriends',
   'getMyPollVotes',
 ]);
+
+async function invokeFirebaseCallableWithTimeout(callable, payload, isTestEnv) {
+  if (isTestEnv) return callable(payload);
+  let timerId = null;
+  try {
+    return await Promise.race([
+      callable(payload),
+      new Promise((_, reject) => {
+        timerId = setTimeout(() => {
+          const timeoutErr = new Error('Callable request timed out.');
+          timeoutErr.code = 'functions/deadline-exceeded';
+          reject(timeoutErr);
+        }, FIREBASE_CALLABLE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+}
 
 function _syncCircuitStorage(map) {
   try {
@@ -637,7 +660,7 @@ export async function callFunction(functionName, data = {}) {
     const functions = await getFunctionsInstance();
     const callable = httpsCallable(functions, functionName);
     try {
-      const result = await callable(data);
+      const result = await invokeFirebaseCallableWithTimeout(callable, data, isTestEnv);
       if (_unavailableCircuit.has(functionName)) {
         _unavailableCircuit.delete(functionName);
         _syncCircuitStorage(_unavailableCircuit);
@@ -651,7 +674,7 @@ export async function callFunction(functionName, data = {}) {
           const auth = await getAuthInstance().catch(() => null);
           if (auth?.currentUser?.getIdToken) {
             await auth.currentUser.getIdToken(true);
-            const retryResult = await callable(data);
+            const retryResult = await invokeFirebaseCallableWithTimeout(callable, data, isTestEnv);
             if (_unavailableCircuit.has(functionName)) {
               _unavailableCircuit.delete(functionName);
               _syncCircuitStorage(_unavailableCircuit);
@@ -670,16 +693,12 @@ export async function callFunction(functionName, data = {}) {
         code === 'functions/unimplemented' ||
         code === 'not-found' ||
         code === 'unimplemented';
-      if (isHardMissing) {
+      const ttl = isHardMissing ? HARD_UNAVAILABLE_TTL_MS : SOFT_UNAVAILABLE_TTL_MS;
+      const reasonCode = error?.code || (isHardMissing ? 'functions/not-found' : 'functions/unavailable');
+      if (isHardMissing || SOFT_CIRCUIT_FUNCTIONS.has(functionName) || !resolveEdgeRoute(functionName) || code === 'functions/unavailable' || code === 'functions/internal' || code === 'functions/deadline-exceeded') {
         _unavailableCircuit.set(functionName, {
-          expiresAt: Date.now() + HARD_UNAVAILABLE_TTL_MS,
-          code: error?.code || 'functions/not-found',
-        });
-        _syncCircuitStorage(_unavailableCircuit);
-      } else if (SOFT_CIRCUIT_FUNCTIONS.has(functionName)) {
-        _unavailableCircuit.set(functionName, {
-          expiresAt: Date.now() + SOFT_UNAVAILABLE_TTL_MS,
-          code: error?.code || 'functions/unavailable',
+          expiresAt: Date.now() + ttl,
+          code: reasonCode,
         });
         _syncCircuitStorage(_unavailableCircuit);
       }

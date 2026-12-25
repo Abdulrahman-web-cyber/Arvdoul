@@ -9,6 +9,7 @@ import { Search, Eye, Trash2, Flag, Image as ImageIcon, Video, FileText, CheckCi
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const formatStat = (value) => {
   const n = Number(value);
@@ -24,7 +25,7 @@ const formatDate = (value) => {
 
 const AdminContentManagementScreen = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [content, setContent] = useState([]);
   const [denied, setDenied] = useState(false);
@@ -32,12 +33,16 @@ const AdminContentManagementScreen = () => {
   const [filter, setFilter] = useState('all');
 
   useEffect(() => {
+    if (!authInitialized) return;
     const load = async () => {
+      setDenied(false);
       try {
-        if (!user?.uid) { setDenied(true); setLoading(false); return; }
-        if (!(await fetchAdminStatus())) { setDenied(true); setLoading(false); return; }
+        const isAdmin = user?.uid
+          ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+          : false;
+        if (!isAdmin) { setDenied(true); setLoading(false); return; }
         const { getAdminService } = await import('../../services/adminService.js');
-        const rows = await getAdminService().listContent(100);
+        const rows = await raceWithTimeout(getAdminService().listContent(100), 10000);
         setContent(rows);
       } catch {
         toast.error('Could not load content.');
@@ -46,7 +51,7 @@ const AdminContentManagementScreen = () => {
       }
     };
     load();
-  }, [user]);
+  }, [authInitialized, user?.uid]);
 
   const filteredContent = content
     .filter((c) => {

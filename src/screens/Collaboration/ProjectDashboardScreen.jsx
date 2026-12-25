@@ -24,6 +24,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { COINS_PER_DOLLAR } from '../../shared/levelConfig.cjs';
 import { formatMoneyMinor, formatCountUnknown } from '../../lib/displayValue.js';
 import { unknownNumber } from '../../lib/unknownNumber.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const STATUS_COLORS = {
   draft: { bg: 'bg-[color-mix(in_srgb,var(--arv-canvas-elevated)_20%,transparent)]', text: 'text-arv-ink-muted', label: 'Draft' },
@@ -113,7 +114,11 @@ export default function ProjectDashboardScreen() {
     try {
       setLoading(true);
       setError(null);
-      const stats = await collaborationService.getStats(user.uid);
+      const stats = await raceWithTimeout(
+        collaborationService.getStats(user.uid),
+        10000,
+        { timeoutError: 'Loading collaboration projects timed out.' }
+      );
       setProjects(stats?.projects || []);
     } catch (err) {
       __log.error('Failed to load projects:', err);
@@ -124,13 +129,20 @@ export default function ProjectDashboardScreen() {
   }, [user?.uid]);
 
   const loadPartnershipsAndAuth = useCallback(async () => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setPartnershipsLoading(false);
+      return;
+    }
     setPartnershipsLoading(true);
     try {
-      const [pRes, aRes] = await Promise.allSettled([
-        collaborationService.listBrandPartnerships(),
-        collaborationService.listAdAuthorizations(),
-      ]);
+      const [pRes, aRes] = await raceWithTimeout(
+        Promise.allSettled([
+          collaborationService.listBrandPartnerships(),
+          collaborationService.listAdAuthorizations(),
+        ]),
+        10000,
+        { timeoutError: 'Loading partnerships timed out.' }
+      );
       if (pRes.status === 'fulfilled') {
         const list = Array.isArray(pRes.value?.partnerships) ? pRes.value.partnerships : [];
         setPartnerships(list);

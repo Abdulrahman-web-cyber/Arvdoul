@@ -30,6 +30,23 @@ import {
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import {
+  handleAddCommunitySpace,
+  handleCancelEventAndRefundTickets,
+  handleCreateCommunityChannel,
+  handleCreateCommunityPost,
+  handleDeleteCommunityChannel,
+  handleGetChannelMessages,
+  handleGetCommunityChannels,
+  handleGetPendingCommunityPosts,
+  handleModerateChannelMessage,
+  handleModerateCommunityPost,
+  handleRefundEventTicket,
+  handleRemoveCommunitySpace,
+  handleSendChannelMessage,
+  handleUpdateCommunityChannel,
+  handleUpdateMemberPermissions,
+} from '../_shared/communityChannelHandlers.ts';
+import {
   GatewayHttpError,
   assertActiveFirestoreAccount,
   authenticateFirebaseRequest,
@@ -837,6 +854,22 @@ Deno.serve(async (req: Request) => {
         communities: docs.map((d) => ({ id: d.__id, ...d })),
       }, 200, req);
     }
+
+    if (rpc === 'addCommunitySpace') return jsonResponse(await handleAddCommunitySpace(supabase, caller, body), 200, req);
+    if (rpc === 'removeCommunitySpace') return jsonResponse(await handleRemoveCommunitySpace(supabase, caller, body), 200, req);
+    if (rpc === 'updateMemberPermissions') return jsonResponse(await handleUpdateMemberPermissions(supabase, caller, body), 200, req);
+    if (rpc === 'createCommunityPost') return jsonResponse(await handleCreateCommunityPost(supabase, caller, body), 200, req);
+    if (rpc === 'getPendingCommunityPosts') return jsonResponse(await handleGetPendingCommunityPosts(supabase, caller, body), 200, req);
+    if (rpc === 'moderateCommunityPost') return jsonResponse(await handleModerateCommunityPost(supabase, caller, body), 200, req);
+    if (rpc === 'getCommunityChannels') return jsonResponse(await handleGetCommunityChannels(supabase, caller, body), 200, req);
+    if (rpc === 'createCommunityChannel') return jsonResponse(await handleCreateCommunityChannel(supabase, caller, body), 200, req);
+    if (rpc === 'updateCommunityChannel') return jsonResponse(await handleUpdateCommunityChannel(supabase, caller, body), 200, req);
+    if (rpc === 'deleteCommunityChannel') return jsonResponse(await handleDeleteCommunityChannel(supabase, caller, body), 200, req);
+    if (rpc === 'getChannelMessages') return jsonResponse(await handleGetChannelMessages(supabase, caller, body), 200, req);
+    if (rpc === 'sendChannelMessage') return jsonResponse(await handleSendChannelMessage(supabase, caller, body), 200, req);
+    if (rpc === 'moderateChannelMessage') return jsonResponse(await handleModerateChannelMessage(supabase, caller, body), 200, req);
+    if (rpc === 'refundEventTicket') return jsonResponse(await handleRefundEventTicket(supabase, caller, body), 200, req);
+    if (rpc === 'cancelEventAndRefundTickets') return jsonResponse(await handleCancelEventAndRefundTickets(supabase, caller, body), 200, req);
 
     return jsonResponse({ success: false, error: { code: 'functions/not-found', message: `Unsupported community-events-gateway route: ${route}` } }, 404, req);
   } catch (err) {

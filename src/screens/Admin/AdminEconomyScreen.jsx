@@ -47,6 +47,7 @@ import { logger } from '../../utils/Logger.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import PermissionDenied from '../../design-system/PermissionDenied.jsx';
 import AdminNavHeader from '../../components/Admin/AdminNavHeader.jsx';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const asUsd = (value) => {
   const n = unknownNumber(value);
@@ -80,7 +81,7 @@ const AdminEconomyScreen = () => {
   const confirm = useConfirm();
   const prompt = usePrompt();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, authInitialized } = useAuth();
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -132,9 +133,14 @@ const AdminEconomyScreen = () => {
   const [adjustingCoins, setAdjustingCoins] = useState(false);
 
   const loadData = useCallback(async () => {
+    if (!authInitialized) return;
     setRefreshing(true);
+    setDenied(false);
     try {
-      if (!user?.uid || !(await fetchAdminStatus())) {
+      const isAdmin = user?.uid
+        ? await raceWithTimeout(fetchAdminStatus(), 8000, { fallback: false })
+        : false;
+      if (!user?.uid || !isAdmin) {
         setDenied(true);
         setLoading(false);
         setRefreshing(false);
@@ -144,14 +150,18 @@ const AdminEconomyScreen = () => {
       const { getAdminService } = await import('../../services/adminService.js');
       const admin = getAdminService();
 
-      const [summaryRes, healthRes, reconListRes, payoutsRes, legacyRes, txRes] = await Promise.allSettled([
-        callFunction(FUNCTIONS.GET_ECONOMY_SUMMARY),
-        callFunction(FUNCTIONS.GET_FINANCIAL_HEALTH_REPORT),
-        callFunction(FUNCTIONS.ADMIN_LIST_FINANCIAL_RECONCILIATIONS, { limit: 15 }),
-        callFunction(FUNCTIONS.ADMIN_LIST_CREATOR_PAYOUTS, { status: 'all', limit: 100 }),
-        admin.listWithdrawalRequests(50),
-        admin.listCoinTransactions(100),
-      ]);
+      const [summaryRes, healthRes, reconListRes, payoutsRes, legacyRes, txRes] = await raceWithTimeout(
+        Promise.allSettled([
+          callFunction(FUNCTIONS.GET_ECONOMY_SUMMARY),
+          callFunction(FUNCTIONS.GET_FINANCIAL_HEALTH_REPORT),
+          callFunction(FUNCTIONS.ADMIN_LIST_FINANCIAL_RECONCILIATIONS, { limit: 15 }),
+          callFunction(FUNCTIONS.ADMIN_LIST_CREATOR_PAYOUTS, { status: 'all', limit: 100 }),
+          admin.listWithdrawalRequests(50),
+          admin.listCoinTransactions(100),
+        ]),
+        12000,
+        { timeoutError: 'Loading economy dashboard timed out.' }
+      );
 
       if (summaryRes.status === 'fulfilled' && summaryRes.value?.success) {
         const summary = summaryRes.value;
@@ -209,7 +219,7 @@ const AdminEconomyScreen = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user?.uid]);
+  }, [authInitialized, user?.uid]);
 
   useEffect(() => {
     loadData();
