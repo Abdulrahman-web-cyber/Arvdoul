@@ -370,31 +370,7 @@ export default function StoriesScreen() {
     };
   }, []);
 
-  const hydrateCreatorGroups = useCallback(async (groups = []) => {
-    if (!groups.length) return [];
-    const graph = getSocialGraphService();
-    const creatorIds = [
-      ...new Set(
-        groups
-          .map((g) => g.userId)
-          .filter((id) => id && !String(id).startsWith('sponsor_'))
-      ),
-    ];
-    let creators = new Map();
-    let follows = new Map();
-    if (creatorIds.length > 0) {
-      try {
-        const [profiles, edges] = await Promise.all([
-          graph.hydrateProfiles(creatorIds, { viewerId: user?.uid || null }),
-          user?.uid ? graph.getEdgeSet(user.uid, creatorIds) : Promise.resolve(new Map()),
-        ]);
-        creators = new Map(profiles.map((p) => [p.id, p]));
-        follows = edges;
-      } catch (hydErr) {
-        __log.warn('[Vibes] Creator profile hydration partial:', hydErr?.message);
-      }
-    }
-
+  const mapCreatorGroups = useCallback((groups = [], creators = new Map(), follows = new Map()) => {
     return groups
       .map((g) => {
         const storiesArr = (g.stories || []).filter((st) => !isVibeExpired(st));
@@ -485,6 +461,34 @@ export default function StoriesScreen() {
         return b.latestMs - a.latestMs;
       });
   }, [user?.uid]);
+
+  const hydrateCreatorGroups = useCallback(async (groups = []) => {
+    if (!groups.length) return [];
+    const graph = getSocialGraphService();
+    const creatorIds = [
+      ...new Set(
+        groups
+          .map((g) => g.userId)
+          .filter((id) => id && !String(id).startsWith('sponsor_'))
+      ),
+    ];
+    let creators = new Map();
+    let follows = new Map();
+    if (creatorIds.length > 0) {
+      try {
+        const [profiles, edges] = await Promise.all([
+          graph.hydrateProfiles(creatorIds, { viewerId: user?.uid || null }),
+          user?.uid ? graph.getEdgeSet(user.uid, creatorIds) : Promise.resolve(new Map()),
+        ]);
+        creators = new Map(profiles.map((p) => [p.id, p]));
+        follows = edges;
+      } catch (hydErr) {
+        __log.warn('[Vibes] Creator profile hydration partial:', hydErr?.message);
+      }
+    }
+
+    return mapCreatorGroups(groups, creators, follows);
+  }, [user?.uid, mapCreatorGroups]);
 
   // Load Vibes from storyService (instant cached SWR snapshot + warm cache + live refresh)
   useEffect(() => {

@@ -4,7 +4,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
 // Viral audio tracks, real-time waveform playback, Spark creation integration, and audio stem library
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, Music, Bookmark, Plus, TrendingUp, Video, Sliders, Flame, Search, Disc, Clock, Zap } from "lucide-react";
 import { toast } from 'sonner';
@@ -20,6 +20,7 @@ const GENRES = ['All', 'Hyperpop', 'Lo-Fi / Chill', 'Cyberpunk', 'Afrobeat', 'Ci
 
 export default function SoundsScreen() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { theme } = useTheme();
   const { user } = useAuth();
   const isDark = theme === 'dark';
@@ -28,7 +29,14 @@ export default function SoundsScreen() {
   const [selectedGenre, setSelectedGenre] = useState('All');
   const [loading, setLoading] = useState(true);
   const [savedIds, setSavedIds] = useState(new Set());
-  const [searchQuery, setSearchQuery] = useState('');
+  const urlQuery = searchParams.get('q') || '';
+  const [searchQuery, setSearchQuery] = useState(urlQuery);
+
+  useEffect(() => {
+    if (urlQuery) {
+      setSearchQuery(urlQuery);
+    }
+  }, [urlQuery]);
 
   // Audio Playback state
   const [currentSound, setCurrentSound] = useState(null);

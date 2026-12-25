@@ -84,7 +84,7 @@ export function lazyWithRetry(loader, chunkKey, devModulePath = null) {
         if (!prev || Date.now() - prev > CHUNK_RELOAD_WINDOW_MS) {
           window.sessionStorage.setItem(reloadKey, String(Date.now()));
           window.location.reload();
-          return new Promise(() => {});
+          return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
         }
         // A reload did not fix it, so a stale service worker is serving the old
         // index or cache. Purge once before giving up; the optional boundary
@@ -93,7 +93,7 @@ export function lazyWithRetry(loader, chunkKey, devModulePath = null) {
           window.sessionStorage.setItem(purgeKey, String(Date.now()));
           await purgeServiceWorkerState();
           window.location.reload();
-          return new Promise(() => {});
+          return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
         }
       } catch (error) { logIgnored('src/utils/lazyWithRetry.js:97')(error);
         // sessionStorage may be restricted in hardened webviews

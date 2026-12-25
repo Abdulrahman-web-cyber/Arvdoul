@@ -24,6 +24,7 @@ import { settingsService, DEFAULT_SETTINGS, mergeSettings } from '../services/se
 import { logger } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { levelSystemService, getPerksForLevel, getLifetimeRewards, LEVEL_GATES } from '../services/levelSystemService.js';
+import { testNotificationSound } from '../hooks/useSound.js';
 import userServiceDefault, { getUserService } from '../services/userService.js';
 import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { VISIBILITY_SCOPES, DEFAULT_PROFILE_PRIVACY } from '../config/profileContracts.js';
@@ -1082,6 +1083,46 @@ export default function SettingsScreen() {
         <Section id="settings-notifications" icon={Bell} title={t('settings.notificationsSection')}>
           <ToggleRow icon={Bell} label={t('settings.pushNotifs')} checked={settings.notifications.push} onChange={(v) => handleNotificationChannel('notifications.push', v)} />
           <ToggleRow icon={Volume2} label={t('settings.soundFx')} checked={settings.notifications.soundFx} onChange={(v) => updateSetting('notifications.soundFx', v)} />
+          <div className="py-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-bold text-sm">Alert Diagnostics</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Verify alert chimes and background push delivery on this device.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = testNotificationSound('notification');
+                  if (ok) toast.success('Alert sound played');
+                  else toast.info('Sound effects are disabled or audio is blocked.');
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border border-gray-200 dark:border-white/15 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Test Sound
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const { default: notificationsService } = await import('../services/notificationsService.js');
+                    const res = await notificationsService.sendTestPush();
+                    if (res?.via === 'edge' && Number(res?.activeDeviceCount || 0) > 0) {
+                      toast.success('Test push dispatched to registered devices.');
+                    } else if (res?.success) {
+                      toast.success('Local alert chime & browser check verified.');
+                    } else {
+                      toast.info('Sign in to verify push delivery.');
+                    }
+                  } catch (err) {
+                    toast.error(err?.message || 'Push test failed.');
+                  }
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-white bg-arvdoul-gradient transition-opacity hover:opacity-95 cursor-pointer"
+              >
+                Test Push
+              </button>
+            </div>
+          </div>
           <ToggleRow
             icon={BellOff}
             label={t('settings.doNotDisturb')}

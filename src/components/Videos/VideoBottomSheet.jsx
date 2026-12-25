@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Share2, Bookmark, Download, Flag, Check, MessageCircle,
   Twitter, Facebook, Link as LinkIcon, Plus, Clock, AlertTriangle,
-  EyeOff, Trash2, ExternalLink, BarChart3,
+  EyeOff, Trash2, ExternalLink, BarChart3, Send,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -444,6 +444,20 @@ const VideoBottomSheet = memo(({
                 <span className="font-medium">Open Full Spark View</span>
               </motion.button>
             )}
+
+            <motion.button
+              type="button"
+              whileTap={motionEnabled ? { scale: 0.98 } : undefined}
+              onClick={() => {
+                const targetUrl = generateShareUrl(canonicalId || video?.id || '');
+                onClose();
+                navigate(`/messages/new?shareUrl=${encodeURIComponent(targetUrl)}`);
+              }}
+              className={`w-full flex items-center gap-4 p-4 min-h-[48px] rounded-2xl transition-colors ${surfaceBtnClass}`}
+            >
+              <Send className="w-5 h-5 text-sky-400" />
+              <span className="font-medium">Send in Chat</span>
+            </motion.button>
 
             <motion.button
               type="button"

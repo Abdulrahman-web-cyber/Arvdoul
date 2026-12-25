@@ -161,6 +161,8 @@ self.addEventListener('message', (event) => {
     body: payload.message || payload.body || 'You have a new notification',
     icon: '/icons/icon.png',
     badge: '/icons/icon.png',
+    silent: false,
+    vibrate: [120, 60, 120],
     data: {
       url: safeNotificationUrl(payload.actionUrl),
       notificationId: payload.id || null,
@@ -199,6 +201,8 @@ self.addEventListener('push', (event) => {
     body: data.notification?.body || data.body || 'You have a new notification',
     icon: data.notification?.icon || '/icons/icon.png',
     badge: '/icons/icon.png',
+    silent: false,
+    vibrate: [120, 60, 120],
     data: {
       ...(data.data || {}),
       url: rawUrl || '/notifications',

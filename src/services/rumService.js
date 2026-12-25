@@ -60,6 +60,7 @@ class RUMService {
           const entries = entryList.getEntries();
           if (entries.length > 0) {
             this.metrics.lcp = entries[entries.length - 1].startTime;
+            this._syncVitalsIfAttached();
           }
         });
         lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true });
@@ -88,6 +89,7 @@ class RUMService {
           if (entries.length > 0) {
             const last = entries[entries.length - 1];
             this.metrics.inp = last.duration;
+            this._syncVitalsIfAttached();
           }
         });
         inpObserver.observe({ type: 'event', buffered: true, durationThreshold: 16 });
@@ -146,11 +148,34 @@ class RUMService {
     stat.totalMs += durationMs;
     stat.lastMs = durationMs;
     this.routeTimings.set(routeName, stat);
+    if (this._metricsService) {
+      try {
+        this._metricsService.setGauge('rum_route_last_ms', durationMs);
+        this._metricsService.recordHistogram('rum_route_transition_ms', durationMs);
+      } catch { /* noop */ }
+    }
     return durationMs;
   }
 
   getRouteTiming(routeName) {
     return this.routeTimings.get(routeName) || { count: 0, totalMs: 0, lastMs: 0 };
+  }
+
+  _syncVitalsIfAttached() {
+    const metricsService = this._metricsService;
+    if (!metricsService) return;
+    try {
+      const vital = (name, value) => {
+        if (value === null || value === undefined || value === 0) return;
+        metricsService.setGauge(`rum_${name}`, value);
+        metricsService.recordHistogram(`rum_${name}_histogram`, value);
+      };
+      vital('lcp', this.metrics.lcp);
+      vital('cls', this.metrics.cls);
+      vital('inp', this.metrics.inp);
+      vital('ttfb', this.metrics.ttfb);
+      metricsService.setGauge('rum_long_tasks', this.metrics.longTasks);
+    } catch { /* noop */ }
   }
 
   // Metrics pipeline
@@ -166,16 +191,13 @@ class RUMService {
       // Lazy import to avoid a hard dependency at module load
       import('./metricsService.js')
         .then(({ metricsService }) => {
-          const vital = (name, value) => {
-            if (value === null || value === undefined || value === 0) return;
-            metricsService.setGauge(`rum_${name}`, value);
-            metricsService.recordHistogram(`rum_${name}_histogram`, value);
-          };
-          vital('lcp', this.metrics.lcp);
-          vital('cls', this.metrics.cls);
-          vital('inp', this.metrics.inp);
-          vital('ttfb', this.metrics.ttfb);
-          metricsService.setGauge('rum_long_tasks', this.metrics.longTasks);
+          this._metricsService = metricsService;
+          this._syncVitalsIfAttached();
+          for (const stat of this.routeTimings.values()) {
+            if (stat?.lastMs > 0) {
+              metricsService.recordHistogram('rum_route_transition_ms', stat.lastMs);
+            }
+          }
         })
         .catch((err) => logger.debug('[RUMService] metricsService unavailable:', { error: err.message }));
     } catch (err) {

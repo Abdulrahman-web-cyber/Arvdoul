@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContextValue.js';
 import { readWarmNavBadges, writeWarmNavBadges } from '../utils/localContentCache.js';
 import { logger } from '../utils/Logger.js';
+import { playNotificationSoundForType } from './useSound.js';
 
 const INITIAL = { messages: 0, notifications: 0, network: 0, home: 0, vibes: 0, profile: 0 };
 const BADGE_FOCUS_COOLDOWN_MS = 30000;
@@ -410,6 +411,7 @@ function syncGlobalBadgeEvents(uid) {
   const onSwMessage = (event) => {
     if (event?.data?.type !== 'PUSH_RECEIVED') return;
     const pushType = event.data?.pushType || '';
+    playNotificationSoundForType(pushType || 'notification');
     const baseCounts = getSeedCounts(uid);
     if (['message', 'group_message', 'message_request'].includes(pushType)) {
       publishCounts(uid, { ...baseCounts, messages: baseCounts.messages + 1 });

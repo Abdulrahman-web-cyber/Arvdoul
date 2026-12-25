@@ -28,7 +28,7 @@ import {
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
 } from '../_shared/firebaseAdminRest.ts';
-import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
+import { dispatchAuthoritativeNotification, drainNotificationPushQueue } from '../_shared/notificationPipeline.ts';
 import {
   handleAddCommunitySpace,
   handleCancelEventAndRefundTickets,
@@ -501,20 +501,33 @@ Deno.serve(async (req: Request) => {
         .filter(([uid, info]) => uid !== caller.uid && ['registered', 'checked_in'].includes(String(info?.status || '')))
         .map(([uid]) => uid)
         .slice(0, 200);
+      const batchTs = Date.now();
+      const CONCURRENCY = 10;
       let sent = 0;
-      for (const recipientId of recipients) {
-        await dispatchAuthoritativeNotification(supabase, {
-          recipientId,
-          type: 'event_update',
-          title,
-          message,
-          senderId: caller.uid,
-          senderName,
-          actionUrl: `/event/${encodeURIComponent(eventId)}`,
-          metadata: { eventId },
-          idempotencyKey: `evt_update_${eventId}_${Date.now()}_${recipientId}`,
-        }).catch(() => null);
-        sent += 1;
+      for (let i = 0; i < recipients.length; i += CONCURRENCY) {
+        const chunk = recipients.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(
+          chunk.map((recipientId) =>
+            dispatchAuthoritativeNotification(supabase, {
+              recipientId,
+              type: 'event_update',
+              title,
+              message,
+              senderId: caller.uid,
+              senderName,
+              actionUrl: `/event/${encodeURIComponent(eventId)}`,
+              metadata: { eventId },
+              idempotencyKey: `evt_update_${eventId}_${batchTs}_${recipientId}`,
+              immediateDrain: false,
+            }).catch(() => null),
+          ),
+        );
+        sent += results.filter((r) => r && r.delivered).length;
+      }
+      if (sent > 0 && getFirebaseAdminAvailability().configured) {
+        for (let d = 0; d < recipients.length; d += 100) {
+          await drainNotificationPushQueue(supabase, Math.min(100, recipients.length - d)).catch(() => null);
+        }
       }
       return jsonResponse({ success: true, notifiedCount: sent }, 200, req);
     }

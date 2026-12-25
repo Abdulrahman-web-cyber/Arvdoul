@@ -404,11 +404,15 @@ class UltimateFirebaseManager {
 
   async awaitReady(timeout = 10000) {
     if (this._initialized) return true;
-    
-    if (this._initializing) {
-      return this._initPromise.then(() => true);
+
+    if (this._initializing && this._initPromise) {
+      return raceWithTimeout(
+        this._initPromise.then(() => true),
+        timeout,
+        { timeoutError: 'Firebase initialization timeout' },
+      );
     }
-    
+
     return raceWithTimeout(
       this.initialize().then(() => true),
       timeout,

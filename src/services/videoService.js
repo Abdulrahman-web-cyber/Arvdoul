@@ -1409,6 +1409,8 @@ class UltimateVideoService {
             collection: 'posts',
             fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
             scope: 'stats',
+            maxSyncItems: 8,
+            syncTimeoutMs: 1800,
           }).catch(logIgnored('src/services/videoService.js:1086'));
           pageItems.forEach((item) => {
             item.likes = item.stats?.likes ?? item.likes ?? null;
@@ -1419,8 +1421,10 @@ class UltimateVideoService {
             item.gifts = item.stats?.gifts ?? item.gifts ?? null;
           });
         }
-        await this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-rel-feed-media'));
-        const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
+        const [, hydrated] = await Promise.all([
+          this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-rel-feed-media')),
+          this._hydrateViewerVideoState(pageItems, safeUserId),
+        ]);
         const nextCursor = hydrated.length ? hydrated[hydrated.length - 1].id : null;
         const hasMoreChunks = combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit);
         return { success: true, feed: hydrated, hasMore: hasMoreChunks && Boolean(nextCursor), nextCursor };
@@ -1545,6 +1549,20 @@ class UltimateVideoService {
         .map((item) => this._formatVideoItem(item))
         .filter((v) => v && (v.videoUrl || v.muxPlaybackId) && isSafeFeedItem(v) && !isPostExpired(v));
 
+      const needsPersonalizedRanking =
+        (feedType === 'sparks' || feedType === 'for_you' || feedType === 'trending')
+        && safeUserId !== 'anonymous_user'
+        && formattedList.length > 1;
+
+      const interestPromise = needsPersonalizedRanking
+        ? import('./feedService.js')
+          .then(({ getFeedService }) => getFeedService().getUserInterestVector(safeUserId))
+          .catch((vectorErr) => {
+            logger.debug('[Video] Interest vector unavailable; ranking without affinity', { error: vectorErr?.message });
+            return {};
+          })
+        : Promise.resolve({});
+
       // Overlay canonical sharded engagement counters BEFORE personalized ranking
       // so engagement quality and viral velocity rank on real stats.
       const canonicalItems = formattedList.filter((item) => item._sourceCollection === 'posts');
@@ -1554,6 +1572,8 @@ class UltimateVideoService {
           collection: 'posts',
           fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
           scope: 'stats',
+          maxSyncItems: 8,
+          syncTimeoutMs: 1800,
         }).catch(logIgnored('src/services/videoService.js:1210'));
         canonicalItems.forEach((item) => {
           item.likes = item.stats?.likes ?? item.likes ?? null;
@@ -1569,13 +1589,9 @@ class UltimateVideoService {
       // multi-signal quality (saves/shares > comments > likes > views), freshness decay,
       // and consecutive-creator spacing — keeping cursor anchor on chronological/fetch order.
       let rankedList = formattedList;
-      if ((feedType === 'sparks' || feedType === 'for_you' || feedType === 'trending') && safeUserId !== 'anonymous_user' && formattedList.length > 1) {
+      if (needsPersonalizedRanking) {
         try {
-          const { getFeedService } = await import('./feedService.js');
-          const interestVector = await getFeedService().getUserInterestVector(safeUserId).catch((vectorErr) => {
-            logger.debug('[Video] Interest vector unavailable; ranking without affinity', { error: vectorErr?.message });
-            return {};
-          });
+          const interestVector = await interestPromise;
           const scored = formattedList.map((item) => {
             const likes = Number(item.stats?.likes ?? item.likes ?? 0);
             const comments = Number(item.stats?.comments ?? item.comments ?? 0);
@@ -1616,8 +1632,10 @@ class UltimateVideoService {
       }
 
       const pageItems = rankedList.slice(0, pageLimit);
-      await this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-feed-media'));
-      const hydrated = await this._hydrateViewerVideoState(pageItems, safeUserId);
+      const [, hydrated] = await Promise.all([
+        this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-feed-media')),
+        this._hydrateViewerVideoState(pageItems, safeUserId),
+      ]);
       // The cursor must anchor on the last document actually SERVED in fetch
       // order. Ranking reorders `pageItems`, so slicing `postDocs` by count
       // pointed at documents that were fetched but never shown and skipped the

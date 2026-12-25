@@ -2292,6 +2292,8 @@ class UltimateFeedService {
         collection: 'posts',
         fields: ['likes', 'comments', 'shares', 'saves', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
+        maxSyncItems: 10,
+        syncTimeoutMs: 2000,
       });
       allRefs.forEach((p) => {
         const canonical = uniqueById.get(p.id);
@@ -2632,21 +2634,18 @@ class UltimateFeedService {
     for (let i = adInterval; i <= posts.length; i += adInterval) adPositions.push(i);
     if (adPositions.length === 0) return posts;
 
-    // Fetch eligible feed ads at most once per page (with 60s negative cache when empty)
-    // instead of querying advertising/monetization independently per ad slot.
+    // Fetch eligible feed ads in parallel (with 60s negative cache when empty)
+    // and cap total ad wait at 350ms so ad lookups never stall feed paint.
     let validAds = [];
     const now = Date.now();
     if (now - (this._emptyAdCheckAt || 0) >= 60 * 1000) {
-      const firstAd = await this._getCachedOrFreshAd(userId, 0);
-      if (firstAd) {
-        validAds.push(firstAd);
-        if (adPositions.length > 1) {
-          const rest = await Promise.all(
-            adPositions.slice(1).map((_, idx) => this._getCachedOrFreshAd(userId, idx + 1))
-          );
-          validAds = validAds.concat(rest.filter((ad) => ad !== null));
-        }
-      } else {
+      const slotAds = await raceWithTimeout(
+        Promise.all(adPositions.map((_, idx) => this._getCachedOrFreshAd(userId, idx))),
+        350,
+        { fallback: [] }
+      );
+      validAds = Array.isArray(slotAds) ? slotAds.filter((ad) => ad !== null) : [];
+      if (validAds.length === 0) {
         this._emptyAdCheckAt = now;
       }
     }

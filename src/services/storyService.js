@@ -15,6 +15,7 @@ import {
   documentId
 } from 'firebase/firestore';
 import { storageService } from './storageService.js';
+import { settingsService } from './settingsService.js';
 import { resolveMediaUrls, isSignedUrlExpiringSoon, extractSupabaseStoragePath } from './supabaseMediaClient.js';
 import {
   extractHashtags,
@@ -354,6 +355,7 @@ class UltimateStoryService {
     this._inflightRequests = new Map();
     this._vibeRingCache = new Map();
     this._perUserVibeRingCache = new Map();
+    this._pullCallableCooldownUntil = 0;
 
     // Cross‑tab invalidation (with cleanup)
     try {
@@ -1268,12 +1270,14 @@ class UltimateStoryService {
         stories.push(s);
       }
 
-      await this._hydrateStoriesMediaUrls(stories).catch(logIgnored('storyService:hydrate-feed-media'));
       const seenStatusPromise = this._getSeenStatus(effectiveUid, stories.map((s) => s.id));
-      const scored = await this._applyFeedScoring(stories, effectiveUid);
+      const [, scored, seenStatus] = await Promise.all([
+        this._hydrateStoriesMediaUrls(stories).catch(logIgnored('storyService:hydrate-feed-media')),
+        this._applyFeedScoring(stories, effectiveUid),
+        seenStatusPromise,
+      ]);
       const withAds = await this._insertSponsoredStories(scored, effectiveUid);
       const grouped = this._groupStoriesByUser(withAds);
-      const seenStatus = await seenStatusPromise;
       const groupsWithSeen = grouped.map(g => ({
         userId: g.userId,
         stories: g.stories.map(s => ({ ...s, seen: seenStatus[s.id] || false })),
@@ -1330,12 +1334,18 @@ class UltimateStoryService {
       return cached.data;
     }
     let callableFeed = [];
-    try {
-      const { callFunction, FUNCTIONS } = await import('./callableService.js');
-      const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
-      callableFeed = Array.isArray(res?.feed) ? res.feed : [];
-    } catch (err) {
-      logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
+    if (Date.now() >= this._pullCallableCooldownUntil) {
+      try {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
+        callableFeed = Array.isArray(res?.feed) ? res.feed : [];
+      } catch (err) {
+        const code = String(err?.code || '').toLowerCase();
+        if (code.includes('unavailable') || code.includes('not-found') || code.includes('unimplemented') || code.includes('deadline')) {
+          this._pullCallableCooldownUntil = Date.now() + 180_000;
+        }
+        logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
+      }
     }
     const [publicResult, peerFallback] = await Promise.all([
       publicPage ? Promise.resolve(publicPage) : this._fetchPublicVibesPage(userId, pageSize),

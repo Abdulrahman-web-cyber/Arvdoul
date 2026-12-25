@@ -13,6 +13,9 @@ import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBa
 import { cn } from "../lib/utils";
 import { brandCanvasBackground } from "../design-system/tokens.js";
 import { toast } from "sonner";
+import { useAuth } from "../context/AuthContextValue.js";
+import { unlockAudioContext } from "../hooks/useSound.js";
+import notificationsService from "../services/notificationsService.js";
 
 /** Accept only same-origin, in-app paths from an event payload. */
 function safeInternalPath(url) {
@@ -35,6 +38,7 @@ function MainLayoutShell({ children }) {
   const mainContentRef = useRef(null);
   const scrollPositionsRef = useRef(new Map());
   const { hasTopAppBar, bottomNavSuppressed } = useLayoutChrome();
+  const { user } = useAuth();
 
   // Screen-view analytics + RUM route timing for every routed screen
   useScreenView();
@@ -126,6 +130,26 @@ function MainLayoutShell({ children }) {
       navigator?.serviceWorker?.removeEventListener?.("message", handleSwMessage);
     };
   }, [navigate]);
+
+  useEffect(() => {
+    const unlockOnce = () => {
+      unlockAudioContext();
+    };
+    window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
+    window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlockOnce);
+      window.removeEventListener("keydown", unlockOnce);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    const unsubscribe = notificationsService.subscribeToUserNotifications(user.uid, () => {});
+    return () => {
+      try { unsubscribe?.(); } catch { /* noop */ }
+    };
+  }, [user?.uid]);
 
   const isImmersiveVideo = (
     location.pathname === "/sparks" ||

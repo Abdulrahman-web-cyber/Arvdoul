@@ -154,6 +154,32 @@ async function getMonetizationConfig(forceRefresh = false) {
   return configPromise;
 }
 
+const NON_RETRYABLE_CODES = new Set([
+  'permission-denied',
+  'functions/permission-denied',
+  'unauthenticated',
+  'functions/unauthenticated',
+  'invalid-argument',
+  'functions/invalid-argument',
+  'failed-precondition',
+  'functions/failed-precondition',
+  'not-found',
+  'functions/not-found',
+  'already-exists',
+  'functions/already-exists',
+  'unimplemented',
+  'functions/unimplemented',
+]);
+
+function isNonRetryableError(err) {
+  if (!err) return false;
+  if (err.nonRetryable === true) return true;
+  const code = String(err.code || '').toLowerCase();
+  if (NON_RETRYABLE_CODES.has(code)) return true;
+  const status = Number(err.status || err.httpStatus || 0);
+  return status >= 400 && status < 500 && status !== 429;
+}
+
 async function retryOperation(fn, maxRetries = 3, baseDelay = 1000) {
   let lastError;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -161,7 +187,7 @@ async function retryOperation(fn, maxRetries = 3, baseDelay = 1000) {
       return await fn();
     } catch (err) {
       lastError = err;
-      if (attempt === maxRetries) break;
+      if (isNonRetryableError(err) || attempt === maxRetries) break;
       const delay = baseDelay * Math.pow(2, attempt - 1) + secureRandom() * 200;
       await new Promise(resolve => setTimeout(resolve, delay));
     }
@@ -333,6 +359,7 @@ class MonetizationService {
     this._balanceInflight = new Map();
     this._levelCache = new Map();
     this._levelInflight = new Map();
+    this._readCallableCooldownUntil = 0;
     this.config = DEFAULT_CONFIG;
     this.offlineQueue = null; // will be created after _ensureInitialized
     this.cleanupInterval = null;
@@ -751,6 +778,9 @@ class MonetizationService {
 
     const req = (async () => {
       try {
+        if (Date.now() < (this._readCallableCooldownUntil || 0)) {
+          throw Object.assign(new Error('Read callable cooldown active'), { nonRetryable: true });
+        }
         const result = await retryOperation(() => this.cfGetAd({ placement, userId, context }));
         const ad = result.data?.ad || null;
         const ttlSec = Number(result.data?.cacheTTL) > 0 ? Number(result.data.cacheTTL) : (ad ? 60 : 30);
@@ -760,6 +790,9 @@ class MonetizationService {
         });
         return ad;
       } catch (err) {
+        if (!err?.nonRetryable) {
+          this._readCallableCooldownUntil = Date.now() + 5 * 60 * 1000;
+        }
         // Direct Firestore ad query fallback, filtered to the requested
         // placement. A placement with no matching inventory returns null.
         try {
@@ -849,10 +882,14 @@ class MonetizationService {
 
   async getSponsoredSearchResult(userId, query, context = {}) {
     await this._ensureInitialized();
+    if (Date.now() < (this._readCallableCooldownUntil || 0)) {
+      return null;
+    }
     try {
       const result = await retryOperation(() => this.cfGetSponsoredSearchResult({ userId, query, context }));
       return result.data.sponsoredResult;
     } catch (err) {
+      this._readCallableCooldownUntil = Date.now() + 5 * 60 * 1000;
       log.warn('Sponsored search result unavailable', { error: err?.message });
       return null;
     }
@@ -995,9 +1032,15 @@ class MonetizationService {
       };
     };
     try {
+      if (Date.now() < (this._readCallableCooldownUntil || 0)) {
+        throw Object.assign(new Error('Read callable cooldown active'), { nonRetryable: true });
+      }
       const result = await retryOperation(() => this.cfGetSubscriptionStatus());
       return normalize(result.data);
-    } catch {
+    } catch (err) {
+      if (!err?.nonRetryable) {
+        this._readCallableCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
       const uid = auth?.currentUser?.uid;
       if (!uid) {
         return { success: true, active: false, tier: null, inGracePeriod: false, gracePeriodEndsAt: null, subscription: null };
@@ -1069,9 +1112,15 @@ class MonetizationService {
     // envelope — reading `accountStatus` off the envelope always missed.
     const unwrap = (data) => (data && typeof data === 'object' ? (data.settings ?? data) : null);
     try {
+      if (Date.now() < (this._readCallableCooldownUntil || 0)) {
+        throw Object.assign(new Error('Read callable cooldown active'), { nonRetryable: true });
+      }
       const result = await retryOperation(() => this.cfGetPayoutSettings());
       return unwrap(result.data);
     } catch (err) {
+      if (!err?.nonRetryable) {
+        this._readCallableCooldownUntil = Date.now() + 5 * 60 * 1000;
+      }
       const uid = auth?.currentUser?.uid;
       if (!uid) return { status: 'unconfigured' };
       try {

@@ -16,6 +16,7 @@ import { useAuth } from '@context/AuthContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
 import { cn } from '../lib/utils';
+import { settingsService } from '../services/settingsService.js';
 import {
   ArrowLeft, HardDrive, Database, Download, Trash2, RefreshCw,
   AlertTriangle, CheckCircle, FileJson

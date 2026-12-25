@@ -161,6 +161,14 @@ export function useHlsVideo({
       }
     }
 
+    if (muxPlaybackId && playbackPolicy === 'public') {
+      const publicUrl = (rawFallbackUrl && !isMuxStreamUrl(rawFallbackUrl))
+        ? rawFallbackUrl
+        : `https://stream.mux.com/${muxPlaybackId}.m3u8`;
+      setSrc(publicUrl);
+      return publicUrl;
+    }
+
     if (muxPlaybackId && (playbackPolicy === 'signed' || !rawFallbackUrl || isMuxStreamUrl(rawFallbackUrl))) {
       try {
         setIsBuffering(true);

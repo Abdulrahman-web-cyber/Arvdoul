@@ -64,7 +64,7 @@ export class CacheManager {
       set: (key, value, entryTtlMs) => self.set(namespace, key, value, entryTtlMs ?? ttlMs),
       delete: (key) => self.delete(namespace, key),
       invalidatePattern: (pattern) => self.invalidatePattern(`${namespace}:${pattern}`),
-      invalidateUser: (userId) => self.invalidateUser(namespace, userId),
+      invalidateUser: (userId) => self.invalidateUser(userId),
       clear: () => self.clearNamespace(namespace),
       /** Iterate live keys in this namespace (namespaced, no prefix). */
       keys: () => {

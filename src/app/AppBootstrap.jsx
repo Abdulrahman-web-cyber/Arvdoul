@@ -108,19 +108,39 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             const authInst = await getAuthInstance().catch(() =>
               typeof window !== 'undefined' ? window._arvdoul_auth : null
             );
+            let adMobInitPromise = null;
+            const ensureAdMobInitialized = () => {
+              if (!adMobInitPromise) {
+                adMobInitPromise = import('../services/adMobService.js')
+                  .then(async ({ adMobService }) => {
+                    if (
+                      !adMobService?._remoteConfigSynced &&
+                      !adMobService?.isSyncInCooldown?.() &&
+                      typeof adMobService?.syncFirebaseAdConfig === 'function'
+                    ) {
+                      await adMobService.syncFirebaseAdConfig().catch(() => null);
+                    }
+                    if (adMobService?.isGoogleAdsConfigured?.()) {
+                      return adMobService.initialize().catch(() => false);
+                    }
+                    return false;
+                  })
+                  .catch((err) => {
+                    logIgnored('src/app/AppBootstrap.jsx:adMobInit')(err);
+                    return false;
+                  });
+              }
+              return adMobInitPromise;
+            };
+            if (typeof window !== 'undefined') {
+              window.__arvdoulEnsureAdMobInitialized = ensureAdMobInitialized;
+            }
             const triggerDrain = async (uid) => {
               if (!uid) return;
               syncQueue({ ownerUid: uid }).catch((e) => {
                 __log.warn('Startup queue drain failed', e?.message);
               });
-              import('../services/adMobService.js')
-                .then(async ({ adMobService }) => {
-                  await adMobService.syncFirebaseAdConfig?.().catch(() => null);
-                  if (adMobService?.isGoogleAdsConfigured?.()) {
-                    await adMobService.initialize().catch(() => null);
-                  }
-                })
-                .catch(logIgnored('src/app/AppBootstrap.jsx:authAdSync'));
+              ensureAdMobInitialized();
             };
             if (authInst?.currentUser?.uid) {
               await triggerDrain(authInst.currentUser.uid);
@@ -176,21 +196,25 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             .then(({ sweepStaleWarmCaches }) => sweepStaleWarmCaches?.({ currentUid }))
             .catch(logIgnored('src/app/AppBootstrap.jsx:135'));
 
-          import('../services/adMobService.js')
-            .then(async ({ adMobService }) => {
-              if (
-                !adMobService?._remoteConfigSynced &&
-                !adMobService?.isSyncInCooldown?.() &&
-                typeof adMobService?.syncFirebaseAdConfig === 'function'
-              ) {
-                await adMobService.syncFirebaseAdConfig().catch(() => null);
-              }
-              if (adMobService?.isGoogleAdsConfigured?.()) {
-                return adMobService.initialize();
-              }
-              return false;
-            })
-            .catch(logIgnored('src/app/AppBootstrap.jsx:adMobWarm'));
+          if (typeof window !== 'undefined' && typeof window.__arvdoulEnsureAdMobInitialized === 'function') {
+            window.__arvdoulEnsureAdMobInitialized();
+          } else {
+            import('../services/adMobService.js')
+              .then(async ({ adMobService }) => {
+                if (
+                  !adMobService?._remoteConfigSynced &&
+                  !adMobService?.isSyncInCooldown?.() &&
+                  typeof adMobService?.syncFirebaseAdConfig === 'function'
+                ) {
+                  await adMobService.syncFirebaseAdConfig().catch(() => null);
+                }
+                if (adMobService?.isGoogleAdsConfigured?.()) {
+                  return adMobService.initialize();
+                }
+                return false;
+              })
+              .catch(logIgnored('src/app/AppBootstrap.jsx:adMobWarm'));
+          }
         };
         if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
           idleHandle = window.requestIdleCallback(runIdleWarmMaintenance, { timeout: 900 });

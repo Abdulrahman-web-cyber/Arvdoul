@@ -773,7 +773,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
               if (!cancelled && !initialSnapshotReceived) {
                 load(true);
               }
-            }, 1200);
+            }, 3500);
           } else {
             load(true);
           }

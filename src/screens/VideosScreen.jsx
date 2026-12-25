@@ -127,7 +127,8 @@ const VideosScreen = () => {
     if (prevUidRef.current === currentUid) return;
     prevUidRef.current = currentUid;
     if (currentUid) {
-      loadVideos(feedType, { replace: feedType === 'following' || feedType === 'friends' });
+      const needsReplace = feedType === 'following' || feedType === 'friends';
+      loadVideos(feedType, { replace: needsReplace });
     }
   }, [user?.uid, feedType, loadVideos]);
 
@@ -211,6 +212,7 @@ const VideosScreen = () => {
             setViewMode('feed');
           }}
           onCreateVideo={() => navigate('/create-post?type=video')}
+          onOpenCoins={() => navigate('/coins')}
         />
       )}
     </div>
@@ -235,11 +237,20 @@ const GridView = memo(({
   onOpenSearch,
   onVideoClick,
   onCreateVideo,
+  onOpenCoins,
 }) => {
   const { isDark, spring } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const [formatFilter, setFormatFilter] = useState('all');
+
+  const videoIndexById = useMemo(() => {
+    const map = new Map();
+    videos.forEach((v, idx) => {
+      if (v?.id) map.set(v.id, idx);
+    });
+    return map;
+  }, [videos]);
 
   const visibleVideos = useMemo(() => {
     if (formatFilter === 'all') return videos;
@@ -272,8 +283,22 @@ const GridView = memo(({
             </p>
           </div>
 
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              type="button"
+              onClick={onOpenCoins}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
+                isDark
+                  ? 'bg-amber-500/15 border-amber-400/30 text-amber-200 hover:bg-amber-500/25'
+                  : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100 shadow-sm'
+              }`}
+            >
+              <Coins className="w-4 h-4 text-amber-400" aria-hidden="true" />
+              <span>Coins Wallet</span>
+            </button>
+
           {!hasTopAppBar && (
-            <div className="flex items-center gap-2 shrink-0">
+            <>
               <button
                 type="button"
                 onClick={onSwitchToFeed}
@@ -322,8 +347,9 @@ const GridView = memo(({
                 <Camera className="w-4 h-4" />
                 <span className="hidden sm:inline">Create</span>
               </button>
-            </div>
+            </>
           )}
+          </div>
         </div>
 
         {/* Tab Filters (shown only when TopAppBar is absent to avoid duplicate navigation bars) */}
@@ -435,8 +461,7 @@ const GridView = memo(({
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 items-start">
           {visibleVideos.map((video) => {
-            const originalIndex = videos.findIndex((v) => v.id === video.id);
-            const targetIndex = originalIndex >= 0 ? originalIndex : 0;
+            const targetIndex = videoIndexById.get(video.id) ?? 0;
             const thumbSrc = video.thumbnailUrl || video.thumbnail || null;
             const creatorLabel = resolveActorName(
               [video.creator?.name, video.creator?.username],

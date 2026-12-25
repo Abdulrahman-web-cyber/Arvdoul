@@ -25,6 +25,7 @@ const SUM_CACHE_TTL_MS = 120 * 1000; // 120s cache for summed counters (optimist
 const PENDING_DELTA_TTL_MS = 12 * 1000; // Protect just-committed writes from read lag
 const L2_STORAGE_KEY = 'arvdoul_counter_swr_v1';
 const L2_TTL_MS = 10 * 60 * 1000;
+const L2_STALE_MAX_MS = 24 * 60 * 60 * 1000;
 const L2_MAX_ENTRIES = 2500;
 const APPLY_CHUNK_CONCURRENCY = 8;
 
@@ -108,12 +109,16 @@ class CountersManager {
     }, 120);
   }
 
-  _readL2(docKey) {
+  _readL2(docKey, { allowStale = false } = {}) {
     const map = this._readL2Map();
     const entry = map[docKey];
     if (!entry || typeof entry.value !== 'number') return null;
-    if (Date.now() - (entry.ts || 0) > L2_TTL_MS) return null;
-    return entry;
+    const ageMs = Date.now() - (entry.ts || 0);
+    if (ageMs <= L2_TTL_MS) return entry;
+    if (allowStale && ageMs <= L2_STALE_MAX_MS) {
+      return { ...entry, stale: true };
+    }
+    return null;
   }
 
   _writeL2(docKey, value, found = true) {
@@ -446,7 +451,7 @@ class CountersManager {
    *   derived field, not the `replies` array `_buildNestedComments` writes).
    * @returns {Promise<Array>} the same items array
    */
-  async applyAll({ items, collection, idField = 'id', fields, scope = 'top', chunkSize, fieldAliases = {} }) {
+  async applyAll({ items, collection, idField = 'id', fields, scope = 'top', chunkSize, fieldAliases = {}, maxSyncItems = null, syncTimeoutMs = 5000 }) {
     if (!Array.isArray(items) || items.length === 0 || !Array.isArray(fields) || fields.length === 0) {
       return items;
     }
@@ -458,15 +463,26 @@ class CountersManager {
       );
       if (!firestore || !m) return items;
 
+      const syncCap = Number.isFinite(Number(maxSyncItems)) && Number(maxSyncItems) > 0
+        ? Math.min(items.length, Math.floor(Number(maxSyncItems)))
+        : items.length;
+      const syncItems = items.slice(0, syncCap);
+      const deferredItems = syncCap < items.length ? items.slice(syncCap) : [];
+      if (deferredItems.length > 0) {
+        this.hydrateFromCache({ items: deferredItems, collection, idField, fields, scope, fieldAliases });
+      }
+
       // Keep each batched read to ~400 refs (Firestore getAll is happiest well
       // under 500) regardless of how many fields/shards are in play.
       const refsPerItem = fields.length * this.shards;
       const effectiveChunk = chunkSize || Math.max(1, Math.floor(400 / refsPerItem));
 
       const chunks = [];
-      for (let start = 0; start < items.length; start += effectiveChunk) {
-        chunks.push(items.slice(start, start + effectiveChunk));
+      for (let start = 0; start < syncItems.length; start += effectiveChunk) {
+        chunks.push(syncItems.slice(start, start + effectiveChunk));
       }
+
+      const effectiveTimeoutMs = Math.max(1200, Number(syncTimeoutMs) || 5000);
 
       const processChunk = async (chunk) => {
         const now = Date.now();
@@ -508,7 +524,7 @@ class CountersManager {
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
                 return;
               }
-              const l2 = this._readL2(docKey);
+              const l2 = this._readL2(docKey, { allowStale: true });
               if (l2) {
                 const eff = !l2.found && legacy > l2.value ? legacy : l2.value;
                 const entry = { found: Boolean(l2.found), verified: true, value: eff, ts: l2.ts };
@@ -517,7 +533,7 @@ class CountersManager {
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
                 // Revalidate stale-while-revalidate entries quietly via existing deduped helper
                 if (
-                  now - (l2.ts || 0) >= SUM_CACHE_TTL_MS &&
+                  (l2.stale || now - (l2.ts || 0) >= SUM_CACHE_TTL_MS) &&
                   !this._inflightApply.has(docKey)
                 ) {
                   this._refreshInBackground({ docPath: `${collection}/${id}`, field, fallback: eff });
@@ -547,7 +563,7 @@ class CountersManager {
             // Web SDK v12 has no getAll(); read bounded chunk refs concurrently via getDoc.
             const snaps = await this._withTimeout(
               Promise.all(refs.map((r) => m.getDoc(r))),
-              5000,
+              effectiveTimeoutMs,
               () => null
             );
             if (Array.isArray(snaps)) {
@@ -634,6 +650,21 @@ class CountersManager {
       for (let i = 0; i < chunks.length; i += APPLY_CHUNK_CONCURRENCY) {
         await Promise.all(chunks.slice(i, i + APPLY_CHUNK_CONCURRENCY).map(processChunk));
       }
+      if (deferredItems.length > 0 && typeof setTimeout === 'function') {
+        setTimeout(() => {
+          const deferredChunks = [];
+          for (let start = 0; start < deferredItems.length; start += effectiveChunk) {
+            deferredChunks.push(deferredItems.slice(start, start + effectiveChunk));
+          }
+          Promise.all(deferredChunks.slice(0, APPLY_CHUNK_CONCURRENCY).map(processChunk))
+            .then(async () => {
+              for (let i = APPLY_CHUNK_CONCURRENCY; i < deferredChunks.length; i += APPLY_CHUNK_CONCURRENCY) {
+                await Promise.all(deferredChunks.slice(i, i + APPLY_CHUNK_CONCURRENCY).map(processChunk));
+              }
+            })
+            .catch(() => {});
+        }, 0);
+      }
     } catch (e) {
       this.logger.warn('applyAll shard read skipped; keeping legacy counts', { collection, error: e?.message });
     }
@@ -674,7 +705,7 @@ class CountersManager {
             cachedValue = Math.max(0, Number(l1));
             hasCached = true;
           } else {
-            const l2 = this._readL2(docKey);
+            const l2 = this._readL2(docKey, { allowStale: true });
             if (l2 && (l2.found || l2.verified) && Number.isFinite(l2.value)) {
               cachedValue = Math.max(0, l2.value);
               hasCached = true;

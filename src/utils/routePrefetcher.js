@@ -85,6 +85,22 @@ export const prefetchCreatePost = () => {
   return createPostPrefetchPromise;
 };
 
+let commentsDrawerPrefetchPromise = null;
+
+/**
+ * Eagerly prefetch the CommentsDrawer chunk on user hover/focus/touch intent
+ */
+export const prefetchCommentsDrawer = () => {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (!commentsDrawerPrefetchPromise) {
+    commentsDrawerPrefetchPromise = import('../screens/CommentsDrawer.jsx').catch((err) => {
+      commentsDrawerPrefetchPromise = null;
+      __log.warn('CommentsDrawer prefetch failed', err?.message);
+    });
+  }
+  return commentsDrawerPrefetchPromise;
+};
+
 /**
  * Warm only the CreatePost shell on navigation intent. Editors are large,
  * format-specific chunks and must load when a format is selected (or hovered),

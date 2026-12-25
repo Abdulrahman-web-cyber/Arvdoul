@@ -141,6 +141,7 @@ export interface NotificationInput {
   idempotencyKey?: string;
   priority?: 'high' | 'normal';
   enqueuePush?: boolean;
+  immediateDrain?: boolean;
 }
 
 export interface NotificationWriteResult {
@@ -149,6 +150,7 @@ export interface NotificationWriteResult {
   notificationId?: string;
   inAppPersisted: boolean;
   pushQueued: boolean;
+  pushDispatchedNow?: boolean;
   pushQueueReason?: string;
 }
 
@@ -407,12 +409,27 @@ export async function dispatchAuthoritativeNotification(
     }
   }
 
+  let pushDispatchedNow = false;
+  if (pushQueued && input.immediateDrain !== false && getFirebaseAdminAvailability().configured) {
+    try {
+      const drainStats = await drainNotificationPushQueue(supabase, 5);
+      pushDispatchedNow = drainStats.sent > 0;
+    } catch (drainErr) {
+      logStructured('WARN', 'notification-pipeline', 'immediate_drain_failed', {
+        recipientId,
+        type,
+        error: drainErr instanceof Error ? drainErr.message : String(drainErr),
+      });
+    }
+  }
+
   return {
     delivered: inAppPersisted || pushQueued,
     skippedReason: !inAppPersisted && !pushQueued ? (inAppGate.reason || pushQueueReason || 'admin_unconfigured') : undefined,
     notificationId,
     inAppPersisted,
     pushQueued,
+    pushDispatchedNow,
     pushQueueReason,
   };
 }

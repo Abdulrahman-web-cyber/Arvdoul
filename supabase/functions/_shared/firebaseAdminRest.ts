@@ -618,17 +618,36 @@ export async function sendFcmV1Message(message: {
       android: {
         priority: message.priority === 'high' ? 'HIGH' : 'NORMAL',
         ...(message.collapseKey ? { collapse_key: message.collapseKey.slice(0, 64) } : {}),
+        notification: {
+          channel_id: message.priority === 'high' ? 'arvdoul_high' : 'arvdoul_default',
+          sound: 'default',
+          default_sound: true,
+          default_vibrate_timings: true,
+        },
       },
       apns: {
         headers: {
           'apns-priority': message.priority === 'high' ? '10' : '5',
           ...(message.collapseKey ? { 'apns-collapse-id': message.collapseKey.slice(0, 64) } : {}),
         },
+        payload: {
+          aps: {
+            sound: 'default',
+          },
+        },
       },
       webpush: {
         headers: {
           Urgency: message.priority === 'high' ? 'high' : 'normal',
           ...(message.collapseKey ? { Topic: message.collapseKey.slice(0, 32) } : {}),
+        },
+        notification: {
+          title: message.title.slice(0, 120),
+          body: message.body.slice(0, 300),
+          icon: '/icons/icon.png',
+          badge: '/icons/icon.png',
+          silent: false,
+          requireInteraction: message.priority === 'high',
         },
         ...(message.link && message.link.startsWith('/') && !message.link.startsWith('//')
           ? { fcm_options: { link: message.link } }

@@ -1184,7 +1184,7 @@ const VideoCard = memo(({
                 <div className="flex items-center gap-2.5 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => navigate(`/search?q=${encodeURIComponent(video.audio.title)}`)}
+                    onClick={() => navigate(`/sounds?q=${encodeURIComponent(video.audio.title)}`)}
                     className="flex items-center gap-2 cursor-pointer group min-w-0 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Music className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] shrink-0" />

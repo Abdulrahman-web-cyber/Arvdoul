@@ -410,6 +410,9 @@ class UltimateSearchService {
     this.fallbackCursorSeq = 0;
     this.directoryScanCache = new Map();
     this.profileInfoCache = new Map();
+    this._globalUserCallableCooldownUntil = 0;
+    this._inflightBackgroundSearches = new Map();
+    this._inflightFacetRequests = new Map();
   }
 
   /**
@@ -609,7 +612,15 @@ class UltimateSearchService {
     };
 
     if (isBackground) {
-      return execute();
+      const existingBg = this._inflightBackgroundSearches.get(cacheKey);
+      if (existingBg) return existingBg;
+      const bgPromise = execute().finally(() => {
+        if (this._inflightBackgroundSearches.get(cacheKey) === bgPromise) {
+          this._inflightBackgroundSearches.delete(cacheKey);
+        }
+      });
+      this._inflightBackgroundSearches.set(cacheKey, bgPromise);
+      return bgPromise;
     }
 
     if (SEARCH_CONFIG.DEBOUNCE_MS > 0 && !isImmediate) {
@@ -710,6 +721,23 @@ class UltimateSearchService {
       // hide real accounts (and their content) outside the indexed region.
       const resolvedViewerId = this._resolveViewerId(options);
       this._activeViewerId = resolvedViewerId;
+      const supportsSponsoredPost = indices.includes('posts') || indices.includes('all');
+      const sponsoredFlagActive = featureFlagService.isEnabled('search.sponsored_ads') && featureFlagService.isEnabled('ads.campaign_delivery');
+      const shouldFetchSponsored = Boolean(
+        SEARCH_CONFIG.SPONSORED.ENABLED
+        && sponsoredFlagActive
+        && resolvedViewerId
+        && !isBackground
+        && supportsSponsoredPost
+        && page === 0
+      );
+      const sponsoredPromise = shouldFetchSponsored
+        ? Promise.race([
+            this._getSponsoredResult(query, resolvedViewerId).catch(() => null),
+            new Promise((resolve) => setTimeout(() => resolve(null), 400)),
+          ])
+        : Promise.resolve(null);
+
       const hasFallbackCursor = Boolean(cursorByIndex && Object.keys(cursorByIndex).length > 0);
       const algoliaSupported = indices.length > 0 && indices.every((idx) => ['posts', 'videos'].includes(idx));
       if (this.client && algoliaSupported && !hasFallbackCursor) {
@@ -787,10 +815,8 @@ class UltimateSearchService {
       fusedHits = fusedHits.slice(0, SEARCH_CONFIG.RANKING_FUSION.MAX_FUSED_HITS);
 
       let finalHits = [...fusedHits];
-      const supportsSponsoredPost = indices.includes('posts') || indices.includes('all');
-      const sponsoredFlagActive = featureFlagService.isEnabled('search.sponsored_ads') && featureFlagService.isEnabled('ads.campaign_delivery');
-      if (SEARCH_CONFIG.SPONSORED.ENABLED && sponsoredFlagActive && viewerId && !isBackground && supportsSponsoredPost && page === 0) {
-        sponsoredItem = await this._getSponsoredResult(query, viewerId);
+      if (shouldFetchSponsored) {
+        sponsoredItem = await sponsoredPromise;
         if (sponsoredItem) {
           const sponsoredAuthor = UltimateSearchService._hitAuthorId(sponsoredItem.raw || {}, sponsoredItem.type);
           if (sponsoredAuthor && blockedIds.has(sponsoredAuthor)) {
@@ -1108,7 +1134,8 @@ class UltimateSearchService {
 
     // Server-side global user directory search reaches every user on Arvdoul
     // regardless of distance, scan cap, or legacy missing searchTokens.
-    const callableTask = viewerId
+    const canCallGlobalUsers = Boolean(viewerId) && Date.now() >= (this._globalUserCallableCooldownUntil || 0);
+    const callableTask = canCallGlobalUsers
       ? import('./callableService.js')
           .then(({ callFunction, FUNCTIONS }) =>
             callFunction(FUNCTIONS.SEARCH_GLOBAL_USERS, {
@@ -1120,6 +1147,7 @@ class UltimateSearchService {
             })
           )
           .catch((err) => {
+            this._globalUserCallableCooldownUntil = Date.now() + 5 * 60 * 1000;
             logger.debug('[Search] global user callable unavailable; using client Firestore index queries', { error: err?.message });
             return null;
           })
@@ -1378,13 +1406,15 @@ class UltimateSearchService {
       }
 
       const hydratedInfoById = new Map();
+      const attemptedInfoIds = new Set();
       const hydrateMissingProfileInfo = async (targetDocs) => {
-        if (typeof getDoc !== 'function' || !Array.isArray(targetDocs) || targetDocs.length === 0) return;
+        if (tokens.length === 0 || typeof getDoc !== 'function' || !Array.isArray(targetDocs) || targetDocs.length === 0) return;
         const PROFILE_INFO_TTL_MS = 5 * 60 * 1000;
         const nowMs = Date.now();
         const uncachedInfoTargets = [];
         for (const d of targetDocs) {
-          if (!d?.id || callableHitMap.has(d.id) || hydratedInfoById.has(d.id)) continue;
+          if (!d?.id || attemptedInfoIds.has(d.id) || callableHitMap.has(d.id) || hydratedInfoById.has(d.id)) continue;
+          attemptedInfoIds.add(d.id);
           const raw = typeof d.data === 'function' ? d.data() : {};
           const scope = raw?.privacy?.profileInfo || 'EVERYONE';
           const isPublic = d.id === viewerId || ['everyone', 'public'].includes(String(scope).toLowerCase());
@@ -1398,8 +1428,9 @@ class UltimateSearchService {
           uncachedInfoTargets.push(d);
           if (uncachedInfoTargets.length >= 100) break;
         }
-        for (let i = 0; i < uncachedInfoTargets.length; i += 25) {
-          const batch = uncachedInfoTargets.slice(i, i + 25);
+        if (uncachedInfoTargets.length === 0) return;
+        for (let i = 0; i < uncachedInfoTargets.length; i += 50) {
+          const batch = uncachedInfoTargets.slice(i, i + 50);
           await Promise.allSettled(batch.map(async (d) => {
             try {
               const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
@@ -1525,7 +1556,7 @@ class UltimateSearchService {
 
     const docs = Array.from(docMap.values());
     const hydratedInfoById = new Map();
-    if (typeof getDoc === 'function') {
+    if (tokens.length > 0 && typeof getDoc === 'function') {
       const PROFILE_INFO_TTL_MS = 5 * 60 * 1000;
       const nowMs = Date.now();
       const uncachedInfoTargets = [];
@@ -1544,8 +1575,8 @@ class UltimateSearchService {
         uncachedInfoTargets.push(d);
         if (uncachedInfoTargets.length >= 100) break;
       }
-      for (let i = 0; i < uncachedInfoTargets.length; i += 25) {
-        const batch = uncachedInfoTargets.slice(i, i + 25);
+      for (let i = 0; i < uncachedInfoTargets.length; i += 50) {
+        const batch = uncachedInfoTargets.slice(i, i + 50);
         await Promise.allSettled(batch.map(async (d) => {
           try {
             const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
@@ -1987,6 +2018,8 @@ class UltimateSearchService {
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
+      maxSyncItems: 8,
+      syncTimeoutMs: 1600,
     });
     return { hits: limited, lastSnapshot };
   }
@@ -2216,6 +2249,8 @@ class UltimateSearchService {
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
+      maxSyncItems: 8,
+      syncTimeoutMs: 1600,
     });
     limited.forEach((item) => {
       if (!item?.stats) return;
@@ -2594,28 +2629,41 @@ class UltimateSearchService {
 
   async getFacetValues(indexName, facetName, query = '', options = {}) {
     await this.ensureInitialized();
-    if (!this.client) {
-      // No Algolia configured. Never invent counts: the only honest source of
-      // trending hashtags without a search index is the posts themselves.
-      // Any other facet has no local equivalent, so it stays empty.
-      const facetValues = facetName === 'hashtags'
-        ? await this._hashtagFacetsFromPosts(query, options?.hitsPerPage || 10)
-        : [];
-      return { success: true, facetValues };
-    }
-    const fullIndexName = this._resolveIndexName(indexName);
-    let index = this.indices[fullIndexName];
-    if (!index) {
-      index = this.client.initIndex(fullIndexName);
-      this.indices[fullIndexName] = index;
-    }
-    try {
-      const result = await index.searchForFacetValues(facetName, query, options);
-      return { success: true, facetValues: result.facetHits };
-    } catch (error) {
-      logger.error(`[Search] Facet values error`, error);
-      return { success: false, facetValues: [] };
-    }
+    const facetKey = `${indexName}:${facetName}:${String(query || '').trim().toLowerCase()}:${options?.hitsPerPage || 10}`;
+    const existingFacetReq = this._inflightFacetRequests.get(facetKey);
+    if (existingFacetReq) return existingFacetReq;
+
+    const req = (async () => {
+      if (!this.client) {
+        // No Algolia configured. Never invent counts: the only honest source of
+        // trending hashtags without a search index is the posts themselves.
+        // Any other facet has no local equivalent, so it stays empty.
+        const facetValues = facetName === 'hashtags'
+          ? await this._hashtagFacetsFromPosts(query, options?.hitsPerPage || 10)
+          : [];
+        return { success: true, facetValues };
+      }
+      const fullIndexName = this._resolveIndexName(indexName);
+      let index = this.indices[fullIndexName];
+      if (!index) {
+        index = this.client.initIndex(fullIndexName);
+        this.indices[fullIndexName] = index;
+      }
+      try {
+        const result = await index.searchForFacetValues(facetName, query, options);
+        return { success: true, facetValues: result.facetHits };
+      } catch (error) {
+        logger.error(`[Search] Facet values error`, error);
+        return { success: false, facetValues: [] };
+      }
+    })().finally(() => {
+      if (this._inflightFacetRequests.get(facetKey) === req) {
+        this._inflightFacetRequests.delete(facetKey);
+      }
+    });
+
+    this._inflightFacetRequests.set(facetKey, req);
+    return req;
   }
 
   async trackClick(eventData) {

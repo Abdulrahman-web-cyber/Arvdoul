@@ -2,6 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/services/levelSystemService.js
 
 import { logger } from '../utils/Logger.js';
+import { cacheManager } from '../utils/CacheManager.js';
 import {
   LEVELS,
   RANK_TITLES,
@@ -88,18 +89,18 @@ export {
 
 class LevelSystemService {
   constructor() {
-    this._cache = new Map(); // userId -> levelInfo (short TTL, invalidated on award)
+    this._cache = cacheManager.namespace('levels', 60_000);
   }
 
   _cacheKey(userId) {
     return `level_${userId}`;
   }
 
-  /** Read-only level info (cached 60s). Pure math; never throws. */
+  /** Read-only level info (cached 60s via CacheManager). Pure math; never throws. */
   async getLevelInfo(userId, options = {}) {
     if (!userId) return { ...getLevelInfo(0), experience: 0 };
     const cached = !options?.force ? this._cache.get(this._cacheKey(userId)) : null;
-    if (cached && Date.now() - cached.at < 60_000) return cached.info;
+    if (cached) return cached;
 
     try {
       const { getFirestoreInstance } = await import('../firebase/firebase.js');
@@ -121,7 +122,7 @@ class LevelSystemService {
         activeStreak: data.activeStreak ?? null,
         activeDaysCount: data.activeDaysCount ?? data.activeDays ?? null,
       };
-      this._cache.set(this._cacheKey(userId), { info, at: Date.now() });
+      this._cache.set(this._cacheKey(userId), info, 60_000);
       return info;
     } catch (err) {
       logger.warn('[LevelSystem] Level info unavailable', { error: err.message });
