@@ -49,4 +49,19 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(schedule).toContain('char_length(v_cron_secret) < 32');
     expect(schedule).toContain('does not match the expected Arvdoul worker endpoint');
   });
+
+  test('coin spend idempotency is bound to actor and immutable request shape', () => {
+    const migration = read('supabase/migrations/20261225000002_coin_spend_idempotency_scope.sql');
+    expect(migration).toContain("v_existing.firebase_uid <> p_uid");
+    expect(migration).toContain("v_existing.coins_spent <> p_coins");
+    expect(migration).toContain("RAISE EXCEPTION 'IDEMPOTENCY_KEY_CONFLICT'");
+    expect(migration).toContain('v_existing_ledger.credit_account <> p_credit_uid');
+  });
+
+  test('coin allocation projection failures are not swallowed', () => {
+    const handlers = read('supabase/functions/_shared/stripeAndMonetization.ts');
+    expect(handlers).toContain('One or more PostgreSQL coin allocations could not be resolved');
+    expect(handlers).toContain('Firestore coin allocation projection is missing');
+    expect(handlers).not.toContain('buildFirestoreAllocationSpendWrites(\n      supabase,\n      { idempotencyKey: params.idempotencyKey },\n      allocations,\n    ).catch(() => [])');
+  });
 });
