@@ -18,7 +18,9 @@ import {
   createFirestoreReader,
   extractStorageTargetFromInput,
   isVerifiedSessionClaims,
+  isFirebaseAppCheckEnforced,
   makeHttpError,
+  verifyFirebaseAppCheckTokenViaGoogleJwks,
 } from './mediaAuth.mjs';
 import { createSupabaseStorageClient, ALL_BUCKETS, PUBLIC_BUCKETS } from './supabaseStorage.mjs';
 
@@ -127,6 +129,13 @@ export function createMediaRouter({
   }
 
   async function resolveCaller(req) {
+    if (isFirebaseAppCheckEnforced()) {
+      const appCheckToken = String(req.headers['x-firebase-appcheck'] || '').trim();
+      const appId = await verifyFirebaseAppCheckTokenViaGoogleJwks(appCheckToken);
+      if (!appId) {
+        throw makeHttpError(401, 'storage/unauthenticated', 'Valid Firebase App Check attestation required.');
+      }
+    }
     const authHeader = String(req.headers.authorization || '');
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     if (!token) return null;
