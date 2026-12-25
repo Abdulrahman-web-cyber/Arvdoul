@@ -514,6 +514,15 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  if (outboxDispatchClaim) {
+    await completeScheduledJob(
+      supabase,
+      outboxDispatchClaim,
+      warnings.length > 0 ? 'partial' : 'ok',
+      { staleRecovered, processed: (pendingEvents || []).length, completed, skipped, retried, deadLettered },
+    );
+  }
+
   // Sweep expired temp uploads & stale pending_upload rows on the configured cadence.
   const mediaCleanupClaim = await claimScheduledJob(supabase, 'expired_media_cleanup');
   let expiredTempSwept = 0;
@@ -660,38 +669,69 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // Clean up old terminal notification dispatch queue entries (> 7 days).
-  // Matches schema CHECK constraint: ('queued','processing','sent','failed','dead_letter','skipped').
-  let notificationsPruned = false;
-  const notifCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const { error: pruneErr } = await supabase
-    .from('notification_dispatch_queue')
-    .delete()
-    .in('status', ['sent', 'skipped'])
-    .lt('created_at', notifCutoff);
-
-  if (pruneErr) {
-    warnings.push(`notification_dispatch_queue cleanup failed: ${pruneErr.message}`);
-  } else {
-    notificationsPruned = true;
+  // Drain FCM every minute, independently from daily retention pruning.
+  const pushDrainClaim = await claimScheduledJob(supabase, 'push_notification_drain');
+  let pushDrain = {
+    claimed: 0, sent: 0, skipped: 0, retried: 0, deadLettered: 0, invalidTokensDeactivated: 0,
+  };
+  if (pushDrainClaim) {
+    pushDrain = await drainNotificationPushQueue(supabase, MAX_BATCH_SIZE).catch((err) => {
+      warnings.push(`push drain failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { claimed: 0, sent: 0, skipped: 0, retried: 0, deadLettered: 0, invalidTokensDeactivated: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      pushDrainClaim,
+      pushDrain.retried > 0 || pushDrain.deadLettered > 0 ? 'partial' : 'ok',
+      pushDrain,
+    );
   }
 
-  // Drain pending FCM HTTP v1 push notifications (runs honestly only when
-  // FIREBASE_SERVICE_ACCOUNT_JSON is configured in Supabase secrets).
-  const pushDrain = await drainNotificationPushQueue(supabase, MAX_BATCH_SIZE).catch((err) => {
-    warnings.push(`push drain failed: ${err instanceof Error ? err.message : String(err)}`);
-    return { claimed: 0, sent: 0, skipped: 0, retried: 0, deadLettered: 0, invalidTokensDeactivated: 0 };
-  });
+  // Retention and rate-limit pruning are daily jobs, not minute-level scans.
+  const rateLimitPruneClaim = await claimScheduledJob(supabase, 'rate_limit_prune');
+  let notificationsPruned = false;
+  if (rateLimitPruneClaim) {
+    const notifCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { error: pruneErr } = await supabase
+      .from('notification_dispatch_queue')
+      .delete()
+      .in('status', ['sent', 'skipped'])
+      .lt('created_at', notifCutoff);
 
-  // Prune expired API rate limit rows so the table stays compact.
-  await supabase.from('api_rate_limits').delete().lt('expires_at', nowIso).then(({ error: rlErr }) => {
+    if (pruneErr) {
+      warnings.push(`notification_dispatch_queue cleanup failed: ${pruneErr.message}`);
+    } else {
+      notificationsPruned = true;
+    }
+
+    const { error: rlErr } = await supabase
+      .from('api_rate_limits')
+      .delete()
+      .lt('expires_at', nowIso);
     if (rlErr) warnings.push(`api_rate_limits prune skipped: ${rlErr.message}`);
-  });
 
-  const creatorEarningsRelease = await releaseDueCreatorEarnings().catch((err) => {
-    warnings.push(`creator earnings release failed: ${err instanceof Error ? err.message : String(err)}`);
-    return { released: 0, skipped: 0, failed: 0 };
-  });
+    await completeScheduledJob(
+      supabase,
+      rateLimitPruneClaim,
+      pruneErr || rlErr ? 'partial' : 'ok',
+      { notificationsPruned, rateLimitsPruned: !rlErr },
+    );
+  }
+
+  const creatorEarningsClaim = await claimScheduledJob(supabase, 'creator_earnings_release');
+  let creatorEarningsRelease = { released: 0, skipped: 0, failed: 0 };
+  if (creatorEarningsClaim) {
+    creatorEarningsRelease = await releaseDueCreatorEarnings().catch((err) => {
+      warnings.push(`creator earnings release failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { released: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      creatorEarningsClaim,
+      creatorEarningsRelease.failed > 0 ? 'partial' : 'ok',
+      creatorEarningsRelease,
+    );
+  }
 
   const durationMs = Math.max(0, Date.now() - runStartedMs);
   const summaryPayload = {
