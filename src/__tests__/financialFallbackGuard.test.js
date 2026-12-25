@@ -9,6 +9,13 @@ import {
 } from '../services/callableService.js';
 
 describe('financial fallback guard', () => {
+  it('keeps the canonical callable service independent of Firebase Functions', () => {
+    const source = read('src/services/callableService.js');
+    expect(source).not.toMatch(/firebase\\/functions/);
+    expect(source).not.toContain('getFunctionsInstance');
+    expect(source).toContain('Firebase Cloud Functions fallback is disabled');
+  });
+
   it('never allows a financial mutation to fall back to Firebase', () => {
     const financialMutations = [
       FUNCTIONS.PURCHASE_COINS,
