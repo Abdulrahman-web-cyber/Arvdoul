@@ -1,7 +1,7 @@
 // src/services/supabaseEdgeClient.js
 //
 // Single source of truth for invoking Arvdoul's Supabase Edge Functions from
-// the browser with verified Firebase Auth RS256 ID tokens.
+// the browser with verified Firebase Auth RS256 ID tokens and Firebase App Check attestation.
 //
 // Preserves full compatibility with `callableService.js`:
 //   - Never hardcodes localhost or privileged keys.
@@ -10,7 +10,7 @@
 //     Supabase Edge Function gateway (`notify-gateway`, `social-gateway`,
 //     `commerce-gateway`).
 //   - Fails cleanly with normalized Firebase-style error codes so existing
-//     Spark client fallbacks and circuit breakers work seamlessly.
+//     the single Supabase authority and circuit breakers work consistently.
 
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
