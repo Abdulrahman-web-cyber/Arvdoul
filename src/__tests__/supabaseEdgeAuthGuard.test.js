@@ -2,7 +2,7 @@
  * Supabase edge auth guard (Phase A6).
  *
  * Every user-facing edge function must verify a Firebase ID token (the shared
- * `authenticateFirebaseRequest`) or an explicit cron secret. A function that
+ * `authenticateFirebaseRequest`) or the Vault-verified worker secret. A function that
  * trusts `x-user-id` or decodes a JWT without verifying it is an auth bypass.
  */
 
@@ -32,7 +32,7 @@ describe('Supabase edge authentication', () => {
       const authenticated =
         src.includes('authenticateFirebaseRequest') ||
         src.includes('verifyFirebaseIdToken') ||
-        src.includes('OUTBOX_CRON_SECRET') ||
+        src.includes('arvdoul_verify_outbox_cron_secret') ||
         src.includes('CRON_SECRET');
       expect(authenticated).toBe(true);
     }
