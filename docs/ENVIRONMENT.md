@@ -65,7 +65,8 @@ Required for the current backend:
 
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY` (canonical) or `SUPABASE_SERVICE_ROLE_KEY` (alias)
-- `OUTBOX_CRON_SECRET` — dedicated, random, **not** equal to the service key
+- A dedicated 32+ character `outbox_cron_secret` stored in Supabase Vault; the
+  worker verifies it through a service-role-only RPC, not an Edge env var
 - `FIREBASE_PROJECT_ID` (`arvdoul-8057b`)
 - `FIREBASE_DATABASE_ID` (`(default)`)
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — or `FIREBASE_CLIENT_EMAIL` +
