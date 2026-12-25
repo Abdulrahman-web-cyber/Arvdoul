@@ -27,6 +27,7 @@ import {
   archiveExpiredPosts,
   dispatchScheduledPostNotifications,
   publishDueScheduledPosts,
+  reconcileUserPostCounts,
 } from '../_shared/firestoreScheduledJobs.ts';
 
 const MAX_BATCH_SIZE = 25;
@@ -830,6 +831,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const userPostCountClaim = await claimScheduledJob(supabase, 'user_post_count_reconciliation');
+  let userPostCountReconciliation = { processed: 0, reconciled: 0, nextCursor: null as string | null };
+  if (userPostCountClaim) {
+    userPostCountReconciliation = await reconcileUserPostCounts().catch((err) => {
+      warnings.push(`user post count reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, reconciled: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      userPostCountClaim,
+      warnings.some((warning) => warning.includes('user post count reconciliation failed')) ? 'partial' : 'ok',
+      userPostCountReconciliation,
+    );
+  }
+
   const scheduledPostNotificationClaim = await claimScheduledJob(supabase, 'scheduled_post_notification_dispatch');
   let scheduledPostNotifications = { scanned: 0, completed: 0, skipped: 0, failed: 0 };
   if (scheduledPostNotificationClaim) {
@@ -864,6 +880,7 @@ Deno.serve(async (req: Request) => {
     scheduledPostPublish,
     expiredPostArchive,
     scheduledPostNotifications,
+    userPostCountReconciliation,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
