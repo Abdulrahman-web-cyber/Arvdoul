@@ -23,6 +23,11 @@ import {
 } from '../_shared/notificationPipeline.ts';
 import { releaseDueCreatorEarnings } from '../_shared/creatorEarningsRelease.ts';
 import { claimScheduledJob, completeScheduledJob } from '../_shared/scheduledJobRunner.ts';
+import {
+  archiveExpiredPosts,
+  dispatchScheduledPostNotifications,
+  publishDueScheduledPosts,
+} from '../_shared/firestoreScheduledJobs.ts';
 
 const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
@@ -795,6 +800,51 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const scheduledPostPublishClaim = await claimScheduledJob(supabase, 'scheduled_post_publisher');
+  let scheduledPostPublish = { scanned: 0, published: 0, skipped: 0, failed: 0 };
+  if (scheduledPostPublishClaim) {
+    scheduledPostPublish = await publishDueScheduledPosts().catch((err) => {
+      warnings.push(`scheduled post publisher failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, published: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      scheduledPostPublishClaim,
+      scheduledPostPublish.failed > 0 ? 'partial' : 'ok',
+      scheduledPostPublish,
+    );
+  }
+
+  const expiredPostArchiveClaim = await claimScheduledJob(supabase, 'expired_post_archiver');
+  let expiredPostArchive = { scanned: 0, archived: 0, skipped: 0, failed: 0 };
+  if (expiredPostArchiveClaim) {
+    expiredPostArchive = await archiveExpiredPosts().catch((err) => {
+      warnings.push(`expired post archiver failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, archived: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      expiredPostArchiveClaim,
+      expiredPostArchive.failed > 0 ? 'partial' : 'ok',
+      expiredPostArchive,
+    );
+  }
+
+  const scheduledPostNotificationClaim = await claimScheduledJob(supabase, 'scheduled_post_notification_dispatch');
+  let scheduledPostNotifications = { scanned: 0, completed: 0, skipped: 0, failed: 0 };
+  if (scheduledPostNotificationClaim) {
+    scheduledPostNotifications = await dispatchScheduledPostNotifications(supabase).catch((err) => {
+      warnings.push(`scheduled post notification dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      scheduledPostNotificationClaim,
+      scheduledPostNotifications.failed > 0 ? 'partial' : 'ok',
+      scheduledPostNotifications,
+    );
+  }
+
   const durationMs = Math.max(0, Date.now() - runStartedMs);
   const summaryPayload = {
     success: true,
@@ -811,6 +861,9 @@ Deno.serve(async (req: Request) => {
     lifecycleJobsFailed,
     notificationsPruned,
     creatorEarningsRelease,
+    scheduledPostPublish,
+    expiredPostArchive,
+    scheduledPostNotifications,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
