@@ -694,6 +694,9 @@ export async function buildFirestoreAllocationSpendWrites(
   const keyById = new Map<string, string>(
     (rows || []).map((row: Record<string, unknown>) => [String(row.id), String(row.allocation_key || '')]),
   );
+  if (keyById.size !== new Set(allocationIds).size) {
+    throw new Error('One or more PostgreSQL coin allocations could not be resolved for Firestore projection.');
+  }
 
   const writes: Array<Record<string, unknown>> = [];
   const paths = allocations
@@ -704,14 +707,21 @@ export async function buildFirestoreAllocationSpendWrites(
     ? await firestoreBatchGetDocs(paths, { useAdmin: true })
     : {};
 
-  allocations.forEach((part) => {
-    const key = keyById.get(String(part.allocationId || ''));
-    if (!key) return;
+  for (const part of allocations) {
+    const allocationId = String(part.allocationId || '');
+    const key = keyById.get(allocationId);
+    if (!key) {
+      throw new Error(`Coin allocation ${allocationId || '(missing id)'} has no canonical allocation key.`);
+    }
     const path = `coin_allocations/${safeKey(key, 'alloc')}`;
-    if (!docs[path]) return;
+    if (!docs[path]) {
+      throw new Error(`Firestore coin allocation projection is missing for ${key}.`);
+    }
     const coins = Math.max(0, Math.round(Number(part.coins) || 0));
     const valueMinor = Math.max(0, Math.round(Number(part.valueMinor) || 0));
-    if (coins <= 0) return;
+    if (coins <= 0) {
+      throw new Error(`Coin allocation spend for ${key} is invalid.`);
+    }
     writes.push({
       update: {
         name: fullFirestoreDocResourceName(path),
@@ -723,7 +733,7 @@ export async function buildFirestoreAllocationSpendWrites(
         ],
       },
     });
-  });
+  }
 
   if (writes.length === 0) return [];
   writes.push({
@@ -836,7 +846,7 @@ async function applyInternalCoinSpend(
       supabase,
       { idempotencyKey: params.idempotencyKey },
       allocations,
-    ).catch(() => []);
+    );
     writes.push(...allocationWrites);
     if (writes.length > 0) {
       try {
@@ -852,6 +862,65 @@ async function applyInternalCoinSpend(
     newBalance,
     valueMinor,
     allocations,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Direct coin spending (server-authoritative, purchased allocations only)
+// ---------------------------------------------------------------------------
+export async function handleSpendCoins(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `spend_coins:${caller.uid}`, 10, 60, true);
+
+  const amount = Number(body.amount);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > MAX_COIN_OPERATION) {
+    throw new GatewayHttpError(
+      400,
+      'functions/invalid-argument',
+      `amount must be an integer between 1 and ${MAX_COIN_OPERATION}.`,
+    );
+  }
+
+  const rawKey = String(body.idempotencyKey || '').trim();
+  if (rawKey.length < 3 || rawKey.length > 180) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid idempotencyKey is required.');
+  }
+
+  const reason = String(body.reason || 'platform_purchase').trim().slice(0, 64);
+  const metadata = body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+    ? body.metadata as Record<string, unknown>
+    : {};
+  if (JSON.stringify(metadata).length > 4096) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Spend metadata is too large.');
+  }
+
+  const idempotencyKey = safeKey(rawKey, 'spend');
+  const spend = await applyInternalCoinSpend(supabase, {
+    idempotencyKey,
+    entryType: 'coin_spend',
+    senderUid: caller.uid,
+    creditUid: 'system:coin_burn',
+    coins: amount,
+    referenceType: reason,
+    referenceId: idempotencyKey,
+    metadata: { ...metadata, reason, source: 'supabase_spend_coins' },
+  });
+
+  if (!spend.ledgerId) {
+    throw new GatewayHttpError(503, 'functions/unavailable', 'Coin spend was not confirmed. Please retry.');
+  }
+
+  return {
+    success: true,
+    newBalance: spend.newBalance,
+    transactionId: spend.ledgerId,
+    valueMinor: spend.valueMinor,
+    currency: 'USD',
+    applied: spend.applied,
   };
 }
 

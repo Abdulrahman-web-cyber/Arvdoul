@@ -1,0 +1,93 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8');
+
+describe('Firebase Functions to Supabase migration guards', () => {
+  test('the client callable migration baseline is empty', () => {
+    const baseline = JSON.parse(read('scripts/callableRoutingBaseline.json'));
+    expect(baseline.keys).toEqual([]);
+  });
+
+  test('spendCoins is routed to the PostgreSQL purchased-allocation pipeline', () => {
+    const routes = read('src/services/supabaseEdgeClient.js');
+    const gateway = read('supabase/functions/commerce-gateway/index.ts');
+    const handlers = read('supabase/functions/_shared/stripeAndMonetization.ts');
+
+    expect(routes).toMatch(/spendCoins:\s*\{\s*fn:\s*'commerce-gateway',\s*path:\s*'\/rpc\/spendCoins'/);
+    expect(gateway).toContain("rpc === 'spendCoins'");
+    expect(gateway).toContain('handleSpendCoins');
+    expect(handlers).toContain('export async function handleSpendCoins');
+    expect(handlers).toContain("entryType: 'coin_spend'");
+    expect(handlers).toContain('senderUid: caller.uid');
+    expect(handlers).toContain('applyInternalCoinSpend(supabase');
+  });
+
+  test('call expiration cannot be acknowledged without Firebase Admin', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain("throw new Error('Firebase Admin is required to process call.expire')");
+    expect(worker).not.toContain("skippedReason: 'firebase_admin_unconfigured'");
+  });
+
+  test('outbox claims use fencing tokens and only the claimant can acknowledge', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261225000001_outbox_worker_leases.sql');
+
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS lock_token uuid');
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS locked_until timestamptz');
+    expect(worker).toContain('lock_token: claimToken');
+    expect(worker).toContain(".eq('lock_token', claimToken)");
+    expect(worker).toContain('locked_until: null');
+  });
+
+  test('cron setup refuses missing or incorrect Vault secrets', () => {
+    const schedule = read('supabase/cron/schedule_workers.sql');
+    expect(schedule).toContain("WHERE name = 'outbox_worker_url'");
+    expect(schedule).toContain("WHERE name = 'outbox_cron_secret'");
+    expect(schedule).toContain('char_length(v_cron_secret) < 32');
+    expect(schedule).toContain('does not match the expected Arvdoul worker endpoint');
+  });
+
+  test('coin spend idempotency is bound to actor and immutable request shape', () => {
+    const migration = read('supabase/migrations/20261225000002_coin_spend_idempotency_scope.sql');
+    expect(migration).toContain("v_existing.firebase_uid <> p_uid");
+    expect(migration).toContain("v_existing.coins_spent <> p_coins");
+    expect(migration).toContain("RAISE EXCEPTION 'IDEMPOTENCY_KEY_CONFLICT'");
+    expect(migration).toContain('v_existing_ledger.credit_account <> p_credit_uid');
+  });
+
+  test('coin allocation projection failures are not swallowed', () => {
+    const handlers = read('supabase/functions/_shared/stripeAndMonetization.ts');
+    expect(handlers).toContain('One or more PostgreSQL coin allocations could not be resolved');
+    expect(handlers).toContain('Firestore coin allocation projection is missing');
+    expect(handlers).not.toContain('buildFirestoreAllocationSpendWrites(\n      supabase,\n      { idempotencyKey: params.idempotencyKey },\n      allocations,\n    ).catch(() => [])');
+  });
+
+  test('scheduled background work uses persisted cadence and fenced claims', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'outbox_dispatch')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'expired_media_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'account_lifecycle_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'push_notification_drain')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_prune')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'creator_earnings_release')");
+    expect(runner).toContain("update.lte('locked_until', now.toISOString())");
+    expect(runner).toContain(".eq('lock_token', claim.claimToken)");
+    expect(migration).toContain("('creator_earnings_release', '*/10 * * * *'");
+    expect(migration).toContain("WHERE job_name = 'stale_call_expiration'");
+  });
+
+  test('outbox worker uses the atomic SKIP LOCKED claim RPC', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261225000003_atomic_outbox_claim_v2.sql');
+    expect(worker).toContain("'arvdoul_claim_outbox_batch_v2'");
+    expect(worker).not.toContain(".from('cross_backend_outbox')\n    .select('id, event_id, event_type, payload, attempts, max_attempts')");
+    expect(migration).toContain('FOR UPDATE SKIP LOCKED');
+    expect(migration).toContain('lock_token = gen_random_uuid()');
+  });
+});

@@ -1,48 +1,76 @@
 -- supabase/cron/schedule_workers.sql
 --
--- Configures Supabase Cron (`pg_cron` + `pg_net` + `vault`) to invoke the
--- protected `outbox-worker` Edge Function every minute using a dedicated
--- `OUTBOX_CRON_SECRET` stored in Supabase Vault.
+-- Installs the single minute-level dispatcher for durable Supabase workers.
+-- The worker owns its own event retries and idempotency; this cron job only
+-- invokes it. Periodic workload cadence is controlled inside the worker.
 --
--- PREREQUISITES (run in Supabase SQL Editor on project pnwyyaqgmghlwkyxrgsu):
---   1. Deploy `outbox-worker` Edge Function and set `OUTBOX_CRON_SECRET` secret.
---   2. Enable `pg_cron` and `pg_net` extensions in Dashboard -> Database -> Extensions.
---   3. Store the exact same secret value in Vault (replace placeholder manually):
---        SELECT vault.create_secret('<YOUR_DEDICATED_RANDOM_SECRET>', 'outbox_cron_secret');
+-- Prerequisites:
+--   1. Deploy outbox-worker with OUTBOX_CRON_SECRET configured as a dedicated
+--      Edge Function secret.
+--   2. Enable pg_cron, pg_net and supabase_vault.
+--   3. Store the exact same dedicated secret in Vault:
+--        SELECT vault.create_secret('<RANDOM_SECRET_AT_LEAST_32_CHARS>', 'outbox_cron_secret');
 --        SELECT vault.create_secret('https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/outbox-worker', 'outbox_worker_url');
 --
--- SECURITY:
---   - NEVER store SUPABASE_SERVICE_ROLE_KEY in `outbox_cron_secret`.
---   - NEVER commit real secret values into SQL files.
+-- This script deliberately refuses to schedule a job when Vault configuration
+-- is missing or points to another endpoint. It never stores a service-role key.
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
 
 DO $$
+DECLARE
+  v_worker_url text;
+  v_cron_secret text;
+  v_existing_job_id bigint;
 BEGIN
-  PERFORM cron.unschedule('arvdoul_outbox_worker_every_min');
-EXCEPTION
-  WHEN OTHERS THEN
-    NULL;
+  SELECT decrypted_secret INTO v_worker_url
+  FROM vault.decrypted_secrets
+  WHERE name = 'outbox_worker_url'
+  LIMIT 1;
+
+  SELECT decrypted_secret INTO v_cron_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'outbox_cron_secret'
+  LIMIT 1;
+
+  IF v_worker_url IS NULL
+     OR v_worker_url <> 'https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/outbox-worker' THEN
+    RAISE EXCEPTION 'outbox_worker_url is missing or does not match the expected Arvdoul worker endpoint';
+  END IF;
+
+  IF v_cron_secret IS NULL OR char_length(v_cron_secret) < 32 THEN
+    RAISE EXCEPTION 'outbox_cron_secret is missing or too short; configure a dedicated random secret of at least 32 characters';
+  END IF;
+
+  SELECT jobid INTO v_existing_job_id
+  FROM cron.job
+  WHERE jobname = 'arvdoul_outbox_worker_every_min'
+  LIMIT 1;
+
+  IF v_existing_job_id IS NOT NULL THEN
+    PERFORM cron.unschedule(v_existing_job_id);
+  END IF;
+
+  PERFORM cron.schedule(
+    'arvdoul_outbox_worker_every_min',
+    '* * * * *',
+    $job$
+      SELECT net.http_post(
+        url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'outbox_worker_url' LIMIT 1),
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'x-outbox-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'outbox_cron_secret' LIMIT 1)
+        ),
+        body := jsonb_build_object('trigger', 'pg_cron', 'scheduledAt', now())
+      ) AS request_id;
+    $job$
+  );
 END;
 $$;
 
-SELECT cron.schedule(
-  'arvdoul_outbox_worker_every_min',
-  '* * * * *',
-  $$
-  SELECT net.http_post(
-    url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'outbox_worker_url' LIMIT 1),
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'x-outbox-secret', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'outbox_cron_secret' LIMIT 1)
-    ),
-    body := jsonb_build_object('trigger', 'pg_cron', 'scheduledAt', now())
-  ) AS request_id;
-  $$
-);
-
--- Verify schedule registration:
+-- Verify scheduler registration:
 -- SELECT jobid, jobname, schedule, active FROM cron.job WHERE jobname = 'arvdoul_outbox_worker_every_min';
 -- Verify execution history:
--- SELECT jobid, status, return_message, start_time, end_time FROM cron.job_run_details ORDER BY start_time DESC LIMIT 10;
+-- SELECT jobid, status, return_message, start_time, end_time
+-- FROM cron.job_run_details ORDER BY start_time DESC LIMIT 10;
