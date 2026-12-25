@@ -88,7 +88,7 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
     expect(src).toContain('call.expire');
     expect(src).toContain('api_rate_limits');
     expect(src).toContain('worker_runs');
-    expect(src).toContain('OUTBOX_CRON_SECRET');
+    expect(src).toContain("'arvdoul_verify_outbox_cron_secret'");
   });
 });
 
