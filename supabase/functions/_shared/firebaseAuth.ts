@@ -209,8 +209,12 @@ export function extractBearerToken(req: Request): string {
 }
 
 function isAppCheckEnforced(): boolean {
-  const value = String(Deno.env.get('ENFORCE_APP_CHECK') || '').trim().toLowerCase();
-  return value === '1' || value === 'true' || value === 'yes';
+  // Production defaults to enforcement. Local development can explicitly set
+  // ENFORCE_APP_CHECK=false; an unset Edge secret must never silently disable it.
+  const raw = Deno.env.get('ENFORCE_APP_CHECK');
+  if (raw == null || String(raw).trim() === '') return true;
+  const value = String(raw).trim().toLowerCase();
+  return !['0', 'false', 'no', 'off'].includes(value);
 }
 
 async function getFirebaseAppCheckJwks(): Promise<Record<string, JsonWebKey>> {
