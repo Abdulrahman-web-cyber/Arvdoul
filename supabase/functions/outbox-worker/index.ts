@@ -177,29 +177,31 @@ Deno.serve(async (req: Request) => {
   const serviceKey = String(
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '',
   ).trim();
-  // Security requirement: NEVER fall back to SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY.
-  const cronSecret = String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim();
-
+  // The cron secret is stored only in Supabase Vault. The Edge Function
+  // does not need a duplicate OUTBOX_CRON_SECRET environment variable.
   if (!supabaseUrl || !serviceKey) {
     return jsonResponse({ success: false, error: 'Worker Supabase environment unconfigured' }, 503, req);
-  }
-  if (!cronSecret || cronSecret === serviceKey) {
-    return jsonResponse(
-      { success: false, error: 'OUTBOX_CRON_SECRET must be configured as a dedicated secret' },
-      503,
-      req,
-    );
-  }
-
-  const bearer = extractBearerToken(req);
-  const headerSecret = (req.headers.get('x-outbox-secret') || bearer).trim();
-  if (!headerSecret || !constantTimeEqual(headerSecret, cronSecret)) {
-    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
   }
 
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const bearer = extractBearerToken(req);
+  const headerSecret = (req.headers.get('x-outbox-secret') || bearer).trim();
+  if (!headerSecret || constantTimeEqual(headerSecret, serviceKey)) {
+    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
+  }
+
+  const { data: cronAuthorized, error: cronAuthError } = await supabase.rpc(
+    'arvdoul_verify_outbox_cron_secret',
+    { p_secret: headerSecret },
+  );
+  if (cronAuthError) {
+    return jsonResponse({ success: false, error: 'Worker secret verification is not configured' }, 503, req);
+  }
+  if (cronAuthorized !== true) {
+    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
+  }
 
   const runStartedMs = Date.now();
   const nowIso = new Date().toISOString();
