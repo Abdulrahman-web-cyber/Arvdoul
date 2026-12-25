@@ -3,6 +3,7 @@ import {
   encodeFirestoreFields,
   firestoreCommitWrites,
   firestoreGetDoc,
+  firestoreRunAggregationQuery,
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
@@ -290,4 +291,90 @@ export async function dispatchScheduledPostNotifications(
     }
   }
   return { scanned: rows.length, completed, skipped, failed };
+}
+
+const USER_POST_COUNT_RECONCILE_BATCH = 300;
+
+export async function reconcileUserPostCounts(): Promise<{
+  processed: number;
+  reconciled: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/user_post_count_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: USER_POST_COUNT_RECONCILE_BATCH,
+  };
+  if (lastId) {
+    structuredQuery.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const rows = await firestoreRunQuery('', structuredQuery) as FirestoreDoc[];
+  if (rows.length === 0) {
+    if (cursorDoc) {
+      await firestoreCommitWrites([
+        updateWrite(cursorPath, { lastId: null, updatedAt: new Date() },
+          typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined),
+      ]);
+    }
+    return { processed: 0, reconciled: 0, nextCursor: null };
+  }
+
+  const userUpdates: Array<Record<string, unknown>> = [];
+  let reconciled = 0;
+  for (const user of rows) {
+    const uid = String(user.__id || '');
+    const userPath = String(user.__path || (uid ? `users/${uid}` : ''));
+    if (!uid || !userPath) continue;
+
+    const aggregate = await firestoreRunAggregationQuery('', {
+      structuredQuery: {
+        from: [{ collectionId: 'posts' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: uid } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+            ],
+          },
+        },
+      },
+      aggregations: [{ count: {}, alias: 'count' }],
+    });
+    const actualCount = Math.max(0, Math.floor(Number(aggregate.count || 0)));
+    if (Number(user.postCount || 0) !== actualCount) {
+      userUpdates.push(updateWrite(userPath, {
+        postCount: actualCount,
+        updatedAt: new Date(),
+      }, typeof user.__updateTime === 'string' ? user.__updateTime : undefined));
+      reconciled += 1;
+    }
+  }
+
+  const tailId = String(rows[rows.length - 1]?.__id || '');
+  const nextCursor = rows.length < USER_POST_COUNT_RECONCILE_BATCH ? null : tailId;
+  const cursorValues = { lastId: nextCursor, updatedAt: new Date() };
+  if (cursorDoc) {
+    userUpdates.push(updateWrite(cursorPath, cursorValues,
+      typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined));
+  } else {
+    userUpdates.push({
+      update: {
+        name: fullFirestoreDocResourceName(cursorPath),
+        fields: encodeFirestoreFields(cursorValues),
+      },
+      currentDocument: { exists: false },
+    });
+  }
+
+  if (userUpdates.length > 0) await firestoreCommitWrites(userUpdates);
+  return { processed: rows.length, reconciled, nextCursor };
 }
