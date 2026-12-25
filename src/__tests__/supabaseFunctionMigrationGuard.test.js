@@ -91,6 +91,20 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('hourly post-count reconciliation uses Firestore aggregation and a durable cursor', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const rest = read('supabase/functions/_shared/firebaseAdminRest.ts');
+    const migration = read('supabase/migrations/20261225000008_user_post_count_reconciliation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_post_count_reconciliation')");
+    expect(jobs).toContain('firestoreRunAggregationQuery');
+    expect(jobs).toContain("fieldPath: 'isDeleted'");
+    expect(jobs).toContain('user_post_count_cursor');
+    expect(rest).toContain('export async function firestoreRunAggregationQuery');
+    expect(migration).toContain("'0 * * * *'");
+  });
+
   test('scheduled post publication, expiry, and notification delivery run through Supabase', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
