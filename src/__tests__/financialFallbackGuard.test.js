@@ -13,7 +13,7 @@ describe('financial fallback guard', () => {
     const source = read('src/services/callableService.js');
     expect(source).not.toMatch(/firebase\\/functions/);
     expect(source).not.toContain('getFunctionsInstance');
-    expect(source).toContain('Firebase Cloud Functions fallback is disabled');
+    expect(source).toContain('Firebase Functions fallback is disabled');
   });
 
   it('never allows a financial mutation to fall back to Firebase', () => {
