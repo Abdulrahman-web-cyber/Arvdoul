@@ -200,7 +200,7 @@ describe('Dual-Backend Hardening & Production Contracts', () => {
     ).rejects.toMatchObject({ code: 'storage/quota-exceeded' });
   });
 
-  test('outbox-worker requires dedicated OUTBOX_CRON_SECRET, recovers stale locks, paginates deletes, and uses valid notification status', () => {
+  test('outbox-worker verifies Vault secret, recovers stale locks, paginates deletes, and uses valid notification status', () => {
     const workerSrc = read('supabase/functions/outbox-worker/index.ts');
     const lifecycleSrc = read('supabase/functions/media-lifecycle/index.ts');
 
