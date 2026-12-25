@@ -681,3 +681,202 @@ export async function purgeExpiredOperationalRows(): Promise<{
     total: pushQueue + notificationDedupe + systemLoadShards + answerIdempotency,
   };
 }
+
+const LIVE_ROOM_PAGE_SIZE = 40;
+const LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE = 200;
+const LIVE_ROOM_MAX_PAGES = 5;
+
+async function sweepLiveRoomSubcollection(
+  roomPath: string,
+  collectionId: string,
+  fieldPath: string,
+  cutoff: Date,
+): Promise<number> {
+  let deleted = 0;
+  let cursorTimestamp: string | null = null;
+  let cursorPath: string | null = null;
+  for (let page = 0; page < LIVE_ROOM_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: 'LESS_THAN',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE,
+    };
+    if (cursorTimestamp && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorTimestamp },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery(roomPath, query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    const deletes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    for (let index = 0; index < deletes.length; index += 400) {
+      try {
+        const batch = deletes.slice(index, index + 400);
+        await firestoreCommitWrites(batch);
+        deleted += batch.length;
+      } catch (error) {
+        if (!isFirestoreConflictError(error)) throw error;
+      }
+    }
+    const tail = rows[rows.length - 1];
+    cursorTimestamp = typeof tail[fieldPath] === 'string' ? String(tail[fieldPath]) : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE || !cursorTimestamp || !cursorPath) break;
+  }
+  return deleted;
+}
+
+export async function sweepLiveRoomTransport(): Promise<{
+  roomsScanned: number;
+  roomsDeleted: number;
+  rowsDeleted: number;
+  failures: number;
+}> {
+  const now = Date.now();
+  const signalCutoff = new Date(now - 2 * 60 * 1000);
+  const participantCutoff = new Date(now - 10 * 60 * 1000);
+  const eventCutoff = new Date(now - 60 * 60 * 1000);
+  const emptyRoomCutoff = now - 60 * 60 * 1000;
+  let roomsScanned = 0;
+  let roomsDeleted = 0;
+  let rowsDeleted = 0;
+  let failures = 0;
+  let cursorPath: string | null = null;
+
+  for (let page = 0; page < LIVE_ROOM_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'live_rooms' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: LIVE_ROOM_PAGE_SIZE,
+    };
+    if (cursorPath) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursorPath) }],
+        before: false,
+      };
+    }
+    const rooms = await firestoreRunQuery('', query) as FirestoreDoc[];
+    if (rooms.length === 0) break;
+    roomsScanned += rooms.length;
+    const results = await mapWithConcurrency(rooms, 6, async (room) => {
+      const roomPath = String(room.__path || '');
+      if (!roomPath) return { rowsDeleted: 0, roomDeleted: 0, failed: 1 };
+      try {
+        const [signals, participants, events] = await Promise.all([
+          sweepLiveRoomSubcollection(roomPath, 'signals', 'createdAt', signalCutoff),
+          sweepLiveRoomSubcollection(roomPath, 'participants', 'updatedAt', participantCutoff),
+          sweepLiveRoomSubcollection(roomPath, 'room_events', 'createdAt', eventCutoff),
+        ]);
+        let roomDeleted = 0;
+        const lastActivity = timestampMs(room.updatedAt) || timestampMs(room.createdAt);
+        if (lastActivity > 0 && lastActivity < emptyRoomCutoff) {
+          const remaining = await firestoreRunQuery(roomPath, {
+            from: [{ collectionId: 'participants' }],
+            limit: 1,
+          }) as FirestoreDoc[];
+          if (remaining.length === 0) {
+            try {
+              await firestoreCommitWrites([{
+                delete: fullFirestoreDocResourceName(roomPath),
+                ...(typeof room.__updateTime === 'string'
+                  ? { currentDocument: { updateTime: room.__updateTime } }
+                  : {}),
+              }]);
+              roomDeleted = 1;
+            } catch (error) {
+              if (!isFirestoreConflictError(error)) throw error;
+            }
+          }
+        }
+        return { rowsDeleted: signals + participants + events, roomDeleted, failed: 0 };
+      } catch {
+        return { rowsDeleted: 0, roomDeleted: 0, failed: 1 };
+      }
+    });
+    for (const result of results) {
+      rowsDeleted += result.rowsDeleted;
+      roomsDeleted += result.roomDeleted;
+      failures += result.failed;
+    }
+    const tail = rooms[rooms.length - 1];
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rooms.length < LIVE_ROOM_PAGE_SIZE || !cursorPath) break;
+  }
+
+  return { roomsScanned, roomsDeleted, rowsDeleted, failures };
+}
+
+export async function expireStaleLiveStreams(): Promise<{
+  scanned: number;
+  ended: number;
+  skipped: number;
+  failed: number;
+}> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'live_streams' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'live' } } },
+          { fieldFilter: { field: { fieldPath: 'startTime' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'startTime' }, direction: 'ASCENDING' }],
+    limit: 100,
+  }) as FirestoreDoc[];
+
+  let ended = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const stream of rows) {
+    const path = String(stream.__path || '');
+    if (!path) {
+      failed += 1;
+      continue;
+    }
+    const startMs = timestampMs(stream.startTime);
+    const duration = startMs > 0 ? Math.max(0, Math.floor((now.getTime() - startMs) / 60_000)) : null;
+    try {
+      await firestoreCommitWrites([
+        updateWrite(path, {
+          status: 'ended',
+          endTime: now,
+          ...(duration !== null ? { duration } : {}),
+          endedAt: now,
+          updatedAt: now,
+          endedReason: 'stale_timeout',
+        }, typeof stream.__updateTime === 'string' ? stream.__updateTime : undefined),
+      ]);
+      ended += 1;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) skipped += 1;
+      else failed += 1;
+    }
+  }
+  return { scanned: rows.length, ended, skipped, failed };
+}
