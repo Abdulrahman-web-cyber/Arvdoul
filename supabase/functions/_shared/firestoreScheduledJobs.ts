@@ -80,7 +80,6 @@ export async function publishDueScheduledPosts(): Promise<{
       post.moderationStatus === 'rejected' ||
       post.isHidden === true;
     const authorId = String(post.authorId || '').trim();
-    const nowIso = now.toISOString();
     const values: Record<string, unknown> = cancelled
       ? {
           status: 'cancelled',
