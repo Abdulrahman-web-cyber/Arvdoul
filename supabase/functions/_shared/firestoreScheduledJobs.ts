@@ -880,3 +880,228 @@ export async function expireStaleLiveStreams(): Promise<{
   }
   return { scanned: rows.length, ended, skipped, failed };
 }
+
+const BULK_NOTIFICATION_BATCH_SIZE = 400;
+const BULK_NOTIFICATION_JOB_BATCH = 10;
+const BULK_NOTIFICATION_STALE_MS = 10 * 60 * 1000;
+
+async function resolveBulkNotificationAudience(job: FirestoreDoc): Promise<{
+  recipients: string[];
+  nextCursor: string | null;
+}> {
+  const audience = String(job.audience || 'all_users');
+  const cursor = typeof job.cursor === 'string' ? job.cursor : null;
+  if (audience === 'all_users') {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'users' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_BATCH_SIZE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(`users/${cursor}`) }],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    return {
+      recipients: rows.map((row) => String(row.__id || '')).filter(Boolean),
+      nextCursor: rows.length === BULK_NOTIFICATION_BATCH_SIZE
+        ? String(rows[rows.length - 1].__id || '') || null
+        : null,
+    };
+  }
+
+  if (audience === 'followers') {
+    const filters = job.filters && typeof job.filters === 'object'
+      ? job.filters as Record<string, unknown>
+      : {};
+    const creatorId = String(filters.creatorId || '').trim();
+    if (!creatorId) return { recipients: [], nextCursor: null };
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'follows' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'followingId' },
+          op: 'EQUAL',
+          value: { stringValue: creatorId },
+        },
+      },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_BATCH_SIZE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(`follows/${cursor}`) }],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    return {
+      recipients: rows.map((row) => String(row.followerId || '')).filter(Boolean),
+      nextCursor: rows.length === BULK_NOTIFICATION_BATCH_SIZE
+        ? String(rows[rows.length - 1].__id || '') || null
+        : null,
+    };
+  }
+
+  return { recipients: [], nextCursor: null };
+}
+
+async function processOneBulkNotificationJob(
+  supabase: AnySupabaseClient,
+  candidate: FirestoreDoc,
+): Promise<{ processed: number; delivered: number; skipped: number; failed: number }> {
+  const jobId = String(candidate.__id || '');
+  const jobPath = String(candidate.__path || (jobId ? `bulk_notification_jobs/${jobId}` : ''));
+  if (!jobId || !jobPath) return { processed: 0, delivered: 0, skipped: 0, failed: 1 };
+
+  const now = new Date();
+  const retryAt = timestampMs(candidate.nextRetryAt);
+  if (retryAt > now.getTime()) return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+
+  const processingAt = timestampMs(candidate.processingAt);
+  if (candidate.status === 'processing' && processingAt > 0 &&
+      now.getTime() - processingAt < BULK_NOTIFICATION_STALE_MS) {
+    return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+  }
+
+  try {
+    await firestoreCommitWrites([
+      updateWrite(jobPath, {
+        status: 'processing',
+        processingAt: now,
+        updatedAt: now,
+      }, typeof candidate.__updateTime === 'string' ? candidate.__updateTime : undefined),
+    ]);
+  } catch (error) {
+    if (isFirestoreConflictError(error)) return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+    throw error;
+  }
+
+  try {
+    const job = await firestoreGetDoc(jobPath, { useAdmin: true }) as FirestoreDoc | null;
+    if (!job || job.status !== 'processing') {
+      return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+    }
+    const { recipients: rawRecipients, nextCursor } = await resolveBulkNotificationAudience(job);
+    const recipients = Array.from(new Set(rawRecipients));
+    const template = job.template && typeof job.template === 'object'
+      ? job.template as Record<string, unknown>
+      : {};
+    const type = String(template.type || 'system').slice(0, 80);
+    const title = String(template.title || 'Announcement').slice(0, 180);
+    const message = String(template.message || '').slice(0, 2000);
+    const actionUrl = String(template.actionUrl || (template.metadata as Record<string, unknown> | null)?.actionUrl || '/notifications');
+    const metadata = template.metadata && typeof template.metadata === 'object'
+      ? template.metadata as Record<string, unknown>
+      : {};
+
+    const deliveryResults = await mapWithConcurrency(recipients, 8, async (recipientId) => {
+      const result = await dispatchAuthoritativeNotification(supabase, {
+        recipientId,
+        type,
+        title,
+        message,
+        actionUrl,
+        metadata,
+        idempotencyKey: `bulk_${jobId}_${recipientId}`,
+        enqueuePush: false,
+        immediateDrain: false,
+      });
+      if (result.inAppPersisted) return 'delivered';
+      if (result.skippedReason) return 'skipped';
+      throw new Error(result.lastError || 'Bulk notification could not be persisted');
+    });
+
+    const delivered = deliveryResults.filter((value) => value === 'delivered').length;
+    const skipped = deliveryResults.length - delivered;
+    const updatedAt = new Date();
+    await firestoreCommitWrites([
+      updateWrite(jobPath, {
+        status: nextCursor ? 'pending' : 'completed',
+        cursor: nextCursor,
+        totalTargets: Number(job.totalTargets || 0) + recipients.length,
+        processed: Number(job.processed || 0) + delivered,
+        processingAt: null,
+        nextRetryAt: null,
+        lastError: null,
+        updatedAt,
+        ...(nextCursor ? {} : { completedAt: updatedAt }),
+      }, typeof job.__updateTime === 'string' ? job.__updateTime : undefined),
+    ]);
+    return { processed: recipients.length, delivered, skipped, failed: 0 };
+  } catch (error) {
+    const latest = await firestoreGetDoc(jobPath, { useAdmin: true }).catch(() => null);
+    if (latest) {
+      await firestoreCommitWrites([
+        updateWrite(jobPath, {
+          status: 'pending',
+          processingAt: null,
+          nextRetryAt: new Date(Date.now() + 5 * 60 * 1000),
+          lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          updatedAt: new Date(),
+        }, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined),
+      ]).catch(() => null);
+    }
+    return { processed: 0, delivered: 0, skipped: 0, failed: 1 };
+  }
+}
+
+export async function drainBulkNotificationJobs(
+  supabase: AnySupabaseClient,
+): Promise<{ jobsScanned: number; recipientsProcessed: number; delivered: number; skipped: number; failed: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED: bulk notifications require authoritative Firestore writes');
+  }
+
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - BULK_NOTIFICATION_STALE_MS);
+  const [pendingResult, staleResult] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'bulk_notification_jobs' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+      orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_JOB_BATCH,
+    }),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'bulk_notification_jobs' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+            { fieldFilter: { field: { fieldPath: 'processingAt' }, op: 'LESS_THAN', value: { timestampValue: staleCutoff.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'processingAt' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_JOB_BATCH,
+    }),
+  ]) as [FirestoreDoc[], FirestoreDoc[]];
+
+  const candidates = new Map<string, FirestoreDoc>();
+  for (const job of [...pendingResult, ...staleResult]) {
+    if (job.__id) candidates.set(String(job.__id), job);
+  }
+
+  let recipientsProcessed = 0;
+  let delivered = 0;
+  let skipped = 0;
+  let failed = 0;
+  const jobs = Array.from(candidates.values()).slice(0, BULK_NOTIFICATION_JOB_BATCH);
+  for (const job of jobs) {
+    const result = await processOneBulkNotificationJob(supabase, job);
+    recipientsProcessed += result.processed;
+    delivered += result.delivered;
+    skipped += result.skipped;
+    failed += result.failed;
+  }
+  return {
+    jobsScanned: jobs.length,
+    recipientsProcessed,
+    delivered,
+    skipped,
+    failed,
+  };
+}
