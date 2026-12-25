@@ -856,6 +856,65 @@ async function applyInternalCoinSpend(
 }
 
 // ---------------------------------------------------------------------------
+// Direct coin spending (server-authoritative, purchased allocations only)
+// ---------------------------------------------------------------------------
+export async function handleSpendCoins(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireFirebaseAdminForMoney();
+  await enforceRateLimit(supabase, `spend_coins:${caller.uid}`, 10, 60, true);
+
+  const amount = Number(body.amount);
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > MAX_COIN_OPERATION) {
+    throw new GatewayHttpError(
+      400,
+      'functions/invalid-argument',
+      `amount must be an integer between 1 and ${MAX_COIN_OPERATION}.`,
+    );
+  }
+
+  const rawKey = String(body.idempotencyKey || '').trim();
+  if (rawKey.length < 3 || rawKey.length > 180) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid idempotencyKey is required.');
+  }
+
+  const reason = String(body.reason || 'platform_purchase').trim().slice(0, 64);
+  const metadata = body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)
+    ? body.metadata as Record<string, unknown>
+    : {};
+  if (JSON.stringify(metadata).length > 4096) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Spend metadata is too large.');
+  }
+
+  const idempotencyKey = safeKey(rawKey, 'spend');
+  const spend = await applyInternalCoinSpend(supabase, {
+    idempotencyKey,
+    entryType: 'coin_spend',
+    senderUid: caller.uid,
+    creditUid: 'system:coin_burn',
+    coins: amount,
+    referenceType: reason,
+    referenceId: idempotencyKey,
+    metadata: { ...metadata, reason, source: 'supabase_spend_coins' },
+  });
+
+  if (!spend.ledgerId) {
+    throw new GatewayHttpError(503, 'functions/unavailable', 'Coin spend was not confirmed. Please retry.');
+  }
+
+  return {
+    success: true,
+    newBalance: spend.newBalance,
+    transactionId: spend.ledgerId,
+    valueMinor: spend.valueMinor,
+    currency: 'USD',
+    applied: spend.applied,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Coin Purchases (Stripe PaymentIntents + 3DS confirmation)
 // ---------------------------------------------------------------------------
 
