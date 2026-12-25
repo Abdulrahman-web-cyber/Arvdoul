@@ -830,6 +830,14 @@ Deno.serve(async (req: Request) => {
       }, 200, req);
     }
 
+    if (isFirebaseAppCheckEnforced()) {
+      const appCheckToken = String(req.headers.get('x-firebase-appcheck') || '').trim();
+      const appId = await verifyFirebaseAppCheckToken(appCheckToken);
+      if (!appId) {
+        return jsonResponse({ success: false, error: 'Valid Firebase App Check attestation required.', code: 'storage/unauthenticated' }, 401, req);
+      }
+    }
+
     const token = extractBearerToken(req);
     let caller: (VerifiedFirebaseCaller & { token: string }) | null = null;
     if (token) {
