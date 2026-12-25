@@ -143,7 +143,9 @@ let inflightAppCheckJwksPromise = null;
 
 function isFirebaseAppCheckEnforced() {
   const raw = process.env.ENFORCE_APP_CHECK;
-  if (raw == null || String(raw).trim() === '') return true;
+  if (raw == null || String(raw).trim() === '') {
+    return String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  }
   return !['0', 'false', 'no', 'off'].includes(String(raw).trim().toLowerCase());
 }
 
