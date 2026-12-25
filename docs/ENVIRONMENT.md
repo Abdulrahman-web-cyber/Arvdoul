@@ -66,7 +66,10 @@ Required for the current backend:
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY` (canonical) or `SUPABASE_SERVICE_ROLE_KEY` (alias)
 - `FIREBASE_PROJECT_ID` (`arvdoul-8057b`)
+- `FIREBASE_PROJECT_NUMBER` (`892956185588`)
 - `FIREBASE_DATABASE_ID` (`(default)`)
+- `ENFORCE_APP_CHECK` — defaults to `true` in Edge code; set `false` only for local development
+- `FIREBASE_APP_CHECK_APP_IDS` — optional comma-separated App ID allowlist
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — or `FIREBASE_CLIENT_EMAIL` +
   `FIREBASE_PRIVATE_KEY`; needed for Firestore Admin REST and FCM HTTP v1
 - `ALLOWED_ORIGINS` — extra CORS origins for a custom domain
