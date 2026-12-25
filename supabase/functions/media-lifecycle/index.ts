@@ -130,6 +130,14 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ success: false, error: 'Supabase service environment unconfigured' }, 500, req);
   }
 
+  if (isFirebaseAppCheckEnforced()) {
+    const appCheckToken = String(req.headers.get('x-firebase-appcheck') || '').trim();
+    const appId = await verifyFirebaseAppCheckToken(appCheckToken);
+    if (!appId) {
+      return jsonResponse({ success: false, error: 'Valid Firebase App Check attestation required', code: 'storage/unauthenticated' }, 401, req);
+    }
+  }
+
   const token = extractBearerToken(req);
   const caller = await verifyFirebaseIdToken(token);
   if (!caller?.uid) {
