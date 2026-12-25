@@ -211,9 +211,9 @@ Deno.serve(async (req: Request) => {
   let staleDeadLettered = 0;
   const { data: staleRows, error: staleQueryErr } = await supabase
     .from('cross_backend_outbox')
-    .select('id, attempts, max_attempts')
+     .select('id, attempts, max_attempts, lock_token, locked_at, locked_until')
     .eq('status', 'processing')
-    .or(`locked_at.lt.${staleLockIso},locked_at.is.null`)
+    .or(`locked_until.lt.${staleLockIso},and(locked_until.is.null,locked_at.lt.${staleLockIso}),and(locked_until.is.null,locked_at.is.null)`)
     .limit(50);
 
   if (staleQueryErr) {
@@ -223,19 +223,25 @@ Deno.serve(async (req: Request) => {
       const nextAttempts = Number(stale.attempts || 0) + 1;
       const maxAttempts = Number(stale.max_attempts || 5);
       const isDead = nextAttempts >= maxAttempts;
-      const { error: recoverErr } = await supabase
+      const recoverQuery = supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
           attempts: nextAttempts,
           next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
           locked_at: null,
+          locked_until: null,
+          lock_token: null,
           last_error: isDead
             ? 'Dead-lettered after repeated stale processing locks'
             : 'Recovered stale processing lock',
         })
         .eq('id', stale.id)
         .eq('status', 'processing');
+      const guardedRecoverQuery = stale.lock_token
+        ? recoverQuery.eq('lock_token', stale.lock_token)
+        : recoverQuery.is('lock_token', null);
+      const { error: recoverErr } = await guardedRecoverQuery;
 
       if (recoverErr) {
         warnings.push(`Stale lock recovery failed for ${stale.id}: ${recoverErr.message}`);
@@ -266,9 +272,17 @@ Deno.serve(async (req: Request) => {
 
   for (const row of pendingEvents || []) {
     // Atomically claim the event
+    const claimToken = crypto.randomUUID();
+    const claimStartedAt = new Date();
     const { data: claimed, error: claimErr } = await supabase
       .from('cross_backend_outbox')
-      .update({ status: 'processing', locked_at: new Date().toISOString() })
+      .update({
+        status: 'processing',
+        locked_at: claimStartedAt.toISOString(),
+        locked_until: new Date(claimStartedAt.getTime() + STALE_LOCK_MS).toISOString(),
+        lock_token: claimToken,
+        last_attempt_at: claimStartedAt.toISOString(),
+      })
       .eq('id', row.id)
       .in('status', ['pending', 'failed'])
       .select('id')
@@ -302,9 +316,12 @@ Deno.serve(async (req: Request) => {
           attempts: nextAttempts,
           next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
           locked_at: null,
+          locked_until: null,
+          lock_token: null,
           last_error: `Inbox lookup failed: ${inboxLookupErr.message}`.slice(0, 500),
         })
-        .eq('id', row.id);
+        .eq('id', row.id)
+        .eq('lock_token', claimToken);
       if (isDead) deadLettered += 1;
       else retried += 1;
       continue;
@@ -313,8 +330,15 @@ Deno.serve(async (req: Request) => {
     if (alreadyProcessed) {
       const { error: ackErr } = await supabase
         .from('cross_backend_outbox')
-        .update({ status: 'completed', processed_at: new Date().toISOString(), locked_at: null })
-        .eq('id', row.id);
+        .update({
+          status: 'completed',
+          processed_at: new Date().toISOString(),
+          locked_at: null,
+          locked_until: null,
+          lock_token: null,
+        })
+        .eq('id', row.id)
+        .eq('lock_token', claimToken);
       if (ackErr) {
         warnings.push(`Idempotent ack failed for ${row.id}: ${ackErr.message}`);
       } else {
@@ -457,9 +481,12 @@ Deno.serve(async (req: Request) => {
           status: 'completed',
           processed_at: new Date().toISOString(),
           locked_at: null,
+          locked_until: null,
+          lock_token: null,
           last_error: null,
         })
-        .eq('id', row.id);
+        .eq('id', row.id)
+        .eq('lock_token', claimToken);
 
       if (doneErr) {
         throw new Error(`cross_backend_outbox completion update failed: ${doneErr.message}`);
@@ -479,9 +506,12 @@ Deno.serve(async (req: Request) => {
           attempts: nextAttempts,
           next_retry_at: isDead ? nowIso : computeNextRetryIso(nextAttempts),
           locked_at: null,
+          locked_until: null,
+          lock_token: null,
           last_error: errorMsg.slice(0, 500),
         })
-        .eq('id', row.id);
+        .eq('id', row.id)
+        .eq('lock_token', claimToken);
 
       if (failUpdErr) {
         warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr.message}`);
