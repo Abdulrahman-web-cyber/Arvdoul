@@ -194,12 +194,12 @@ const READ_ONLY_FUNCTIONS = new Set([
   'predictPostPerformance',
 ]);
 
-export function canFallbackAfterEdgeFailure(functionName) {
-  return READ_ONLY_FUNCTIONS.has(String(functionName || ''));
+export function canFallbackAfterEdgeFailure(_functionName) {
+  return false;
 }
 
-export function isSingleAuthorityMutation(functionName) {
-  return !canFallbackAfterEdgeFailure(functionName);
+export function isSingleAuthorityMutation(_functionName) {
+  return true;
 }
 
 export const FUNCTIONS = {
