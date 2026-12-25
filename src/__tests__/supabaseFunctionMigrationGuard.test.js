@@ -103,6 +103,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(jobs).toContain('currentDocument: { updateTime }');
     expect(jobs).toContain('shouldDeliverNotification(authorId, \'system\', \'inApp\')');
     expect(jobs).toContain('dispatchAuthoritativeNotification');
+    expect(jobs).toContain("postCount', increment: { integerValue: '-1' }");
     expect(jobs).toContain('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED');
     expect(migration).toContain("('scheduled_post_publisher', '*/5 * * * *'");
     expect(migration).toContain("('scheduled_post_notification_dispatch', '* * * * *'");
