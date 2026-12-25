@@ -253,13 +253,10 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  const { data: pendingEvents, error: queryErr } = await supabase
-    .from('cross_backend_outbox')
-    .select('id, event_id, event_type, payload, attempts, max_attempts')
-    .in('status', ['pending', 'failed'])
-    .lte('next_retry_at', nowIso)
-    .order('created_at', { ascending: true })
-    .limit(MAX_BATCH_SIZE);
+  const { data: pendingEvents, error: queryErr } = await supabase.rpc(
+    'arvdoul_claim_outbox_batch_v2',
+    { p_batch_size: MAX_BATCH_SIZE, p_lease_seconds: Math.floor(STALE_LOCK_MS / 1000) },
+  );
 
   if (queryErr) {
     return jsonResponse({ success: false, error: queryErr.message }, 500, req);
@@ -271,29 +268,10 @@ Deno.serve(async (req: Request) => {
   let deadLettered = staleDeadLettered;
 
   for (const row of pendingEvents || []) {
-    // Atomically claim the event
-    const claimToken = crypto.randomUUID();
-    const claimStartedAt = new Date();
-    const { data: claimed, error: claimErr } = await supabase
-      .from('cross_backend_outbox')
-      .update({
-        status: 'processing',
-        locked_at: claimStartedAt.toISOString(),
-        locked_until: new Date(claimStartedAt.getTime() + STALE_LOCK_MS).toISOString(),
-        lock_token: claimToken,
-        last_attempt_at: claimStartedAt.toISOString(),
-      })
-      .eq('id', row.id)
-      .in('status', ['pending', 'failed'])
-      .select('id')
-      .maybeSingle();
-
-    if (claimErr) {
-      warnings.push(`Claim failed for ${row.id}: ${claimErr.message}`);
-      skipped += 1;
-      continue;
-    }
-    if (!claimed) {
+    // The SQL claim RPC uses FOR UPDATE SKIP LOCKED and returns a fencing token.
+    const claimToken = String(row.lock_token || '');
+    if (!claimToken) {
+      warnings.push(`Claim RPC returned no lease token for ${row.id}`);
       skipped += 1;
       continue;
     }
