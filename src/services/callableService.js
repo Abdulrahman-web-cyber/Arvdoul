@@ -1,7 +1,7 @@
 // src/services/callableService.js
 //
-// Canonical entry point for invoking Firebase Cloud Functions callables from client.
-// Ensures consistent error handling, app instance binding, and admin status retrieval.
+// Canonical client entry point for Supabase Edge server operations.
+// Firebase Auth remains the identity authority; Firebase Cloud Functions are never invoked.
 
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
@@ -37,9 +37,8 @@ export function isCallableUnavailableError(error) {
 }
 
 /**
- * Normalize raw Firebase Functions errors so bare strings like "internal" or
- * "unavailable" are never surfaced verbatim to users while preserving the
- * original code/details for callers that branch on error codes.
+ * Normalize server-operation errors so generic transport failures are never
+ * surfaced verbatim while preserving original codes and details.
  */
 export function normalizeCallableError(error, functionName = '') {
   if (!error) return error;
@@ -633,9 +632,8 @@ export async function callFunction(functionName, data = {}) {
 }
 
 /**
- * Build a bound invoker that mirrors the Firebase `httpsCallable` return shape
- * (`{ data }`), so services that destructure `res.data` keep working without
- * importing `firebase/functions` directly.
+ * Build a bound invoker that preserves the legacy `{ data }` result shape for
+ * services that destructure `res.data`, without importing Firebase Functions.
  * @param {string} functionName
  * @returns {(data?: object) => Promise<{ data: any }>}
  */
