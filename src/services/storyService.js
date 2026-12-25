@@ -15,7 +15,6 @@ import {
   documentId
 } from 'firebase/firestore';
 import { storageService } from './storageService.js';
-import { settingsService } from './settingsService.js';
 import { resolveMediaUrls, isSignedUrlExpiringSoon, extractSupabaseStoragePath } from './supabaseMediaClient.js';
 import {
   extractHashtags,
