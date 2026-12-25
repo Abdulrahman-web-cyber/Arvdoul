@@ -24,6 +24,7 @@ import {
 import { releaseDueCreatorEarnings } from '../_shared/creatorEarningsRelease.ts';
 import { claimScheduledJob, completeScheduledJob } from '../_shared/scheduledJobRunner.ts';
 import {
+  aggregateUserCounters,
   archiveExpiredPosts,
   dispatchScheduledPostNotifications,
   publishDueScheduledPosts,
@@ -831,6 +832,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const userCounterAggregationClaim = await claimScheduledJob(supabase, 'user_counter_aggregation');
+  let userCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null as string | null };
+  if (userCounterAggregationClaim) {
+    userCounterAggregation = await aggregateUserCounters().catch((err) => {
+      warnings.push(`user counter aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      userCounterAggregationClaim,
+      warnings.some((warning) => warning.includes('user counter aggregation failed')) ? 'partial' : 'ok',
+      userCounterAggregation,
+    );
+  }
+
   const userPostCountClaim = await claimScheduledJob(supabase, 'user_post_count_reconciliation');
   let userPostCountReconciliation = { processed: 0, reconciled: 0, nextCursor: null as string | null };
   if (userPostCountClaim) {
@@ -881,6 +897,7 @@ Deno.serve(async (req: Request) => {
     expiredPostArchive,
     scheduledPostNotifications,
     userPostCountReconciliation,
+    userCounterAggregation,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
