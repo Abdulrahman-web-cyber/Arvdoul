@@ -28,6 +28,7 @@ import {
   archiveExpiredPosts,
   dispatchScheduledPostNotifications,
   publishDueScheduledPosts,
+  purgeExpiredOperationalRows,
   reconcileUserPostCounts,
 } from '../_shared/firestoreScheduledJobs.ts';
 
@@ -832,6 +833,23 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const operationalRetentionClaim = await claimScheduledJob(supabase, 'operational_retention');
+  let operationalRetention = {
+    pushQueue: 0, notificationDedupe: 0, systemLoadShards: 0, answerIdempotency: 0, total: 0,
+  };
+  if (operationalRetentionClaim) {
+    operationalRetention = await purgeExpiredOperationalRows().catch((err) => {
+      warnings.push(`operational retention cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { pushQueue: 0, notificationDedupe: 0, systemLoadShards: 0, answerIdempotency: 0, total: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      operationalRetentionClaim,
+      warnings.some((warning) => warning.includes('operational retention cleanup failed')) ? 'partial' : 'ok',
+      operationalRetention,
+    );
+  }
+
   const userCounterAggregationClaim = await claimScheduledJob(supabase, 'user_counter_aggregation');
   let userCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null as string | null };
   if (userCounterAggregationClaim) {
@@ -898,6 +916,7 @@ Deno.serve(async (req: Request) => {
     scheduledPostNotifications,
     userPostCountReconciliation,
     userCounterAggregation,
+    operationalRetention,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
