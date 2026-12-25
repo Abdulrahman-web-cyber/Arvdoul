@@ -434,7 +434,10 @@ Deno.serve(async (req: Request) => {
             resultSummary = { ...resultSummary, callId, expired: false, status };
           }
         } else {
-          resultSummary = { ...resultSummary, callId, skippedReason: 'firebase_admin_unconfigured' };
+          // A call-expiration event is not complete unless the authoritative
+          // Firestore transition and notification eligibility were checked.
+          // Retrying is safer than acknowledging work we could not execute.
+          throw new Error('Firebase Admin is required to process call.expire');
         }
       }
 
