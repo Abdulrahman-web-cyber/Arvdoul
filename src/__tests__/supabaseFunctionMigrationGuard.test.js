@@ -91,6 +91,20 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('live room transport and stale stream schedules run in Supabase', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000011_live_room_jobs.sql');
+    expect(worker).toContain("claimScheduledJob(supabase, 'live_room_transport_sweep')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'live_stream_expiration')");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'signals'");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'participants'");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'room_events'");
+    expect(jobs).toContain("endedReason: 'stale_timeout'");
+    expect(migration).toContain("'*/5 * * * *'");
+    expect(migration).toContain("'*/10 * * * *'");
+  });
+
   test('operational retention is bounded and preserves active notification queue entries', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
