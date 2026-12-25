@@ -52,6 +52,9 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
     expect(src).toContain('verifySocialSourceEvent');
     expect(src).toContain('CLIENT_ALLOWED_SOCIAL_TYPES');
     expect(src).toContain('push_device_tokens');
+    expect(src).toContain('if (!adminAvailable && !callerToken) return false');
+    expect(src).toContain('{ callerToken, useAdmin: false }');
+    expect(src).not.toContain('return Boolean(recipientId)');
     expect(src).toContain('devices/register');
     expect(src).toContain('devices/unregister');
   });
