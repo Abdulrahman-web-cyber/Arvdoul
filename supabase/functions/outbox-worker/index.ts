@@ -27,9 +27,11 @@ import {
   aggregateUserCounters,
   archiveExpiredPosts,
   dispatchScheduledPostNotifications,
+  expireStaleLiveStreams,
   publishDueScheduledPosts,
   purgeExpiredOperationalRows,
   reconcileUserPostCounts,
+  sweepLiveRoomTransport,
 } from '../_shared/firestoreScheduledJobs.ts';
 
 const MAX_BATCH_SIZE = 25;
@@ -833,6 +835,36 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const liveRoomSweepClaim = await claimScheduledJob(supabase, 'live_room_transport_sweep');
+  let liveRoomSweep = { roomsScanned: 0, roomsDeleted: 0, rowsDeleted: 0, failures: 0 };
+  if (liveRoomSweepClaim) {
+    liveRoomSweep = await sweepLiveRoomTransport().catch((err) => {
+      warnings.push(`live room transport sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { roomsScanned: 0, roomsDeleted: 0, rowsDeleted: 0, failures: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      liveRoomSweepClaim,
+      liveRoomSweep.failures > 0 ? 'partial' : 'ok',
+      liveRoomSweep,
+    );
+  }
+
+  const liveStreamExpiryClaim = await claimScheduledJob(supabase, 'live_stream_expiration');
+  let liveStreamExpiry = { scanned: 0, ended: 0, skipped: 0, failed: 0 };
+  if (liveStreamExpiryClaim) {
+    liveStreamExpiry = await expireStaleLiveStreams().catch((err) => {
+      warnings.push(`stale live stream expiry failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, ended: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      liveStreamExpiryClaim,
+      liveStreamExpiry.failed > 0 ? 'partial' : 'ok',
+      liveStreamExpiry,
+    );
+  }
+
   const operationalRetentionClaim = await claimScheduledJob(supabase, 'operational_retention');
   let operationalRetention = {
     pushQueue: 0, notificationDedupe: 0, systemLoadShards: 0, answerIdempotency: 0, total: 0,
@@ -917,6 +949,8 @@ Deno.serve(async (req: Request) => {
     userPostCountReconciliation,
     userCounterAggregation,
     operationalRetention,
+    liveRoomSweep,
+    liveStreamExpiry,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
