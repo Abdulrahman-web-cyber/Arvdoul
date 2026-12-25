@@ -91,6 +91,25 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('bulk notification jobs are paginated, idempotent, preference-aware, and recoverable', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000012_bulk_notification_drain.sql');
+    const indexes = JSON.parse(read('firestore.indexes.json')).indexes;
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'bulk_notification_drain')");
+    expect(jobs).toContain('processOneBulkNotificationJob');
+    expect(jobs).toContain('bulk_\u0024{jobId}_\u0024{recipientId}');
+    expect(jobs).toContain('BULK_NOTIFICATION_STALE_MS');
+    expect(jobs).toContain('nextCursor ? \'pending\' : \'completed\'');
+    expect(jobs).toContain('enqueuePush: false');
+    expect(migration).toContain("'*/5 * * * *'");
+    expect(indexes.some((index) =>
+      index.collectionGroup === 'bulk_notification_jobs' &&
+      index.fields.some((field) => field.fieldPath === 'processingAt')
+    )).toBe(true);
+  });
+
   test('live room transport and stale stream schedules run in Supabase', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
