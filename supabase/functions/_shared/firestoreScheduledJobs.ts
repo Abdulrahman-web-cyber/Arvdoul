@@ -8,7 +8,10 @@ import {
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
 } from './firebaseAdminRest.ts';
-import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import {
+  dispatchAuthoritativeNotification,
+  shouldDeliverNotification,
+} from './notificationPipeline.ts';
 
 type AnySupabaseClient = SupabaseClient<any, any, any>;
 type FirestoreDoc = Record<string, unknown> & {
@@ -218,6 +221,10 @@ export async function dispatchScheduledPostNotifications(
     }
 
     try {
+      const [inAppGate, pushGate] = await Promise.all([
+        shouldDeliverNotification(authorId, 'system', 'inApp'),
+        shouldDeliverNotification(authorId, 'system', 'push'),
+      ]);
       const result = await dispatchAuthoritativeNotification(supabase, {
         recipientId: authorId,
         type: 'system',
@@ -230,14 +237,13 @@ export async function dispatchScheduledPostNotifications(
         immediateDrain: false,
       });
 
-      const noChannel = result.skippedReason === 'in_app_disabled' ||
-        result.skippedReason === 'push_disabled' ||
-        result.skippedReason === 'dnd_active' ||
-        result.skippedReason === 'blocked' ||
-        result.skippedReason === 'self_notification';
-      if (!result.inAppPersisted && !result.pushQueued && !noChannel) {
-        throw new Error(result.skippedReason || 'Scheduled post notification was not persisted or queued');
+      if (inAppGate.deliver && !result.inAppPersisted) {
+        throw new Error('Scheduled post in-app notification was not persisted');
       }
+      if (pushGate.deliver && !result.pushQueued) {
+        throw new Error(result.pushQueueReason || 'Scheduled post push was not queued');
+      }
+      const noChannel = !inAppGate.deliver && !pushGate.deliver;
 
       const patch = updateWrite(eventPath, {
         status: 'completed',
