@@ -4,7 +4,7 @@
 # Target project ref: pnwyyaqgmghlwkyxrgsu
 #
 # Every function sets `verify_jwt = false` because Arvdoul authenticates callers
-# with Firebase Auth RS256 ID tokens verified inside `_shared/firebaseAuth.ts`,
+# with Firebase Auth RS256 ID tokens and App Check attestation verified inside `_shared/firebaseAuth.ts`,
 # `outbox-worker` verifies a dedicated secret against Supabase Vault, and
 # `commerce-gateway /webhooks/stripe` verifies Stripe HMAC-SHA256 signatures.
 
