@@ -1,6 +1,7 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import {
   encodeFirestoreFields,
+  firestoreBatchGetDocs,
   firestoreCommitWrites,
   firestoreGetDoc,
   firestoreRunAggregationQuery,
@@ -377,4 +378,195 @@ export async function reconcileUserPostCounts(): Promise<{
 
   if (userUpdates.length > 0) await firestoreCommitWrites(userUpdates);
   return { processed: rows.length, reconciled, nextCursor };
+}
+
+const USER_COUNTER_RECONCILE_BATCH = 100;
+const USER_COUNTER_SHARDS = 10;
+const USER_COUNTER_FIELDS = ['followerCount', 'followingCount'] as const;
+
+function counterShardHash(value: string): string {
+  let hash = 5381;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) + hash + value.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function counterShardPath(uid: string, field: string, shard: number): string {
+  return `counter_shards/${counterShardHash(`users/${uid}`)}__${field}__${shard}`;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+export async function aggregateUserCounters(): Promise<{
+  processed: number;
+  mirrored: number;
+  shardsReconciled: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/user_counter_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: USER_COUNTER_RECONCILE_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const users = await firestoreRunQuery('', query) as FirestoreDoc[];
+  if (users.length === 0) {
+    if (cursorDoc) {
+      await firestoreCommitWrites([
+        updateWrite(cursorPath, { lastId: null, updatedAt: new Date() },
+          typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined),
+      ]);
+    }
+    return { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null };
+  }
+
+  const shardPaths = users.flatMap((user) => {
+    const uid = String(user.__id || '');
+    return uid
+      ? USER_COUNTER_FIELDS.flatMap((field) =>
+          Array.from({ length: USER_COUNTER_SHARDS }, (_, shard) => counterShardPath(uid, field, shard)),
+        )
+      : [];
+  });
+  const shardDocs: Record<string, Record<string, unknown> | null> = {};
+  for (let index = 0; index < shardPaths.length; index += 500) {
+    Object.assign(
+      shardDocs,
+      await firestoreBatchGetDocs(shardPaths.slice(index, index + 500), { useAdmin: true }),
+    );
+  }
+
+  const authoritative = await mapWithConcurrency(users, 10, async (user) => {
+    const uid = String(user.__id || '');
+    if (!uid) return { uid, followerCount: 0, followingCount: 0 };
+    const [followers, following] = await Promise.all([
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'follows' }],
+          where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }),
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'follows' }],
+          where: { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }),
+    ]);
+    return {
+      uid,
+      followerCount: Math.max(0, Math.floor(Number(followers.count || 0))),
+      followingCount: Math.max(0, Math.floor(Number(following.count || 0))),
+    };
+  });
+
+  const writes: Array<Record<string, unknown>> = [];
+  let mirrored = 0;
+  let shardsReconciled = 0;
+  const now = new Date();
+
+  for (let index = 0; index < users.length; index += 1) {
+    const user = users[index];
+    const uid = String(user.__id || '');
+    if (!uid) continue;
+    const counts = authoritative[index];
+    const userPatch: Record<string, unknown> = {};
+
+    for (const field of USER_COUNTER_FIELDS) {
+      const value = field === 'followerCount' ? counts.followerCount : counts.followingCount;
+      const paths = Array.from({ length: USER_COUNTER_SHARDS }, (_, shard) => counterShardPath(uid, field, shard));
+      const existing = paths.map((path) => shardDocs[path] || null);
+      const hasAnyShard = existing.some(Boolean);
+
+      // Preserve legacy raw values only when no shard has ever existed and the
+      // authoritative edge count is zero, matching the Firebase mirror contract.
+      if (hasAnyShard || value > 0) {
+        const shardZeroPath = paths[0];
+        const shardZero = existing[0];
+        const shardZeroWrite = {
+          update: {
+            name: fullFirestoreDocResourceName(shardZeroPath),
+            fields: encodeFirestoreFields({ value, updatedAt: now }),
+          },
+          updateMask: { fieldPaths: ['value', 'updatedAt'] },
+          currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
+            ? { updateTime: shardZero.__updateTime }
+            : shardZero ? { exists: true } : { exists: false },
+        };
+        writes.push(shardZeroWrite);
+        for (let shard = 1; shard < USER_COUNTER_SHARDS; shard += 1) {
+          const existingShard = existing[shard];
+          if (!existingShard) continue;
+          const path = paths[shard];
+          writes.push({
+            delete: fullFirestoreDocResourceName(path),
+            currentDocument: typeof existingShard.__updateTime === 'string'
+              ? { updateTime: existingShard.__updateTime }
+              : { exists: true },
+          });
+        }
+        shardsReconciled += 1;
+        if (Number(user[field] || 0) !== value) userPatch[field] = value;
+      }
+    }
+
+    if (Object.keys(userPatch).length > 0) {
+      writes.push(updateWrite(String(user.__path || `users/${uid}`), {
+        ...userPatch,
+        updatedAt: now,
+      }, typeof user.__updateTime === 'string' ? user.__updateTime : undefined));
+      mirrored += 1;
+    }
+  }
+
+  const tailId = String(users[users.length - 1]?.__id || '');
+  const nextCursor = users.length < USER_COUNTER_RECONCILE_BATCH ? null : tailId;
+  const cursorValues = { lastId: nextCursor, updatedAt: now };
+  if (cursorDoc) {
+    writes.push(updateWrite(cursorPath, cursorValues,
+      typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined));
+  } else {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(cursorPath),
+        fields: encodeFirestoreFields(cursorValues),
+      },
+      currentDocument: { exists: false },
+    });
+  }
+
+  for (let index = 0; index < writes.length; index += 400) {
+    await firestoreCommitWrites(writes.slice(index, index + 400));
+  }
+  return { processed: users.length, mirrored, shardsReconciled, nextCursor };
 }
