@@ -579,25 +579,59 @@ Deno.serve(async (req: Request) => {
   let lifecycleJobsPartial = 0;
   let lifecycleJobsFailed = 0;
   if (lifecycleClaim) {
-    const { data: jobs, error: jobsQueryErr } = await supabase
-      .from('account_lifecycle_jobs')
-      .select('id, firebase_uid, job_type, status, deleted_object_count')
-      .in('status', ['queued', 'partial'])
-      .eq('job_type', 'delete')
-      .order('updated_at', { ascending: true })
-      .limit(10);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const leaseUntil = new Date(now.getTime() + STALE_LOCK_MS).toISOString();
+    const [queuedResult, staleResult] = await Promise.all([
+      supabase
+        .from('account_lifecycle_jobs')
+        .select('id, firebase_uid, job_type, status, deleted_object_count, attempts, max_attempts, locked_until')
+        .in('status', ['queued', 'partial'])
+        .eq('job_type', 'delete')
+        .order('updated_at', { ascending: true })
+        .limit(10),
+      supabase
+        .from('account_lifecycle_jobs')
+        .select('id, firebase_uid, job_type, status, deleted_object_count, attempts, max_attempts, locked_until')
+        .eq('status', 'in_progress')
+        .eq('job_type', 'delete')
+        .lte('locked_until', nowIso)
+        .order('locked_until', { ascending: true })
+        .limit(10),
+    ]);
+
+    const jobsQueryErr = queuedResult.error || staleResult.error;
+    const jobsById = new Map<string, Record<string, unknown>>();
+    for (const job of [...(queuedResult.data || []), ...(staleResult.data || [])]) {
+      jobsById.set(String(job.id), job as Record<string, unknown>);
+    }
+    const jobs = Array.from(jobsById.values()).slice(0, 10);
 
     if (jobsQueryErr) {
       warnings.push(`account_lifecycle_jobs scan failed: ${jobsQueryErr.message}`);
       lifecycleJobsFailed += 1;
     } else {
-      for (const job of jobs || []) {
-        const { data: claimedJob, error: jobClaimErr } = await supabase
+      for (const job of jobs) {
+        const claimToken = crypto.randomUUID();
+        const wasStale = job.status === 'in_progress';
+        let claimQuery = supabase
           .from('account_lifecycle_jobs')
-          .update({ status: 'in_progress' })
-          .eq('id', job.id)
-          .in('status', ['queued', 'partial'])
-          .select('id, deleted_object_count')
+          .update({
+            status: 'in_progress',
+            lock_token: claimToken,
+            locked_until: leaseUntil,
+            attempts: Number(job.attempts || 0) + 1,
+            last_attempt_at: nowIso,
+            last_error: null,
+          })
+          .eq('id', job.id);
+
+        claimQuery = wasStale
+          ? claimQuery.eq('status', 'in_progress').lte('locked_until', nowIso)
+          : claimQuery.in('status', ['queued', 'partial']);
+
+        const { data: claimedJob, error: jobClaimErr } = await claimQuery
+          .select('id, deleted_object_count, attempts, max_attempts')
           .maybeSingle();
 
         if (jobClaimErr) {
@@ -612,7 +646,7 @@ Deno.serve(async (req: Request) => {
             supabase,
             supabaseUrl,
             serviceKey,
-            job.firebase_uid,
+            String(job.firebase_uid),
           );
 
           const { error: tokErr } = await supabase
@@ -628,7 +662,7 @@ Deno.serve(async (req: Request) => {
             ? `push_device_tokens update failed: ${tokErr.message}`
             : delResult.lastError;
 
-          const { error: jobUpdErr } = await supabase
+          const { data: completedJob, error: jobUpdErr } = await supabase
             .from('account_lifecycle_jobs')
             .update({
               status: fullyCleaned ? 'completed' : 'partial',
@@ -636,27 +670,42 @@ Deno.serve(async (req: Request) => {
               deleted_object_count: totalDeleted,
               last_error: fullyCleaned ? null : (combinedError || 'Additional pages pending').slice(0, 500),
               completed_at: fullyCleaned ? new Date().toISOString() : null,
+              lock_token: null,
+              locked_until: null,
             })
-            .eq('id', job.id);
+            .eq('id', job.id)
+            .eq('lock_token', claimToken)
+            .select('id')
+            .maybeSingle();
 
-          if (jobUpdErr) {
-            warnings.push(`Lifecycle job status update failed for ${job.id}: ${jobUpdErr.message}`);
-            lifecycleJobsFailed += 1;
-          } else if (fullyCleaned) {
-            lifecycleJobsCompleted += 1;
-          } else {
-            lifecycleJobsPartial += 1;
-          }
+          if (jobUpdErr) throw new Error(`Lifecycle job status update failed: ${jobUpdErr.message}`);
+          if (!completedJob) throw new Error('Lifecycle job lease was lost before completion');
+
+          if (fullyCleaned) lifecycleJobsCompleted += 1;
+          else lifecycleJobsPartial += 1;
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
-          await supabase
+          const attempts = Number(claimedJob.attempts || 1);
+          const maxAttempts = Number(claimedJob.max_attempts || 8);
+          const terminal = attempts >= maxAttempts;
+          const { data: failedJob, error: failErr } = await supabase
             .from('account_lifecycle_jobs')
             .update({
-              status: 'failed',
+              status: terminal ? 'failed' : 'partial',
               supabase_media_cleaned: false,
               last_error: errorMsg.slice(0, 500),
+              lock_token: null,
+              locked_until: null,
+              completed_at: null,
             })
-            .eq('id', job.id);
+            .eq('id', job.id)
+            .eq('lock_token', claimToken)
+            .select('id')
+            .maybeSingle();
+
+          if (failErr || !failedJob) {
+            warnings.push(`Lifecycle failure state could not be persisted for ${job.id}: ${failErr?.message || 'lease lost'}`);
+          }
           lifecycleJobsFailed += 1;
         }
       }
