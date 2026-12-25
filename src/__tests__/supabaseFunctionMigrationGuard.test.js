@@ -91,6 +91,18 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('operational retention is bounded and preserves active notification queue entries', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000010_operational_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'operational_retention')");
+    expect(jobs).toContain('RETENTION_MAX_PAGES = 10');
+    expect(jobs).toContain("status === 'pending' || status === 'processing'");
+    expect(jobs).toContain('PUSH_DEAD_TTL_MS');
+    expect(migration).toContain("'0 2 * * *'");
+  });
+
   test('sharded follower/following counters are reconciled from authoritative follow edges', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
