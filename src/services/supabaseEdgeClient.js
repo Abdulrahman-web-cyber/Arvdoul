@@ -171,6 +171,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   getFinancialHealthReport: { fn: 'commerce-gateway', path: '/rpc/getFinancialHealthReport' },
 
   // Migrated dispatch-backed operations previously falling through to Firebase.
+  spendCoins: { fn: 'commerce-gateway', path: '/rpc/spendCoins' },
   createCollaborationProject: { fn: 'social-gateway', path: '/rpc/createCollaborationProject' },
   updateCollaborationProject: { fn: 'social-gateway', path: '/rpc/updateCollaborationProject' },
   deleteCollaborationProject: { fn: 'social-gateway', path: '/rpc/deleteCollaborationProject' },
