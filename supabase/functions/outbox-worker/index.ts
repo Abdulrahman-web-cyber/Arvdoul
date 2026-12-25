@@ -22,6 +22,7 @@ import {
   drainNotificationPushQueue,
 } from '../_shared/notificationPipeline.ts';
 import { releaseDueCreatorEarnings } from '../_shared/creatorEarningsRelease.ts';
+import { claimScheduledJob, completeScheduledJob } from '../_shared/scheduledJobRunner.ts';
 
 const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
@@ -209,12 +210,19 @@ Deno.serve(async (req: Request) => {
   // enforce max_attempts so chronically crashing events move to dead_letter.
   let staleRecovered = 0;
   let staleDeadLettered = 0;
-  const { data: staleRows, error: staleQueryErr } = await supabase
-    .from('cross_backend_outbox')
-     .select('id, attempts, max_attempts, lock_token, locked_at, locked_until')
-    .eq('status', 'processing')
-    .or(`locked_until.lt.${staleLockIso},and(locked_until.is.null,locked_at.lt.${staleLockIso}),and(locked_until.is.null,locked_at.is.null)`)
-    .limit(50);
+  const outboxDispatchClaim = await claimScheduledJob(supabase, 'outbox_dispatch');
+  let staleRows: Array<Record<string, unknown>> = [];
+  let staleQueryErr: { message: string } | null = null;
+  if (outboxDispatchClaim) {
+    const staleScan = await supabase
+      .from('cross_backend_outbox')
+      .select('id, attempts, max_attempts, lock_token, locked_at, locked_until')
+      .eq('status', 'processing')
+      .or(`locked_until.lt.${staleLockIso},and(locked_until.is.null,locked_at.lt.${staleLockIso}),and(locked_until.is.null,locked_at.is.null)`)
+      .limit(50);
+    staleRows = (staleScan.data || []) as Array<Record<string, unknown>>;
+    staleQueryErr = staleScan.error;
+  }
 
   if (staleQueryErr) {
     warnings.push(`Stale lock scan failed: ${staleQueryErr.message}`);
@@ -253,10 +261,16 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  const { data: pendingEvents, error: queryErr } = await supabase.rpc(
-    'arvdoul_claim_outbox_batch_v2',
-    { p_batch_size: MAX_BATCH_SIZE, p_lease_seconds: Math.floor(STALE_LOCK_MS / 1000) },
-  );
+  let pendingEvents: Array<Record<string, unknown>> = [];
+  let queryErr: { message: string } | null = null;
+  if (outboxDispatchClaim) {
+    const batch = await supabase.rpc(
+      'arvdoul_claim_outbox_batch_v2',
+      { p_batch_size: MAX_BATCH_SIZE, p_lease_seconds: Math.floor(STALE_LOCK_MS / 1000) },
+    );
+    pendingEvents = (batch.data || []) as Array<Record<string, unknown>>;
+    queryErr = batch.error;
+  }
 
   if (queryErr) {
     return jsonResponse({ success: false, error: queryErr.message }, 500, req);
@@ -500,131 +514,150 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // Sweep expired temp uploads & stale pending_upload rows
+  // Sweep expired temp uploads & stale pending_upload rows on the configured cadence.
+  const mediaCleanupClaim = await claimScheduledJob(supabase, 'expired_media_cleanup');
   let expiredTempSwept = 0;
   let expiredTempFailed = 0;
-  const stalePendingCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { data: expiredAssets, error: expiredQueryErr } = await supabase
-    .from('media_assets')
-    .select('id, bucket_id, object_key')
-    .or(
-      `and(expires_at.not.is.null,expires_at.lt.${nowIso}),and(status.eq.pending_upload,created_at.lt.${stalePendingCutoff})`,
-    )
-    .neq('status', 'deleted')
-    .limit(20);
+  if (mediaCleanupClaim) {
+    const stalePendingCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: expiredAssets, error: expiredQueryErr } = await supabase
+      .from('media_assets')
+      .select('id, bucket_id, object_key')
+      .or(
+        `and(expires_at.not.is.null,expires_at.lt.${nowIso}),and(status.eq.pending_upload,created_at.lt.${stalePendingCutoff})`,
+      )
+      .neq('status', 'deleted')
+      .limit(20);
 
-  if (expiredQueryErr) {
-    warnings.push(`Expired temp scan failed: ${expiredQueryErr.message}`);
-  } else {
-    for (const asset of expiredAssets || []) {
-      const delRes = await deleteStorageObjectViaRest(
-        supabaseUrl,
-        serviceKey,
-        asset.bucket_id,
-        asset.object_key,
-      );
-      if (!delRes.ok) {
-        expiredTempFailed += 1;
-        warnings.push(`Expired asset delete failed (${delRes.status}) for ${asset.id}`);
-        continue;
+    if (expiredQueryErr) {
+      warnings.push(`Expired temp scan failed: ${expiredQueryErr.message}`);
+    } else {
+      for (const asset of expiredAssets || []) {
+        const delRes = await deleteStorageObjectViaRest(
+          supabaseUrl,
+          serviceKey,
+          asset.bucket_id,
+          asset.object_key,
+        );
+        if (!delRes.ok) {
+          expiredTempFailed += 1;
+          warnings.push(`Expired asset delete failed (${delRes.status}) for ${asset.id}`);
+          continue;
+        }
+        const { error: updErr } = await supabase
+          .from('media_assets')
+          .update({ status: 'deleted', deleted_at: new Date().toISOString() })
+          .eq('id', asset.id);
+        if (updErr) {
+          expiredTempFailed += 1;
+          warnings.push(`Expired asset DB update failed for ${asset.id}: ${updErr.message}`);
+          continue;
+        }
+        expiredTempSwept += 1;
       }
-      const { error: updErr } = await supabase
-        .from('media_assets')
-        .update({ status: 'deleted', deleted_at: new Date().toISOString() })
-        .eq('id', asset.id);
-      if (updErr) {
-        expiredTempFailed += 1;
-        warnings.push(`Expired asset DB update failed for ${asset.id}: ${updErr.message}`);
-        continue;
-      }
-      expiredTempSwept += 1;
     }
+    await completeScheduledJob(
+      supabase,
+      mediaCleanupClaim,
+      expiredTempFailed > 0 ? 'partial' : 'ok',
+      { expiredTempSwept, expiredTempFailed },
+    );
   }
 
-  // Process queued & partial account deletion lifecycle jobs with atomic claim + pagination
+  // Process account deletion jobs only when their scheduled cadence is due.
+  const lifecycleClaim = await claimScheduledJob(supabase, 'account_lifecycle_cleanup');
   let lifecycleJobsCompleted = 0;
   let lifecycleJobsPartial = 0;
   let lifecycleJobsFailed = 0;
+  if (lifecycleClaim) {
+    const { data: jobs, error: jobsQueryErr } = await supabase
+      .from('account_lifecycle_jobs')
+      .select('id, firebase_uid, job_type, status, deleted_object_count')
+      .in('status', ['queued', 'partial'])
+      .eq('job_type', 'delete')
+      .order('updated_at', { ascending: true })
+      .limit(10);
 
-  const { data: jobs, error: jobsQueryErr } = await supabase
-    .from('account_lifecycle_jobs')
-    .select('id, firebase_uid, job_type, status, deleted_object_count')
-    .in('status', ['queued', 'partial'])
-    .eq('job_type', 'delete')
-    .order('updated_at', { ascending: true })
-    .limit(10);
-
-  if (jobsQueryErr) {
-    warnings.push(`account_lifecycle_jobs scan failed: ${jobsQueryErr.message}`);
-  } else {
-    for (const job of jobs || []) {
-      const { data: claimedJob, error: jobClaimErr } = await supabase
-        .from('account_lifecycle_jobs')
-        .update({ status: 'in_progress' })
-        .eq('id', job.id)
-        .in('status', ['queued', 'partial'])
-        .select('id, deleted_object_count')
-        .maybeSingle();
-
-      if (jobClaimErr) {
-        warnings.push(`Lifecycle job claim failed for ${job.id}: ${jobClaimErr.message}`);
-        continue;
-      }
-      if (!claimedJob) continue;
-
-      try {
-        const delResult = await deleteUserMediaAssetsPaginated(
-          supabase,
-          supabaseUrl,
-          serviceKey,
-          job.firebase_uid,
-        );
-
-        const { error: tokErr } = await supabase
-          .from('push_device_tokens')
-          .update({ is_active: false, invalidated_at: new Date().toISOString() })
-          .eq('firebase_uid', job.firebase_uid)
-          .eq('is_active', true);
-
-        const totalDeleted = Number(claimedJob.deleted_object_count || 0) + delResult.deletedCount;
-        const fullyCleaned =
-          delResult.failedCount === 0 && !delResult.remainingLikely && !tokErr;
-        const combinedError = tokErr
-          ? `push_device_tokens update failed: ${tokErr.message}`
-          : delResult.lastError;
-
-        const { error: jobUpdErr } = await supabase
+    if (jobsQueryErr) {
+      warnings.push(`account_lifecycle_jobs scan failed: ${jobsQueryErr.message}`);
+      lifecycleJobsFailed += 1;
+    } else {
+      for (const job of jobs || []) {
+        const { data: claimedJob, error: jobClaimErr } = await supabase
           .from('account_lifecycle_jobs')
-          .update({
-            status: fullyCleaned ? 'completed' : 'partial',
-            supabase_media_cleaned: fullyCleaned,
-            deleted_object_count: totalDeleted,
-            last_error: fullyCleaned ? null : (combinedError || 'Additional pages pending').slice(0, 500),
-            completed_at: fullyCleaned ? new Date().toISOString() : null,
-          })
-          .eq('id', job.id);
+          .update({ status: 'in_progress' })
+          .eq('id', job.id)
+          .in('status', ['queued', 'partial'])
+          .select('id, deleted_object_count')
+          .maybeSingle();
 
-        if (jobUpdErr) {
-          warnings.push(`Lifecycle job status update failed for ${job.id}: ${jobUpdErr.message}`);
+        if (jobClaimErr) {
+          warnings.push(`Lifecycle job claim failed for ${job.id}: ${jobClaimErr.message}`);
           lifecycleJobsFailed += 1;
-        } else if (fullyCleaned) {
-          lifecycleJobsCompleted += 1;
-        } else {
-          lifecycleJobsPartial += 1;
+          continue;
         }
-      } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : String(err);
-        await supabase
-          .from('account_lifecycle_jobs')
-          .update({
-            status: 'failed',
-            supabase_media_cleaned: false,
-            last_error: errorMsg.slice(0, 500),
-          })
-          .eq('id', job.id);
-        lifecycleJobsFailed += 1;
+        if (!claimedJob) continue;
+
+        try {
+          const delResult = await deleteUserMediaAssetsPaginated(
+            supabase,
+            supabaseUrl,
+            serviceKey,
+            job.firebase_uid,
+          );
+
+          const { error: tokErr } = await supabase
+            .from('push_device_tokens')
+            .update({ is_active: false, invalidated_at: new Date().toISOString() })
+            .eq('firebase_uid', job.firebase_uid)
+            .eq('is_active', true);
+
+          const totalDeleted = Number(claimedJob.deleted_object_count || 0) + delResult.deletedCount;
+          const fullyCleaned =
+            delResult.failedCount === 0 && !delResult.remainingLikely && !tokErr;
+          const combinedError = tokErr
+            ? `push_device_tokens update failed: ${tokErr.message}`
+            : delResult.lastError;
+
+          const { error: jobUpdErr } = await supabase
+            .from('account_lifecycle_jobs')
+            .update({
+              status: fullyCleaned ? 'completed' : 'partial',
+              supabase_media_cleaned: fullyCleaned,
+              deleted_object_count: totalDeleted,
+              last_error: fullyCleaned ? null : (combinedError || 'Additional pages pending').slice(0, 500),
+              completed_at: fullyCleaned ? new Date().toISOString() : null,
+            })
+            .eq('id', job.id);
+
+          if (jobUpdErr) {
+            warnings.push(`Lifecycle job status update failed for ${job.id}: ${jobUpdErr.message}`);
+            lifecycleJobsFailed += 1;
+          } else if (fullyCleaned) {
+            lifecycleJobsCompleted += 1;
+          } else {
+            lifecycleJobsPartial += 1;
+          }
+        } catch (err) {
+          const errorMsg = err instanceof Error ? err.message : String(err);
+          await supabase
+            .from('account_lifecycle_jobs')
+            .update({
+              status: 'failed',
+              supabase_media_cleaned: false,
+              last_error: errorMsg.slice(0, 500),
+            })
+            .eq('id', job.id);
+          lifecycleJobsFailed += 1;
+        }
       }
     }
+    await completeScheduledJob(
+      supabase,
+      lifecycleClaim,
+      lifecycleJobsFailed > 0 || lifecycleJobsPartial > 0 ? 'partial' : 'ok',
+      { lifecycleJobsCompleted, lifecycleJobsPartial, lifecycleJobsFailed },
+    );
   }
 
   // Clean up old terminal notification dispatch queue entries (> 7 days).
