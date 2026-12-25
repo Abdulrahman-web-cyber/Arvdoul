@@ -134,66 +134,9 @@ const FINANCIAL_FUNCTIONS = new Set([
 ]);
 
 /**
- * Read-only callables may safely fall back to Firebase when the Edge route is
- * unavailable: repeating a read cannot duplicate a mutation. Anything not in
- * this set is treated as a mutation with a single execution authority — the
- * Edge gateway — so an ambiguous failure is surfaced, never replayed against a
- * second backend.
+ * Firebase Cloud Functions are not a fallback for any server operation.
+ * All callable traffic is routed through the Supabase Edge execution plane.
  */
-const READ_ONLY_FUNCTIONS = new Set([
-  'getAdminStatus',
-  'listAdmins',
-  'listUsers',
-  'getEconomySummary',
-  'getMyCommunities',
-  'getPendingCommunityPosts',
-  'getCommunityChannels',
-  'getChannelMessages',
-  'getEventAttendees',
-  'getUserEventRegistrations',
-  'getFeatureFlagOverrides',
-  'getMutualFriends',
-  'generateFriendRecommendations',
-  'getMyPollVotes',
-  'getUserNotifications',
-  'getNotificationStats',
-  'getCallHistory',
-  'getVideoRecommendations',
-  'getPersonalizedVibes',
-  'getVibeInsights',
-  'getPersonalizedFeedML',
-  'searchGlobalUsers',
-  'getCreatorCashBalance',
-  'getCreatorPayouts',
-  'getSponsoredSearchResult',
-  'getAd',
-  'getSubscriptionStatus',
-  'getPayoutSettings',
-  'listAdCampaigns',
-  'listAdModerationQueue',
-  'getAdCampaignAnalytics',
-  'getAdBillingLedger',
-  'getEligibleFeedAds',
-  'listBrandPartnerships',
-  'listAdAuthorizations',
-  'getPartnershipAnalytics',
-  'getPostSeparatedAnalytics',
-  'getCreatorEarningsLedger',
-  'listCreatorAffiliateAssets',
-  'getFinancialHealthReport',
-  'adminListFinancialReconciliations',
-  'adminQueryFinancialLedger',
-  'getUserBillingHistory',
-  'listAdInvoices',
-  'adminReportSummary',
-  'adminListSupportTickets',
-  'adminListModerationReports',
-  'adminListCommunities',
-  'getMuxPlaybackUrl',
-  'scrapeLink',
-  'predictPostPerformance',
-]);
-
 export function canFallbackAfterEdgeFailure(_functionName) {
   return false;
 }
@@ -565,7 +508,7 @@ export function isCallableCircuitOpen(functionName) {
 }
 
 /**
- * Invoke a Firebase callable function by name
+ * Invoke a Supabase Edge server operation by its canonical callable name.
  * @param {string} functionName
  * @param {object} [data={}]
  * @returns {Promise<any>} the callable's `data` payload
