@@ -91,6 +91,23 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('scheduled post publication, expiry, and notification delivery run through Supabase', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000007_scheduled_post_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'scheduled_post_publisher')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'expired_post_archiver')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'scheduled_post_notification_dispatch')");
+    expect(jobs).toContain('scheduled_post_events');
+    expect(jobs).toContain('currentDocument: { updateTime }');
+    expect(jobs).toContain('shouldDeliverNotification(authorId, \'system\', \'inApp\')');
+    expect(jobs).toContain('dispatchAuthoritativeNotification');
+    expect(jobs).toContain('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED');
+    expect(migration).toContain("('scheduled_post_publisher', '*/5 * * * *'");
+    expect(migration).toContain("('scheduled_post_notification_dispatch', '* * * * *'");
+  });
+
   test('account lifecycle jobs have recoverable fenced leases and bounded retries', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const migration = read('supabase/migrations/20261225000005_account_lifecycle_job_leases.sql');
