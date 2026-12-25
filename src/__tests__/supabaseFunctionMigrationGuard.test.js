@@ -91,6 +91,22 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
 
+  test('sharded follower/following counters are reconciled from authoritative follow edges', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261225000009_user_counter_aggregation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_counter_aggregation')");
+    expect(jobs).toContain('function counterShardHash');
+    expect(jobs).toContain('counterShardPath');
+    expect(jobs).toContain("fieldPath: 'followingId'");
+    expect(jobs).toContain("fieldPath: 'followerId'");
+    expect(jobs).toContain('firestoreBatchGetDocs');
+    expect(runner).toContain("scheduleExpr === '0 * * * *'");
+    expect(migration).toContain("'*/15 * * * *'");
+  });
+
   test('hourly post-count reconciliation uses Firestore aggregation and a durable cursor', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
