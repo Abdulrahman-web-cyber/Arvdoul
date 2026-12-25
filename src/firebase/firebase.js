@@ -114,18 +114,28 @@ if (typeof window !== 'undefined') {
 // Firebase console once tokens are observed in production.
 const APP_CHECK_SITE_KEY = import.meta.env?.VITE_FIREBASE_APPCHECK_SITE_KEY || '';
 export const appCheckEnabled = Boolean(APP_CHECK_SITE_KEY);
+let appCheckInstancePromise = null;
 
 if (typeof window !== 'undefined' && APP_CHECK_SITE_KEY) {
-  import('firebase/app-check')
-    .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
-      initializeAppCheck(_fbApp, {
-        provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
-        isTokenAutoRefreshEnabled: true,
-      });
-    })
+  appCheckInstancePromise = import('firebase/app-check')
+    .then(({ initializeAppCheck, ReCaptchaV3Provider }) => initializeAppCheck(_fbApp, {
+      provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
+      isTokenAutoRefreshEnabled: true,
+    }))
     .catch((err) => {
-      __log.error('App Check initialization failed:', err?.message);
+      __log.error('[FirebaseAppCheck] initialization failed', { message: err?.message });
+      appCheckInstancePromise = null;
+      return null;
     });
+}
+
+/**
+ * Returns the initialized App Check instance after the async SDK bootstrap.
+ * Edge requests await this so the attestation token is attached before fetch.
+ */
+export async function getAppCheckInstance() {
+  if (!appCheckInstancePromise) return null;
+  return await appCheckInstancePromise;
 }
 
 // Persistence is part of auth bootstrap, not a fire-and-forget side effect.
