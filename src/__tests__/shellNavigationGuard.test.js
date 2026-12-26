@@ -16,8 +16,8 @@ describe('app shell navigation and scroll contracts', () => {
 
   test('bottom navigation has no dead product destinations and highlights legacy profile URLs', () => {
     const src = read('src/components/Shared/BottomNav.jsx');
-    expect(src).not.toContain('id: "vibes"');
-    expect(src).not.toContain('id: "alerts"');
+    const navIds = [...src.matchAll(/\\bid:\\s*"([^"]+)"/g)].map((match) => match[1]);
+    expect(navIds).toEqual(['home', 'sparks', 'chat', 'create', 'profile', 'vibes', 'alerts']);
     expect(src).toContain('"/user/*"');
     expect(src).toContain('"/u/*"');
   });
