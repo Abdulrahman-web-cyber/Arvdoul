@@ -506,4 +506,21 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('legacy Firestore push tasks are bridged idempotently into Supabase FCM dispatch', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000014_legacy_push_queue_bridge.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'legacy_push_queue_bridge')");
+    expect(jobs).toContain('export async function bridgeLegacyFirestorePushQueue');
+    expect(jobs).toContain("collectionId: 'push_queue'");
+    expect(jobs).toContain("idempotency_key: `fcm:legacy:${String(path.split('/').pop())}`");
+    expect(jobs).toContain("from('notification_dispatch_queue')");
+    expect(jobs).toContain('bridgedToSupabase: !isDead');
+    expect(jobs).toContain('finalizeMediaDeletionTask(path, claimToken');
+    expect(migration).toContain("('legacy_push_queue_bridge', '*/5 * * * *'");
+  });
+
+
 });
