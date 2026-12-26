@@ -127,7 +127,7 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
     expect(callScreen).not.toMatch(/toast\.error\([^\n]*\);[\s\n]*toast\.error\(/);
   });
 
-  test('ConnectionsScreen uses deferred search filtering and StorageService adapts image compression threshold on constrained networks', () => {
+  test('ConnectionsScreen defers search and active chats avoid recurring reaction reads', () => {
     const connSrc = read('src/screens/Profile/ConnectionsScreen.jsx');
     const storageSrc = read('src/services/storageService.js');
     const chatSrc = read('src/screens/ChatScreen.jsx');
@@ -135,7 +135,9 @@ describe('Platform-wide performance, caching, and low-end optimization guards', 
 
     expect(connSrc).toMatch(/useDeferredValue\(searchQuery\)/);
     expect(storageSrc).toMatch(/350\s*\*\s*1024/);
-    expect(chatSrc).toMatch(/30000\s*:\s*15000/);
+    expect(chatSrc).toContain('syncRecentReactions();');
+    expect(chatSrc).not.toMatch(/syncRecentReactions\(\);\s*const timer = setInterval/);
+    expect(chatSrc).not.toContain('pollIntervalMs');
     expect(msgSrc).toMatch(/maxTypingWatch\s*=.*\?\s*4\s*:\s*10/);
   });
 
