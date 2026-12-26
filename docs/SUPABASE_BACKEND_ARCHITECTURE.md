@@ -10,7 +10,7 @@ The current changes preserve all seven bottom-navigation destinations and do not
 
 1. Add `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as GitHub Actions secrets; never paste either value into chat or commit them.
 2. Run the Supabase deployment workflow so migrations are applied before the seven Edge Functions are deployed.
-3. Run `npm run verify:supabase` and confirm all expected tables, RPCs, Storage buckets, CORS preflights, health routes, and unauthenticated rejection checks pass.
+3. Run `node scripts/verify-supabase-backend.mjs` with `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) available in the local environment and confirm all expected tables, RPCs, Storage buckets, CORS preflights, health routes, and unauthenticated rejection checks pass.
 4. Add `outbox_cron_secret` and `outbox_worker_url` to Supabase Vault, then execute `supabase/cron/schedule_workers.sql`. Verify `cron.job`, worker run history, and scheduled-job timestamps before considering background processing active.
 5. Keep `SUPABASE_CALL_EXPIRY_ENABLED=false` until the legacy Firebase call-expiry scheduler is confirmed inactive. Enable it only as an explicit cutover.
 6. Deploy the frontend to Firebase Hosting only after the Edge Functions it calls are live and verified. Do not delete Firebase Functions or disable any remaining trigger until its replacement has passed production smoke tests and duplicate-ownership checks.
