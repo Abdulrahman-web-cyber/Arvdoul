@@ -1338,7 +1338,7 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
       status: 'failed',
       error: message,
       failedAt: new Date(),
-    }).catch(() => false);
+    });
     return done ? { completed: 0, failed: 1, skipped: 0 } : { completed: 0, failed: 0, skipped: 1 };
   }
 }
@@ -1511,7 +1511,7 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
         retries: Number(task.retries || 0) + 1,
         error: message,
         failedAt: now,
-      }).catch(() => false);
+      });
       if (done) failed += 1;
       else skipped += 1;
     }
