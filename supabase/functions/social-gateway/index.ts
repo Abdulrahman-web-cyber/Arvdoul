@@ -630,9 +630,14 @@ Deno.serve(async (req: Request) => {
         sfuConfigured: iceConfig.sfuConfigured,
       };
 
-      if (getFirebaseAdminAvailability().configured) {
-        await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
+      if (!getFirebaseAdminAvailability().configured) {
+        throw new GatewayHttpError(
+          503,
+          'functions/unavailable',
+          'Call initiation is temporarily unavailable because the authoritative Firestore service is not configured.',
+        );
       }
+      await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
 
       // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly.
       const { error: expiryEnqueueError } = await supabase.from('cross_backend_outbox').upsert(
