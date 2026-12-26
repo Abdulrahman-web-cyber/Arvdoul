@@ -658,7 +658,7 @@ Deno.serve(async (req: Request) => {
           console.warn(JSON.stringify({ level: 'WARN', event: 'call_expiry_enqueue_failed',
             callId,
             message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
-          });
+          }));
         }
       } else {
         console.info(JSON.stringify({ level: 'INFO', event: 'call_expiry_cutover_pending', callId }));
