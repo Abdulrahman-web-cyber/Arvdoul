@@ -202,4 +202,21 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).toContain("if (failUpdErr || !failedOutbox)");
     expect(worker).toContain(".eq('lock_token', claimToken)\n        .select('id')\n        .maybeSingle()");
   });
+
+  test('call expiry has one outbox owner plus a bounded repair sweep for missed enqueue writes', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
+    const firebaseCalls = read('functions/calls.js');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'stale_call_expiration')");
+    expect(worker).toContain('reconcileExpiredCallsToOutbox(supabase)');
+    expect(jobs).toContain("from: [{ collectionId: 'calls' }]");
+    expect(jobs).toContain("event_type: 'call.expire'");
+    expect(jobs).toContain("{ onConflict: 'event_id', ignoreDuplicates: true }");
+    expect(migration).toContain("('stale_call_expiration', '* * * * *'");
+    expect(migration).not.toContain("SET enabled = false");
+    expect(firebaseCalls).toContain("exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes')");
+  });
+
 });
