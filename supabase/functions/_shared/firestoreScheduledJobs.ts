@@ -1348,20 +1348,16 @@ export async function drainMediaDeletionQueue(supabase: AnySupabaseClient, now =
     orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
     limit: MEDIA_DELETION_QUEUE_BATCH,
   }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
-  const stale = await firestoreRunQuery('', {
+  const processing = await firestoreRunQuery('', {
     from: [{ collectionId: 'media_deletion_queue' }],
-    where: {
-      compositeFilter: {
-        op: 'AND',
-        filters: [
-          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
-          { fieldFilter: { field: { fieldPath: 'lockedUntil' }, op: 'LESS_THAN', value: { timestampValue: now.toISOString() } } },
-        ],
-      },
-    },
+    where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
     orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-    limit: MEDIA_DELETION_QUEUE_BATCH,
+    limit: 25,
   }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  const stale = processing.filter((row) => {
+    const lockedUntilMs = timestampMs(row.lockedUntil);
+    return lockedUntilMs === 0 || lockedUntilMs <= now.getTime();
+  });
   const unique = new Map<string, FirestoreDoc>();
   [...pending, ...stale].forEach((row) => {
     if (typeof row.__path === 'string') unique.set(row.__path, row);
@@ -1383,6 +1379,8 @@ export async function drainMediaDeletionQueue(supabase: AnySupabaseClient, now =
       await firestoreCommitWrites([updateWrite(path, {
         status: 'failed',
         lastError: 'missing uid',
+        lockToken: null,
+        lockedUntil: null,
         updatedAt: now,
       }, task.__updateTime)]);
       failed += 1;
