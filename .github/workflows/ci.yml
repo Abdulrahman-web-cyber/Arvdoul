@@ -11,42 +11,6 @@ env:
   NODE_VERSION: '22'
 
 jobs:
-  # Regenerate the dependency lockfile in a controlled CI environment. The
-  # artifact is reviewed and committed separately; this job never mutates main.
-  lockfile-repair:
-    name: Regenerate npm lockfile (migration branch only)
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'migration/step-2-completion')
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout PR head
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref }}
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Regenerate package-lock.json
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Commit synchronized lockfile to this migration branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- package-lock.json; then
-            git add package-lock.json
-            git commit -m "chore: synchronize npm lockfile"
-            git push origin migration/step-2-completion
-          fi
-      - name: Upload regenerated lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: arvdoul-regenerated-package-lock
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 3
-
   # ========== LINT ==========
 
   lint:
@@ -129,6 +93,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: 'npm'
+
+      - name: Pin npm for reproducible lockfile behavior
+        if: matrix.node == '24'
+        run: npm install --global npm@10.9.4
 
       - name: Install dependencies
         run: npm ci
