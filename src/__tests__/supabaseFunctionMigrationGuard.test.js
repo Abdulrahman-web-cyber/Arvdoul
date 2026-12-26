@@ -274,6 +274,14 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+  test('scheduled job runner supports the 12-hour cron cadence used by migrated retention', () => {
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261226000002_comment_rate_limit_retention_jobs.sql');
+    expect(runner).toMatch(/hourInterval = scheduleExpr\\.match/);
+    expect(runner).toContain('Unsupported scheduled job hour interval');
+    expect(migration).toContain("'0 */12 * * *'");
+  });
+
   test('comment history and rate-limit shard retention are cursor-bounded Supabase jobs', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
