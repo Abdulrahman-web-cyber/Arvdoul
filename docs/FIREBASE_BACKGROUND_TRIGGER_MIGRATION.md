@@ -42,6 +42,9 @@ The current `outbox-worker` claims and runs these jobs:
 | `system_health_snapshot` | Aggregation-only probes for pending/dead push, open moderation reports, and pending payouts; writes degraded state and probe latency | Repository implementation added; pending CI and single-owner cutover |
 | `user_friend_count_reconciliation` | Repairs `users/{uid}.friendCount` from mutual `friend_pairs`, with a bounded reciprocal-follow backfill for legacy users | Repository implementation added; pending CI and single-owner cutover |
 | `post_counter_aggregation` | Reconciles likes/comments/shares/saves/views shards against canonical Firestore edge collections and mirrors `posts/{id}.stats` | Repository implementation added; pending CI and single-owner cutover |
+| `video_metrics_aggregation` | Mirrors video views/likes from shard sums without erasing historical totals and reconciles comments from canonical comments | Repository implementation added; pending CI and single-owner cutover |
+| `video_ranking_scores` | Applies the existing engagement/watch-time/age-decay ranking formula to ready videos and canonical post mirrors | Repository implementation added; pending CI and single-owner cutover |
+| `video_share_event_retention` | Deletes `share_events` older than 30 days in bounded CAS-protected pages | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -54,7 +57,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | `functions/stories.js` | `aggregateStoryStats` (30m), `cleanupExpiredStories` (60m), `retryFailedFanoutTasks` (15m), `recoverStuckModerations` (15m), `cleanupAbandonedVibeMedia` (24h) | Not migrated / parity not proven |
 | `functions/messaging.js` | `scheduledMessageDispatcher` (1m), `recoverStuckScheduledDispatch` (15m), `cleanupOldCalls` (24h) | Not migrated / parity not proven |
 | `functions/monetization.js` | `auditCoins` (24h), `recoverStuckWithdrawals` (5m) | Not migrated / financial parity not proven |
-| `functions/video.js` | `aggregateVideoViews`, `aggregateVideoLikes`, `aggregateVideoComments` (5m), `updateVideoRankingScores` (15m), `detectStuckVideos` (24h), `cleanupOldShareEvents` (24h) | Not migrated / parity not proven |
+| `functions/video.js` | `aggregateVideoViews`, `aggregateVideoLikes`, `aggregateVideoComments` (5m), `updateVideoRankingScores` (15m), `detectStuckVideos` (24h), `cleanupOldShareEvents` (24h) | Video views/likes/comments aggregation, ranking, and share-event retention now have Supabase worker replacements; `detectStuckVideos` remains unmigrated because its Mux cancellation, Storage deletion, and canonical-post failure lifecycle still need a safe replacement. Pending CI and single-owner cutover for the migrated jobs. |
 | `functions/postCounters.js` | `aggregatePostCounters` (5m) | Supabase worker replacement added for all five engagement counters, authoritative edge-count reconciliation, shard repair, and nested stats mirroring; pending CI and single-owner cutover. |
 | `functions/user.js` | `processDeletionTasks` (15m) | Not migrated; Supabase account lifecycle worker currently covers media cleanup, not full erasure |
 | `functions/search.js` | `batchReindex` (24h) | Not migrated / parity not proven |
