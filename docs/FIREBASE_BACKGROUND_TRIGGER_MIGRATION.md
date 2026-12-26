@@ -49,6 +49,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `rate_limit_parent_cleanup` | Removes expired `rate_limits` parent documents and every nested shard before deleting the parent; supports both `expireAt` and `expiresAt` | Repository implementation added; pending CI and single-owner cutover |
 | `ai_usage_retention` | Bounded TTL cleanup for `ai_rate_limits`, `ai_usage_daily`, and `ai_usage_logs` | Repository implementation added; pending CI and single-owner cutover |
 | `financial_integrity_audit` | Read-only PostgreSQL audit comparing immutable `financial_ledger` movements with `wallet_balances` available/lifetime totals | Repository SQL RPC and worker added; pending CI, allocation-lot coverage, and single-owner cutover |
+| `media_deletion_queue_drain` | Fenced, retryable consumer for Firestore `media_deletion_queue` tasks; deletes explicit and owner-namespaced Supabase Storage objects in bounded batches | Repository worker added; pending CI and single-owner cutover. Firebase Storage deletion remains a separate legacy path. |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -67,7 +68,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | `functions/search.js` | `batchReindex` (24h) | Not migrated / parity not proven |
 | `functions/privacyMigration.js` | `reconcilePrivacyBoundary` (24h) | Not migrated / parity not proven |
 | `functions/observability.js` | `systemHealthSnapshot` (5m) | Supabase aggregation-probe replacement added; metric names and degraded-state semantics retained, pending CI and single-owner cutover. |
-| `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Not migrated / parity not proven |
+| `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Supabase media-deletion queue now has a fenced Edge worker. `purgeTempStorage` still needs a Supabase temp-bucket worker and a separately verified Firebase legacy-temp cleanup path. |
 | `functions/financialEngine.js` | `dailyFinancialReconciliation` (24h) | Not migrated. It evaluates Firestore legacy coin supply/allocations, creator balances, ad-account balances, payment reconciliation, creator payouts, P&L, and historical rollups. Requires a full PostgreSQL reconciliation contract; the narrower wallet/ledger audit is not a replacement. |
 | `functions/monetization.js` | `auditCoins` (24h), `recoverStuckWithdrawals` (5m) | Coin supply audit is superseded by the PostgreSQL financial integrity audit. `recoverStuckWithdrawals` targets legacy Firestore `withdrawal_requests`; it is not the current creator-payout lifecycle and must be classified as legacy-only or migrated after verifying any outstanding records. |
 | `functions/creatorFinance.js` | `releaseCreatorEarnings` (10m) | Supabase PostgreSQL creator-earnings release exists; duplicate Firebase ownership and ledger population must be reconciled before cutover. |
