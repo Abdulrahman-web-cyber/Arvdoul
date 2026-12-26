@@ -49,6 +49,7 @@ import {
   aggregateStoryStats,
   recoverStuckStoryModerations,
   cleanupOldCalls,
+  bridgeLegacyFirestorePushQueue,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1076,6 +1077,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const legacyPushQueueBridgeClaim = await claimScheduledJob(supabase, 'legacy_push_queue_bridge');
+  let legacyPushQueueBridge = { scanned: 0, bridged: 0, retried: 0, deadLettered: 0, failed: 0 };
+  if (legacyPushQueueBridgeClaim) {
+    legacyPushQueueBridge = await bridgeLegacyFirestorePushQueue(supabase).catch((err) => {
+      warnings.push(`legacy Firestore push queue bridge failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, bridged: 0, retried: 0, deadLettered: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      legacyPushQueueBridgeClaim,
+      legacyPushQueueBridge.failed > 0 || legacyPushQueueBridge.retried > 0 || legacyPushQueueBridge.deadLettered > 0 ? 'partial' : 'ok',
+      legacyPushQueueBridge,
+    );
+  }
+
   const callHistoryCleanupClaim = await claimScheduledJob(supabase, 'call_history_cleanup');
   let callHistoryCleanup = { scanned: 0, deletedCalls: 0, deletedSignals: 0, failed: 0, remainingLikely: false };
   if (callHistoryCleanupClaim) {
@@ -1343,6 +1359,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    legacyPushQueueBridge,
     callHistoryCleanup,
     storyStats,
     storyModerationRecovery,
