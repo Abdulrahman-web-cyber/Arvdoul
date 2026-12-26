@@ -522,12 +522,19 @@ exports.feedInvalidationOnPostUpdate = functions.firestore
         media: after.media,
         createdAt: after.createdAt,
       };
-      await db.collection('fanout_tasks').doc(`${postId}_${after.authorId}`).set({
-        postId,
-        authorId: after.authorId,
-        snapshot,
-        status: 'pending',
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      const taskRef = db.collection('fanout_tasks').doc(`${postId}_${after.authorId}`);
+      await db.runTransaction(async (t) => {
+        const existing = await t.get(taskRef);
+        if (existing.exists) return;
+        t.create(taskRef, {
+          postId,
+          authorId: after.authorId,
+          snapshot,
+          status: 'pending',
+          retries: 0,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
       });
     }
   });
