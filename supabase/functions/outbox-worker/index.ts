@@ -33,6 +33,8 @@ import {
   processPendingPostFanoutTasks,
   recoverStuckFanoutTasks,
   cleanupAndRetryFanoutTasks,
+  cleanupOldCommentData,
+  deleteOldRateLimitShards,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -993,6 +995,36 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const commentRetentionClaim = await claimScheduledJob(supabase, 'comment_data_retention');
+  let commentRetention = { commentsScanned: 0, childRowsScanned: 0, childRowsDeleted: 0, failed: 0, nextCursor: null as string | null };
+  if (commentRetentionClaim) {
+    commentRetention = await cleanupOldCommentData().catch((err) => {
+      warnings.push(`comment retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { commentsScanned: 0, childRowsScanned: 0, childRowsDeleted: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      commentRetentionClaim,
+      commentRetention.failed > 0 ? 'partial' : 'ok',
+      commentRetention,
+    );
+  }
+
+  const rateLimitShardPruneClaim = await claimScheduledJob(supabase, 'rate_limit_shard_prune');
+  let rateLimitShardPrune = { scanned: 0, deleted: 0, failed: 0, nextCursor: null as string | null };
+  if (rateLimitShardPruneClaim) {
+    rateLimitShardPrune = await deleteOldRateLimitShards().catch((err) => {
+      warnings.push(`rate-limit shard prune failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      rateLimitShardPruneClaim,
+      rateLimitShardPrune.failed > 0 ? 'partial' : 'ok',
+      rateLimitShardPrune,
+    );
+  }
+
   const userCounterAggregationClaim = await claimScheduledJob(supabase, 'user_counter_aggregation');
   let userCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null as string | null };
   if (userCounterAggregationClaim) {
@@ -1067,6 +1099,8 @@ Deno.serve(async (req: Request) => {
     feedFanoutDispatch,
     feedFanoutRecovery,
     feedFanoutCleanup,
+    commentRetention,
+    rateLimitShardPrune,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
