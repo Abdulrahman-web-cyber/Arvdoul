@@ -1248,7 +1248,12 @@ async function finishFanoutTask(
   }
 }
 
-async function fanoutPostTask(task: FirestoreDoc): Promise<{ fannedOut: number; skippedHighFollowerCount: boolean }> {
+async function fanoutPostTask(task: FirestoreDoc): Promise<{
+  fannedOut: number;
+  skippedHighFollowerCount: boolean;
+  done: boolean;
+  nextCursor: string | null;
+}> {
   const postId = String(task.postId || '').trim();
   const authorId = String(task.authorId || '').trim();
   const snapshot = task.snapshot && typeof task.snapshot === 'object'
@@ -1256,17 +1261,20 @@ async function fanoutPostTask(task: FirestoreDoc): Promise<{ fannedOut: number; 
     : null;
   if (!postId || !authorId || !snapshot) throw new Error('Fan-out task is missing postId, authorId, or snapshot');
 
-  const followerCountResult = await firestoreRunAggregationQuery('', {
-    structuredQuery: {
-      from: [{ collectionId: 'follows' }],
-      where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
-    },
-    aggregations: [{ alias: 'follower_count', count: {} }],
-  }, { useAdmin: true });
-  const followerCount = Number(followerCountResult.follower_count);
-  if (!Number.isFinite(followerCount)) throw new Error('Authoritative follower count could not be resolved');
-  if (followerCount > FANOUT_THRESHOLD) {
-    return { fannedOut: 0, skippedHighFollowerCount: true };
+  const currentCursor = typeof task.fanoutCursor === 'string' ? task.fanoutCursor : null;
+  if (!currentCursor) {
+    const followerCountResult = await firestoreRunAggregationQuery('', {
+      structuredQuery: {
+        from: [{ collectionId: 'follows' }],
+        where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
+      },
+      aggregations: [{ alias: 'follower_count', count: {} }],
+    }, { useAdmin: true });
+    const followerCount = Number(followerCountResult.follower_count);
+    if (!Number.isFinite(followerCount)) throw new Error('Authoritative follower count could not be resolved');
+    if (followerCount > FANOUT_THRESHOLD) {
+      return { fannedOut: 0, skippedHighFollowerCount: true, done: true, nextCursor: null };
+    }
   }
 
   const now = new Date();
@@ -1280,42 +1288,39 @@ async function fanoutPostTask(task: FirestoreDoc): Promise<{ fannedOut: number; 
     createdAt: now,
     createdAtMs: now.getTime(),
   };
-  let lastFollowerPath: string | null = null;
-  let fannedOut = 0;
-
-  for (;;) {
-    const structuredQuery: Record<string, unknown> = {
-      from: [{ collectionId: 'follows' }],
-      where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
-      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-      limit: FANOUT_TASK_PAGE,
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: 'follows' }],
+    where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: FANOUT_TASK_PAGE,
+  };
+  if (currentCursor) {
+    structuredQuery.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(currentCursor) }],
+      before: false,
     };
-    if (lastFollowerPath) {
-      structuredQuery.startAt = {
-        values: [{ referenceValue: fullFirestoreDocResourceName(lastFollowerPath) }],
-        before: false,
-      };
-    }
-    const followers = await firestoreRunQuery('', structuredQuery, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
-    if (followers.length === 0) break;
-
-    const writes: Array<Record<string, unknown>> = [];
-    for (const follower of followers) {
-      const followerId = String(follower.followerId || '').trim();
-      if (followerId) {
-        writes.push(upsertWrite(`users/${followerId}/feeds/${postId}`, feedEntry));
-      }
-    }
-    for (let offset = 0; offset < writes.length; offset += 400) {
-      await firestoreCommitWrites(writes.slice(offset, offset + 400));
-    }
-    fannedOut += writes.length;
-    const lastPath = String(followers[followers.length - 1].__path || '');
-    if (!lastPath || followers.length < FANOUT_TASK_PAGE) break;
-    lastFollowerPath = lastPath;
+  }
+  const followers = await firestoreRunQuery('', structuredQuery, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (followers.length === 0) {
+    return { fannedOut: 0, skippedHighFollowerCount: false, done: true, nextCursor: null };
   }
 
-  return { fannedOut, skippedHighFollowerCount: false };
+  const writes: Array<Record<string, unknown>> = [];
+  for (const follower of followers) {
+    const followerId = String(follower.followerId || '').trim();
+    if (followerId) writes.push(upsertWrite(`users/${followerId}/feeds/${postId}`, feedEntry));
+  }
+  for (let offset = 0; offset < writes.length; offset += 400) {
+    await firestoreCommitWrites(writes.slice(offset, offset + 400));
+  }
+  const lastPath = String(followers[followers.length - 1].__path || '');
+  if (!lastPath) throw new Error('Fan-out follower page is missing a document cursor');
+  return {
+    fannedOut: writes.length,
+    skippedHighFollowerCount: false,
+    done: followers.length < FANOUT_TASK_PAGE,
+    nextCursor: lastPath,
+  };
 }
 
 async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ completed: number; failed: number; skipped: number }> {
@@ -1324,14 +1329,16 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
   const path = fanoutTaskPath(claim.claimed);
   try {
     const result = await fanoutPostTask(claim.claimed);
+    const nextTotal = Number(claim.claimed.fanoutTo || 0) + result.fannedOut;
     const done = await finishFanoutTask(path, claim.token, {
-      status: 'completed',
-      fanoutTo: result.fannedOut,
+      status: result.done ? 'completed' : 'pending',
+      fanoutCursor: result.nextCursor,
+      fanoutTo: nextTotal,
       message: result.skippedHighFollowerCount ? 'Skipped fan-out: high follower count uses pull model' : null,
-      completedAt: new Date(),
+      completedAt: result.done ? new Date() : null,
       error: null,
     });
-    return done ? { completed: 1, failed: 0, skipped: 0 } : { completed: 0, failed: 0, skipped: 1 };
+    return done ? { completed: result.done ? 1 : 0, failed: 0, skipped: result.done ? 0 : 1 } : { completed: 0, failed: 0, skipped: 1 };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const done = await finishFanoutTask(path, claim.token, {
