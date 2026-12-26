@@ -1269,8 +1269,31 @@ Deno.serve(async (req: Request) => {
   }
 
   const durationMs = Math.max(0, Date.now() - runStartedMs);
+  const scheduledJobFailures =
+    commentRetention.failed +
+    rateLimitShardPrune.failed +
+    systemHealthSnapshot.probeFailures +
+    friendCountReconciliation.failed +
+    postCounterAggregation.failed +
+    mediaDeletionQueue.failed +
+    mediaDeletionQueue.retried +
+    rateLimitParentCleanup.failed +
+    aiUsageRetention.failed +
+    videoMetrics.failed +
+    videoRanking.failed +
+    shareEventRetention.failed +
+    (shareEventRetention.remainingLikely ? 1 : 0) +
+    (financialIntegrity.status === 'failed' || Number(financialIntegrity.anomaly_count || 0) > 0 ? 1 : 0);
+  const workerPartial = warnings.length > 0 ||
+    scheduledJobFailures > 0 ||
+    deadLettered > 0 ||
+    expiredTempFailed > 0 ||
+    lifecycleJobsPartial > 0 ||
+    lifecycleJobsFailed > 0;
   const summaryPayload = {
-    success: true,
+    success: !workerPartial,
+    status: workerPartial ? 'partial' : 'ok',
+    scheduledJobFailures,
     staleRecovered,
     processed: (pendingEvents || []).length,
     completed,
