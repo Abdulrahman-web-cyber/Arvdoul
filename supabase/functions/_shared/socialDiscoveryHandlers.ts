@@ -26,6 +26,7 @@ import {
   enforceRateLimit,
   type VerifiedCaller,
 } from './supabaseClient.ts';
+import { enqueuePostFanoutTaskForPost } from './firestoreScheduledJobs.ts';
 
 function requireAdminCreds(): void {
   if (!getFirebaseAdminAvailability().configured) {
@@ -108,6 +109,46 @@ async function readFollowingSet(uid: string): Promise<Set<string>> {
     if (row.followingId) out.add(String(row.followingId));
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 0. enqueuePostFanout — server-only, idempotent post fan-out task producer
+// ---------------------------------------------------------------------------
+export async function handleEnqueuePostFanout(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireAdminCreds();
+  await enforceRateLimit(supabase, `enqueuePostFanout:${caller.uid}`, 60, 60);
+  const postId = cleanText(body.postId, 128);
+  if (!postId || postId.includes('/')) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid postId is required.');
+  }
+
+  const post = await firestoreGetDoc(`posts/${postId}`, { useAdmin: true, requireAuth: true });
+  if (!post) {
+    throw new GatewayHttpError(404, 'functions/not-found', 'Post not found.');
+  }
+  if (String(post.authorId || '') !== caller.uid) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'You can only enqueue fan-out for your own post.');
+  }
+  if (
+    post.status !== 'published' ||
+    post.visibility !== 'public' ||
+    post.isDeleted === true
+  ) {
+    return { success: true, queued: false, postId, reason: 'post_not_publicly_published' };
+  }
+
+  const queued = await enqueuePostFanoutTaskForPost(post);
+  return {
+    success: true,
+    queued,
+    postId,
+    alreadyQueued: Boolean(post.fanoutQueuedAt),
+    reason: queued ? null : 'author_privacy_or_identity_not_eligible',
+  };
 }
 
 // ---------------------------------------------------------------------------
