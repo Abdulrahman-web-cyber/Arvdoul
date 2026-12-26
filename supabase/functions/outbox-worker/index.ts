@@ -31,6 +31,7 @@ import {
   expireStaleLiveStreams,
   publishDueScheduledPosts,
   purgeExpiredOperationalRows,
+  reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
   sweepLiveRoomTransport,
 } from '../_shared/firestoreScheduledJobs.ts';
@@ -814,6 +815,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const staleCallReconciliationClaim = await claimScheduledJob(supabase, 'stale_call_expiration');
+  let staleCallReconciliation = { scanned: 0, enqueued: 0 };
+  if (staleCallReconciliationClaim) {
+    staleCallReconciliation = await reconcileExpiredCallsToOutbox(supabase).catch((err) => {
+      warnings.push(`stale call reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, enqueued: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      staleCallReconciliationClaim,
+      warnings.some((warning) => warning.includes('stale call reconciliation failed')) ? 'partial' : 'ok',
+      staleCallReconciliation,
+    );
+  }
+
   const scheduledPostPublishClaim = await claimScheduledJob(supabase, 'scheduled_post_publisher');
   let scheduledPostPublish = { scanned: 0, published: 0, skipped: 0, failed: 0 };
   if (scheduledPostPublishClaim) {
@@ -967,6 +983,7 @@ Deno.serve(async (req: Request) => {
     lifecycleJobsFailed,
     notificationsPruned,
     creatorEarningsRelease,
+    staleCallReconciliation,
     scheduledPostPublish,
     expiredPostArchive,
     scheduledPostNotifications,
