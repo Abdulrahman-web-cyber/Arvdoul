@@ -1260,6 +1260,206 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+const POST_COUNTER_BATCH = 200;
+const POST_COUNTER_CONCURRENCY = 8;
+const POST_COUNTER_SHARDS = 10;
+const POST_COUNTER_FIELDS = ['likes', 'comments', 'shares', 'saves', 'views'] as const;
+
+function postCounterShardPath(postId: string, field: string, shard: number): string {
+  return `counter_shards/${counterShardHash(`posts/${postId}`)}__${field}__${shard}`;
+}
+
+async function readAuthoritativePostCounter(
+  postId: string,
+  field: typeof POST_COUNTER_FIELDS[number],
+): Promise<number | undefined> {
+  try {
+    let parentPath = '';
+    let collectionId = '';
+    let filters: Record<string, unknown> | undefined;
+    let aggregation: Record<string, unknown> = { count: {}, alias: 'count' };
+
+    if (field === 'likes' || field === 'saves') {
+      parentPath = `posts/${postId}`;
+      collectionId = field;
+    } else if (field === 'comments') {
+      collectionId = 'comments';
+      filters = {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: postId } } },
+            { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+          ],
+        },
+      };
+    } else if (field === 'shares') {
+      collectionId = 'shares';
+      filters = {
+        fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: postId } },
+      };
+    } else {
+      parentPath = `posts/${postId}`;
+      collectionId = 'daily_stats';
+      aggregation = { sum: { field: { fieldPath: 'views' } }, alias: 'total' };
+    }
+
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId }],
+      ...(filters ? { where: filters } : {}),
+    };
+    const result = await firestoreRunAggregationQuery(parentPath, {
+      structuredQuery,
+      aggregations: [aggregation],
+    }, { useAdmin: true });
+    const value = Number(field === 'views' ? result.total : result.count);
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reconciles post engagement shards against canonical edge collections and
+ * mirrors truthful counts into posts/{id}.stats for feed/search readers.
+ */
+export async function aggregatePostCounters(now = new Date()): Promise<{
+  processed: number;
+  mirrored: number;
+  shardsReconciled: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/post_counters_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'posts' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: POST_COUNTER_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`posts/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const posts = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (posts.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, mirrored: 0, shardsReconciled: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(posts, POST_COUNTER_CONCURRENCY, async (post) => {
+    const postId = String(post.__id || '').trim();
+    const postPath = String(post.__path || (postId ? `posts/${postId}` : ''));
+    if (!postId || !postPath) return { mirrored: false, shardsReconciled: 0, failed: true };
+    try {
+      const shardPaths = POST_COUNTER_FIELDS.flatMap((field) =>
+        Array.from({ length: POST_COUNTER_SHARDS }, (_, shard) => postCounterShardPath(postId, field, shard)),
+      );
+      const shardDocs: Record<string, Record<string, unknown> | null> = {};
+      for (let offset = 0; offset < shardPaths.length; offset += 500) {
+        Object.assign(shardDocs, await firestoreBatchGetDocs(shardPaths.slice(offset, offset + 500), { useAdmin: true }));
+      }
+
+      const authoritative = await Promise.all(POST_COUNTER_FIELDS.map((field) =>
+        readAuthoritativePostCounter(postId, field),
+      ));
+      const stats = post.stats && typeof post.stats === 'object'
+        ? post.stats as Record<string, unknown>
+        : {};
+      const statsPatch: Record<string, number> = {};
+      const shardWrites: Array<Record<string, unknown>> = [];
+      let shardsReconciled = 0;
+
+      for (let index = 0; index < POST_COUNTER_FIELDS.length; index += 1) {
+        const field = POST_COUNTER_FIELDS[index];
+        const paths = Array.from({ length: POST_COUNTER_SHARDS }, (_, shard) => postCounterShardPath(postId, field, shard));
+        const existing = paths.map((path) => shardDocs[path] || null);
+        const found = existing.filter(Boolean).length;
+        const shardSum = existing.reduce((sum, doc) => sum + Math.max(0, Number(doc?.value || 0)), 0);
+        const authoritativeCount = authoritative[index];
+
+        if (found === 0 && (authoritativeCount === undefined || authoritativeCount === 0)) continue;
+        const value = authoritativeCount !== undefined ? authoritativeCount : shardSum;
+
+        if (authoritativeCount !== undefined && found > 0 && shardSum !== authoritativeCount) {
+          const shardZero = existing[0];
+          shardWrites.push({
+            update: {
+              name: fullFirestoreDocResourceName(paths[0]),
+              fields: encodeFirestoreFields({ value: authoritativeCount }),
+            },
+            updateMask: { fieldPaths: ['value'] },
+            currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
+              ? { updateTime: shardZero.__updateTime }
+              : shardZero ? { exists: true } : { exists: false },
+          });
+          for (let shard = 1; shard < POST_COUNTER_SHARDS; shard += 1) {
+            const existingShard = existing[shard];
+            if (!existingShard) continue;
+            shardWrites.push({
+              delete: fullFirestoreDocResourceName(paths[shard]),
+              ...(typeof existingShard.__updateTime === 'string'
+                ? { currentDocument: { updateTime: existingShard.__updateTime } }
+                : { currentDocument: { exists: true } }),
+            });
+          }
+          shardsReconciled += 1;
+        }
+
+        if (Number(stats[field] || 0) !== value) statsPatch[field] = value;
+      }
+
+      for (let offset = 0; offset < shardWrites.length; offset += 400) {
+        await firestoreCommitWrites(shardWrites.slice(offset, offset + 400));
+      }
+
+      const mirrored = Object.keys(statsPatch).length > 0;
+      if (mirrored) {
+        const fields = encodeFirestoreFields({ stats: statsPatch, updatedAt: now });
+        const fieldPaths = [...Object.keys(statsPatch).map((field) => `stats.${field}`), 'updatedAt'];
+        await firestoreCommitWrites([{
+          update: { name: fullFirestoreDocResourceName(postPath), fields },
+          updateMask: { fieldPaths },
+          currentDocument: typeof post.__updateTime === 'string'
+            ? { updateTime: post.__updateTime }
+            : { exists: true },
+        }]);
+      }
+      return { mirrored, shardsReconciled, failed: false };
+    } catch {
+      return { mirrored: false, shardsReconciled: 0, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const mirrored = outcomes.filter((outcome) => outcome.mirrored).length;
+  const shardsReconciled = outcomes.reduce((sum, outcome) => sum + outcome.shardsReconciled, 0);
+  const tailId = String(posts[posts.length - 1].__id || '');
+  const nextCursor = posts.length < POST_COUNTER_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const cursorValues = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, cursorValues, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: {
+          name: fullFirestoreDocResourceName(cursorPath),
+          fields: encodeFirestoreFields(cursorValues),
+        },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: posts.length, mirrored, shardsReconciled, failed, nextCursor };
+}
+
 /**
  * Reconciles denormalized friend counts against deterministic mutual-follow
  * pairs. Legacy users without friend_pairs receive a bounded backfill from
