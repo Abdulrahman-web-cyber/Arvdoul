@@ -1295,6 +1295,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    supabaseTempRetention,
     mediaDeletionQueue,
     rateLimitParentCleanup,
     aiUsageRetention,
@@ -1321,6 +1322,7 @@ Deno.serve(async (req: Request) => {
   }, 0) +
     mediaDeletionQueue.retried +
     systemHealthSnapshot.probeFailures +
+    (supabaseTempRetention.remainingLikely ? 1 : 0) +
     (shareEventRetention.remainingLikely ? 1 : 0) +
     (rateLimitParentCleanup.remainingLikely ? 1 : 0) +
     (aiUsageRetention.remainingLikely ? 1 : 0) +
