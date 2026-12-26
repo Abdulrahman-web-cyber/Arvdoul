@@ -48,6 +48,16 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain("'feed_fanout_cleanup'");
   });
 
+  test('scheduled post publication creates its fanout task atomically in Supabase', () => {
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const feed = read('functions/feed.js');
+    expect(jobs).toContain('const fanoutTaskPath = fanoutEligible ? `fanout_tasks/${id}_${authorId}` : \'\';');
+    expect(jobs).toContain("status: 'pending'");
+    expect(jobs).toContain('currentDocument: { exists: false }');
+    expect(feed).toContain('if (existing.exists) return;');
+    expect(feed).toContain('t.create(taskRef,');
+  });
+
   test('Firebase and Supabase feed fanout share a fenced task-claim contract', () => {
     const firebaseFeed = read('functions/feed.js');
     const edgeJobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
