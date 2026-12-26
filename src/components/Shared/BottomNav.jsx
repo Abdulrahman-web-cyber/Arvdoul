@@ -14,6 +14,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import GoldCoinsIcon from '../UI/GoldCoinsIcon.jsx';
 import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetcher.js";
 import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
+import { logIgnored } from "../../utils/logIgnored.js";
 
 /* ==========================================================================
    ARVDOUL BOTTOM NAVIGATION
@@ -705,7 +706,8 @@ const NavigationHandle = memo(function NavigationHandle({
       state.longPressed = false;
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
+      } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:708')(error);
         /* pointer capture is best-effort; the press still works */
       }
       longPressTimerRef.current = window.setTimeout(() => {
@@ -743,7 +745,8 @@ const NavigationHandle = memo(function NavigationHandle({
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-      } catch {
+      } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:746')(error);
         /* release is best-effort */
       }
       resetPointer();
@@ -961,7 +964,8 @@ function BottomNav() {
   const openQuickAccess = useCallback(() => {
     setQuickAccessOpen(true);
     // Nav will hide automatically due to effect
-    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch {
+    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch (error) {
+      logIgnored('src/components/Shared/BottomNav.jsx:telemetry')(error);
       /* telemetry is best-effort */
     }
   }, [trackEvent]);
