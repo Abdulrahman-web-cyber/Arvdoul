@@ -1140,7 +1140,7 @@ export async function reconcileExpiredCallsToOutbox(
       },
       orderBy: [{ field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' }],
       limit: 200,
-    }) as FirestoreDoc[];
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
 
     scanned += rows.length;
     for (const call of rows) {
