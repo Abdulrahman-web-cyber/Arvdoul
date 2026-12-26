@@ -89,9 +89,9 @@ describe('awardExperience contract (server-authoritative)', () => {
   beforeEach(() => {
     jest.resetModules();
     callableImpl = async () => ({ data: { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 } });
-    jest.unstable_mockModule('firebase/functions', () => ({
-      getFunctions: jest.fn(() => ({})),
-      httpsCallable: jest.fn(() => (...args) => callableImpl(...args)),
+    jest.unstable_mockModule('../services/callableService.js', () => ({
+      callFunction: jest.fn((_name, payload) => callableImpl(payload)),
+      FUNCTIONS: { AWARD_EXPERIENCE: 'awardExperience' },
     }));
   });
 
