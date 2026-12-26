@@ -636,7 +636,7 @@ Deno.serve(async (req: Request) => {
       }
 
       // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly.
-      await supabase.from('cross_backend_outbox').upsert(
+      const { error: expiryEnqueueError } = await supabase.from('cross_backend_outbox').upsert(
         {
           event_id: `call_expire:${callId}:${expiresAtIso}`,
           aggregate_type: 'call',
@@ -648,6 +648,17 @@ Deno.serve(async (req: Request) => {
         },
         { onConflict: 'event_id', ignoreDuplicates: true },
       );
+      if (expiryEnqueueError) {
+        // The bounded scheduled reconciliation repairs this cross-store gap.
+        // Keep the already-created call response truthful; never silently lose
+        // the timeout event or fabricate an immediate call failure.
+        console.warn(JSON.stringify({
+          level: 'WARN',
+          event: 'call_expiry_enqueue_failed',
+          callId,
+          message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
+        }));
+      }
 
       for (const calleeId of calleeIds) {
         const callTargetUrl = `/call/${conversationId || callId}?incoming=1&callId=${encodeURIComponent(callId)}&type=${encodeURIComponent(callType)}`;
