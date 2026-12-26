@@ -1119,6 +1119,9 @@ export async function reconcileExpiredCallsToOutbox(
   supabase: AnySupabaseClient,
   now = new Date(),
 ): Promise<{ scanned: number; enqueued: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED: expired call reconciliation requires authoritative Firestore reads');
+  }
   const statuses = ['initiated', 'ringing'];
   let scanned = 0;
   let enqueued = 0;
