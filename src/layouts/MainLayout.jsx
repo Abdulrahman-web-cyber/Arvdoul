@@ -12,6 +12,7 @@ import { LayoutChromeProvider, useLayoutChrome } from "../context/LayoutChromeCo
 import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
 import { cn } from "../lib/utils";
 import { brandCanvasBackground } from "../design-system/tokens.js";
+import { logIgnored } from "../utils/logIgnored.js";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContextValue.js";
 import { unlockAudioContext } from "../hooks/useSound.js";
