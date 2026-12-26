@@ -1384,7 +1384,13 @@ export async function aggregatePostCounters(now = new Date()): Promise<{
         const paths = Array.from({ length: POST_COUNTER_SHARDS }, (_, shard) => postCounterShardPath(postId, field, shard));
         const existing = paths.map((path) => shardDocs[path] || null);
         const found = existing.filter(Boolean).length;
-        const shardSum = existing.reduce((sum, doc) => sum + Math.max(0, Number(doc?.value || 0)), 0);
+        const shardSum = existing.reduce((sum, doc) => {
+          const shardValue = Number(doc?.value ?? 0);
+          if (!Number.isFinite(shardValue) || shardValue < 0) {
+            throw new Error(`Invalid ${field} counter shard value for post ${postId}`);
+          }
+          return sum + shardValue;
+        }, 0);
         const authoritativeCount = authoritative[index];
 
         if (found === 0 && (authoritativeCount === undefined || authoritativeCount === 0)) continue;
