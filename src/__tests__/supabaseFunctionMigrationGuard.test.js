@@ -442,4 +442,15 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('outbox worker never reports unconditional success when scheduled work is partial', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain('const workerPartial = warnings.length > 0');
+    expect(worker).toContain('success: !workerPartial');
+    expect(worker).toContain("status: workerPartial ? 'partial' : 'ok'");
+    expect(worker).toContain('scheduledJobFailures');
+    expect(worker).not.toContain('const summaryPayload = {\n    success: true');
+  });
+
+
 });
