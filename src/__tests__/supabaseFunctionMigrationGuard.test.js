@@ -463,6 +463,8 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(jobs).toContain('export async function purgeExpiredSupabaseTemp');
     expect(jobs).toContain("supabase.storage.from('temp').list");
     expect(jobs).toContain("supabase.storage.from('temp').remove");
+    expect(jobs).toContain(".from('media_assets')");
+    expect(jobs).toContain("return status === undefined || status === 'deleted'");
     expect(jobs).toContain('remainingLikely');
     expect(migration).toContain("('supabase_temp_storage_retention', '0 */6 * * *'");
   });
