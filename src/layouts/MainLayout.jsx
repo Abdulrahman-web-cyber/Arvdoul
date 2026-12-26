@@ -147,7 +147,7 @@ function MainLayoutShell({ children }) {
     if (!user?.uid) return undefined;
     const unsubscribe = notificationsService.subscribeToUserNotifications(user.uid, () => {});
     return () => {
-      try { unsubscribe?.(); } catch { /* noop */ }
+      try { unsubscribe?.(); } catch (error) { logIgnored('src/layouts/MainLayout.jsx:150')(error); }
     };
   }, [user?.uid]);
 
