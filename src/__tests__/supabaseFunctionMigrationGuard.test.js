@@ -381,4 +381,22 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('flat rate-limit parents and AI usage collections receive bounded TTL cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000008_rate_limit_ai_usage_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_parent_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'ai_usage_retention')");
+    expect(jobs).toContain('export async function cleanupExpiredRateLimitDocuments');
+    expect(jobs).toContain('export async function cleanupExpiredAiUsage');
+    expect(jobs).toContain("for (const fieldPath of ['expireAt', 'expiresAt'])");
+    expect(jobs).toContain("const collections = ['ai_rate_limits', 'ai_usage_daily', 'ai_usage_logs']");
+    expect(jobs).toContain('childPagesRemaining');
+    expect(migration).toContain("('rate_limit_parent_cleanup', '0 2 * * *'");
+    expect(migration).toContain("('ai_usage_retention', '0 5 * * *'");
+  });
+
+
 });
