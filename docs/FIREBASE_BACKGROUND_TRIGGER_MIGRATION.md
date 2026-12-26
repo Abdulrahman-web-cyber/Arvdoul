@@ -46,6 +46,8 @@ The current `outbox-worker` claims and runs these jobs:
 | `video_ranking_scores` | Applies the existing engagement/watch-time/age-decay ranking formula to ready videos and canonical post mirrors | Repository implementation added; pending CI and single-owner cutover |
 | `video_share_event_retention` | Deletes `share_events` older than 30 days in bounded CAS-protected pages | Repository implementation added; pending CI and single-owner cutover |
 | `feed_ranking_scores` | Refreshes trending and personalization scores together using a stable document-name cursor, avoiding the legacy shared mutable score cursor | Repository implementation added; pending CI and single-owner cutover |
+| `rate_limit_parent_cleanup` | Removes expired `rate_limits` parent documents and every nested shard before deleting the parent; supports both `expireAt` and `expiresAt` | Repository implementation added; pending CI and single-owner cutover |
+| `ai_usage_retention` | Bounded TTL cleanup for `ai_rate_limits`, `ai_usage_daily`, and `ai_usage_logs` | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -66,7 +68,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | `functions/observability.js` | `systemHealthSnapshot` (5m) | Supabase aggregation-probe replacement added; metric names and degraded-state semantics retained, pending CI and single-owner cutover. |
 | `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Not migrated / parity not proven |
 | `functions/ledgerReconciliation.js` | `auditCoinBalanceDrift` (24h), `auditLedgerDoubleEntryIntegrity` (12h) | Not migrated; must audit the authoritative PostgreSQL ledger rather than treating legacy Firestore ledger rows as authoritative |
-| `functions/index.js` | `cleanupSoftDeletedVideos` (24h), `cleanupRateLimits` (24h), `cleanupAiUsage` | Not migrated / exact schedule and parity still need verification |
+| `functions/index.js` | `cleanupSoftDeletedVideos` (24h), `cleanupRateLimits` (24h), `cleanupAiUsage` | Flat rate-limit parent/shard cleanup and AI usage TTL cleanup now have Supabase replacements. `cleanupSoftDeletedVideos` remains unmigrated because legacy Firebase Storage object deletion and media-asset ownership must be handled safely. Pending CI and single-owner cutover for migrated jobs. |
 
 ## Document-trigger work that a timer alone cannot replace
 
