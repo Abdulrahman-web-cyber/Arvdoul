@@ -1754,6 +1754,7 @@ export async function aggregateStoryStats(now = new Date()): Promise<{
   const cursorPath = 'system/story_stats_cursor';
   const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
   const lastStoryId = typeof cursorDoc?.lastStoryId === 'string' ? cursorDoc.lastStoryId : null;
+  const lastExpiresAt = typeof cursorDoc?.lastExpiresAt === 'string' ? cursorDoc.lastExpiresAt : null;
   const query: Record<string, unknown> = {
     from: [{ collectionId: 'stories' }],
     where: {
@@ -1765,12 +1766,18 @@ export async function aggregateStoryStats(now = new Date()): Promise<{
         ],
       },
     },
-    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    orderBy: [
+      { field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' },
+      { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+    ],
     limit: STORY_STATS_BATCH,
   };
-  if (lastStoryId) {
+  if (lastStoryId && lastExpiresAt) {
     query.startAt = {
-      values: [{ referenceValue: fullFirestoreDocResourceName(`stories/${lastStoryId}`) }],
+      values: [
+        { timestampValue: lastExpiresAt },
+        { referenceValue: fullFirestoreDocResourceName(`stories/${lastStoryId}`) },
+      ],
       before: false,
     };
   }
@@ -1779,7 +1786,7 @@ export async function aggregateStoryStats(now = new Date()): Promise<{
   if (stories.length === 0) {
     const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
     if (latest?.lastStoryId) {
-      await firestoreCommitWrites([updateWrite(cursorPath, { lastStoryId: null, updatedAt: now },
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastStoryId: null, lastExpiresAt: null, updatedAt: now },
         typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
     }
     return { processed: 0, aggregated: 0, failed: 0, nextCursor: null };
@@ -1866,11 +1873,20 @@ export async function aggregateStoryStats(now = new Date()): Promise<{
 
   const failed = outcomes.filter((outcome) => outcome.failed).length;
   const aggregated = outcomes.filter((outcome) => outcome.aggregated).length;
-  const tailId = String(stories[stories.length - 1].__id || '');
+  const tail = stories[stories.length - 1];
+  const tailId = String(tail.__id || '');
+  const tailExpiresAt = typeof tail.expiresAt === 'string'
+    ? tail.expiresAt
+    : timestampMs(tail.expiresAt) > 0 ? new Date(timestampMs(tail.expiresAt)).toISOString() : null;
   const nextCursor = failed > 0 || stories.length < STORY_STATS_BATCH ? null : tailId;
   if (failed === 0) {
     const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
-    const values = { lastStoryId: nextCursor, updatedAt: now, totalProcessed: aggregated };
+    const values = {
+      lastStoryId: nextCursor,
+      lastExpiresAt: nextCursor ? tailExpiresAt : null,
+      updatedAt: now,
+      totalProcessed: aggregated,
+    };
     const write = latest
       ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
       : {
