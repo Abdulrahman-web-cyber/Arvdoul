@@ -1323,9 +1323,9 @@ async function fanoutPostTask(task: FirestoreDoc): Promise<{
   };
 }
 
-async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ completed: number; failed: number; skipped: number }> {
+async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ completed: number; failed: number; continued: number; skipped: number }> {
   const claim = await claimFanoutTask(task, now);
-  if (!claim) return { completed: 0, failed: 0, skipped: 1 };
+  if (!claim) return { completed: 0, failed: 0, continued: 0, skipped: 1 };
   const path = fanoutTaskPath(claim.claimed);
   try {
     const result = await fanoutPostTask(claim.claimed);
@@ -1338,7 +1338,7 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
       completedAt: result.done ? new Date() : null,
       error: null,
     });
-    return done ? { completed: result.done ? 1 : 0, failed: 0, skipped: result.done ? 0 : 1 } : { completed: 0, failed: 0, skipped: 1 };
+    return done ? { completed: result.done ? 1 : 0, failed: 0, continued: result.done ? 0 : 1, skipped: 0 } : { completed: 0, failed: 0, continued: 0, skipped: 1 };
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const done = await finishFanoutTask(path, claim.token, {
@@ -1346,7 +1346,7 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
       error: message,
       failedAt: new Date(),
     });
-    return done ? { completed: 0, failed: 1, skipped: 0 } : { completed: 0, failed: 0, skipped: 1 };
+    return done ? { completed: 0, failed: 1, continued: 0, skipped: 0 } : { completed: 0, failed: 0, continued: 0, skipped: 1 };
   }
 }
 
@@ -1436,6 +1436,7 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
   retried: number;
   completed: number;
   failed: number;
+  continued: number;
   skipped: number;
 }> {
   const staleCutoff = new Date(now.getTime() - FANOUT_STALE_MS);
@@ -1502,14 +1503,16 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
     try {
       const result = await fanoutPostTask(claimedDoc);
       const done = await finishFanoutTask(path, claim.token, {
-        status: 'completed',
+        status: result.done ? 'completed' : 'pending',
         retries: Number(task.retries || 0) + 1,
-        fanoutTo: result.fannedOut,
+        fanoutCursor: result.nextCursor,
+        fanoutTo: Number(claimedDoc.fanoutTo || 0) + result.fannedOut,
         message: result.skippedHighFollowerCount ? 'Skipped fan-out: high follower count uses pull model' : null,
-        completedAt: now,
+        completedAt: result.done ? now : null,
         error: null,
       });
-      if (done) completed += 1;
+      if (done && result.done) completed += 1;
+      else if (done) continued += 1;
       else skipped += 1;
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
