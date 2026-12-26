@@ -53,6 +53,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `supabase_temp_storage_retention` | Removes Supabase `temp` bucket objects older than 24 hours using bounded recursive listing and delete batches | Repository worker added; pending CI and single-owner cutover. Firebase Storage legacy temp cleanup remains separate. |
 | `story_stats_aggregation` | Reconciles Vibe views, completion/tap/reply/comment analytics shards, and server-owned reaction breakdowns into story stats | Repository worker added; pending CI and single-owner cutover |
 | `story_moderation_recovery` | Resets stories stuck in processing for more than ten minutes using update-time CAS | Repository worker added; pending CI and single-owner cutover |
+| `call_history_cleanup` | Deletes terminal calls older than 24 hours only after bounded deletion of their signaling subcollections | Repository worker added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
