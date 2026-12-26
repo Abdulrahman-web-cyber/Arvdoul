@@ -363,4 +363,22 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('feed ranking updates both score projections with a stable document-name cursor', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000007_feed_ranking_scores.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_ranking_scores')");
+    expect(jobs).toContain('export async function updateFeedRankingScores');
+    expect(jobs).toContain('feed_score_cursor');
+    expect(jobs).toContain('deterministicFeedRandom(postId, \'pers\')');
+    expect(jobs).toContain('deterministicFeedRandom(postId, \'trend\')');
+    expect(jobs).toContain('personalizationScore');
+    expect(jobs).toContain('trendingScore');
+    expect(jobs).toContain('orderBy: [{ field: { fieldPath: \'__name__\' }, direction: \'ASCENDING\' }]');
+    expect(migration).toContain("('feed_ranking_scores', '*/15 * * * *'");
+  });
+
+
 });
