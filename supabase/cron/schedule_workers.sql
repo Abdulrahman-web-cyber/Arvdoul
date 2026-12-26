@@ -19,6 +19,15 @@
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
 
+-- pg_net stores decrypted request headers in its transient request queue.
+-- Keep the Vault-derived cron secret inaccessible to application roles while
+-- requests are waiting to be sent. The cron job runs as postgres, which retains
+-- owner privileges on the extension objects.
+REVOKE ALL ON SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA net FROM PUBLIC, anon, authenticated;
+
 DO $$
 DECLARE
   v_worker_url text;
