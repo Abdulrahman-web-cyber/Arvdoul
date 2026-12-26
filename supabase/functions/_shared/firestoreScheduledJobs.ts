@@ -1262,6 +1262,107 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+const FEED_SCORE_BATCH = 1000;
+
+function deterministicFeedRandom(postId: string, seed: string): number {
+  let hash = 0;
+  const value = `${postId}_${seed}`;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) - hash) + value.charCodeAt(index);
+    hash |= 0;
+  }
+  return (Math.abs(hash) % 1000) / 1000;
+}
+
+/** Updates trending and personalization scores in one stable, name-cursor pass. */
+export async function updateFeedRankingScores(now = new Date()): Promise<{
+  processed: number;
+  updated: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/feed_score_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastPath = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'posts' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+          { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } },
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: FEED_SCORE_BATCH,
+  };
+  if (lastPath) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(lastPath) }],
+      before: false,
+    };
+  }
+
+  const posts = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (posts.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastPath) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, updated: 0, nextCursor: null };
+  }
+
+  const writes: Array<Record<string, unknown>> = [];
+  for (const post of posts) {
+    const postId = String(post.__id || '').trim();
+    const path = String(post.__path || (postId ? `posts/${postId}` : ''));
+    if (!postId || !path) continue;
+    const stats = post.stats && typeof post.stats === 'object'
+      ? post.stats as Record<string, unknown>
+      : {};
+    const likes = Math.max(0, Number(stats.likes) || 0);
+    const comments = Math.max(0, Number(stats.comments) || 0);
+    const shares = Math.max(0, Number(stats.shares) || 0);
+    const saves = Math.max(0, Number(stats.saves) || 0);
+    const gifts = Math.max(0, Number(stats.gifts) || 0);
+    const views = Math.max(0, Number(stats.views) || 0);
+    const engagement = likes + comments * 2 + shares * 3 + saves * 3 + gifts * 4 + views * 0.1;
+    const createdAtMs = timestampMs(post.createdAt) || now.getTime();
+    const ageHours = Math.max(0, (now.getTime() - createdAtMs) / 3600000);
+    const velocityBoost = ageHours < 6 && engagement >= 5 ? 1.25 : 1;
+    const basePersonalization = engagement * velocityBoost * Math.exp(-ageHours / 48);
+    const baseTrending = engagement * velocityBoost * Math.exp(-ageHours / 6);
+    const personalizationScore = Number((basePersonalization * (0.98 + deterministicFeedRandom(postId, 'pers') * 0.04)).toFixed(6));
+    const trendingScore = Number((baseTrending * (0.98 + deterministicFeedRandom(postId, 'trend') * 0.04)).toFixed(6));
+    writes.push(updateWrite(path, {
+      trendingScore,
+      personalizationScore,
+      scoreUpdatedAt: now,
+    }));
+  }
+
+  for (let offset = 0; offset < writes.length; offset += 400) {
+    await firestoreCommitWrites(writes.slice(offset, offset + 400));
+  }
+
+  const tailPath = String(posts[posts.length - 1].__path || '');
+  const nextCursor = posts.length < FEED_SCORE_BATCH ? null : tailPath || null;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastPath: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: posts.length, updated: writes.length, nextCursor };
+}
+
 const VIDEO_METRICS_BATCH = 200;
 const VIDEO_RANKING_BATCH = 200;
 const SHARE_EVENT_RETENTION_PAGE = 400;
