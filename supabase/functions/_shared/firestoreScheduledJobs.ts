@@ -1263,6 +1263,179 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+/** Deletes expired flat rate-limit parents and their bounded shard subcollections. */
+export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promise<{
+  parentsDeleted: number;
+  shardsDeleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const pageSize = 15;
+  const maxPages = 10;
+  let parentsDeleted = 0;
+  let shardsDeleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (const fieldPath of ['expireAt', 'expiresAt']) {
+    let cursor: string | null = null;
+    for (let page = 0; page < maxPages; page += 1) {
+      const query: Record<string, unknown> = {
+        from: [{ collectionId: 'rate_limits' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'LESS_THAN',
+            value: { timestampValue: now.toISOString() },
+          },
+        },
+        orderBy: [
+          { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+        ],
+        limit: pageSize,
+      };
+      if (cursor) {
+        query.startAt = {
+          values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
+          before: false,
+        };
+      }
+      const parents = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+      if (parents.length === 0) break;
+      let pageFailed = false;
+      for (const parent of parents) {
+        const parentPath = String(parent.__path || '');
+        if (!parentPath) {
+          failed += 1;
+          pageFailed = true;
+          continue;
+        }
+        try {
+          const shards = await firestoreRunQuery(parentPath, {
+            from: [{ collectionId: 'shards' }],
+            orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+            limit: 25,
+          }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+          const writes: Array<Record<string, unknown>> = shards
+            .filter((shard) => typeof shard.__path === 'string')
+            .map((shard) => ({
+              delete: fullFirestoreDocResourceName(String(shard.__path)),
+              ...(typeof shard.__updateTime === 'string'
+                ? { currentDocument: { updateTime: shard.__updateTime } }
+                : {}),
+            }));
+          if (shards.length === 25) {
+            // Preserve the legacy 25-shard cap, but never delete a parent whose
+            // child collection may contain additional shards.
+            const probe = await firestoreRunQuery(parentPath, {
+              from: [{ collectionId: 'shards' }],
+              orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+              limit: 26,
+            }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+            if (probe.length > 25) {
+              failed += 1;
+              pageFailed = true;
+              continue;
+            }
+          }
+          writes.push({
+            delete: fullFirestoreDocResourceName(parentPath),
+            ...(typeof parent.__updateTime === 'string'
+              ? { currentDocument: { updateTime: parent.__updateTime } }
+              : {}),
+          });
+          await firestoreCommitWrites(writes);
+          parentsDeleted += 1;
+          shardsDeleted += shards.length;
+        } catch (error) {
+          if (isFirestoreConflictError(error)) {
+            failed += 1;
+            pageFailed = true;
+          } else {
+            throw error;
+          }
+        }
+      }
+      if (pageFailed) {
+        remainingLikely = true;
+        break;
+      }
+      const tailPath = String(parents[parents.length - 1].__path || '');
+      cursor = tailPath || null;
+      if (parents.length < pageSize || !cursor) break;
+      if (page === maxPages - 1) remainingLikely = true;
+    }
+    if (remainingLikely) break;
+  }
+
+  return { parentsDeleted, shardsDeleted, failed, remainingLikely };
+}
+
+/** Bounded TTL cleanup for the three AI quota/usage collections. */
+export async function cleanupExpiredAiUsage(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const collections = ['ai_rate_limits', 'ai_usage_daily', 'ai_usage_logs'];
+  const pageSize = 400;
+  const maxPagesPerCollection = 10;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (const collectionId of collections) {
+    for (let page = 0; page < maxPagesPerCollection; page += 1) {
+      const rows = await firestoreRunQuery('', {
+        from: [{ collectionId }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'expireAt' },
+            op: 'LESS_THAN',
+            value: { timestampValue: now.toISOString() },
+          },
+        },
+        orderBy: [
+          { field: { fieldPath: 'expireAt' }, direction: 'ASCENDING' },
+          { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+        ],
+        limit: pageSize,
+      }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+      if (rows.length === 0) break;
+      scanned += rows.length;
+      const writes = rows
+        .filter((row) => typeof row.__path === 'string')
+        .map((row) => ({
+          delete: fullFirestoreDocResourceName(String(row.__path)),
+          ...(typeof row.__updateTime === 'string'
+            ? { currentDocument: { updateTime: row.__updateTime } }
+            : {}),
+        }));
+      try {
+        for (let offset = 0; offset < writes.length; offset += 400) {
+          await firestoreCommitWrites(writes.slice(offset, offset + 400));
+          deleted += writes.slice(offset, offset + 400).length;
+        }
+      } catch (error) {
+        if (isFirestoreConflictError(error)) {
+          failed += 1;
+          remainingLikely = true;
+          break;
+        }
+        throw error;
+      }
+      if (rows.length < pageSize) break;
+      if (page === maxPagesPerCollection - 1) remainingLikely = true;
+    }
+    if (remainingLikely) break;
+  }
+
+  return { scanned, deleted, failed, remainingLikely };
+}
+
 const FEED_SCORE_BATCH = 1000;
 
 function deterministicFeedRandom(postId: string, seed: string): number {
