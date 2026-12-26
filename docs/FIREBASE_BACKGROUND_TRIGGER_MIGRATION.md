@@ -45,6 +45,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `video_metrics_aggregation` | Mirrors video views/likes from shard sums without erasing historical totals and reconciles comments from canonical comments | Repository implementation added; pending CI and single-owner cutover |
 | `video_ranking_scores` | Applies the existing engagement/watch-time/age-decay ranking formula to ready videos and canonical post mirrors | Repository implementation added; pending CI and single-owner cutover |
 | `video_share_event_retention` | Deletes `share_events` older than 30 days in bounded CAS-protected pages | Repository implementation added; pending CI and single-owner cutover |
+| `feed_ranking_scores` | Refreshes trending and personalization scores together using a stable document-name cursor, avoiding the legacy shared mutable score cursor | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -52,7 +53,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 
 | Firebase source | Scheduled work | Status |
 | --- | --- | --- |
-| `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m) | Supabase worker implementation added; pending CI and eventual single-owner cutover. `updatePersonalizationScores` (30m) and `updateTrendingScores` (15m) remain unmigrated. |
+| `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m), `updatePersonalizationScores` (30m), `updateTrendingScores` (15m) | Supabase fan-out dispatch/recovery/cleanup and combined score refresh are implemented; the score refresh uses a stable document-name cursor and updates both score fields every 15 minutes. Pending CI and single-owner cutover. |
 | `functions/comments.js` | `cleanupOldCommentData` (24h), `deleteOldRateLimitShards` (12h) | Supabase worker replacements added with bounded paging and durable cursors; behavior parity and eventual single-owner cutover still require verification. Comment creation/moderation/mentions triggers remain separate and unmigrated. |
 | `functions/stories.js` | `aggregateStoryStats` (30m), `cleanupExpiredStories` (60m), `retryFailedFanoutTasks` (15m), `recoverStuckModerations` (15m), `cleanupAbandonedVibeMedia` (24h) | Not migrated / parity not proven |
 | `functions/messaging.js` | `scheduledMessageDispatcher` (1m), `recoverStuckScheduledDispatch` (15m), `cleanupOldCalls` (24h) | Not migrated / parity not proven |
