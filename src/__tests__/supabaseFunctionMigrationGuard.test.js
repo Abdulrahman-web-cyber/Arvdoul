@@ -342,4 +342,24 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('video metrics, ranking, and share-event retention have bounded Supabase workers', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000006_video_metrics_ranking_retention_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_metrics_aggregation')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_ranking_scores')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_share_event_retention')");
+    expect(jobs).toContain('export async function aggregateVideoMetrics');
+    expect(jobs).toContain('export async function updateVideoRankingScores');
+    expect(jobs).toContain('export async function cleanupOldShareEvents');
+    expect(jobs).toContain('Math.max(storedViews, viewShards)');
+    expect(jobs).toContain('Math.max(storedLikes, likeShards)');
+    expect(jobs).toContain('aggregation_cursor');
+    expect(migration).toContain("('video_metrics_aggregation', '*/5 * * * *'");
+    expect(migration).toContain("('video_ranking_scores', '*/15 * * * *'");
+  });
+
+
 });
