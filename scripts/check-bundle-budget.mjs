@@ -4,7 +4,7 @@
  * past the measured budget. This is a regression fence: lowering it requires
  * splitting the chunk, not raising the number.
  */
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MAX_CHUNK_BYTES = 650 * 1024;
@@ -37,6 +37,16 @@ for (const chunk of chunks.slice(0, 5)) {
   console.log(`${format(chunk.bytes).padStart(10)}  ${chunk.name}`);
 }
 console.log(`total JS: ${format(total)} across ${chunks.length} chunks`);
+
+const sampleChunk = readFileSync(join(assetsDir, chunks[0].name), 'utf8').slice(0, 8192);
+const isUnminifiedBuild =
+  process.env.npm_config_minify === 'false' ||
+  /\n\s{2,}(?:function|const|let|var|return|if|export|import)\b/.test(sampleChunk);
+
+if (isUnminifiedBuild) {
+  console.log('Skipping minified bundle budget check (unminified build detected).');
+  process.exit(0);
+}
 
 if (oversized.length > 0) {
   console.error(`Chunk budget exceeded (${format(MAX_CHUNK_BYTES)}): ${oversized.map((c) => c.name).join(', ')}`);

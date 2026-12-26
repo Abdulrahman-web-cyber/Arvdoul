@@ -447,7 +447,7 @@ async function startServer() {
           host.endsWith('.arvdoul.com') ||
           host === 'arvdoul-8057b.web.app' ||
           /^arvdoul-8057b--[a-z0-9-]+\.web\.app$/.test(host) ||
-          /^ais-(?:dev|pre)-[a-z0-9-]+-\d+\.europe-west2\.run\.app$/.test(host)
+          /^ais-(?:dev|pre)-[a-z0-9-]+-\d+\.[a-z0-9-]+\.run\.app$/.test(host)
         ) {
           return true;
         }
