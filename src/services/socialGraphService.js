@@ -1898,6 +1898,25 @@ class SocialGraphService {
   async getHiddenAuthorIds(userId) {
     if (!userId) return new Set();
     const cacheKey = `hidden_${userId}`;
+    const currentAuthUid = this.auth?.currentUser?.uid || null;
+
+    // The authenticated viewer's last verified safety graph is safe to serve
+    // immediately while the bounded Firestore refresh runs elsewhere. This
+    // prevents a cold screen from briefly rendering content from blocked or
+    // muted authors, and avoids redundant reads during navigation.
+    if (currentAuthUid === userId) {
+      const warmSafety = readWarmSafetyGraph(userId);
+      if (warmSafety) {
+        const warmSet = new Set([
+          ...(Array.isArray(warmSafety.blockedIds) ? warmSafety.blockedIds : []),
+          ...(Array.isArray(warmSafety.blockedByIds) ? warmSafety.blockedByIds : []),
+          ...(Array.isArray(warmSafety.mutedIds) ? warmSafety.mutedIds : []),
+        ]);
+        this._writeCache(this.listCache, cacheKey, [...warmSet]);
+        return warmSet;
+      }
+    }
+
     const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
     if (cached) return new Set(cached);
 
