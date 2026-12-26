@@ -1259,6 +1259,157 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+/**
+ * Reconciles denormalized friend counts against deterministic mutual-follow
+ * pairs. Legacy users without friend_pairs receive a bounded backfill from
+ * reciprocal follow edges before the public counter is mirrored.
+ */
+export async function reconcileUserFriendCounts(now = new Date()): Promise<{
+  processed: number;
+  reconciled: number;
+  pairsBackfilled: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const batchSize = 200;
+  const cursorPath = 'system/user_friend_count_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: batchSize,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const users = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (users.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(users, 8, async (user) => {
+    const uid = String(user.__id || '').trim();
+    const userPath = String(user.__path || (uid ? `users/${uid}` : ''));
+    if (!uid || !userPath) return { reconciled: false, backfilled: 0, failed: true };
+    try {
+      const pairCountResult = await firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'friend_pairs' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'participants' },
+              op: 'ARRAY_CONTAINS',
+              value: { stringValue: uid },
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }, { useAdmin: true, requireAuth: true });
+      let real = Math.max(0, Math.floor(Number(pairCountResult.count || 0)));
+      let pairsBackfilled = 0;
+
+      if (typeof user.friendCount !== 'number' && real === 0) {
+        const outgoing = await firestoreRunQuery('', {
+          from: [{ collectionId: 'follows' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'followerId' },
+              op: 'EQUAL',
+              value: { stringValue: uid },
+            },
+          },
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: 300,
+        }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+        const targets = [...new Set(outgoing
+          .map((edge) => String(edge.followingId || '').trim())
+          .filter((target) => target && target !== uid))];
+
+        for (let offset = 0; offset < targets.length; offset += 30) {
+          const chunk = targets.slice(offset, offset + 30);
+          if (chunk.length === 0) continue;
+          const reverseEdges = await firestoreRunQuery('', {
+            from: [{ collectionId: 'follows' }],
+            where: {
+              compositeFilter: {
+                op: 'AND',
+                filters: [
+                  { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: uid } } },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'followerId' },
+                      op: 'IN',
+                      value: { arrayValue: { values: chunk.map((target) => ({ stringValue: target })) } },
+                    },
+                  },
+                ],
+              },
+            },
+            limit: 30,
+          }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+          const pairWrites = reverseEdges
+            .map((edge) => String(edge.followerId || '').trim())
+            .filter((otherId) => otherId && otherId !== uid)
+            .map((otherId) => {
+              const participants = [uid, otherId].sort();
+              const pairId = participants.join('_');
+              return upsertWrite(`friend_pairs/${pairId}`, { participants, createdAt: now });
+            });
+          for (let writeOffset = 0; writeOffset < pairWrites.length; writeOffset += 400) {
+            await firestoreCommitWrites(pairWrites.slice(writeOffset, writeOffset + 400));
+          }
+          pairsBackfilled += pairWrites.length;
+        }
+        real += pairsBackfilled;
+      }
+
+      const current = Number(user.friendCount);
+      const needsMirror = !Number.isFinite(current) || current !== real;
+      if (needsMirror) {
+        await firestoreCommitWrites([updateWrite(userPath, { friendCount: real, updatedAt: now },
+          typeof user.__updateTime === 'string' ? user.__updateTime : undefined)]);
+      }
+      return { reconciled: needsMirror, backfilled: pairsBackfilled, failed: false };
+    } catch {
+      return { reconciled: false, backfilled: 0, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const reconciled = outcomes.filter((outcome) => outcome.reconciled).length;
+  const pairsBackfilled = outcomes.reduce((sum, outcome) => sum + outcome.backfilled, 0);
+  const tailId = String(users[users.length - 1].__id || '');
+  const nextCursor = failed > 0 || users.length < batchSize ? null : tailId;
+  if (failed === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const cursorValues = { lastId: nextCursor, updatedAt: now };
+    const write = latest
+      ? updateWrite(cursorPath, cursorValues, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([write]);
+  }
+
+  return { processed: users.length, reconciled, pairsBackfilled, failed, nextCursor: failed > 0 ? lastId : nextCursor };
+}
+
 /**
  * Replaces the five-minute Firebase systemHealthSnapshot schedule. Counts are
  * aggregation queries (never collection scans); probe failures are persisted as
