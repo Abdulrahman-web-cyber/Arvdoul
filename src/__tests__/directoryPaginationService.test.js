@@ -61,14 +61,16 @@ jest.unstable_mockModule('firebase/firestore', () => ({
   onSnapshot: () => () => {},
 }));
 
-// The event write/callable paths delegate to Cloud Functions. Capture the
-// (name, data) pairs so the tests pin the exact callable each method invokes.
+// The event write/callable paths delegate to Supabase Edge. Capture the
+// (name, data) pairs so the tests pin the exact server operation each method invokes.
 const callableCalls = [];
-jest.unstable_mockModule('firebase/functions', () => ({
-  httpsCallable: (_functions, name) => async (data) => {
+jest.unstable_mockModule('../services/supabaseEdgeClient.js', () => ({
+  invokeSupabaseEdgeRpc: async (name, data) => {
     callableCalls.push({ name, data });
-    return { data: { success: true, status: 'registered', promotedUserId: 'u9', feedbackScore: 4.5 } };
+    return { success: true, status: 'registered', promotedUserId: 'u9', feedbackScore: 4.5 };
   },
+  isSupabaseEdgeRoutingEnabled: () => true,
+  resolveEdgeRoute: (name) => name,
 }));
 
 const { getCommunityService } = await import('../services/communityService.js');
