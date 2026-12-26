@@ -1354,6 +1354,7 @@ export async function processPendingPostFanoutTasks(now = new Date()): Promise<{
   scanned: number;
   completed: number;
   failed: number;
+  continued: number;
   skipped: number;
 }> {
   const tasks = await firestoreRunQuery('', {
@@ -1373,14 +1374,16 @@ export async function processPendingPostFanoutTasks(now = new Date()): Promise<{
 
   let completed = 0;
   let failed = 0;
+  let continued = 0;
   let skipped = 0;
   for (const task of tasks) {
     const result = await processFanoutTask(task, now);
     completed += result.completed;
     failed += result.failed;
+    continued += result.continued;
     skipped += result.skipped;
   }
-  return { scanned: tasks.length, completed, failed, skipped };
+  return { scanned: tasks.length, completed, failed, continued, skipped };
 }
 
 export async function recoverStuckFanoutTasks(now = new Date()): Promise<{
@@ -1487,6 +1490,7 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
 
   let completed = 0;
   let failed = 0;
+  let continued = 0;
   let skipped = 0;
   for (const task of failedTasks) {
     const claim = await claimFanoutTask(task, now);
@@ -1533,6 +1537,7 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
     retried: failedTasks.length,
     completed,
     failed,
+    continued,
     skipped,
   };
 }
