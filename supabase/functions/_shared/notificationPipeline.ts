@@ -595,7 +595,7 @@ export async function drainNotificationPushQueue(
   return stats;
 }
  
-export async function sendTestPushToUser(
+export function sendTestPushToUser(
   supabase: SupabaseClient,
   recipientId: string,
 ): Promise<NotificationWriteResult> {
