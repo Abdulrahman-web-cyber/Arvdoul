@@ -815,7 +815,10 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  const staleCallReconciliationClaim = await claimScheduledJob(supabase, 'stale_call_expiration');
+  const callExpiryEnabled = Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true';
+  const staleCallReconciliationClaim = callExpiryEnabled
+    ? await claimScheduledJob(supabase, 'stale_call_expiration')
+    : null;
   let staleCallReconciliation = { scanned: 0, enqueued: 0 };
   if (staleCallReconciliationClaim) {
     staleCallReconciliation = await reconcileExpiredCallsToOutbox(supabase).catch((err) => {
