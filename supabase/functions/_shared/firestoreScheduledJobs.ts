@@ -1497,8 +1497,9 @@ export async function deleteOldRateLimitShards(now = new Date()): Promise<{
     cursor = tailPath || null;
     const nextCursor = rows.length < RATE_LIMIT_SHARD_PAGE ? null : cursor;
     const cursorValues = { lastPath: nextCursor, updatedAt: now };
-    const cursorWrite = cursorDoc
-      ? updateWrite(cursorPath, cursorValues, typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined)
+    const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const cursorWrite = latestCursorDoc
+      ? updateWrite(cursorPath, cursorValues, typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)
       : {
           update: {
             name: fullFirestoreDocResourceName(cursorPath),
