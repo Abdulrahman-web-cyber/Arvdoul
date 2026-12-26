@@ -1716,6 +1716,131 @@ export async function cleanupExpiredAiUsage(now = new Date()): Promise<{
 }
 
 
+
+/** Deletes terminal calls older than one day only after bounded signal cleanup. */
+export async function cleanupOldCalls(now = new Date()): Promise<{
+  scanned: number;
+  deletedCalls: number;
+  deletedSignals: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const terminalStatuses = ['ended', 'terminated', 'completed', 'failed', 'rejected', 'missed', 'cancelled', 'timed_out'];
+  const callPageSize = 25;
+  const maxCallPages = 10;
+  const signalPageSize = 500;
+  const maxSignalPagesPerCall = 10;
+  let scanned = 0;
+  let deletedCalls = 0;
+  let deletedSignals = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (let page = 0; page < maxCallPages; page += 1) {
+    const calls = await firestoreRunQuery('', {
+      from: [{ collectionId: 'calls' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            {
+              fieldFilter: {
+                field: { fieldPath: 'status' },
+                op: 'IN',
+                value: { arrayValue: { values: terminalStatuses.map((status) => ({ stringValue: status })) } },
+              },
+            },
+            {
+              fieldFilter: {
+                field: { fieldPath: 'createdAt' },
+                op: 'LESS_THAN',
+                value: { timestampValue: cutoff.toISOString() },
+              },
+            },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      limit: callPageSize,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (calls.length === 0) break;
+    scanned += calls.length;
+
+    for (const call of calls) {
+      const callPath = String(call.__path || '');
+      if (!callPath || typeof call.__updateTime !== 'string') {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      let callSignalsDeleted = 0;
+      let signalCleanupComplete = false;
+      for (let signalPage = 0; signalPage < maxSignalPagesPerCall; signalPage += 1) {
+        const signals = await firestoreRunQuery(callPath, {
+          from: [{ collectionId: 'signals' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: signalPageSize,
+        }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+        if (signals.length === 0) {
+          signalCleanupComplete = true;
+          break;
+        }
+        const deletes = signals
+          .filter((signal) => typeof signal.__path === 'string')
+          .map((signal) => ({
+            delete: fullFirestoreDocResourceName(String(signal.__path)),
+            ...(typeof signal.__updateTime === 'string'
+              ? { currentDocument: { updateTime: signal.__updateTime } }
+              : {}),
+          }));
+        try {
+          for (let offset = 0; offset < deletes.length; offset += 400) {
+            await firestoreCommitWrites(deletes.slice(offset, offset + 400));
+            callSignalsDeleted += deletes.slice(offset, offset + 400).length;
+          }
+        } catch (error) {
+          if (isFirestoreConflictError(error)) {
+            failed += 1;
+            remainingLikely = true;
+            break;
+          }
+          throw error;
+        }
+        if (signals.length < signalPageSize) {
+          signalCleanupComplete = true;
+          break;
+        }
+      }
+      deletedSignals += callSignalsDeleted;
+      if (!signalCleanupComplete) {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      try {
+        await firestoreCommitWrites([{
+          delete: fullFirestoreDocResourceName(callPath),
+          currentDocument: { updateTime: call.__updateTime },
+        }]);
+        deletedCalls += 1;
+      } catch (error) {
+        if (isFirestoreConflictError(error)) {
+          failed += 1;
+          remainingLikely = true;
+          break;
+        }
+        throw error;
+      }
+    }
+
+    if (remainingLikely || calls.length < callPageSize) break;
+    if (page === maxCallPages - 1) remainingLikely = true;
+  }
+
+  return { scanned, deletedCalls, deletedSignals, failed, remainingLikely };
+}
+
 const STORY_STATS_BATCH = 200;
 const STORY_SHARD_LIMIT = 20;
 
