@@ -51,6 +51,7 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | `SUPABASE_URL` | Express / Edge (auto) | Yes | Server | Supabase project URL (`https://pnwyyaqgmghlwkyxrgsu.supabase.co`) |
 | `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | Express / Edge | Yes | **Secret** | Privileged PostgreSQL & Storage server access |
 | `outbox_cron_secret` | Supabase Vault / pg_cron | Yes for scheduler | **Secret** | Dedicated worker invocation secret; validated by `arvdoul_verify_outbox_cron_secret` and never stored in frontend env — **absent in live Vault** |
+| `outbox_worker_url` | Supabase Vault / pg_cron | Yes for scheduler | Server URL | Exact Supabase Edge worker endpoint used by the cron dispatcher — **absent in live Vault** |
 | `FIREBASE_PROJECT_ID` | Express / Edge | Yes | Server | `arvdoul-8057b` |
 | `FIREBASE_DATABASE_ID` | Express / Edge | Yes | Server | `(default)` |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | Required for Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1; verify its current health after redeploy |
