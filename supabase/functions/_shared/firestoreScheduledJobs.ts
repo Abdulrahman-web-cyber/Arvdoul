@@ -1315,7 +1315,7 @@ export async function reconcileUserFriendCounts(now = new Date()): Promise<{
           },
         },
         aggregations: [{ count: {}, alias: 'count' }],
-      }, { useAdmin: true, requireAuth: true });
+      }, { useAdmin: true });
       const pairCount = Number(pairCountResult.count);
       if (!Number.isFinite(pairCount) || pairCount < 0) {
         throw new Error('Authoritative friend-pair count could not be resolved');
@@ -1448,7 +1448,7 @@ export async function writeSystemHealthSnapshot(now = new Date()): Promise<{
           },
         },
         aggregations: [{ count: {}, alias: 'count' }],
-      }, { useAdmin: true, requireAuth: true });
+      }, { useAdmin: true });
       const count = Number(aggregate.count);
       if (!Number.isFinite(count) || count < 0) throw new Error('Invalid aggregation count');
       return { key: probe.key, count: Math.floor(count), ok: true };
