@@ -12,6 +12,7 @@ env:
 
 jobs:
   # ========== LINT ==========
+
   lint:
     name: Lint Code
     runs-on: ubuntu-latest
@@ -92,6 +93,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: 'npm'
+
+      - name: Pin npm for reproducible lockfile behavior
+        if: matrix.node == '24'
+        run: npm install --global npm@10.9.4
 
       - name: Install dependencies
         run: npm ci
