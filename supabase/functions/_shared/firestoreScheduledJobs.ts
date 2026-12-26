@@ -1905,24 +1905,22 @@ export async function recoverStuckStoryModerations(now = new Date()): Promise<{
     limit: 100,
   }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
 
-  const writes = stories
-    .filter((story) => typeof story.__path === 'string')
-    .map((story) => updateWrite(String(story.__path), {
-      moderationStatus: 'pending',
-      moderationNotes: 'Automatically recovered from stuck moderation',
-      updatedAt: now,
-    }, typeof story.__updateTime === 'string' ? story.__updateTime : undefined));
-  let recovered = 0;
-  let failed = 0;
-  for (let offset = 0; offset < writes.length; offset += 400) {
+  const outcomes = await mapWithConcurrency(stories, 8, async (story) => {
+    if (typeof story.__path !== 'string') return false;
     try {
-      await firestoreCommitWrites(writes.slice(offset, offset + 400));
-      recovered += writes.slice(offset, offset + 400).length;
+      await firestoreCommitWrites([updateWrite(String(story.__path), {
+        moderationStatus: 'pending',
+        moderationNotes: 'Automatically recovered from stuck moderation',
+        updatedAt: now,
+      }, typeof story.__updateTime === 'string' ? story.__updateTime : undefined)]);
+      return true;
     } catch (error) {
-      if (isFirestoreConflictError(error)) failed += writes.slice(offset, offset + 400).length;
-      else throw error;
+      if (isFirestoreConflictError(error)) return false;
+      throw error;
     }
-  }
+  });
+  const recovered = outcomes.filter(Boolean).length;
+  const failed = outcomes.length - recovered;
   return { scanned: stories.length, recovered, failed };
 }
 
