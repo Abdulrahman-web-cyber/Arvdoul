@@ -103,6 +103,41 @@ export async function publishDueScheduledPosts(): Promise<{
       updateWrite(path, values, typeof post.__updateTime === 'string' ? post.__updateTime : undefined),
     ];
 
+    // Publishing a scheduled public post is a visibility transition. Enqueue
+    // its feed task in the same Firestore commit as the status change so the
+    // scheduled-post path does not depend on a Firebase onUpdate trigger.
+    const fanoutEligible = !cancelled &&
+      authorId &&
+      post.visibility === 'public' &&
+      post.authorIsPrivate === false;
+    const fanoutTaskPath = fanoutEligible ? `fanout_tasks/${id}_${authorId}` : '';
+    if (fanoutEligible) {
+      const existingFanoutTask = await firestoreGetDoc(fanoutTaskPath, { useAdmin: true });
+      if (!existingFanoutTask) {
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(fanoutTaskPath),
+            fields: encodeFirestoreFields({
+              postId: id,
+              authorId,
+              snapshot: {
+                type: String(post.type || 'post'),
+                content: String(post.content || ''),
+                media: Array.isArray(post.media) ? post.media : [],
+                tags: Array.isArray(post.tags) ? post.tags : [],
+                createdAt: post.createdAt || now,
+              },
+              status: 'pending',
+              retries: 0,
+              createdAt: now,
+              updatedAt: now,
+            }),
+          },
+          currentDocument: { exists: false },
+        });
+      }
+    }
+
     if (!cancelled && authorId) {
       const eventId = `scheduled_published_${id}`;
       const eventPath = `scheduled_post_events/${eventId}`;
@@ -133,6 +168,50 @@ export async function publishDueScheduledPosts(): Promise<{
       else published += 1;
     } catch (error) {
       if (isFirestoreConflictError(error)) {
+        // A concurrent Firebase trigger may have created the deterministic
+        // fan-out task first. Retry only the post/event writes without the
+        // create-only task write; never overwrite the winner's task state.
+        if (fanoutTaskPath) {
+          try {
+            const winner = await firestoreGetDoc(fanoutTaskPath, { useAdmin: true });
+            if (winner) {
+              const retryWrites: Array<Record<string, unknown>> = [
+                updateWrite(path, values, typeof post.__updateTime === 'string' ? post.__updateTime : undefined),
+              ];
+              if (!cancelled && authorId) {
+                const eventId = `scheduled_published_${id}`;
+                const eventPath = `scheduled_post_events/${eventId}`;
+                const existingEvent = await firestoreGetDoc(eventPath, { useAdmin: true });
+                if (!existingEvent) {
+                  retryWrites.push({
+                    update: {
+                      name: fullFirestoreDocResourceName(eventPath),
+                      fields: encodeFirestoreFields({
+                        eventId,
+                        eventType: 'scheduled_post_published',
+                        postId: id,
+                        authorId,
+                        status: 'pending',
+                        attempts: 0,
+                        createdAt: now,
+                        updatedAt: now,
+                      }),
+                    },
+                    currentDocument: { exists: false },
+                  });
+                }
+              }
+              await firestoreCommitWrites(retryWrites);
+              published += 1;
+              continue;
+            }
+          } catch (retryError) {
+            if (!isFirestoreConflictError(retryError)) {
+              failed += 1;
+              continue;
+            }
+          }
+        }
         skipped += 1;
         continue;
       }
