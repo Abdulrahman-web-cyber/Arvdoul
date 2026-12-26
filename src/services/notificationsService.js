@@ -969,7 +969,7 @@ class UltimateNotificationsService {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        try { pendingWorker.removeEventListener('statechange', onStateChange); } catch { /* noop */ }
+        try { pendingWorker.removeEventListener('statechange', onStateChange); } catch (error) { logIgnored('src/services/notificationsService.js:972')(error); }
         resolve();
       };
       const onStateChange = () => {
@@ -980,7 +980,7 @@ class UltimateNotificationsService {
       const timer = setTimeout(done, timeoutMs);
       pendingWorker.addEventListener('statechange', onStateChange);
       if (registration.waiting && typeof registration.waiting.postMessage === 'function') {
-        try { registration.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch { /* noop */ }
+        try { registration.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (error) { logIgnored('src/services/notificationsService.js:983')(error); }
       }
     });
     return registration;
