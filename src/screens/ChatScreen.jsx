@@ -44,7 +44,6 @@ import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import { filterLiveMessages } from '../utils/messageExpiry.js';
 import { asArray } from '../utils/collectionShape.js';
-import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
@@ -955,14 +954,12 @@ export default function ChatScreen() {
       }
     };
 
-    const tuning = getAdaptiveTuning();
-    const caps = getDeviceCapabilities();
-    const pollIntervalMs = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 30000 : 15000;
+    // Fetch the recent reaction snapshot once when the thread becomes active.
+    // Message and reaction mutations update local state through their normal
+    // write paths; avoid a recurring collection-group read every 15–30 seconds.
     syncRecentReactions();
-    const timer = setInterval(syncRecentReactions, pollIntervalMs);
     return () => {
       cancelled = true;
-      clearInterval(timer);
     };
   }, [conversationId, uid, isTabVisible]);
 

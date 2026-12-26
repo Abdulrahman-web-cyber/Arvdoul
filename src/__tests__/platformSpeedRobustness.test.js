@@ -145,7 +145,7 @@ describe('Platform Speed & Robustness Optimizations', () => {
     expect(callableSrc).toContain("'getMuxPlaybackUrl'");
     expect(callableSrc).toContain("'getEligibleFeedAds'");
     expect(callableSrc).toMatch(/SOFT_CIRCUIT_FUNCTIONS\.has\(functionName\)/);
-    expect(callableSrc).toMatch(/2400/);
+    expect(callableSrc).toMatch(/SOFT_UNAVAILABLE_TTL_MS\s*=\s*240_000/);
 
     const feedSvc = readSrc('src/services/feedService.js');
     expect(feedSvc).toContain('maxSyncItems: 10');

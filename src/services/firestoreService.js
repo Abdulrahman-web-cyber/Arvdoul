@@ -580,6 +580,7 @@ class EnterpriseFirestoreService {
       }
 
       await setDoc(postRef, cleanPostDoc);
+
       this.cache.set(postId, { ...cleanPostDoc, id: postId, _cachedAt: Date.now() });
       this.invalidateCachePattern(`user_posts_${postData.authorId}*`);
       import('./searchService.js')

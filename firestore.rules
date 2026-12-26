@@ -1082,7 +1082,8 @@ service cloud.firestore {
               // Identity/visibility are denormalised onto the post for read
               // gating; an author must not rewrite them to bypass the parent
               // user's privacy setting or reassign the post to someone else.
-              'authorId', 'authorIsPrivate', 'authorName', 'authorPhoto', 'communityId'
+              'authorId', 'authorIsPrivate', 'authorName', 'authorPhoto', 'communityId',
+              'fanoutQueuedAt', 'fanoutSkipReason'
             ])) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'stats', 'updatedAt'

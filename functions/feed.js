@@ -8,6 +8,7 @@ const functions = require('firebase-functions');
 const { callableOptions } = require('./callableOptions');
 const { logger } = require('./logger');
 const admin = require('firebase-admin');
+const crypto = require('crypto');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -168,12 +169,14 @@ exports.fanoutPostOnCreate = functions.firestore
     // would otherwise find status !== 'pending' and mark the task failed).
     if (!taskData || !taskData.postId) return;
 
+    const processingToken = crypto.randomUUID();
     let shouldProcess = false;
     await db.runTransaction(async (t) => {
       const doc = await t.get(taskRef);
-      if (doc.data().status === 'pending') {
+      if (doc.exists && doc.data()?.status === 'pending') {
         t.update(taskRef, {
           status: 'processing',
+          processingToken,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
         shouldProcess = true;
@@ -181,12 +184,24 @@ exports.fanoutPostOnCreate = functions.firestore
     });
     if (!shouldProcess) return;
 
+    // Both the Firebase fast path and the Supabase scheduled consumer use the
+    // same fencing token. A stale owner cannot overwrite a newer claim.
+    const finishTask = async (patch) => db.runTransaction(async (t) => {
+      const current = await t.get(taskRef);
+      if (!current.exists || current.data()?.processingToken !== processingToken) return false;
+      t.update(taskRef, {
+        ...patch,
+        processingToken: null,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      return true;
+    });
+
     const { postId, authorId, snapshot } = taskData;
     if (!postId || !authorId || !snapshot) {
-      await taskRef.update({
+      await finishTask({
         status: 'failed',
         error: 'Missing required fields',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       return;
     }
@@ -208,29 +223,27 @@ exports.fanoutPostOnCreate = functions.firestore
       }
 
       if (followerCount > FANOUT_THRESHOLD) {
-        await taskRef.update({
+        await finishTask({
           status: 'completed',
           fanoutTo: 0,
           message: 'Skipped fan‑out – high follower count (pull model)',
           completedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
         return;
       }
 
       const fannedOut = await fanoutPostToFollowersStrict(postId, authorId, snapshot);
-      await taskRef.update({
+      await finishTask({
         status: 'completed',
         fanoutTo: fannedOut,
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     } catch (error) {
-      await taskRef.update({
+      await finishTask({
         status: 'failed',
+        retries: Number(taskData.retries || 0) + 1,
         error: error.message.substring(0, 500),
         failedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     }
   });
@@ -248,16 +261,27 @@ exports.recoverStuckFanoutTasks = functions.pubsub
       .limit(20)
       .get();
 
-    if (!stuckSnap.empty) {
-      const batch = db.batch();
-      stuckSnap.forEach(doc => {
-        batch.update(doc.ref, {
-          status: 'pending',
+    for (const doc of stuckSnap.docs) {
+      await db.runTransaction(async (t) => {
+        const fresh = await t.get(doc.ref);
+        const data = fresh.data() || {};
+        const updatedAt = data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : null);
+        if (
+          !fresh.exists ||
+          data.status !== 'processing' ||
+          !updatedAt ||
+          updatedAt.getTime() >= stuckTimeout.getTime()
+        ) return;
+        const retries = Number(data.retries || 0) + 1;
+        t.update(doc.ref, {
+          status: retries >= FAILED_TASK_MAX_RETRIES ? 'failed' : 'pending',
+          retries,
+          processingToken: null,
           processingError: 'Stuck lock recovered',
+          ...(retries >= FAILED_TASK_MAX_RETRIES ? { error: 'Fan-out exceeded the maximum number of stuck-lease recoveries' } : {}),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       });
-      await commitBatchWithRetry(batch);
     }
     return null;
   });
@@ -294,28 +318,54 @@ exports.cleanupAndRetryFanoutTasks = functions.pubsub
       .get();
 
     for (const taskDoc of failedSnap.docs) {
-      const data = taskDoc.data();
-      const { postId, authorId, snapshot } = data;
-      if (!postId || !authorId || !snapshot) continue;
-      await taskDoc.ref.update({
-        status: 'processing',
-        retries: (data.retries || 0) + 1,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      const processingToken = crypto.randomUUID();
+      const claimed = await db.runTransaction(async (t) => {
+        const fresh = await t.get(taskDoc.ref);
+        const data = fresh.data() || {};
+        if (
+          !fresh.exists ||
+          data.status !== 'failed' ||
+          data.storyId ||
+          !data.postId ||
+          !data.authorId ||
+          !data.snapshot ||
+          Number(data.retries || 0) >= FAILED_TASK_MAX_RETRIES
+        ) return null;
+        const retries = Number(data.retries || 0) + 1;
+        t.update(taskDoc.ref, {
+          status: 'processing',
+          processingToken,
+          retries,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return { ...data, retries };
       });
+      if (!claimed) continue;
+
+      const finishRetry = async (patch) => db.runTransaction(async (t) => {
+        const fresh = await t.get(taskDoc.ref);
+        if (!fresh.exists || fresh.data()?.processingToken !== processingToken) return false;
+        t.update(taskDoc.ref, {
+          ...patch,
+          processingToken: null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return true;
+      });
+
       try {
-        const fannedOut = await fanoutPostToFollowersStrict(postId, authorId, snapshot);
-        await taskDoc.ref.update({
+        const fannedOut = await fanoutPostToFollowersStrict(claimed.postId, claimed.authorId, claimed.snapshot);
+        await finishRetry({
           status: 'completed',
           fanoutTo: fannedOut,
           completedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          error: null,
         });
       } catch (error) {
-        await taskDoc.ref.update({
+        await finishRetry({
           status: 'failed',
           error: error.message.substring(0, 500),
           failedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       }
     }
@@ -476,12 +526,19 @@ exports.feedInvalidationOnPostUpdate = functions.firestore
         media: after.media,
         createdAt: after.createdAt,
       };
-      await db.collection('fanout_tasks').doc(`${postId}_${after.authorId}`).set({
-        postId,
-        authorId: after.authorId,
-        snapshot,
-        status: 'pending',
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      const taskRef = db.collection('fanout_tasks').doc(`${postId}_${after.authorId}`);
+      await db.runTransaction(async (t) => {
+        const existing = await t.get(taskRef);
+        if (existing.exists) return;
+        t.create(taskRef, {
+          postId,
+          authorId: after.authorId,
+          snapshot,
+          status: 'pending',
+          retries: 0,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
       });
     }
   });

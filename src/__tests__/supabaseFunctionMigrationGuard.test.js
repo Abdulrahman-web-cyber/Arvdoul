@@ -31,6 +31,53 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).not.toContain("skippedReason: 'firebase_admin_unconfigured'");
   });
 
+  test('feed fan-out has a durable Supabase dispatcher, recovery, and cleanup schedule', () => {
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261226000001_feed_fanout_jobs.sql');
+    expect(jobs).toContain('processPendingPostFanoutTasks');
+    expect(jobs).toContain('recoverStuckFanoutTasks');
+    expect(jobs).toContain('cleanupAndRetryFanoutTasks');
+    expect(jobs).toContain('processingToken');
+    expect(jobs).toContain('FANOUT_THRESHOLD = 10_000');
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_dispatch')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_recovery')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_cleanup')");
+    expect(migration).toContain("'feed_fanout_dispatch'");
+    expect(migration).toContain("'feed_fanout_recovery'");
+    expect(migration).toContain("'feed_fanout_cleanup'");
+  });
+
+  test('scheduled post publication creates its fanout task atomically in Supabase', () => {
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const feed = read('functions/feed.js');
+    expect(jobs).toContain('const fanoutTaskPath = fanoutEligible ? `fanout_tasks/${id}_${authorId}` : \'\';');
+    expect(jobs).toContain("status: 'pending'");
+    expect(jobs).toContain('currentDocument: { exists: false }');
+    expect(feed).toContain('if (existing.exists) return;');
+    expect(feed).toContain('t.create(taskRef,');
+  });
+
+  test('Firebase and Supabase feed fanout share a fenced task-claim contract', () => {
+    const firebaseFeed = read('functions/feed.js');
+    const edgeJobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    expect(firebaseFeed).toContain('const processingToken = crypto.randomUUID()');
+    expect(firebaseFeed).toContain('current.data()?.processingToken !== processingToken');
+    expect(firebaseFeed).toContain('processingToken: null');
+    expect(edgeJobs).toContain('claimed.processingToken !== token');
+    expect(edgeJobs).toContain('current.processingToken !== token');
+    expect(edgeJobs).toContain('currentDocument');
+  });
+
+  test('unknown outbox event types are dead-lettered instead of silently acknowledged', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain('class PermanentOutboxError extends Error');
+    expect(worker).toContain('Unsupported outbox event type:');
+    expect(worker).toContain('const isPermanent = err instanceof PermanentOutboxError');
+    expect(worker).toContain('const isDead = isPermanent || nextAttempts >= maxAttempts');
+    expect(worker).toContain('throw new PermanentOutboxError');
+  });
+
   test('outbox claims use fencing tokens and only the claimant can acknowledge', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const migration = read('supabase/migrations/20261225000001_outbox_worker_leases.sql');

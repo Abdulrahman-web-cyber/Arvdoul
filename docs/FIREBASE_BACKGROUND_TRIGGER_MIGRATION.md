@@ -1,0 +1,87 @@
+# Firebase Background Trigger Migration Matrix
+
+**Status:** Step 2 is not complete. This document is a repository-side engineering inventory, not deployment authorization. Do not add secrets, enable extensions, apply migrations, deploy Edge Functions, disable Firebase triggers, or change production configuration until the project owner explicitly declares deployment readiness.
+
+## Completion rules
+
+A Firebase trigger is migrated only when all of the following are true:
+
+1. Its Supabase replacement preserves the business behavior and data contract.
+2. Work is durably claimed with an atomic lease/fencing token and bounded retries.
+3. Every side effect is idempotent across a crash between the side effect and acknowledgement.
+4. The replacement has automated behavior tests, not only source-text guards.
+5. Exactly one production owner is selected; overlapping Firebase and Supabase execution is prevented.
+6. The scheduler/trigger has health, lag, failure, and dead-letter observability.
+7. The legacy export is not removed or disabled until replacement evidence and an authorized cutover exist.
+
+A callable route registration is not proof that a background trigger has been migrated. A row in `scheduled_jobs` is not proof that a scheduler executes it.
+
+## Supabase worker jobs present in repository source
+
+The current `outbox-worker` claims and runs these jobs:
+
+| Supabase job | Current implementation | Cutover status |
+| --- | --- | --- |
+| `outbox_dispatch` | Durable cross-backend outbox dispatcher | Code exists; production scheduler/configuration not active |
+| `push_notification_drain` | FCM queue drain | Code exists; production scheduler/configuration not active |
+| `expired_media_cleanup` | Supabase media lifecycle cleanup | Code exists; production scheduler/configuration not active |
+| `account_lifecycle_cleanup` | Supabase media-asset deletion and push-token invalidation | Partial only; does not yet replace the complete Firebase account-deletion cascade |
+| `rate_limit_prune` | Supabase rate-limit and notification retention pruning | Partial; does not replace every Firebase rate-limit cleanup |
+| `creator_earnings_release` | PostgreSQL creator-earnings release | Code exists; reconcile legacy Firebase ownership before cutover |
+| `stale_call_expiration` | Reconciles expired Firestore calls into the outbox; gated by `SUPABASE_CALL_EXPIRY_ENABLED` | Code exists; explicit single-owner cutover still required |
+| `scheduled_post_publisher` | Publishes due scheduled posts | Code exists; now atomically creates a public-post fan-out task during scheduled publication. Visibility-change trigger and Mux/video producers still need single-owner migration |
+| `expired_post_archiver` | Archives expired posts | Code exists; compare full Firebase behavior and ownership |
+| `bulk_notification_drain` | Drains Firestore bulk-notification jobs | Code exists; reconcile Firebase trigger/scheduler ownership |
+| `live_room_transport_sweep` | Cleans stale live-room transport rows | Code exists; compare all Firebase cleanup behavior |
+| `live_stream_expiration` | Expires stale live streams | Code exists; compare all Firebase cleanup behavior |
+| `operational_retention` | Supabase operational retention | Partial; does not replace all Firestore retention jobs |
+| `user_counter_aggregation` | Aggregates selected user counters | Partial; compare all counter families |
+| `user_post_count_reconciliation` | Reconciles post counts | Code exists; compare full Firebase cursor and failure semantics |
+
+The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
+
+## Known Firebase scheduled jobs not yet proven migrated
+
+| Firebase source | Scheduled work | Status |
+| --- | --- | --- |
+| `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m) | Supabase worker implementation added; pending CI and eventual single-owner cutover. `updatePersonalizationScores` (30m) and `updateTrendingScores` (15m) remain unmigrated. |
+| `functions/comments.js` | `cleanupOldCommentData` (24h), `deleteOldRateLimitShards` (12h) | Not migrated / parity not proven |
+| `functions/stories.js` | `aggregateStoryStats` (30m), `cleanupExpiredStories` (60m), `retryFailedFanoutTasks` (15m), `recoverStuckModerations` (15m), `cleanupAbandonedVibeMedia` (24h) | Not migrated / parity not proven |
+| `functions/messaging.js` | `scheduledMessageDispatcher` (1m), `recoverStuckScheduledDispatch` (15m), `cleanupOldCalls` (24h) | Not migrated / parity not proven |
+| `functions/monetization.js` | `auditCoins` (24h), `recoverStuckWithdrawals` (5m) | Not migrated / financial parity not proven |
+| `functions/video.js` | `aggregateVideoViews`, `aggregateVideoLikes`, `aggregateVideoComments` (5m), `updateVideoRankingScores` (15m), `detectStuckVideos` (24h), `cleanupOldShareEvents` (24h) | Not migrated / parity not proven |
+| `functions/postCounters.js` | `aggregatePostCounters` (5m) | Not migrated / parity not proven |
+| `functions/user.js` | `processDeletionTasks` (15m) | Not migrated; Supabase account lifecycle worker currently covers media cleanup, not full erasure |
+| `functions/search.js` | `batchReindex` (24h) | Not migrated / parity not proven |
+| `functions/privacyMigration.js` | `reconcilePrivacyBoundary` (24h) | Not migrated / parity not proven |
+| `functions/observability.js` | `systemHealthSnapshot` (5m) | Not migrated / parity not proven |
+| `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Not migrated / parity not proven |
+| `functions/ledgerReconciliation.js` | `auditCoinBalanceDrift` (24h), `auditLedgerDoubleEntryIntegrity` (12h) | Not migrated; must audit the authoritative PostgreSQL ledger rather than treating legacy Firestore ledger rows as authoritative |
+| `functions/index.js` | `cleanupSoftDeletedVideos` (24h), `cleanupRateLimits` (24h), `cleanupAiUsage` | Not migrated / exact schedule and parity still need verification |
+
+## Document-trigger work that a timer alone cannot replace
+
+Firestore document triggers are event-driven, not merely scheduled scans. Each must be moved to a server-authoritative write path or a durable transactional outbox producer before the Firebase trigger can be retired. The current inventory includes:
+
+- Feed fan-out task creation and recovery. Pending post fan-out tasks have a bounded Supabase scheduled consumer (two tasks per run, 400 followers per page), five-minute stale recovery, and fifteen-minute retry/retention. The existing Firestore onCreate trigger and Supabase worker share updateTime CAS plus processing tokens; scheduled publication now creates its task in the same Firestore commit. Visibility-change and Mux/video task producers still need migration. Story fan-out remains separate.
+- Story/Vibe fan-out, moderation recovery, expiry, and aggregate updates.
+- Comment creation, moderation, mentions, and reaction/counter propagation.
+- Video/Mux lifecycle events and media processing.
+- Notification creation and bulk-job enqueueing.
+- Message lifecycle, scheduled dispatch, and call state transitions.
+- Post, user, friend, event, and community counter propagation.
+- Progression/XP and achievement events.
+- Privacy propagation and account lifecycle.
+- Storage-finalize and object-deletion events.
+
+## Financial and identity cutover blockers
+
+- Creator earnings must have one authoritative ledger and one release owner. Verify the Firestore and PostgreSQL populations are not double-settled.
+- Payment/refund/dispute webhooks must have explicit provider-event ownership and cross-system idempotency.
+- Coin reconciliation must inspect PostgreSQL `financial_ledger`, allocation lots, and wallet projections; the legacy Firestore `ledger_entries` audit is not a substitute.
+- Withdrawal recovery and settlement must use the same PostgreSQL idempotency/lease contract as the payout lifecycle.
+- Account deletion must not report completion or delete the Firebase Auth identity until the full Firestore, Storage, Supabase media, relationship, message, and token erasure is durably complete. The current Edge handler and lifecycle worker are not yet a proven full replacement for `functions/user.js`.
+
+## Step 2 exit criteria
+
+Step 2 may be called repository-complete only after every item above is either migrated with behavior tests and a single-owner design, or explicitly classified as a retained Firebase responsibility with a documented supported runtime. Production activation remains a separate later phase requiring explicit owner authorization, secrets, migrations, scheduler setup, and smoke tests.

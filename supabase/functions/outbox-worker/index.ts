@@ -30,6 +30,9 @@ import {
   drainBulkNotificationJobs,
   expireStaleLiveStreams,
   publishDueScheduledPosts,
+  processPendingPostFanoutTasks,
+  recoverStuckFanoutTasks,
+  cleanupAndRetryFanoutTasks,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -40,6 +43,13 @@ const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
 const MAX_DELETE_PAGES_PER_RUN = 10;
 const STALE_LOCK_MS = 10 * 60 * 1000;
+
+class PermanentOutboxError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentOutboxError';
+  }
+}
 
 function computeNextRetryIso(attempts: number): string {
   const backoffSec = Math.min(3600, Math.pow(2, Math.max(1, attempts)) * 15);
@@ -315,7 +325,7 @@ Deno.serve(async (req: Request) => {
       const nextAttempts = Number(row.attempts || 0) + 1;
       const maxAttempts = Number(row.max_attempts || 5);
       const isDead = nextAttempts >= maxAttempts;
-      await supabase
+      const { data: failedLookupOutbox, error: failLookupWriteErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
@@ -327,9 +337,16 @@ Deno.serve(async (req: Request) => {
           last_error: `Inbox lookup failed: ${inboxLookupErr.message}`.slice(0, 500),
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
-      if (isDead) deadLettered += 1;
-      else retried += 1;
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
+      if (failLookupWriteErr || !failedLookupOutbox) {
+        warnings.push(`Inbox lookup failure state update failed for ${row.id}: ${failLookupWriteErr?.message || 'lease lost'}`);
+      } else if (isDead) {
+        deadLettered += 1;
+      } else {
+        retried += 1;
+      }
       continue;
     }
 
@@ -481,6 +498,11 @@ Deno.serve(async (req: Request) => {
           // Retrying is safer than acknowledging work we could not execute.
           throw new Error('Firebase Admin is required to process call.expire');
         }
+      } else {
+        // Never acknowledge an event whose side effect has no registered handler.
+        // Unsupported event types are permanent contract errors and go directly
+        // to the dead-letter queue for operator inspection/replay after a fix.
+        throw new PermanentOutboxError(`Unsupported outbox event type: ${String(row.event_type || 'missing')}`);
       }
 
       const { error: inboxErr } = await supabase.from('cross_backend_inbox').insert({
@@ -519,7 +541,8 @@ Deno.serve(async (req: Request) => {
     } catch (err) {
       const nextAttempts = Number(row.attempts || 0) + 1;
       const maxAttempts = Number(row.max_attempts || 5);
-      const isDead = nextAttempts >= maxAttempts;
+      const isPermanent = err instanceof PermanentOutboxError;
+      const isDead = isPermanent || nextAttempts >= maxAttempts;
       const errorMsg = err instanceof Error ? err.message : String(err);
 
       const { data: failedOutbox, error: failUpdErr } = await supabase
@@ -833,6 +856,51 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const feedFanoutDispatchClaim = await claimScheduledJob(supabase, 'feed_fanout_dispatch');
+  let feedFanoutDispatch = { scanned: 0, completed: 0, failed: 0, continued: 0, skipped: 0 };
+  if (feedFanoutDispatchClaim) {
+    feedFanoutDispatch = await processPendingPostFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, failed: 1, continued: 0, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutDispatchClaim,
+      feedFanoutDispatch.failed > 0 ? 'partial' : 'ok',
+      feedFanoutDispatch,
+    );
+  }
+
+  const feedFanoutRecoveryClaim = await claimScheduledJob(supabase, 'feed_fanout_recovery');
+  let feedFanoutRecovery = { scanned: 0, recovered: 0, skipped: 0 };
+  if (feedFanoutRecoveryClaim) {
+    feedFanoutRecovery = await recoverStuckFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, recovered: 0, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutRecoveryClaim,
+      warnings.some((warning) => warning.includes('feed fan-out recovery failed')) ? 'partial' : 'ok',
+      feedFanoutRecovery,
+    );
+  }
+
+  const feedFanoutCleanupClaim = await claimScheduledJob(supabase, 'feed_fanout_cleanup');
+  let feedFanoutCleanup = { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 0, continued: 0, skipped: 0 };
+  if (feedFanoutCleanupClaim) {
+    feedFanoutCleanup = await cleanupAndRetryFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 1, continued: 0, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutCleanupClaim,
+      feedFanoutCleanup.failed > 0 || feedFanoutCleanup.cleanupRemainingLikely ? 'partial' : 'ok',
+      feedFanoutCleanup,
+    );
+  }
+
   const scheduledPostPublishClaim = await claimScheduledJob(supabase, 'scheduled_post_publisher');
   let scheduledPostPublish = { scanned: 0, published: 0, skipped: 0, failed: 0 };
   if (scheduledPostPublishClaim) {
@@ -996,6 +1064,9 @@ Deno.serve(async (req: Request) => {
     liveRoomSweep,
     liveStreamExpiry,
     bulkNotificationDrain,
+    feedFanoutDispatch,
+    feedFanoutRecovery,
+    feedFanoutCleanup,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,

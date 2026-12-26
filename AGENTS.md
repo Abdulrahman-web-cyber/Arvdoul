@@ -2273,10 +2273,12 @@ green for the relative-import graph.
 - **Upload ceiling is 50 MiB.** `videoConfig.cjs` is the single limit, synced to
   `functions/videoConfig.cjs`. Supabase Free rejects a larger object; do not
   advertise 100 MB unless the backend plan/object store changes in the same diff.
-- **Callable routing is frozen.** 99 UI-called `FUNCTIONS.*` keys have no Edge
-  route (`scripts/callableRoutingBaseline.json`). The baseline may only shrink.
-  A new unmigrated callable fails `callableRoutingCoverage.test.js` (guards job).
-  Do not claim the Supabase migration is complete while the baseline is non-empty.
+- **Callable routing is migrated; background ownership is not yet complete.** All
+  237 client-used `FUNCTIONS.*` keys are registered to Supabase Edge routes and
+  `scripts/callableRoutingBaseline.json` must remain empty. Do not reintroduce a
+  Firebase Functions fallback. Do not claim the broader Supabase migration is
+  complete while scheduled/document-trigger work has unresolved owners, duplicate
+  execution paths, or missing worker/runtime verification.
 - **Launch blockers are tracked, not solved by a doc.** The authoritative list is
   `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B10. Do not mark one closed
   without the deployment/smoke-test evidence it names.

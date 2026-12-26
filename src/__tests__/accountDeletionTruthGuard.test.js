@@ -1,11 +1,10 @@
 /**
  * Account-deletion truthfulness guard (N652).
  *
- * The cascade offloads work past 2,000 documents and returns BEFORE deleting
- * `users/{uid}` and the auth user. When the offload was silently skipped (no
- * worker URL configured) the account survived intact while the UI announced
- * "Account deleted." These assertions keep the report honest and the work item
- * durable.
+ * Account deletion may return while durable cleanup is pending. The client
+ * must not claim full erasure, but it must sign out if the server already
+ * deleted the Firebase Auth identity (the Supabase handler can do this before
+ * the remaining Firestore/media cleanup is complete).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +33,13 @@ describe('account deletion', () => {
     expect(svc).toMatch(/if \(!completed\) \{/);
     // The partial branch must come before the success return.
     expect(svc.indexOf('if (!completed) {')).toBeLessThan(svc.indexOf("message: 'Account deleted.'"));
+  });
+
+  test('a deleted Auth identity is signed out even while data cleanup remains pending', () => {
+    expect(svc).toContain('const authIdentityDeleted = data?.authUserDeleted === true || data?.deleted === true;');
+    expect(svc).toMatch(/if \(completed \|\| authIdentityDeleted\) \{/);
+    expect(svc).toContain('authIdentityDeleted,');
+    expect(svc.indexOf('if (completed || authIdentityDeleted)')).toBeLessThan(svc.indexOf('if (!completed) {'));
   });
 
   test('the settings screen does not toast success on a partial result', () => {

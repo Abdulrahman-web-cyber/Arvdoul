@@ -3662,25 +3662,30 @@ class ProfessionalUserService {
     const status = data?.status || 'success';
     const completed = data?.success !== false && status === 'completely_deleted';
 
-    // Only a completed cascade may sign the user out. A partial offload means
-    // the account (and its auth record) still exists — signing out and
-    // reporting "deleted" told the user their data was gone when it was not.
+    // Sign out when either the full cascade completed or the server confirms
+    // the Firebase Auth identity was already deleted. The Supabase lifecycle
+    // path can delete the credential while Firestore/media cleanup remains
+    // pending; keeping that now-invalid session alive would strand the client.
+    const authIdentityDeleted = data?.authUserDeleted === true || data?.deleted === true;
+    if (completed || authIdentityDeleted) {
+      try {
+        const { getAuth, signOut } = await import('firebase/auth');
+        const auth = getAuth();
+        if (auth.currentUser?.uid === userId) await signOut(auth);
+      } catch (signOutError) {
+        logger.warn('Sign-out after account deletion failed', signOutError);
+      }
+    }
+
     if (!completed) {
       this._invalidateUserCache(userId);
       return {
         success: false,
         status,
         pendingCleanup: true,
+        authIdentityDeleted,
         message: data?.message || 'Deletion started but cleanup has not finished yet.',
       };
-    }
-
-    try {
-      const { getAuth, signOut } = await import('firebase/auth');
-      const auth = getAuth();
-      if (auth.currentUser?.uid === userId) await signOut(auth);
-    } catch (signOutError) {
-      logger.warn('Sign-out after account deletion failed', signOutError);
     }
 
     this._invalidateUserCache(userId);
