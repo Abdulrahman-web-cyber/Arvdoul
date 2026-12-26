@@ -40,6 +40,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `comment_data_retention` | Deletes comment history older than 30 days and reactions older than 90 days using bounded nested-collection pages and update-time preconditions | Repository implementation added; pending CI and single-owner cutover |
 | `rate_limit_shard_prune` | Collection-group cleanup for expired rate-limit shards, including legacy timestamp and numeric encodings, with a durable scan cursor | Repository implementation added; pending CI and single-owner cutover |
 | `system_health_snapshot` | Aggregation-only probes for pending/dead push, open moderation reports, and pending payouts; writes degraded state and probe latency | Repository implementation added; pending CI and single-owner cutover |
+| `user_friend_count_reconciliation` | Repairs `users/{uid}.friendCount` from mutual `friend_pairs`, with a bounded reciprocal-follow backfill for legacy users | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
