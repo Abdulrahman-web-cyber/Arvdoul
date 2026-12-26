@@ -1312,42 +1312,41 @@ export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promis
           continue;
         }
         try {
-          const shards = await firestoreRunQuery(parentPath, {
-            from: [{ collectionId: 'shards' }],
-            orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-            limit: 25,
-          }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
-          const writes: Array<Record<string, unknown>> = shards
-            .filter((shard) => typeof shard.__path === 'string')
-            .map((shard) => ({
-              delete: fullFirestoreDocResourceName(String(shard.__path)),
-              ...(typeof shard.__updateTime === 'string'
-                ? { currentDocument: { updateTime: shard.__updateTime } }
-                : {}),
-            }));
-          if (shards.length === 25) {
-            // Preserve the legacy 25-shard cap, but never delete a parent whose
-            // child collection may contain additional shards.
-            const probe = await firestoreRunQuery(parentPath, {
+          let parentShardsDeleted = 0;
+          let childPagesRemaining = false;
+          for (let childPage = 0; childPage < 10; childPage += 1) {
+            const shards = await firestoreRunQuery(parentPath, {
               from: [{ collectionId: 'shards' }],
               orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-              limit: 26,
+              limit: 25,
             }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
-            if (probe.length > 25) {
-              failed += 1;
-              pageFailed = true;
-              continue;
-            }
+            if (shards.length === 0) break;
+            const shardDeletes = shards
+              .filter((shard) => typeof shard.__path === 'string')
+              .map((shard) => ({
+                delete: fullFirestoreDocResourceName(String(shard.__path)),
+                ...(typeof shard.__updateTime === 'string'
+                  ? { currentDocument: { updateTime: shard.__updateTime } }
+                  : {}),
+              }));
+            await firestoreCommitWrites(shardDeletes);
+            parentShardsDeleted += shardDeletes.length;
+            if (shards.length < 25) break;
+            if (childPage === 9) childPagesRemaining = true;
           }
-          writes.push({
+          if (childPagesRemaining) {
+            failed += 1;
+            pageFailed = true;
+            continue;
+          }
+          await firestoreCommitWrites([{
             delete: fullFirestoreDocResourceName(parentPath),
             ...(typeof parent.__updateTime === 'string'
               ? { currentDocument: { updateTime: parent.__updateTime } }
               : {}),
-          });
-          await firestoreCommitWrites(writes);
+          }]);
           parentsDeleted += 1;
-          shardsDeleted += shards.length;
+          shardsDeleted += parentShardsDeleted;
         } catch (error) {
           if (isFirestoreConflictError(error)) {
             failed += 1;
