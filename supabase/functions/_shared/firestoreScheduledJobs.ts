@@ -1571,7 +1571,6 @@ export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promis
   let remainingLikely = false;
 
   for (const fieldPath of ['expireAt', 'expiresAt']) {
-    let cursor: string | null = null;
     for (let page = 0; page < maxPages; page += 1) {
       const query: Record<string, unknown> = {
         from: [{ collectionId: 'rate_limits' }],
@@ -1582,17 +1581,8 @@ export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promis
             value: { timestampValue: now.toISOString() },
           },
         },
-        orderBy: [
-          { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
-        ],
         limit: pageSize,
       };
-      if (cursor) {
-        query.startAt = {
-          values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
-          before: false,
-        };
-      }
       const parents = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
       if (parents.length === 0) break;
       let pageFailed = false;
@@ -1652,9 +1642,7 @@ export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promis
         remainingLikely = true;
         break;
       }
-      const tailPath = String(parents[parents.length - 1].__path || '');
-      cursor = tailPath || null;
-      if (parents.length < pageSize || !cursor) break;
+      if (parents.length < pageSize) break;
       if (page === maxPages - 1) remainingLikely = true;
     }
     if (remainingLikely) break;
