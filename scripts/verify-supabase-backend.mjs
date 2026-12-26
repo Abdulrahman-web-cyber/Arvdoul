@@ -43,7 +43,10 @@ const EXPECTED_TABLES = [
 const EXPECTED_RPCS = [
   '/rpc/arvdoul_check_rate_limit',
   '/rpc/arvdoul_claim_outbox_batch',
+  '/rpc/arvdoul_claim_outbox_batch_v2',
   '/rpc/arvdoul_claim_notification_batch',
+  '/rpc/arvdoul_verify_outbox_cron_secret',
+  '/rpc/arvdoul_outbox_cron_secret_configured',
   '/rpc/arvdoul_apply_ledger_entry',
 ];
 
