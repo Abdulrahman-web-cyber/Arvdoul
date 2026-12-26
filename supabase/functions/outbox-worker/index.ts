@@ -1071,6 +1071,37 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const financialIntegrityClaim = await claimScheduledJob(supabase, 'financial_integrity_audit');
+  let financialIntegrity: Record<string, unknown> = { status: 'not_run', anomaly_count: 0 };
+  if (financialIntegrityClaim) {
+    const { data, error } = await supabase.rpc('arvdoul_audit_financial_integrity');
+    if (error) {
+      warnings.push(`financial integrity audit failed: ${error.message}`);
+      financialIntegrity = { status: 'failed', anomaly_count: 0, error: error.message.slice(0, 300) };
+      await completeScheduledJob(supabase, financialIntegrityClaim, 'failed', financialIntegrity, error.message);
+    } else {
+      financialIntegrity = data && typeof data === 'object'
+        ? data as Record<string, unknown>
+        : { status: 'failed', anomaly_count: 0 };
+      const anomalyCount = Math.max(0, Number(financialIntegrity.anomaly_count) || 0);
+      if (financialIntegrity.status === 'failed' || !data || typeof data !== 'object') {
+        warnings.push('financial integrity audit returned an invalid result');
+        await completeScheduledJob(supabase, financialIntegrityClaim, 'failed', financialIntegrity, 'Invalid audit result');
+      } else if (anomalyCount > 0) {
+        warnings.push(`financial integrity audit detected ${anomalyCount} wallet/ledger anomalies`);
+        await completeScheduledJob(
+          supabase,
+          financialIntegrityClaim,
+          'failed',
+          financialIntegrity,
+          `${anomalyCount} financial integrity anomalies detected`,
+        );
+      } else {
+        await completeScheduledJob(supabase, financialIntegrityClaim, 'ok', financialIntegrity);
+      }
+    }
+  }
+
   const rateLimitParentCleanupClaim = await claimScheduledJob(supabase, 'rate_limit_parent_cleanup');
   let rateLimitParentCleanup = { parentsDeleted: 0, shardsDeleted: 0, failed: 0, remainingLikely: false };
   if (rateLimitParentCleanupClaim) {
@@ -1245,6 +1276,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    financialIntegrity,
     rateLimitParentCleanup,
     aiUsageRetention,
     feedRanking,
