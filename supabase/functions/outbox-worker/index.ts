@@ -30,6 +30,9 @@ import {
   drainBulkNotificationJobs,
   expireStaleLiveStreams,
   publishDueScheduledPosts,
+  processPendingPostFanoutTasks,
+  recoverStuckFanoutTasks,
+  cleanupAndRetryFanoutTasks,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -853,6 +856,51 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const feedFanoutDispatchClaim = await claimScheduledJob(supabase, 'feed_fanout_dispatch');
+  let feedFanoutDispatch = { scanned: 0, completed: 0, failed: 0, skipped: 0 };
+  if (feedFanoutDispatchClaim) {
+    feedFanoutDispatch = await processPendingPostFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, failed: 1, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutDispatchClaim,
+      feedFanoutDispatch.failed > 0 ? 'partial' : 'ok',
+      feedFanoutDispatch,
+    );
+  }
+
+  const feedFanoutRecoveryClaim = await claimScheduledJob(supabase, 'feed_fanout_recovery');
+  let feedFanoutRecovery = { scanned: 0, recovered: 0, skipped: 0 };
+  if (feedFanoutRecoveryClaim) {
+    feedFanoutRecovery = await recoverStuckFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, recovered: 0, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutRecoveryClaim,
+      warnings.some((warning) => warning.includes('feed fan-out recovery failed')) ? 'partial' : 'ok',
+      feedFanoutRecovery,
+    );
+  }
+
+  const feedFanoutCleanupClaim = await claimScheduledJob(supabase, 'feed_fanout_cleanup');
+  let feedFanoutCleanup = { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 0, skipped: 0 };
+  if (feedFanoutCleanupClaim) {
+    feedFanoutCleanup = await cleanupAndRetryFanoutTasks().catch((err) => {
+      warnings.push(`feed fan-out cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 1, skipped: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedFanoutCleanupClaim,
+      feedFanoutCleanup.failed > 0 || feedFanoutCleanup.cleanupRemainingLikely ? 'partial' : 'ok',
+      feedFanoutCleanup,
+    );
+  }
+
   const scheduledPostPublishClaim = await claimScheduledJob(supabase, 'scheduled_post_publisher');
   let scheduledPostPublish = { scanned: 0, published: 0, skipped: 0, failed: 0 };
   if (scheduledPostPublishClaim) {
@@ -1016,6 +1064,9 @@ Deno.serve(async (req: Request) => {
     liveRoomSweep,
     liveStreamExpiry,
     bulkNotificationDrain,
+    feedFanoutDispatch,
+    feedFanoutRecovery,
+    feedFanoutCleanup,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
