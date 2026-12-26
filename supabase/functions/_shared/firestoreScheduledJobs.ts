@@ -1362,6 +1362,214 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
   };
 }
 
+
+/** Bridges legacy Firestore push_queue rows into the idempotent Supabase FCM queue. */
+export async function bridgeLegacyFirestorePushQueue(
+  supabase: AnySupabaseClient,
+  now = new Date(),
+): Promise<{
+  scanned: number;
+  bridged: number;
+  retried: number;
+  deadLettered: number;
+  failed: number;
+}> {
+  const batchSize = 100;
+  const staleCutoff = new Date(now.getTime() - 10 * 60 * 1000);
+  const [pendingDue, pendingLegacy, processing] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+            { fieldFilter: { field: { fieldPath: 'nextRetryAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'nextRetryAt' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+  ]);
+
+  const tasks = new Map<string, FirestoreDoc>();
+  for (const task of pendingDue) {
+    if (typeof task.__path === 'string') tasks.set(task.__path, task);
+  }
+  for (const task of pendingLegacy) {
+    const nextRetryMs = timestampMs(task.nextRetryAt);
+    if ((!task.nextRetryAt || nextRetryMs <= now.getTime()) && typeof task.__path === 'string') {
+      tasks.set(task.__path, task);
+    }
+  }
+  for (const task of processing) {
+    const processingMs = timestampMs(task.processingStartedAt);
+    if ((processingMs === 0 || processingMs <= staleCutoff.getTime()) && typeof task.__path === 'string') {
+      tasks.set(task.__path, task);
+    }
+  }
+
+  const selected = [...tasks.values()].slice(0, batchSize);
+  let bridged = 0;
+  let retried = 0;
+  let deadLettered = 0;
+  let failed = 0;
+
+  for (const task of selected) {
+    const path = String(task.__path || '');
+    if (!path || typeof task.__updateTime !== 'string') {
+      failed += 1;
+      continue;
+    }
+    if (task.deliveredAt) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'completed',
+        lockToken: null,
+        lockedUntil: null,
+        updatedAt: now,
+      }, task.__updateTime)]);
+      continue;
+    }
+
+    const userId = String(task.userId || '').trim();
+    const payload = task.payload && typeof task.payload === 'object'
+      ? task.payload as Record<string, unknown>
+      : null;
+    if (!userId || !payload) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'dead_letter',
+        lastError: 'invalid legacy push task metadata',
+        lockToken: null,
+        lockedUntil: null,
+        updatedAt: now,
+      }, task.__updateTime)]);
+      deadLettered += 1;
+      continue;
+    }
+
+    const claimToken = crypto.randomUUID();
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'processing',
+        lockToken: claimToken,
+        lockedUntil: new Date(now.getTime() + 10 * 60 * 1000),
+        processingStartedAt: now,
+        attempts: Math.max(0, Number(task.retries || task.attempts) || 0) + 1,
+        updatedAt: now,
+      }, task.__updateTime)]);
+    } catch (error) {
+      if (isFirestoreConflictError(error)) continue;
+      throw error;
+    }
+
+    const data = payload.data && typeof payload.data === 'object'
+      ? payload.data as Record<string, unknown>
+      : {};
+    const type = String(payload.type || data.type || 'system');
+    const notificationId = String(payload.notificationId || data.notificationId || path.split('/').pop());
+    const safeData: Record<string, string> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (value !== null && value !== undefined) safeData[key] = String(value);
+    }
+    const linkCandidate = String(payload.link || payload.actionUrl || data.actionUrl || data.url || '/notifications');
+    const safeLink = linkCandidate.startsWith('/') && !linkCandidate.startsWith('//')
+      ? linkCandidate.slice(0, 500)
+      : '/notifications';
+    const queueRow = {
+      idempotency_key: `fcm:legacy:${String(path.split('/').pop())}`,
+      recipient_uid: userId,
+      notification_id: notificationId,
+      event_type: type,
+      channel: 'fcm',
+      payload: {
+        title: String(payload.title || 'Arvdoul').slice(0, 120),
+        body: String(payload.body || payload.message || '').slice(0, 300),
+        type,
+        priority: payload.priority === 'high' ? 'high' : 'normal',
+        collapseKey: typeof payload.collapseKey === 'string' ? payload.collapseKey : undefined,
+        link: safeLink,
+        senderId: String(payload.senderId || data.senderId || data.fromUserId || '') || null,
+        data: safeData,
+      },
+      status: 'queued',
+      next_retry_at: now.toISOString(),
+    };
+
+    const { error: queueError } = await supabase
+      .from('notification_dispatch_queue')
+      .upsert(queueRow, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+    if (queueError) {
+      const current = await firestoreGetDoc(path, { useAdmin: true });
+      if (current?.lockToken === claimToken && typeof current.__updateTime === 'string') {
+        await firestoreCommitWrites([updateWrite(path, {
+          status: 'pending',
+          nextRetryAt: new Date(now.getTime() + 5 * 60 * 1000),
+          lastError: queueError.message.slice(0, 300),
+          lockToken: null,
+          lockedUntil: null,
+          updatedAt: now,
+        }, current.__updateTime)]);
+      }
+      retried += 1;
+      continue;
+    }
+
+    const { data: queueState, error: stateError } = await supabase
+      .from('notification_dispatch_queue')
+      .select('id, status')
+      .eq('idempotency_key', queueRow.idempotency_key)
+      .maybeSingle();
+    if (stateError || !queueState) {
+      const current = await firestoreGetDoc(path, { useAdmin: true });
+      if (current?.lockToken === claimToken && typeof current.__updateTime === 'string') {
+        await firestoreCommitWrites([updateWrite(path, {
+          status: 'pending',
+          nextRetryAt: new Date(now.getTime() + 5 * 60 * 1000),
+          lastError: stateError?.message || 'Supabase push queue row could not be confirmed',
+          lockToken: null,
+          lockedUntil: null,
+          updatedAt: now,
+        }, current.__updateTime)]);
+      }
+      retried += 1;
+      continue;
+    }
+
+    const isDead = queueState.status === 'dead_letter';
+    const finalized = await finalizeMediaDeletionTask(path, claimToken, {
+      status: isDead ? 'dead_letter' : 'completed',
+      bridgedToSupabase: !isDead,
+      dispatchQueueId: queueState.id,
+      completedAt: now,
+      lastError: isDead ? 'Supabase FCM dispatch is dead-lettered' : null,
+      lockToken: null,
+      lockedUntil: null,
+      updatedAt: now,
+    });
+    if (!finalized) {
+      failed += 1;
+      continue;
+    }
+    if (isDead) deadLettered += 1;
+    else bridged += 1;
+  }
+
+  return { scanned: selected.length, bridged, retried, deadLettered, failed };
+}
+
 const MEDIA_DELETION_QUEUE_BATCH = 5;
 const MEDIA_DELETION_LEASE_MS = 10 * 60 * 1000;
 const MEDIA_DELETION_MAX_ATTEMPTS = 20;
