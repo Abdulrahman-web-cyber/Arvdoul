@@ -1212,12 +1212,17 @@ async function claimFanoutTask(task: FirestoreDoc, now: Date): Promise<{ token: 
   const updateTime = typeof task.__updateTime === 'string' ? task.__updateTime : '';
   if (!path || !updateTime || !task.__id) return null;
   const token = crypto.randomUUID();
-  await firestoreCommitWrites([updateWrite(path, {
-    status: 'processing',
-    processingToken: token,
-    updatedAt: now,
-    processingError: null,
-  }, updateTime)]);
+  try {
+    await firestoreCommitWrites([updateWrite(path, {
+      status: 'processing',
+      processingToken: token,
+      updatedAt: now,
+      processingError: null,
+    }, updateTime)]);
+  } catch (error) {
+    if (isFirestoreConflictError(error)) return null;
+    throw error;
+  }
   const claimed = await firestoreGetDoc(path, { useAdmin: true });
   if (!claimed || claimed.processingToken !== token) return null;
   return { token, claimed: claimed as FirestoreDoc };
@@ -1230,12 +1235,17 @@ async function finishFanoutTask(
 ): Promise<boolean> {
   const current = await firestoreGetDoc(taskPath, { useAdmin: true }) as FirestoreDoc | null;
   if (!current || current.processingToken !== token || typeof current.__updateTime !== 'string') return false;
-  await firestoreCommitWrites([updateWrite(taskPath, {
-    ...patch,
-    processingToken: null,
-    updatedAt: new Date(),
-  }, current.__updateTime)]);
-  return true;
+  try {
+    await firestoreCommitWrites([updateWrite(taskPath, {
+      ...patch,
+      processingToken: null,
+      updatedAt: new Date(),
+    }, current.__updateTime)]);
+    return true;
+  } catch (error) {
+    if (isFirestoreConflictError(error)) return false;
+    throw error;
+  }
 }
 
 async function fanoutPostTask(task: FirestoreDoc): Promise<{ fannedOut: number; skippedHighFollowerCount: boolean }> {
@@ -1403,7 +1413,8 @@ export async function recoverStuckFanoutTasks(now = new Date()): Promise<{
         updatedAt: now,
       }, task.__updateTime)]);
       recovered += 1;
-    } catch {
+    } catch (error) {
+      if (!isFirestoreConflictError(error)) throw error;
       // A concurrent worker changed the document after this scan. Its newer
       // state wins; the next scheduled pass will inspect it again if needed.
       skipped += 1;
