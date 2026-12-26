@@ -36,6 +36,7 @@ import {
   cleanupOldCommentData,
   deleteOldRateLimitShards,
   writeSystemHealthSnapshot,
+  reconcileUserFriendCounts,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1063,6 +1064,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const friendCountReconciliationClaim = await claimScheduledJob(supabase, 'user_friend_count_reconciliation');
+  let friendCountReconciliation = { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 0, nextCursor: null as string | null };
+  if (friendCountReconciliationClaim) {
+    friendCountReconciliation = await reconcileUserFriendCounts().catch((err) => {
+      warnings.push(`friend count reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      friendCountReconciliationClaim,
+      friendCountReconciliation.failed > 0 ? 'partial' : 'ok',
+      friendCountReconciliation,
+    );
+  }
+
   const userPostCountClaim = await claimScheduledJob(supabase, 'user_post_count_reconciliation');
   let userPostCountReconciliation = { processed: 0, reconciled: 0, nextCursor: null as string | null };
   if (userPostCountClaim) {
@@ -1115,6 +1131,7 @@ Deno.serve(async (req: Request) => {
     scheduledPostNotifications,
     userPostCountReconciliation,
     userCounterAggregation,
+    friendCountReconciliation,
     operationalRetention,
     liveRoomSweep,
     liveStreamExpiry,
