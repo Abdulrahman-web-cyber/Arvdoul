@@ -998,7 +998,7 @@ function BottomNav() {
         navigationLockRef.current = false;
       }, NAVIGATION_LOCK_MS);
 
-      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch {
+      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:trackEvent')(error);
         /* telemetry is best-effort */
       }
 
@@ -1015,7 +1015,7 @@ function BottomNav() {
 
   const navigateToWithLoading = useCallback(
     (path) => {
-      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch {
+      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch (error) { logIgnored('src/components/Shared/BottomNav.jsx:trackEvent')(error);
         /* telemetry is best-effort */
       }
 
