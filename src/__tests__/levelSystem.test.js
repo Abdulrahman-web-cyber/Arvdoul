@@ -99,7 +99,7 @@ describe('awardExperience contract (server-authoritative)', () => {
     const seen = [];
     callableImpl = async (payload) => {
       seen.push(payload);
-      return { data: { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 } };
+      return { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 };
     };
     const fresh = await import('../services/levelSystemService.js');
     const res = await fresh.levelSystemService.awardExperience({
