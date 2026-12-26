@@ -56,22 +56,26 @@ export async function enqueuePostFanoutTaskForPost(post: FirestoreDoc): Promise<
   const postId = String(post.__id || '').trim();
   const authorId = String(post.authorId || '').trim();
   const postPath = String(post.__path || (postId ? `posts/${postId}` : ''));
-  if (
-    !postId ||
-    !authorId ||
-    !postPath ||
-    post.status !== 'published' ||
-    post.visibility !== 'public' ||
-    post.isDeleted === true ||
-    post.authorIsPrivate !== false
-  ) return false;
+  if (!postId || !postPath) return false;
+  if (post.fanoutQueuedAt) return true;
+  if (post.status !== 'published' || post.visibility !== 'public' || post.isDeleted === true) return false;
+
+  const now = new Date();
+  if (!authorId || post.authorIsPrivate !== false) {
+    if (typeof post.__updateTime !== 'string') {
+      throw new Error(`Post updateTime missing while recording fan-out skip: ${postId}`);
+    }
+    const reason = !authorId ? 'missing_author' : (post.authorIsPrivate === true ? 'private_author' : 'privacy_unknown');
+    await firestoreCommitWrites([updateWrite(postPath, {
+      fanoutQueuedAt: now,
+      fanoutSkipReason: reason,
+    }, post.__updateTime)]);
+    return false;
+  }
 
   const taskPath = `fanout_tasks/${postId}_${authorId}`;
   const existingTask = await firestoreGetDoc(taskPath, { useAdmin: true });
-  if (post.fanoutQueuedAt) return true;
-
-  const now = new Date();
-  const postUpdate = (updateTime: string) => updateWrite(postPath, { fanoutQueuedAt: now }, updateTime);
+  const postUpdate = (updateTime: string) => updateWrite(postPath, { fanoutQueuedAt: now, fanoutSkipReason: null }, updateTime);
   const stampPost = async (): Promise<void> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const fresh = await firestoreGetDoc(postPath, { useAdmin: true }) as FirestoreDoc | null;
