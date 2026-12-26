@@ -14,12 +14,12 @@ describe('app shell navigation and scroll contracts', () => {
     expect(src).toContain('to={`/profile/${encodeURIComponent(userId)}${suffix}`}');
   });
 
-  test('bottom navigation has no dead product destinations and highlights legacy profile URLs', () => {
+  test('bottom navigation has no dead product destinations and highlights canonical profile routes', () => {
     const src = read('src/components/Shared/BottomNav.jsx');
     const navIds = [...src.matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1]);
     expect(navIds).toEqual(['home', 'sparks', 'chat', 'create', 'profile', 'vibes', 'alerts']);
     expect(src).toContain('"/user/*"');
-    expect(src).toContain('"/u/*"');
+    expect(src).toContain('"/profile/*"');
   });
 
   test('phone notification header still exposes filter, mark-all and settings', () => {
