@@ -470,4 +470,24 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('Vibe story stats and moderation recovery preserve Firestore-owned projections', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000012_story_stats_moderation_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'story_stats_aggregation')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'story_moderation_recovery')");
+    expect(jobs).toContain('export async function aggregateStoryStats');
+    expect(jobs).toContain('export async function recoverStuckStoryModerations');
+    expect(jobs).toContain("collectionId: 'view_shards'");
+    expect(jobs).toContain("collectionId: 'analytics_shards'");
+    expect(jobs).toContain("collectionId: 'views'");
+    expect(jobs).toContain('story_stats_cursor');
+    expect(jobs).toContain('Automatically recovered from stuck moderation');
+    expect(migration).toContain("('story_stats_aggregation', '0 */30 * * *'");
+    expect(migration).toContain("('story_moderation_recovery', '*/15 * * *'");
+  });
+
+
 });
