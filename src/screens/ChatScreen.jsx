@@ -443,7 +443,7 @@ export default function ChatScreen() {
             logIgnored('src/screens/ChatScreen.jsx:delivered')
           );
         }
-        return { success: true, messages: merged, hasMore: Boolean(res.hasMore) };
+        return { success: true, messages: merged, hasMore: Boolean(res.hasMore), cached: Boolean(res.cached) };
       } else {
         // A service-level failure is not an empty thread. Surface it so the
         // user can retry instead of staring at a blank conversation.
@@ -575,7 +575,13 @@ export default function ChatScreen() {
 
         const resolvedConv = conv.success ? conv.conversation : null;
         const loadOutcome = await loadMessages(resolvedConv, { cacheFirst: true });
-        if (!loadOutcome?.success) __log.debug('[Chat] initial message load failed; realtime subscription remains active');
+        if (!loadOutcome?.success) {
+          __log.debug('[Chat] initial message load failed; realtime subscription remains active');
+        } else if (loadOutcome.cached) {
+          // Render cached messages immediately, then refresh in the background
+          // so missed offline messages are reconciled without blocking entry.
+          void loadMessages(resolvedConv, { cacheFirst: false });
+        }
 
         // Best-effort load of sender's scheduled messages for this conversation
         svc.getScheduledMessages?.(conversationId, uid)?.then?.((schedRes) => {
