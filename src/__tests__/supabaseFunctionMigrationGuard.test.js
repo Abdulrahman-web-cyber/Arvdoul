@@ -48,6 +48,17 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain("'feed_fanout_cleanup'");
   });
 
+  test('Firebase and Supabase feed fanout share a fenced task-claim contract', () => {
+    const firebaseFeed = read('functions/feed.js');
+    const edgeJobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    expect(firebaseFeed).toContain('const processingToken = crypto.randomUUID()');
+    expect(firebaseFeed).toContain('current.data()?.processingToken !== processingToken');
+    expect(firebaseFeed).toContain('processingToken: null');
+    expect(edgeJobs).toContain('task.processingToken');
+    expect(edgeJobs).toContain('current.processingToken !== token');
+    expect(edgeJobs).toContain('currentDocument');
+  });
+
   test('unknown outbox event types are dead-lettered instead of silently acknowledged', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     expect(worker).toContain('class PermanentOutboxError extends Error');
