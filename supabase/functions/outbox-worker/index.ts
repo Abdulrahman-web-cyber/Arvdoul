@@ -38,6 +38,9 @@ import {
   writeSystemHealthSnapshot,
   reconcileUserFriendCounts,
   aggregatePostCounters,
+  aggregateVideoMetrics,
+  updateVideoRankingScores,
+  cleanupOldShareEvents,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1065,6 +1068,51 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const videoMetricsClaim = await claimScheduledJob(supabase, 'video_metrics_aggregation');
+  let videoMetrics = { processed: 0, mirrored: 0, failed: 0, nextCursor: null as string | null };
+  if (videoMetricsClaim) {
+    videoMetrics = await aggregateVideoMetrics().catch((err) => {
+      warnings.push(`video metrics aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, mirrored: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      videoMetricsClaim,
+      videoMetrics.failed > 0 ? 'partial' : 'ok',
+      videoMetrics,
+    );
+  }
+
+  const videoRankingClaim = await claimScheduledJob(supabase, 'video_ranking_scores');
+  let videoRanking = { processed: 0, updated: 0, failed: 0, nextCursor: null as string | null };
+  if (videoRankingClaim) {
+    videoRanking = await updateVideoRankingScores().catch((err) => {
+      warnings.push(`video ranking update failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, updated: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      videoRankingClaim,
+      videoRanking.failed > 0 ? 'partial' : 'ok',
+      videoRanking,
+    );
+  }
+
+  const shareEventRetentionClaim = await claimScheduledJob(supabase, 'video_share_event_retention');
+  let shareEventRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (shareEventRetentionClaim) {
+    shareEventRetention = await cleanupOldShareEvents().catch((err) => {
+      warnings.push(`video share-event retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      shareEventRetentionClaim,
+      shareEventRetention.failed > 0 || shareEventRetention.remainingLikely ? 'partial' : 'ok',
+      shareEventRetention,
+    );
+  }
+
   const postCounterAggregationClaim = await claimScheduledJob(supabase, 'post_counter_aggregation');
   let postCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, failed: 0, nextCursor: null as string | null };
   if (postCounterAggregationClaim) {
@@ -1149,6 +1197,9 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    videoMetrics,
+    videoRanking,
+    shareEventRetention,
     operationalRetention,
     liveRoomSweep,
     liveStreamExpiry,
