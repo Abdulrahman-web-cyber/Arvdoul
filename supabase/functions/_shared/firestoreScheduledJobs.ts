@@ -1273,7 +1273,7 @@ async function readVideoShardSum(videoId: string, collectionId: 'view_shards' | 
       structuredQuery: { from: [{ collectionId }] },
       aggregations: [{ sum: { field: { fieldPath: 'count' } }, alias: 'total' }],
     }, { useAdmin: true });
-    const total = Number(result.total);
+    const total = result.total == null ? 0 : Number(result.total);
     return Number.isFinite(total) && total >= 0 ? total : undefined;
   } catch {
     return undefined;
@@ -1297,7 +1297,7 @@ async function readVideoCommentCount(videoId: string): Promise<number | undefine
       },
       aggregations: [{ count: {}, alias: 'count' }],
     }, { useAdmin: true });
-    const count = Number(result.count);
+    const count = result.count == null ? 0 : Number(result.count);
     return Number.isFinite(count) && count >= 0 ? count : undefined;
   } catch {
     return undefined;
