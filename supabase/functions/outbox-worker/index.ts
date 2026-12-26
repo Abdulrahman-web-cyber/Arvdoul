@@ -488,8 +488,6 @@ Deno.serve(async (req: Request) => {
           // Retrying is safer than acknowledging work we could not execute.
           throw new Error('Firebase Admin is required to process call.expire');
         }
-      }
-
       } else {
         // Never acknowledge an event whose side effect has no registered handler.
         // Unsupported event types are permanent contract errors and go directly
