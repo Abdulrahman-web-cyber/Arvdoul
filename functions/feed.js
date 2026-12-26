@@ -260,17 +260,24 @@ exports.recoverStuckFanoutTasks = functions.pubsub
       .limit(20)
       .get();
 
-    if (!stuckSnap.empty) {
-      const batch = db.batch();
-      stuckSnap.forEach(doc => {
-        batch.update(doc.ref, {
+    for (const doc of stuckSnap.docs) {
+      await db.runTransaction(async (t) => {
+        const fresh = await t.get(doc.ref);
+        const data = fresh.data() || {};
+        const updatedAt = data.updatedAt?.toDate?.() || (data.updatedAt ? new Date(data.updatedAt) : null);
+        if (
+          !fresh.exists ||
+          data.status !== 'processing' ||
+          !updatedAt ||
+          updatedAt.getTime() >= stuckTimeout.getTime()
+        ) return;
+        t.update(doc.ref, {
           status: 'pending',
           processingToken: null,
           processingError: 'Stuck lock recovered',
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       });
-      await commitBatchWithRetry(batch);
     }
     return null;
   });
