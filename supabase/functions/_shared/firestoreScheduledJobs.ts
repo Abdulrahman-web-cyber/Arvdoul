@@ -1905,7 +1905,6 @@ export async function recoverStuckStoryModerations(now = new Date()): Promise<{
         ],
       },
     },
-    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
     limit: 100,
   }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
 
