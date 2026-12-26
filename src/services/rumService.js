@@ -152,7 +152,7 @@ class RUMService {
       try {
         this._metricsService.setGauge('rum_route_last_ms', durationMs);
         this._metricsService.recordHistogram('rum_route_transition_ms', durationMs);
-      } catch { /* noop */ }
+      } catch (error) { logger.debug('[RUMService] route timing metrics update skipped', { error: error?.message }); }
     }
     return durationMs;
   }
@@ -175,7 +175,7 @@ class RUMService {
       vital('inp', this.metrics.inp);
       vital('ttfb', this.metrics.ttfb);
       metricsService.setGauge('rum_long_tasks', this.metrics.longTasks);
-    } catch { /* noop */ }
+    } catch (error) { logger.debug('[RUMService] vitals metrics update skipped', { error: error?.message }); }
   }
 
   // Metrics pipeline
