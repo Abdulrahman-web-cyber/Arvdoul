@@ -39,6 +39,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `user_post_count_reconciliation` | Reconciles post counts | Code exists; compare full Firebase cursor and failure semantics |
 | `comment_data_retention` | Deletes comment history older than 30 days and reactions older than 90 days using bounded nested-collection pages and update-time preconditions | Repository implementation added; pending CI and single-owner cutover |
 | `rate_limit_shard_prune` | Collection-group cleanup for expired rate-limit shards, including legacy timestamp and numeric encodings, with a durable scan cursor | Repository implementation added; pending CI and single-owner cutover |
+| `system_health_snapshot` | Aggregation-only probes for pending/dead push, open moderation reports, and pending payouts; writes degraded state and probe latency | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -56,7 +57,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | `functions/user.js` | `processDeletionTasks` (15m) | Not migrated; Supabase account lifecycle worker currently covers media cleanup, not full erasure |
 | `functions/search.js` | `batchReindex` (24h) | Not migrated / parity not proven |
 | `functions/privacyMigration.js` | `reconcilePrivacyBoundary` (24h) | Not migrated / parity not proven |
-| `functions/observability.js` | `systemHealthSnapshot` (5m) | Not migrated / parity not proven |
+| `functions/observability.js` | `systemHealthSnapshot` (5m) | Supabase aggregation-probe replacement added; metric names and degraded-state semantics retained, pending CI and single-owner cutover. |
 | `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Not migrated / parity not proven |
 | `functions/ledgerReconciliation.js` | `auditCoinBalanceDrift` (24h), `auditLedgerDoubleEntryIntegrity` (12h) | Not migrated; must audit the authoritative PostgreSQL ledger rather than treating legacy Firestore ledger rows as authoritative |
 | `functions/index.js` | `cleanupSoftDeletedVideos` (24h), `cleanupRateLimits` (24h), `cleanupAiUsage` | Not migrated / exact schedule and parity still need verification |
