@@ -1304,7 +1304,7 @@ Deno.serve(async (req: Request) => {
     return total + (Number.isFinite(failed) ? Math.max(0, failed) : 0);
   }, 0) +
     mediaDeletionQueue.retried +
-    (mediaDeletionQueue.retried > 0 ? 0 : 0) +
+    systemHealthSnapshot.probeFailures +
     (shareEventRetention.remainingLikely ? 1 : 0) +
     (rateLimitParentCleanup.remainingLikely ? 1 : 0) +
     (aiUsageRetention.remainingLikely ? 1 : 0) +
