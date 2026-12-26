@@ -516,7 +516,7 @@ export async function firestoreRunAggregationQuery(
     : await resolveFirestoreAuthHeader(options.callerToken);
   if (!authHeader) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
 
-  const cleanParent = parentPath.replace(/^\\/+|\\/+$/g, '');
+  const cleanParent = parentPath.replace(/^\/+|\/+$/g, '');
   const base = firestoreDocBaseUrl();
   const url = cleanParent
     ? `${base}/${cleanParent.split('/').map((s) => encodeURIComponent(s)).join('/')}:runAggregationQuery`
