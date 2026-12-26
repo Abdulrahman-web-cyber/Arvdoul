@@ -1316,7 +1316,11 @@ export async function reconcileUserFriendCounts(now = new Date()): Promise<{
         },
         aggregations: [{ count: {}, alias: 'count' }],
       }, { useAdmin: true, requireAuth: true });
-      let real = Math.max(0, Math.floor(Number(pairCountResult.count || 0)));
+      const pairCount = Number(pairCountResult.count);
+      if (!Number.isFinite(pairCount) || pairCount < 0) {
+        throw new Error('Authoritative friend-pair count could not be resolved');
+      }
+      let real = Math.max(0, Math.floor(pairCount));
       let pairsBackfilled = 0;
 
       if (typeof user.friendCount !== 'number' && real === 0) {
@@ -1356,13 +1360,12 @@ export async function reconcileUserFriendCounts(now = new Date()): Promise<{
                 ],
               },
             },
-            limit: 30,
           }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
 
-          const pairWrites = reverseEdges
+          const mutualIds = [...new Set(reverseEdges
             .map((edge) => String(edge.followerId || '').trim())
-            .filter((otherId) => otherId && otherId !== uid)
-            .map((otherId) => {
+            .filter((otherId) => otherId && otherId !== uid))];
+          const pairWrites = mutualIds.map((otherId) => {
               const participants = [uid, otherId].sort();
               const pairId = participants.join('_');
               return upsertWrite(`friend_pairs/${pairId}`, { participants, createdAt: now });
