@@ -81,7 +81,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(runner).toContain("update.lte('locked_until', now.toISOString())");
     expect(runner).toContain(".eq('lock_token', claim.claimToken)");
     expect(migration).toContain("('creator_earnings_release', '*/10 * * * *'");
-    expect(migration).toContain("WHERE job_name = 'stale_call_expiration'");
+    expect(migration).toContain("VALUES ('stale_call_expiration', '* * * * *', 'outbox-worker', true)");
   });
 
   test('outbox worker uses the atomic SKIP LOCKED claim RPC', () => {
