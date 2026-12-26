@@ -407,4 +407,22 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('financial reconciliation audits PostgreSQL ledger and wallet projections only', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261226000009_financial_integrity_audit.sql');
+    const legacy = read('functions/ledgerReconciliation.js');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'financial_integrity_audit')");
+    expect(worker).toContain("supabase.rpc('arvdoul_audit_financial_integrity')");
+    expect(migration).toContain('public.financial_ledger');
+    expect(migration).toContain('public.wallet_balances');
+    expect(migration).toContain('expected_lifetime_earned_minor');
+    expect(migration).toContain('expected_lifetime_spent_minor');
+    expect(migration).toContain("('financial_integrity_audit', '0 */12 * * *'");
+    expect(legacy).toContain("db.collection('ledger_entries')");
+    expect(migration).not.toContain("FROM public.ledger_entries");
+  });
+
+
 });
