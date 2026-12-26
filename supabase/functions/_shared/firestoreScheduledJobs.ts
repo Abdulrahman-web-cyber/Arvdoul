@@ -46,6 +46,89 @@ function updateWrite(
   };
 }
 
+/**
+ * Atomically enqueue a public post's fan-out task and stamp the post so the
+ * reconciliation scan does not repeatedly revisit it. The deterministic task
+ * id makes client retries, Firebase trigger races, and the scheduled fallback
+ * converge on one task.
+ */
+export async function enqueuePostFanoutTaskForPost(post: FirestoreDoc): Promise<boolean> {
+  const postId = String(post.__id || '').trim();
+  const authorId = String(post.authorId || '').trim();
+  const postPath = String(post.__path || (postId ? `posts/${postId}` : ''));
+  if (
+    !postId ||
+    !authorId ||
+    !postPath ||
+    post.status !== 'published' ||
+    post.visibility !== 'public' ||
+    post.isDeleted === true ||
+    post.authorIsPrivate !== false
+  ) return false;
+
+  const taskPath = `fanout_tasks/${postId}_${authorId}`;
+  const existingTask = await firestoreGetDoc(taskPath, { useAdmin: true });
+  if (post.fanoutQueuedAt) return true;
+
+  const now = new Date();
+  const postUpdate = (updateTime: string) => updateWrite(postPath, { fanoutQueuedAt: now }, updateTime);
+  const stampPost = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const fresh = await firestoreGetDoc(postPath, { useAdmin: true }) as FirestoreDoc | null;
+      if (!fresh) throw new Error(`Post disappeared while enqueueing fan-out: ${postId}`);
+      if (fresh.fanoutQueuedAt) return;
+      if (typeof fresh.__updateTime !== 'string') throw new Error(`Post updateTime missing while enqueueing fan-out: ${postId}`);
+      try {
+        await firestoreCommitWrites([postUpdate(fresh.__updateTime)]);
+        return;
+      } catch (error) {
+        if (!isFirestoreConflictError(error) || attempt === 1) throw error;
+      }
+    }
+  };
+
+  if (existingTask) {
+    await stampPost();
+    return true;
+  }
+
+  if (typeof post.__updateTime !== 'string') {
+    throw new Error(`Post updateTime missing while creating fan-out task: ${postId}`);
+  }
+  const snapshot = {
+    type: String(post.type || 'post'),
+    content: String(post.content || ''),
+    media: Array.isArray(post.media) ? post.media : [],
+    tags: Array.isArray(post.tags) ? post.tags : [],
+    createdAt: post.createdAt || now,
+  };
+  const taskWrite = {
+    update: {
+      name: fullFirestoreDocResourceName(taskPath),
+      fields: encodeFirestoreFields({
+        postId,
+        authorId,
+        snapshot,
+        status: 'pending',
+        retries: 0,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    },
+    currentDocument: { exists: false },
+  };
+  try {
+    await firestoreCommitWrites([taskWrite, postUpdate(post.__updateTime)]);
+    return true;
+  } catch (error) {
+    if (!isFirestoreConflictError(error)) throw error;
+    const winner = await firestoreGetDoc(taskPath, { useAdmin: true });
+    if (!winner) throw error;
+    await stampPost();
+    return true;
+  }
+}
+
 export async function publishDueScheduledPosts(): Promise<{
   scanned: number;
   published: number;
