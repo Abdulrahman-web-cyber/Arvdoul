@@ -14,7 +14,7 @@ describe('Supabase call expiry compare-and-set contract', () => {
 
   test('call expiry refuses unconditional writes and uses the exact observed version', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
-    expect(worker).toContain('const callUpdateTime = String(callDoc.__updateTime || \'\')');
+    expect(worker).toContain("const callUpdateTime = String(callDoc.__updateTime || '')");
     expect(worker).toContain('refusing an unconditional timeout write');
     expect(worker).toContain('updateTime: callUpdateTime');
   });
