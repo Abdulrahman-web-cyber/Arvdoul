@@ -70,6 +70,7 @@ Required for the current backend:
 - `FIREBASE_DATABASE_ID` (`(default)`)
 - `ENFORCE_APP_CHECK` — defaults to `true` in Edge code; set `false` only for local development
 - `FIREBASE_APP_CHECK_APP_IDS` — optional comma-separated App ID allowlist
+- `SUPABASE_CALL_EXPIRY_ENABLED` — keep `false` until the legacy Firebase `expireStaleCalls` schedule is confirmed inactive; set `true` only during the explicit call-expiry cutover.
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — or `FIREBASE_CLIENT_EMAIL` +
   `FIREBASE_PRIVATE_KEY`; needed for Firestore Admin REST and FCM HTTP v1
 - `ALLOWED_ORIGINS` — extra CORS origins for a custom domain
