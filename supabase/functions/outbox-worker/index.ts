@@ -48,6 +48,7 @@ import {
   purgeExpiredSupabaseTemp,
   aggregateStoryStats,
   recoverStuckStoryModerations,
+  cleanupOldCalls,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1075,6 +1076,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const callHistoryCleanupClaim = await claimScheduledJob(supabase, 'call_history_cleanup');
+  let callHistoryCleanup = { scanned: 0, deletedCalls: 0, deletedSignals: 0, failed: 0, remainingLikely: false };
+  if (callHistoryCleanupClaim) {
+    callHistoryCleanup = await cleanupOldCalls().catch((err) => {
+      warnings.push(`call history cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deletedCalls: 0, deletedSignals: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      callHistoryCleanupClaim,
+      callHistoryCleanup.failed > 0 || callHistoryCleanup.remainingLikely ? 'partial' : 'ok',
+      callHistoryCleanup,
+    );
+  }
+
   const storyStatsClaim = await claimScheduledJob(supabase, 'story_stats_aggregation');
   let storyStats = { processed: 0, aggregated: 0, failed: 0, nextCursor: null as string | null };
   if (storyStatsClaim) {
@@ -1327,6 +1343,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    callHistoryCleanup,
     storyStats,
     storyModerationRecovery,
     supabaseTempRetention,
