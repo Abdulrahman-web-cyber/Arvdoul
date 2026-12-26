@@ -31,6 +31,15 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).not.toContain("skippedReason: 'firebase_admin_unconfigured'");
   });
 
+  test('unknown outbox event types are dead-lettered instead of silently acknowledged', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain('class PermanentOutboxError extends Error');
+    expect(worker).toContain('Unsupported outbox event type:');
+    expect(worker).toContain('const isPermanent = err instanceof PermanentOutboxError');
+    expect(worker).toContain('const isDead = isPermanent || nextAttempts >= maxAttempts');
+    expect(worker).toContain('throw new PermanentOutboxError');
+  });
+
   test('outbox claims use fencing tokens and only the claimant can acknowledge', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const migration = read('supabase/migrations/20261225000001_outbox_worker_leases.sql');
