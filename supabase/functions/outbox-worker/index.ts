@@ -322,7 +322,7 @@ Deno.serve(async (req: Request) => {
       const nextAttempts = Number(row.attempts || 0) + 1;
       const maxAttempts = Number(row.max_attempts || 5);
       const isDead = nextAttempts >= maxAttempts;
-      await supabase
+      const { data: failedLookupOutbox, error: failLookupWriteErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
@@ -334,9 +334,16 @@ Deno.serve(async (req: Request) => {
           last_error: `Inbox lookup failed: ${inboxLookupErr.message}`.slice(0, 500),
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
-      if (isDead) deadLettered += 1;
-      else retried += 1;
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
+      if (failLookupWriteErr || !failedLookupOutbox) {
+        warnings.push(`Inbox lookup failure state update failed for ${row.id}: ${failLookupWriteErr?.message || 'lease lost'}`);
+      } else if (isDead) {
+        deadLettered += 1;
+      } else {
+        retried += 1;
+      }
       continue;
     }
 
