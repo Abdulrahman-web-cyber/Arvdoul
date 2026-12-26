@@ -1332,7 +1332,7 @@ export async function aggregateVideoMetrics(now = new Date()): Promise<{
     const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
     if (latest?.lastId) {
       await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
-        typeof latest.__updateTime === 'string' ? { updateTime: latest.__updateTime } : undefined)]);
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
     }
     return { processed: 0, mirrored: 0, failed: 0, nextCursor: null };
   }
@@ -1347,6 +1347,7 @@ export async function aggregateVideoMetrics(now = new Date()): Promise<{
         readVideoShardSum(videoId, 'like_shards'),
         readVideoCommentCount(videoId),
       ]);
+      const probeFailed = viewShards === undefined || likeShards === undefined || comments === undefined;
       const stats = video.stats && typeof video.stats === 'object'
         ? video.stats as Record<string, unknown>
         : {};
@@ -1365,7 +1366,7 @@ export async function aggregateVideoMetrics(now = new Date()): Promise<{
         patch.comments = comments;
       }
 
-      if (Object.keys(patch).length === 0) return { mirrored: false, failed: false };
+      if (Object.keys(patch).length === 0) return { mirrored: false, failed: probeFailed };
       const fields = encodeFirestoreFields({ stats: patch, updatedAt: now });
       const fieldPaths = [...Object.keys(patch).map((field) => `stats.${field}`), 'updatedAt'];
       await firestoreCommitWrites([{
@@ -1375,7 +1376,7 @@ export async function aggregateVideoMetrics(now = new Date()): Promise<{
           ? { updateTime: video.__updateTime }
           : { exists: true },
       }]);
-      return { mirrored: true, failed: false };
+      return { mirrored: true, failed: probeFailed };
     } catch {
       return { mirrored: false, failed: true };
     }
@@ -1424,7 +1425,7 @@ export async function updateVideoRankingScores(now = new Date()): Promise<{
     const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
     if (latest?.lastId) {
       await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
-        typeof latest.__updateTime === 'string' ? { updateTime: latest.__updateTime } : undefined)]);
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
     }
     return { processed: 0, updated: 0, failed: 0, nextCursor: null };
   }
@@ -1462,7 +1463,7 @@ export async function updateVideoRankingScores(now = new Date()): Promise<{
           await firestoreCommitWrites([updateWrite(`posts/${canonicalPostId}`, {
             rankingScore: score,
             updatedAt: now,
-          }, typeof canonical.__updateTime === 'string' ? canonical.__updateTime : undefined)]).catch(() => null);
+          }, typeof canonical.__updateTime === 'string' ? canonical.__updateTime : undefined)]);
         }
       }
       return { updated: true, failed: false };
@@ -1531,8 +1532,12 @@ export async function cleanupOldShareEvents(now = new Date()): Promise<{
         deleted += writes.slice(offset, offset + 400).length;
       }
     } catch (error) {
-      if (isFirestoreConflictError(error)) failed += 1;
-      else throw error;
+      if (isFirestoreConflictError(error)) {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      throw error;
     }
     if (rows.length < SHARE_EVENT_RETENTION_PAGE) break;
     if (page === SHARE_EVENT_RETENTION_MAX_PAGES - 1) remainingLikely = true;
