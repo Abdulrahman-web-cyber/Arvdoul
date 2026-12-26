@@ -1389,6 +1389,8 @@ Deno.serve(async (req: Request) => {
     return total + (Number.isFinite(failed) ? Math.max(0, failed) : 0);
   }, 0) +
     mediaDeletionQueue.retried +
+    legacyPushQueueBridge.retried +
+    legacyPushQueueBridge.deadLettered +
     (callHistoryCleanup.remainingLikely ? 1 : 0) +
     systemHealthSnapshot.probeFailures +
     (supabaseTempRetention.remainingLikely ? 1 : 0) +
@@ -1427,6 +1429,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    legacyPushQueueBridge,
     callHistoryCleanup,
     storyStats,
     storyModerationRecovery,
