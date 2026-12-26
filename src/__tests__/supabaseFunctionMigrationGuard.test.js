@@ -208,6 +208,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
     const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
     const firebaseCalls = read('functions/calls.js');
+    const socialGateway = read('supabase/functions/social-gateway/index.ts');
 
     expect(worker).toContain("claimScheduledJob(supabase, 'stale_call_expiration')");
     expect(worker).toContain('reconcileExpiredCallsToOutbox(supabase)');
@@ -217,6 +218,8 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain("('stale_call_expiration', '* * * * *'");
     expect(migration).not.toContain("SET enabled = false");
     expect(firebaseCalls).toContain("exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes')");
+    expect(socialGateway).toContain('authoritative Firestore service is not configured');
+    expect(socialGateway).toContain('call_expiry_enqueue_failed');
   });
 
 });
