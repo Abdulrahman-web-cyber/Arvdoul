@@ -1437,6 +1437,51 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
   }
 }
 
+/**
+ * Repair the post-write gap when the browser's best-effort enqueue call fails
+ * or a post is published by a non-client workflow (e.g. scheduled publishing).
+ * The explicit null marker is server-owned and atomically replaced with either
+ * a queued timestamp or a skip reason.
+ */
+export async function reconcilePostFanoutTasks(now = new Date()): Promise<{
+  scanned: number;
+  queued: number;
+  skipped: number;
+  failed: number;
+}> {
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const posts = await firestoreRunQuery('', {
+    from: [{ collectionId: 'posts' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+          { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } },
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+          { unaryFilter: { field: { fieldPath: 'fanoutQueuedAt' }, op: 'IS_NULL' } },
+          { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+    limit: 50,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  let queued = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const post of posts) {
+    try {
+      if (await enqueuePostFanoutTaskForPost(post)) queued += 1;
+      else skipped += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { scanned: posts.length, queued, skipped, failed };
+}
+
 export async function processPendingPostFanoutTasks(now = new Date()): Promise<{
   scanned: number;
   completed: number;
