@@ -54,7 +54,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(firebaseFeed).toContain('const processingToken = crypto.randomUUID()');
     expect(firebaseFeed).toContain('current.data()?.processingToken !== processingToken');
     expect(firebaseFeed).toContain('processingToken: null');
-    expect(edgeJobs).toContain('task.processingToken');
+    expect(edgeJobs).toContain('claimed.processingToken !== token');
     expect(edgeJobs).toContain('current.processingToken !== token');
     expect(edgeJobs).toContain('currentDocument');
   });
