@@ -1,10 +1,9 @@
 // src/services/callableService.js
 //
-// Canonical entry point for invoking Firebase Cloud Functions callables from client.
-// Ensures consistent error handling, app instance binding, and admin status retrieval.
+// Canonical client entry point for Supabase Edge server operations.
+// Firebase Auth remains the identity authority; Firebase Cloud Functions are never invoked.
 
 import { logIgnored } from '../utils/logIgnored.js';
-import { getFunctionsInstance } from '../firebase/firebase.js';
 import { logger } from '../utils/Logger.js';
 import {
   invokeSupabaseEdgeRpc,
@@ -38,9 +37,8 @@ export function isCallableUnavailableError(error) {
 }
 
 /**
- * Normalize raw Firebase Functions errors so bare strings like "internal" or
- * "unavailable" are never surfaced verbatim to users while preserving the
- * original code/details for callers that branch on error codes.
+ * Normalize server-operation errors so generic transport failures are never
+ * surfaced verbatim while preserving original codes and details.
  */
 export function normalizeCallableError(error, functionName = '') {
   if (!error) return error;
@@ -135,72 +133,15 @@ const FINANCIAL_FUNCTIONS = new Set([
 ]);
 
 /**
- * Read-only callables may safely fall back to Firebase when the Edge route is
- * unavailable: repeating a read cannot duplicate a mutation. Anything not in
- * this set is treated as a mutation with a single execution authority — the
- * Edge gateway — so an ambiguous failure is surfaced, never replayed against a
- * second backend.
+ * Firebase Cloud Functions are not a fallback for any server operation.
+ * All callable traffic is routed through the Supabase Edge execution plane.
  */
-const READ_ONLY_FUNCTIONS = new Set([
-  'getAdminStatus',
-  'listAdmins',
-  'listUsers',
-  'getEconomySummary',
-  'getMyCommunities',
-  'getPendingCommunityPosts',
-  'getCommunityChannels',
-  'getChannelMessages',
-  'getEventAttendees',
-  'getUserEventRegistrations',
-  'getFeatureFlagOverrides',
-  'getMutualFriends',
-  'generateFriendRecommendations',
-  'getMyPollVotes',
-  'getUserNotifications',
-  'getNotificationStats',
-  'getCallHistory',
-  'getVideoRecommendations',
-  'getPersonalizedVibes',
-  'getVibeInsights',
-  'getPersonalizedFeedML',
-  'searchGlobalUsers',
-  'getCreatorCashBalance',
-  'getCreatorPayouts',
-  'getSponsoredSearchResult',
-  'getAd',
-  'getSubscriptionStatus',
-  'getPayoutSettings',
-  'listAdCampaigns',
-  'listAdModerationQueue',
-  'getAdCampaignAnalytics',
-  'getAdBillingLedger',
-  'getEligibleFeedAds',
-  'listBrandPartnerships',
-  'listAdAuthorizations',
-  'getPartnershipAnalytics',
-  'getPostSeparatedAnalytics',
-  'getCreatorEarningsLedger',
-  'listCreatorAffiliateAssets',
-  'getFinancialHealthReport',
-  'adminListFinancialReconciliations',
-  'adminQueryFinancialLedger',
-  'getUserBillingHistory',
-  'listAdInvoices',
-  'adminReportSummary',
-  'adminListSupportTickets',
-  'adminListModerationReports',
-  'adminListCommunities',
-  'getMuxPlaybackUrl',
-  'scrapeLink',
-  'predictPostPerformance',
-]);
-
-export function canFallbackAfterEdgeFailure(functionName) {
-  return READ_ONLY_FUNCTIONS.has(String(functionName || ''));
+export function canFallbackAfterEdgeFailure(_functionName) {
+  return false;
 }
 
-export function isSingleAuthorityMutation(functionName) {
-  return !canFallbackAfterEdgeFailure(functionName);
+export function isSingleAuthorityMutation(_functionName) {
+  return true;
 }
 
 export const FUNCTIONS = {
@@ -494,7 +435,6 @@ const _unavailableCircuit = new Map();
 const CALLABLE_CIRCUIT_STORAGE_KEY = 'arvdoul_callable_circuit_v1';
 const HARD_UNAVAILABLE_TTL_MS = 600_000;
 const SOFT_UNAVAILABLE_TTL_MS = 240_000;
-const FIREBASE_CALLABLE_TIMEOUT_MS = 4_500;
 const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getEligibleFeedAds',
   'getUserNotifications',
@@ -513,24 +453,6 @@ const SOFT_CIRCUIT_FUNCTIONS = new Set([
   'getMyPollVotes',
 ]);
 
-async function invokeFirebaseCallableWithTimeout(callable, payload, isTestEnv) {
-  if (isTestEnv) return callable(payload);
-  let timerId = null;
-  try {
-    return await Promise.race([
-      callable(payload),
-      new Promise((_, reject) => {
-        timerId = setTimeout(() => {
-          const timeoutErr = new Error('Callable request timed out.');
-          timeoutErr.code = 'functions/deadline-exceeded';
-          reject(timeoutErr);
-        }, FIREBASE_CALLABLE_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    if (timerId) clearTimeout(timerId);
-  }
-}
 
 function _syncCircuitStorage(map) {
   try {
@@ -585,7 +507,7 @@ export function isCallableCircuitOpen(functionName) {
 }
 
 /**
- * Invoke a Firebase callable function by name
+ * Invoke a Supabase Edge server operation by its canonical callable name.
  * @param {string} functionName
  * @param {object} [data={}]
  * @returns {Promise<any>} the callable's `data` payload
@@ -603,88 +525,59 @@ export async function callFunction(functionName, data = {}) {
     throw cachedErr;
   }
 
-  const shouldTryEdge = isSupabaseEdgeRoutingEnabled() && Boolean(resolveEdgeRoute(functionName));
-  if (shouldTryEdge) {
-    try {
-      const edgeRes = await invokeSupabaseEdgeRpc(functionName, data);
-      if (_unavailableCircuit.has(functionName)) {
-        _unavailableCircuit.delete(functionName);
-        _syncCircuitStorage(_unavailableCircuit);
-      }
-      return edgeRes;
-    } catch (edgeErr) {
-      const edgeCode = String(edgeErr?.code || '').toLowerCase();
-      const edgeStatus = Number(edgeErr?.status || 0);
-      const isEdgeHardFail =
-        edgeCode === 'functions/unauthenticated' ||
-        edgeCode === 'functions/permission-denied' ||
-        edgeCode === 'functions/invalid-argument' ||
-        edgeCode === 'functions/resource-exhausted' ||
-        edgeCode === 'functions/failed-precondition' ||
-        edgeCode === 'functions/already-exists' ||
-        edgeCode === 'functions/out-of-range' ||
-        [400, 401, 403, 409, 422, 429].includes(edgeStatus) ||
-        // A 500 from the edge handler means it may have committed a financial
-        // write before failing. Replaying the same operation on Firebase could
-        // charge or credit twice, so money callables surface the error instead.
-        (edgeStatus === 500 && FINANCIAL_FUNCTIONS.has(functionName));
-      // Authoritative business/auth rejections MUST surface immediately rather
-      // than falling through to another backend.
-      if (isEdgeHardFail) {
-        throw normalizeCallableError(edgeErr, functionName);
-      }
-      // Mutations have exactly one execution authority. Once an Edge request
-      // has been sent we cannot know whether it committed, so replaying the
-      // same operation on Firebase could double-charge or double-write. Only
-      // read-only callables may fall back.
-      if (!canFallbackAfterEdgeFailure(functionName)) {
-        const terminal = normalizeCallableError(edgeErr, functionName);
-        terminal.edgeAttempted = true;
-        terminal.edgeSingleAuthority = true;
-        logger.warn('[callableService] Edge mutation failed; no Firebase fallback', {
-          functionName,
-          code: edgeErr?.code || null,
-          status: edgeErr?.status || null,
-        });
-        throw terminal;
-      }
-      logger.debug(`[callableService] Edge read ${functionName} unavailable; falling back`, {
-        code: edgeErr?.code || null,
-        status: edgeErr?.status || null,
-      });
-    }
+  try {
+    const edgeRoute = resolveEdgeRoute(functionName);
+  if (!edgeRoute) {
+    const missingRoute = new Error(`Supabase Edge route is not registered for ${functionName}.`);
+    missingRoute.code = 'functions/unimplemented';
+    missingRoute.functionName = functionName;
+    missingRoute.edgeRouteMissing = true;
+    throw missingRoute;
+  }
+  if (!isSupabaseEdgeRoutingEnabled()) {
+    const notConfigured = new Error('Arvdoul server operations are not configured. Please try again later.');
+    notConfigured.code = 'functions/unavailable';
+    notConfigured.functionName = functionName;
+    notConfigured.edgeRoutingDisabled = true;
+    throw notConfigured;
   }
 
   try {
-    const { httpsCallable } = await import('firebase/functions');
-    const functions = await getFunctionsInstance();
-    const callable = httpsCallable(functions, functionName);
-    try {
-      const result = await invokeFirebaseCallableWithTimeout(callable, data, isTestEnv);
-      if (_unavailableCircuit.has(functionName)) {
-        _unavailableCircuit.delete(functionName);
-        _syncCircuitStorage(_unavailableCircuit);
-      }
-      return result?.data;
-    } catch (firstErr) {
-      const code = String(firstErr?.code || '').toLowerCase();
-      if (code === 'functions/unauthenticated' || code === 'unauthenticated') {
-        try {
-          const { getAuthInstance } = await import('../firebase/firebase.js');
-          const auth = await getAuthInstance().catch(() => null);
-          if (auth?.currentUser?.getIdToken) {
-            await auth.currentUser.getIdToken(true);
-            const retryResult = await invokeFirebaseCallableWithTimeout(callable, data, isTestEnv);
-            if (_unavailableCircuit.has(functionName)) {
-              _unavailableCircuit.delete(functionName);
-              _syncCircuitStorage(_unavailableCircuit);
-            }
-            return retryResult?.data;
-          }
-        } catch (error) { logIgnored('src/services/callableService.js:529')(error); /* fall through and surface the failure */ }
-      }
-      throw firstErr;
+    const edgeRes = await invokeSupabaseEdgeRpc(functionName, data);
+    if (_unavailableCircuit.has(functionName)) {
+      _unavailableCircuit.delete(functionName);
+      _syncCircuitStorage(_unavailableCircuit);
     }
+    return edgeRes;
+  } catch (edgeErr) {
+    const edgeCode = String(edgeErr?.code || '').toLowerCase();
+    const edgeStatus = Number(edgeErr?.status || 0);
+    const isEdgeHardFail =
+      edgeCode === 'functions/unauthenticated' ||
+      edgeCode === 'functions/permission-denied' ||
+      edgeCode === 'functions/invalid-argument' ||
+      edgeCode === 'functions/resource-exhausted' ||
+      edgeCode === 'functions/failed-precondition' ||
+      edgeCode === 'functions/already-exists' ||
+      edgeCode === 'functions/out-of-range' ||
+      [400, 401, 403, 409, 422, 429].includes(edgeStatus) ||
+      (edgeStatus === 500 && FINANCIAL_FUNCTIONS.has(functionName));
+
+    // Firebase Cloud Functions are not a fallback: Arvdoul's production
+    // runtime must remain operable on Firebase Spark. Replaying any Edge
+    // failure against a second backend also creates split-brain write risk.
+    const terminal = normalizeCallableError(edgeErr, functionName);
+    terminal.edgeAttempted = true;
+    terminal.edgeSingleAuthority = true;
+    terminal.edgeHardFail = isEdgeHardFail;
+    logger.warn('[callableService] Supabase Edge operation failed; Firebase Functions fallback is disabled', {
+      functionName,
+      code: edgeErr?.code || null,
+      status: edgeErr?.status || null,
+    });
+    throw terminal;
+  }
+
   } catch (error) {
     if (!isTestEnv && isOnline && isCallableUnavailableError(error)) {
       const code = String(error?.code || '').toLowerCase();
@@ -739,9 +632,8 @@ export async function callFunction(functionName, data = {}) {
 }
 
 /**
- * Build a bound invoker that mirrors the Firebase `httpsCallable` return shape
- * (`{ data }`), so services that destructure `res.data` keep working without
- * importing `firebase/functions` directly.
+ * Build a bound invoker that preserves the legacy `{ data }` result shape for
+ * services that destructure `res.data`, without importing Firebase Functions.
  * @param {string} functionName
  * @returns {(data?: object) => Promise<{ data: any }>}
  */
