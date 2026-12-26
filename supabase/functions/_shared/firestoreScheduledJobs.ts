@@ -1478,6 +1478,7 @@ export async function recoverStuckFanoutTasks(now = new Date()): Promise<{
         op: 'AND',
         filters: [
           { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { unaryFilter: { field: { fieldPath: 'postId' }, op: 'IS_NOT_NULL' } },
           { fieldFilter: { field: { fieldPath: 'updatedAt' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
         ],
       },
