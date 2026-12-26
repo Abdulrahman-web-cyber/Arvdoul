@@ -31,6 +31,23 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).not.toContain("skippedReason: 'firebase_admin_unconfigured'");
   });
 
+  test('feed fan-out has a durable Supabase dispatcher, recovery, and cleanup schedule', () => {
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261226000001_feed_fanout_jobs.sql');
+    expect(jobs).toContain('processPendingPostFanoutTasks');
+    expect(jobs).toContain('recoverStuckFanoutTasks');
+    expect(jobs).toContain('cleanupAndRetryFanoutTasks');
+    expect(jobs).toContain('processingToken');
+    expect(jobs).toContain('FANOUT_THRESHOLD = 10_000');
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_dispatch')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_recovery')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_fanout_cleanup')");
+    expect(migration).toContain("'feed_fanout_dispatch'");
+    expect(migration).toContain("'feed_fanout_recovery'");
+    expect(migration).toContain("'feed_fanout_cleanup'");
+  });
+
   test('unknown outbox event types are dead-lettered instead of silently acknowledged', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     expect(worker).toContain('class PermanentOutboxError extends Error');
