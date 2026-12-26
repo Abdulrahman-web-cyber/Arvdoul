@@ -241,6 +241,7 @@ exports.fanoutPostOnCreate = functions.firestore
     } catch (error) {
       await finishTask({
         status: 'failed',
+        retries: Number(taskData.retries || 0) + 1,
         error: error.message.substring(0, 500),
         failedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
