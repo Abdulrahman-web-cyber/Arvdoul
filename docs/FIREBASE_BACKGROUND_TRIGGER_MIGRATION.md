@@ -48,6 +48,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `feed_ranking_scores` | Refreshes trending and personalization scores together using a stable document-name cursor, avoiding the legacy shared mutable score cursor | Repository implementation added; pending CI and single-owner cutover |
 | `rate_limit_parent_cleanup` | Removes expired `rate_limits` parent documents and every nested shard before deleting the parent; supports both `expireAt` and `expiresAt` | Repository implementation added; pending CI and single-owner cutover |
 | `ai_usage_retention` | Bounded TTL cleanup for `ai_rate_limits`, `ai_usage_daily`, and `ai_usage_logs` | Repository implementation added; pending CI and single-owner cutover |
+| `financial_integrity_audit` | Read-only PostgreSQL audit comparing immutable `financial_ledger` movements with `wallet_balances` available/lifetime totals | Repository SQL RPC and worker added; pending CI, allocation-lot coverage, and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -67,7 +68,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | `functions/privacyMigration.js` | `reconcilePrivacyBoundary` (24h) | Not migrated / parity not proven |
 | `functions/observability.js` | `systemHealthSnapshot` (5m) | Supabase aggregation-probe replacement added; metric names and degraded-state semantics retained, pending CI and single-owner cutover. |
 | `functions/storageCleanup.js` | `processMediaDeletionQueue` (1h), `purgeTempStorage` (6h) | Not migrated / parity not proven |
-| `functions/ledgerReconciliation.js` | `auditCoinBalanceDrift` (24h), `auditLedgerDoubleEntryIntegrity` (12h) | Not migrated; must audit the authoritative PostgreSQL ledger rather than treating legacy Firestore ledger rows as authoritative |
+| `functions/ledgerReconciliation.js` | `auditCoinBalanceDrift` (24h), `auditLedgerDoubleEntryIntegrity` (12h) | Replaced in repository source by a 12-hour read-only PostgreSQL audit of `financial_ledger` against `wallet_balances`; the old Firestore `ledger_entries`/`coin_transactions` audits are not treated as authoritative. Coin allocation-lot and payment-order reconciliation remains an additional blocker before calling financial parity complete. |
 | `functions/index.js` | `cleanupSoftDeletedVideos` (24h), `cleanupRateLimits` (24h), `cleanupAiUsage` | Flat rate-limit parent/shard cleanup and AI usage TTL cleanup now have Supabase replacements. `cleanupSoftDeletedVideos` remains unmigrated because legacy Firebase Storage object deletion and media-asset ownership must be handled safely. Pending CI and single-owner cutover for migrated jobs. |
 
 ## Document-trigger work that a timer alone cannot replace
@@ -89,7 +90,7 @@ Firestore document triggers are event-driven, not merely scheduled scans. Each m
 
 - Creator earnings must have one authoritative ledger and one release owner. Verify the Firestore and PostgreSQL populations are not double-settled.
 - Payment/refund/dispute webhooks must have explicit provider-event ownership and cross-system idempotency.
-- Coin reconciliation must inspect PostgreSQL `financial_ledger`, allocation lots, and wallet projections; the legacy Firestore `ledger_entries` audit is not a substitute.
+- Coin reconciliation now has a PostgreSQL-only wallet/ledger audit, but allocation-lot, payment-order, refund, dispute, and withdrawal lifecycle reconciliation still require coverage; the legacy Firestore `ledger_entries` audit is not authoritative.
 - Withdrawal recovery and settlement must use the same PostgreSQL idempotency/lease contract as the payout lifecycle.
 - Account deletion must not report completion or delete the Firebase Auth identity until the full Firestore, Storage, Supabase media, relationship, message, and token erasure is durably complete. The current Edge handler and lifecycle worker are not yet a proven full replacement for `functions/user.js`.
 
