@@ -1258,6 +1258,71 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+/**
+ * Replaces the five-minute Firebase systemHealthSnapshot schedule. Counts are
+ * aggregation queries (never collection scans); probe failures are persisted as
+ * degraded telemetry instead of being silently reported as healthy.
+ */
+export async function writeSystemHealthSnapshot(now = new Date()): Promise<{
+  pushQueuePending: number;
+  pushQueueDeadLetter: number;
+  moderationReportsOpen: number;
+  payoutsPending: number;
+  probeFailures: number;
+  probeLatencyMs: number;
+}> {
+  const startedAt = Date.now();
+  const probes = [
+    { collectionId: 'push_queue', status: 'pending', key: 'pushQueuePending' },
+    { collectionId: 'push_queue', status: 'dead_letter', key: 'pushQueueDeadLetter' },
+    { collectionId: 'user_reports', status: 'pending', key: 'moderationReportsOpen' },
+    { collectionId: 'creator_payouts', status: 'pending', key: 'payoutsPending' },
+  ] as const;
+
+  const results = await Promise.all(probes.map(async (probe) => {
+    try {
+      const aggregate = await firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: probe.collectionId }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: probe.status },
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }, { useAdmin: true, requireAuth: true });
+      const count = Number(aggregate.count);
+      if (!Number.isFinite(count) || count < 0) throw new Error('Invalid aggregation count');
+      return { key: probe.key, count: Math.floor(count), ok: true };
+    } catch {
+      return { key: probe.key, count: 0, ok: false };
+    }
+  }));
+
+  const values: Record<string, unknown> = {
+    probeLatencyMs: Math.max(0, Date.now() - startedAt),
+    degraded: results.some((result) => !result.ok) ? 1 : 0,
+    probeFailures: results.filter((result) => !result.ok).length,
+    updatedAt: now,
+    updatedAtMs: now.getTime(),
+  };
+  for (const result of results) values[result.key] = result.count;
+
+  await firestoreCommitWrites([upsertWrite('system_metrics/current', values)]);
+  return {
+    pushQueuePending: Number(values.pushQueuePending || 0),
+    pushQueueDeadLetter: Number(values.pushQueueDeadLetter || 0),
+    moderationReportsOpen: Number(values.moderationReportsOpen || 0),
+    payoutsPending: Number(values.payoutsPending || 0),
+    probeFailures: Number(values.probeFailures || 0),
+    probeLatencyMs: Number(values.probeLatencyMs || 0),
+  };
+}
+
 /**
  * Cursor-bounded replacement for Firebase comment-history/reaction retention.
  * Child rows are deleted only when their expiry field is older than the cutoff;
