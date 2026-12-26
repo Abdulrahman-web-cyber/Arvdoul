@@ -11,7 +11,7 @@ import {
 describe('financial fallback guard', () => {
   it('keeps the canonical callable service independent of Firebase Functions', () => {
     const source = read('src/services/callableService.js');
-    expect(source).not.toMatch(/firebase\\/functions/);
+    expect(source).not.toContain('firebase/functions');
     expect(source).not.toContain('getFunctionsInstance');
     expect(source).toContain('Firebase Functions fallback is disabled');
   });
