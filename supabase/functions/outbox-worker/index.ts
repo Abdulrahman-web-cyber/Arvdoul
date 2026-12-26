@@ -41,6 +41,7 @@ import {
   aggregateVideoMetrics,
   updateVideoRankingScores,
   cleanupOldShareEvents,
+  updateFeedRankingScores,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1068,6 +1069,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const feedRankingClaim = await claimScheduledJob(supabase, 'feed_ranking_scores');
+  let feedRanking = { processed: 0, updated: 0, nextCursor: null as string | null };
+  if (feedRankingClaim) {
+    feedRanking = await updateFeedRankingScores().catch((err) => {
+      warnings.push(`feed ranking update failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, updated: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedRankingClaim,
+      warnings.some((warning) => warning.includes('feed ranking update failed')) ? 'partial' : 'ok',
+      feedRanking,
+    );
+  }
+
   const videoMetricsClaim = await claimScheduledJob(supabase, 'video_metrics_aggregation');
   let videoMetrics = { processed: 0, mirrored: 0, failed: 0, nextCursor: null as string | null };
   if (videoMetricsClaim) {
@@ -1197,6 +1213,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    feedRanking,
     videoMetrics,
     videoRanking,
     shareEventRetention,
