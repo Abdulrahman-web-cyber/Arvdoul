@@ -1037,18 +1037,25 @@ exports.handleMuxWebhook = onRequest(async (req, res) => {
         postPublishContext.visibility === 'public' &&
         !postPublishContext.isDeleted
       ) {
-        await db.collection('fanout_tasks').doc(`${postPublishContext.postId}_${postPublishContext.ownerId}`).set({
-          postId: postPublishContext.postId,
-          authorId: postPublishContext.ownerId,
-          snapshot: {
-            type: 'video',
-            content: postPublishContext.title,
-            media: [postPublishContext.playbackId],
-            tags: postPublishContext.tags,
-          },
-          status: 'pending',
-          createdAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
+        const fanoutTaskRef = db.collection('fanout_tasks').doc(`${postPublishContext.postId}_${postPublishContext.ownerId}`);
+        await db.runTransaction(async (transaction) => {
+          const existing = await transaction.get(fanoutTaskRef);
+          if (existing.exists) return;
+          transaction.create(fanoutTaskRef, {
+            postId: postPublishContext.postId,
+            authorId: postPublishContext.ownerId,
+            snapshot: {
+              type: 'video',
+              content: postPublishContext.title,
+              media: [postPublishContext.playbackId],
+              tags: postPublishContext.tags,
+            },
+            status: 'pending',
+            retries: 0,
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        });
       }
 
       await Promise.allSettled([
