@@ -243,6 +243,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   moderatePost: { fn: 'social-gateway', path: '/rpc/moderatePost' },
   backfillPostPrivacy: { fn: 'social-gateway', path: '/rpc/backfillPostPrivacy' },
   deleteUserData: { fn: 'social-gateway', path: '/rpc/deleteUserData' },
+  enqueuePostFanout: { fn: 'social-gateway', path: '/rpc/enqueuePostFanout' },
   personalizeFeed: { fn: 'social-gateway', path: '/rpc/personalizeFeed' },
   publishVibe: { fn: 'social-gateway', path: '/rpc/publishVibe' },
   getPersonalizedFeedML: { fn: 'social-gateway', path: '/rpc/getPersonalizedFeedML' },
