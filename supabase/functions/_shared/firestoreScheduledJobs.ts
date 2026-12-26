@@ -1371,6 +1371,11 @@ export async function cleanupOldCommentData(now = new Date()): Promise<{
 
     const comments = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
     if (comments.length === 0) {
+      const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+      if (latestCursorDoc?.lastPath) {
+        await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+          typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)]);
+      }
       cursor = null;
       break;
     }
@@ -1465,6 +1470,11 @@ export async function deleteOldRateLimitShards(now = new Date()): Promise<{
 
     const rows = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
     if (rows.length === 0) {
+      const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+      if (latestCursorDoc?.lastPath) {
+        await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+          typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)]);
+      }
       cursor = null;
       break;
     }
