@@ -95,7 +95,7 @@ describe('awardExperience contract (server-authoritative)', () => {
     }));
   });
 
-  test('delegates to the awardExperience Cloud Function', async () => {
+  test('delegates to the awardExperience Supabase Edge operation', async () => {
     const seen = [];
     callableImpl = async (payload) => {
       seen.push(payload);
