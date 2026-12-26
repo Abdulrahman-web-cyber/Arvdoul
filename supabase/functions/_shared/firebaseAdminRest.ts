@@ -540,7 +540,7 @@ export async function firestoreRunAggregationQuery(
   const fields = rows.find((row) => row?.result?.aggregateFields)?.result?.aggregateFields || {};
   const result: Record<string, number> = {};
   for (const [key, value] of Object.entries(fields)) {
-    const decoded = decodeFirestoreRestValue(value);
+    const decoded = decodeFirestoreValue(value);
     result[key] = Number.isFinite(Number(decoded)) ? Number(decoded) : 0;
   }
   return result;
