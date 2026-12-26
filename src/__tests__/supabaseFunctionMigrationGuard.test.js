@@ -490,4 +490,20 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('terminal call cleanup removes signals before calls with bounded CAS batches', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000013_call_history_cleanup.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'call_history_cleanup')");
+    expect(jobs).toContain('export async function cleanupOldCalls');
+    expect(jobs).toContain("collectionId: 'signals'");
+    expect(jobs).toContain("op: 'IN'");
+    expect(jobs).toContain("currentDocument: { updateTime: call.__updateTime }");
+    expect(jobs).toContain('maxSignalPagesPerCall');
+    expect(migration).toContain("('call_history_cleanup', '0 6 * * *'");
+  });
+
+
 });
