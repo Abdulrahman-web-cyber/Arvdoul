@@ -156,6 +156,7 @@ export const FUNCTIONS = {
   APPLY_USER_ADMIN_ACTION: 'applyUserAdminAction',
   RESOLVE_USER_REPORT: 'resolveUserReport',
   DELETE_USER_DATA: 'deleteUserData',
+  ENQUEUE_POST_FANOUT: 'enqueuePostFanout',
   AWARD_EXPERIENCE: 'awardExperience',
   RECORD_ACTIVE_DAY: 'recordActiveDay',
   EVALUATE_ACHIEVEMENTS: 'evaluateAchievements',
