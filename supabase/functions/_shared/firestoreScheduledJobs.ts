@@ -1105,3 +1105,72 @@ export async function drainBulkNotificationJobs(
     failed,
   };
 }
+
+/**
+ * Reconcile expired ringing calls into the durable outbox.
+ *
+ * Call initiation normally writes its delayed call.expire event. This bounded
+ * sweeper repairs the cross-store gap if that enqueue failed after the
+ * authoritative Firestore call document was created. It never transitions a
+ * call itself; the single call.expire outbox handler owns the CAS transition
+ * and missed-call notification lifecycle.
+ */
+export async function reconcileExpiredCallsToOutbox(
+  supabase: AnySupabaseClient,
+  now = new Date(),
+): Promise<{ scanned: number; enqueued: number }> {
+  const statuses = ['initiated', 'ringing'];
+  let scanned = 0;
+  let enqueued = 0;
+
+  for (const status of statuses) {
+    const rows = await firestoreRunQuery('', {
+      from: [{ collectionId: 'calls' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: status } } },
+            { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' }],
+      limit: 200,
+    }) as FirestoreDoc[];
+
+    scanned += rows.length;
+    for (const call of rows) {
+      const callId = String(call.__id || call.id || '').trim();
+      const expiresAt = new Date(String(call.expiresAt || ''));
+      if (!callId || !Number.isFinite(expiresAt.getTime())) continue;
+
+      const expiresAtIso = expiresAt.toISOString();
+      const { error } = await supabase.from('cross_backend_outbox').upsert(
+        {
+          event_id: `call_expire:${callId}:${expiresAtIso}`,
+          aggregate_type: 'call',
+          aggregate_id: callId,
+          event_type: 'call.expire',
+          payload: {
+            callId,
+            conversationId: String(call.conversationId || callId),
+            callerId: String(call.callerId || ''),
+            calleeIds: Array.isArray(call.calleeIds) ? call.calleeIds : [],
+            callType: String(call.callType || 'voice'),
+            callerName: String(call.callerName || 'A member'),
+          },
+          status: 'pending',
+          next_retry_at: expiresAtIso,
+        },
+        { onConflict: 'event_id', ignoreDuplicates: true },
+      );
+      if (error) {
+        throw new Error(`Expired call outbox reconciliation failed for ${callId}: ${error.message}`);
+      }
+      enqueued += 1;
+    }
+  }
+
+  return { scanned, enqueued };
+}
