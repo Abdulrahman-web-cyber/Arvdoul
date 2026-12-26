@@ -24,6 +24,7 @@ The current `outbox-worker` claims and runs these jobs:
 | --- | --- | --- |
 | `outbox_dispatch` | Durable cross-backend outbox dispatcher | Code exists; production scheduler/configuration not active |
 | `push_notification_drain` | FCM queue drain | Code exists; production scheduler/configuration not active |
+| `legacy_push_queue_bridge` | Fenced bridge from Firestore `push_queue` to idempotent Supabase `notification_dispatch_queue` rows | Repository implementation added; pending CI and single-owner cutover |
 | `expired_media_cleanup` | Supabase media lifecycle cleanup | Code exists; production scheduler/configuration not active |
 | `account_lifecycle_cleanup` | Supabase media-asset deletion and push-token invalidation | Partial only; does not yet replace the complete Firebase account-deletion cascade |
 | `rate_limit_prune` | Supabase rate-limit and notification retention pruning | Partial; does not replace every Firebase rate-limit cleanup |
