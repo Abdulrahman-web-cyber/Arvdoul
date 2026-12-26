@@ -37,6 +37,8 @@ The current `outbox-worker` claims and runs these jobs:
 | `operational_retention` | Supabase operational retention | Partial; does not replace all Firestore retention jobs |
 | `user_counter_aggregation` | Aggregates selected user counters | Partial; compare all counter families |
 | `user_post_count_reconciliation` | Reconciles post counts | Code exists; compare full Firebase cursor and failure semantics |
+| `comment_data_retention` | Deletes comment history older than 30 days and reactions older than 90 days using bounded nested-collection pages and update-time preconditions | Repository implementation added; pending CI and single-owner cutover |
+| `rate_limit_shard_prune` | Collection-group cleanup for expired rate-limit shards, including legacy timestamp and numeric encodings, with a durable scan cursor | Repository implementation added; pending CI and single-owner cutover |
 
 The worker also has a safe-event contract: an unknown outbox event type must be dead-lettered, never acknowledged as completed without a handler.
 
@@ -45,7 +47,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 | Firebase source | Scheduled work | Status |
 | --- | --- | --- |
 | `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m) | Supabase worker implementation added; pending CI and eventual single-owner cutover. `updatePersonalizationScores` (30m) and `updateTrendingScores` (15m) remain unmigrated. |
-| `functions/comments.js` | `cleanupOldCommentData` (24h), `deleteOldRateLimitShards` (12h) | Not migrated / parity not proven |
+| `functions/comments.js` | `cleanupOldCommentData` (24h), `deleteOldRateLimitShards` (12h) | Supabase worker replacements added with bounded paging and durable cursors; behavior parity and eventual single-owner cutover still require verification. Comment creation/moderation/mentions triggers remain separate and unmigrated. |
 | `functions/stories.js` | `aggregateStoryStats` (30m), `cleanupExpiredStories` (60m), `retryFailedFanoutTasks` (15m), `recoverStuckModerations` (15m), `cleanupAbandonedVibeMedia` (24h) | Not migrated / parity not proven |
 | `functions/messaging.js` | `scheduledMessageDispatcher` (1m), `recoverStuckScheduledDispatch` (15m), `cleanupOldCalls` (24h) | Not migrated / parity not proven |
 | `functions/monetization.js` | `auditCoins` (24h), `recoverStuckWithdrawals` (5m) | Not migrated / financial parity not proven |
