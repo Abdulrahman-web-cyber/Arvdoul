@@ -273,4 +273,23 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(read('.env.example')).toContain('SUPABASE_CALL_EXPIRY_ENABLED=false');
   });
 
+
+  test('comment history and rate-limit shard retention are cursor-bounded Supabase jobs', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000002_comment_rate_limit_retention_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'comment_data_retention')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_shard_prune')");
+    expect(jobs).toContain('export async function cleanupOldCommentData');
+    expect(jobs).toContain('export async function deleteOldRateLimitShards');
+    expect(jobs).toContain('comment_retention_cursor');
+    expect(jobs).toContain('rate_limit_shard_cursor');
+    expect(jobs).toContain("collectionId: 'shards', allDescendants: true");
+    expect(jobs).toContain('currentDocument: { updateTime: row.__updateTime }');
+    expect(migration).toContain("('comment_data_retention', '0 3 * * *'");
+    expect(migration).toContain("('rate_limit_shard_prune', '0 */12 * * *'");
+  });
+
+
 });
