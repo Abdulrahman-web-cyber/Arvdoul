@@ -868,7 +868,8 @@ class UltimateNotificationsService {
     if (!this.messaging) {
       try {
         this.messaging = await getMessagingInstance();
-      } catch {
+      } catch (error) {
+        logIgnored('src/services/notificationsService.js:getMessagingInstance')(error);
         this.messaging = null;
       }
     }
@@ -921,7 +922,8 @@ class UltimateNotificationsService {
     if (!this.messaging) {
       try {
         this.messaging = await getMessagingInstance();
-      } catch {
+      } catch (error) {
+        logIgnored('src/services/notificationsService.js:getMessagingInstance')(error);
         this.messaging = null;
       }
     }
@@ -1402,7 +1404,8 @@ class UltimateNotificationsService {
                 try {
                   const fresh = await this.fs.getDoc(ref);
                   return fresh?.exists?.() === false ? id : null;
-                } catch {
+                } catch (error) {
+                  logIgnored('src/services/notificationsService.js:refreshRemovedCandidate')(error);
                   return null;
                 }
               }));
