@@ -93,6 +93,7 @@ jest.mock('../hooks/useFeatureFlag.js', () => ({
 
 jest.mock('../utils/deviceCapabilities.js', () => ({
   getAdaptiveTuning: () => ({ isLiteMode: false }),
+  syncAdaptiveDocumentAttributes: jest.fn(),
 }));
 
 jest.mock('../services/socialGraphService.js', () => ({
