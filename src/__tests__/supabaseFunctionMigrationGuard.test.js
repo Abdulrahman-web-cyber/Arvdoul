@@ -48,6 +48,8 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(schedule).toContain("WHERE name = 'outbox_cron_secret'");
     expect(schedule).toContain('char_length(v_cron_secret) < 32');
     expect(schedule).toContain('does not match the expected Arvdoul worker endpoint');
+    expect(schedule).toContain('REVOKE ALL ON SCHEMA net FROM PUBLIC, anon, authenticated');
+    expect(schedule).toContain('REVOKE ALL ON ALL TABLES IN SCHEMA net FROM PUBLIC, anon, authenticated');
   });
 
   test('coin spend idempotency is bound to actor and immutable request shape', () => {
