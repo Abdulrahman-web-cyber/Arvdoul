@@ -96,7 +96,7 @@ describe('accessibility - BottomNav', () => {
     );
     expect(screen.getByRole('navigation')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /home/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /messages/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /chat/i })).toBeInTheDocument();
     // Active tab is announced as the current page
     expect(screen.getByRole('button', { name: /home/i })).toHaveAttribute('aria-current', 'page');
   });
