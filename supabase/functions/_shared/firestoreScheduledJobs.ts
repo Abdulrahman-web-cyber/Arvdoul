@@ -1265,6 +1265,60 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+/** Supabase-only temp-bucket TTL sweep; Firebase Storage legacy objects are intentionally untouched. */
+export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoffMs = now.getTime() - 24 * 60 * 60 * 1000;
+  const pending: Array<{ prefix: string; offset: number }> = [{ prefix: '', offset: 0 }];
+  const expiredPaths: string[] = [];
+  let scanned = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (let page = 0; page < 200 && pending.length > 0; page += 1) {
+    const current = pending.shift()!;
+    const { data, error } = await supabase.storage.from('temp').list(current.prefix, {
+      limit: 1000,
+      offset: current.offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw new Error(`Temp storage listing failed: ${error.message}`);
+    const rows = Array.isArray(data) ? data : [];
+    scanned += rows.length;
+    for (const row of rows) {
+      const name = String(row?.name || '').replace(/^\/+/, '');
+      if (!name) continue;
+      const path = name.includes('/') ? name : `${current.prefix}${name}`;
+      if (row?.id == null) {
+        pending.push({ prefix: path.endsWith('/') ? path : `${path}/`, offset: 0 });
+        continue;
+      }
+      const timestamp = Date.parse(String(row.updated_at || row.created_at || ''));
+      if (Number.isFinite(timestamp) && timestamp < cutoffMs) expiredPaths.push(path);
+    }
+    if (rows.length >= 1000) pending.push({ prefix: current.prefix, offset: current.offset + 1000 });
+    if (page === 199 && pending.length > 0) remainingLikely = true;
+  }
+
+  let deleted = 0;
+  for (let offset = 0; offset < expiredPaths.length; offset += 100) {
+    const batch = expiredPaths.slice(offset, offset + 100);
+    const { error } = await supabase.storage.from('temp').remove(batch);
+    if (error) {
+      failed += batch.length;
+      break;
+    }
+    deleted += batch.length;
+  }
+
+  return { scanned, deleted, failed, remainingLikely: remainingLikely || pending.length > 0 };
+}
+
 const MEDIA_DELETION_QUEUE_BATCH = 5;
 const MEDIA_DELETION_LEASE_MS = 10 * 60 * 1000;
 const MEDIA_DELETION_MAX_ATTEMPTS = 20;
