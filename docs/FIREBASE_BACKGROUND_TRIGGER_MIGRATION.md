@@ -44,7 +44,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 
 | Firebase source | Scheduled work | Status |
 | --- | --- | --- |
-| `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m), `updatePersonalizationScores` (30m), `updateTrendingScores` (15m) | Not migrated / parity not proven |
+| `functions/feed.js` | `recoverStuckFanoutTasks` (5m), `cleanupAndRetryFanoutTasks` (15m) | Supabase worker implementation added; pending CI and eventual single-owner cutover. `updatePersonalizationScores` (30m) and `updateTrendingScores` (15m) remain unmigrated. |
 | `functions/comments.js` | `cleanupOldCommentData` (24h), `deleteOldRateLimitShards` (12h) | Not migrated / parity not proven |
 | `functions/stories.js` | `aggregateStoryStats` (30m), `cleanupExpiredStories` (60m), `retryFailedFanoutTasks` (15m), `recoverStuckModerations` (15m), `cleanupAbandonedVibeMedia` (24h) | Not migrated / parity not proven |
 | `functions/messaging.js` | `scheduledMessageDispatcher` (1m), `recoverStuckScheduledDispatch` (15m), `cleanupOldCalls` (24h) | Not migrated / parity not proven |
@@ -63,7 +63,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 
 Firestore document triggers are event-driven, not merely scheduled scans. Each must be moved to a server-authoritative write path or a durable transactional outbox producer before the Firebase trigger can be retired. The current inventory includes:
 
-- Feed fan-out task creation and recovery.
+- Feed fan-out task creation and recovery. Pending post fan-out tasks now have a Supabase scheduled consumer; the existing Firestore onCreate trigger and Supabase worker share updateTime CAS plus processing tokens during transition. Story fan-out remains separate.
 - Story/Vibe fan-out, moderation recovery, expiry, and aggregate updates.
 - Comment creation, moderation, mentions, and reaction/counter propagation.
 - Video/Mux lifecycle events and media processing.
