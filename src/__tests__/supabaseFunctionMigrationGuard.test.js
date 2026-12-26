@@ -325,4 +325,21 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('post engagement counter aggregation mirrors canonical counts and repairs shards', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000005_post_counter_aggregation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'post_counter_aggregation')");
+    expect(jobs).toContain('export async function aggregatePostCounters');
+    expect(jobs).toContain("const POST_COUNTER_FIELDS = ['likes', 'comments', 'shares', 'saves', 'views']");
+    expect(jobs).toContain("op: 'ARRAY_CONTAINS'");
+    expect(jobs).toContain("alias: 'total'");
+    expect(jobs).toContain('post_counters_cursor');
+    expect(jobs).toContain("fieldPaths = [...Object.keys(statsPatch).map((field) => `stats.${field}`), 'updatedAt']");
+    expect(migration).toContain("('post_counter_aggregation', '*/5 * * * *'");
+  });
+
+
 });
