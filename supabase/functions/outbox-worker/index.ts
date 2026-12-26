@@ -42,6 +42,8 @@ import {
   updateVideoRankingScores,
   cleanupOldShareEvents,
   updateFeedRankingScores,
+  cleanupExpiredRateLimitDocuments,
+  cleanupExpiredAiUsage,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1069,6 +1071,36 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const rateLimitParentCleanupClaim = await claimScheduledJob(supabase, 'rate_limit_parent_cleanup');
+  let rateLimitParentCleanup = { parentsDeleted: 0, shardsDeleted: 0, failed: 0, remainingLikely: false };
+  if (rateLimitParentCleanupClaim) {
+    rateLimitParentCleanup = await cleanupExpiredRateLimitDocuments().catch((err) => {
+      warnings.push(`rate-limit parent cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { parentsDeleted: 0, shardsDeleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      rateLimitParentCleanupClaim,
+      rateLimitParentCleanup.failed > 0 || rateLimitParentCleanup.remainingLikely ? 'partial' : 'ok',
+      rateLimitParentCleanup,
+    );
+  }
+
+  const aiUsageRetentionClaim = await claimScheduledJob(supabase, 'ai_usage_retention');
+  let aiUsageRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (aiUsageRetentionClaim) {
+    aiUsageRetention = await cleanupExpiredAiUsage().catch((err) => {
+      warnings.push(`AI usage retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      aiUsageRetentionClaim,
+      aiUsageRetention.failed > 0 || aiUsageRetention.remainingLikely ? 'partial' : 'ok',
+      aiUsageRetention,
+    );
+  }
+
   const feedRankingClaim = await claimScheduledJob(supabase, 'feed_ranking_scores');
   let feedRanking = { processed: 0, updated: 0, nextCursor: null as string | null };
   if (feedRankingClaim) {
@@ -1213,6 +1245,8 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    rateLimitParentCleanup,
+    aiUsageRetention,
     feedRanking,
     videoMetrics,
     videoRanking,
