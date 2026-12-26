@@ -1421,6 +1421,7 @@ async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ compl
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     const done = await finishFanoutTask(path, claim.token, {
       status: 'failed',
+      retries: Number(claim.claimed.retries || 0) + 1,
       error: message,
       failedAt: new Date(),
     });
