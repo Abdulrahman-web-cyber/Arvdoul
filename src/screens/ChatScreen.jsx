@@ -955,14 +955,12 @@ export default function ChatScreen() {
       }
     };
 
-    const tuning = getAdaptiveTuning();
-    const caps = getDeviceCapabilities();
-    const pollIntervalMs = (tuning.isLiteMode || caps.saveData || caps.networkQuality === 'poor') ? 30000 : 15000;
+    // Fetch the recent reaction snapshot once when the thread becomes active.
+    // Message and reaction mutations update local state through their normal
+    // write paths; avoid a recurring collection-group read every 15–30 seconds.
     syncRecentReactions();
-    const timer = setInterval(syncRecentReactions, pollIntervalMs);
     return () => {
       cancelled = true;
-      clearInterval(timer);
     };
   }, [conversationId, uid, isTabVisible]);
 
