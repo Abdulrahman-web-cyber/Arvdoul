@@ -307,28 +307,54 @@ exports.cleanupAndRetryFanoutTasks = functions.pubsub
       .get();
 
     for (const taskDoc of failedSnap.docs) {
-      const data = taskDoc.data();
-      const { postId, authorId, snapshot } = data;
-      if (!postId || !authorId || !snapshot) continue;
-      await taskDoc.ref.update({
-        status: 'processing',
-        retries: (data.retries || 0) + 1,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      const processingToken = crypto.randomUUID();
+      const claimed = await db.runTransaction(async (t) => {
+        const fresh = await t.get(taskDoc.ref);
+        const data = fresh.data() || {};
+        if (
+          !fresh.exists ||
+          data.status !== 'failed' ||
+          data.storyId ||
+          !data.postId ||
+          !data.authorId ||
+          !data.snapshot ||
+          Number(data.retries || 0) >= FAILED_TASK_MAX_RETRIES
+        ) return null;
+        const retries = Number(data.retries || 0) + 1;
+        t.update(taskDoc.ref, {
+          status: 'processing',
+          processingToken,
+          retries,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return { ...data, retries };
       });
+      if (!claimed) continue;
+
+      const finishRetry = async (patch) => db.runTransaction(async (t) => {
+        const fresh = await t.get(taskDoc.ref);
+        if (!fresh.exists || fresh.data()?.processingToken !== processingToken) return false;
+        t.update(taskDoc.ref, {
+          ...patch,
+          processingToken: null,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return true;
+      });
+
       try {
-        const fannedOut = await fanoutPostToFollowersStrict(postId, authorId, snapshot);
-        await taskDoc.ref.update({
+        const fannedOut = await fanoutPostToFollowersStrict(claimed.postId, claimed.authorId, claimed.snapshot);
+        await finishRetry({
           status: 'completed',
           fanoutTo: fannedOut,
           completedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          error: null,
         });
       } catch (error) {
-        await taskDoc.ref.update({
+        await finishRetry({
           status: 'failed',
           error: error.message.substring(0, 500),
           failedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       }
     }
