@@ -175,7 +175,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).toContain("claimScheduledJob(supabase, 'expired_post_archiver')");
     expect(worker).toContain("claimScheduledJob(supabase, 'scheduled_post_notification_dispatch')");
     expect(jobs).toContain('scheduled_post_events');
-    expect(jobs).toContain('currentDocument: { updateTime }');
+    expect(jobs).toContain('currentDocument: updateTime ? { updateTime } : { exists: true }');
     expect(jobs).toContain('shouldDeliverNotification(authorId, \'system\', \'inApp\')');
     expect(jobs).toContain('dispatchAuthoritativeNotification');
     expect(jobs).toContain("postCount', increment: { integerValue: '-1' }");
