@@ -1,6 +1,10 @@
 # Arvdoul Supabase Backend Architecture & Deployment Runbook
 
-**Status (last live probe 2026-12-19; not re-probed in this environment):** The seven Supabase Edge Functions, the database tables/RPCs and the Storage buckets were reported live on `pnwyyaqgmghlwkyxrgsu`. The Firebase project is still described as Spark, which cannot deploy the legacy Functions or the 223 composite indexes. Remaining live blockers are **unset Supabase Edge secrets** (`FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_URLS`/`TURN_STATIC_AUTH_SECRET`, and optionally `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`), **pending redeploy** (`bash scripts/deploy-supabase.sh`), **99 UI-called `FUNCTIONS.*` keys with no Edge route** (frozen in `scripts/callableRoutingBaseline.json`; see N1105), and **App Check is not verified by the Edge gateways** (N1106).
+**Status (live read-only probe: 2026-12-26):** All seven Supabase Edge Functions are active in production, but their deployed versions are older than the current repository source and have not been redeployed for this Step 2 hardening. The client callable surface now has **237 registered Edge routes for 237 callable keys**, with an empty `scripts/callableRoutingBaseline.json`; `callableService` has no Firebase Functions fallback. Firebase Auth/UID, Firestore social data, RTDB presence, FCM, and Firebase Hosting remain authoritative in their existing domains.
+
+The live database still has only migrations through `20261221000002`; the eight new `20261225` migrations in the current Step 2 pull request are **not applied**. `pg_cron` and `pg_net` are available but not installed; `vault` is installed, but the required `outbox_cron_secret` and `outbox_worker_url` Vault entries are absent. No `cron.job` table exists, all six existing `scheduled_jobs` rows have null run timestamps, and the outbox is currently empty. Therefore the production worker scheduler is **not running**. App Check verification and the newer worker code exist in source but are not live until the Edge Functions are redeployed.
+
+The current changes preserve all seven bottom-navigation destinations and do not delete Firebase Functions. No production migration or Edge deployment has been performed.
 
 ## 1. Authoritative Data Ownership Matrix
 
@@ -33,9 +37,11 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 
 ### Migration Coverage (`FUNCTIONS.*` → `SUPABASE_EDGE_ROUTES`)
 - **Total `FUNCTIONS.*` keys:** `237`
-- **Edge-routed:** `138`
-- **UI-called but not Edge-routed:** `99` (frozen in `scripts/callableRoutingBaseline.json`; includes admin/moderation subsets, community channels, collaborations, video/Mux, search/personalized feed, `deleteUserData`, and `publishVibe`)
-- **A new unmigrated callable fails `callableRoutingCoverage.test.js`.**
+- **Edge-routed:** `237`
+- **UI-called but not Edge-routed:** `0`
+- **Missing dispatch branches:** `0` in the last repository parity audit
+- **Callable fallback:** Firebase Functions are not invoked; an unavailable Edge route fails closed.
+- Background Firestore/Storage triggers and scheduler cutover remain separate migration gates; this document does not claim that every legacy trigger has been retired.
 
 ## 3. Environment Variable Matrix
 
@@ -43,10 +49,10 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | --- | --- | --- | --- | --- |
 | `SUPABASE_URL` | Express / Edge (auto) | Yes | Server | Supabase project URL (`https://pnwyyaqgmghlwkyxrgsu.supabase.co`) |
 | `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | Express / Edge | Yes | **Secret** | Privileged PostgreSQL & Storage server access |
-| `OUTBOX_CRON_SECRET` | Edge / pg_cron Vault | Yes | **Secret** | Dedicated secret for `outbox-worker` (never equal to service key) — **currently unset live** |
+| `outbox_cron_secret` | Supabase Vault / pg_cron | Yes for scheduler | **Secret** | Dedicated worker invocation secret; validated by `arvdoul_verify_outbox_cron_secret` and never stored in frontend env — **absent in live Vault** |
 | `FIREBASE_PROJECT_ID` | Express / Edge | Yes | Server | `arvdoul-8057b` |
 | `FIREBASE_DATABASE_ID` | Express / Edge | Yes | Server | `(default)` |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | For Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1 — **currently unset live** |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | Required for Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1; verify its current health after redeploy |
 | `ALLOWED_ORIGINS` | Express / Edge | Optional | Server | Comma-separated extra CORS origins |
 | `STRIPE_SECRET_KEY` | Edge Secrets | For live payments | **Secret** | Live payment intent creation (fails closed `503` when unset) — **currently unset live** |
 | `STRIPE_WEBHOOK_SECRET` | Edge Secrets | For live webhooks | **Secret** | HMAC-SHA256 `Stripe-Signature` verification — **currently unset live** |
@@ -55,6 +61,8 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | `VITE_SUPABASE_FUNCTIONS_BASE_URL` | Frontend | Optional | Public | Overrides `${VITE_SUPABASE_URL}/functions/v1` |
 | `VITE_MEDIA_API_BASE_URL` | Frontend | Optional | Public | Overrides Express/Edge media gateway base URL |
 | `VITE_FIREBASE_VAPID_KEY` | Frontend | For web push | Public | Browser FCM registration key |
+| `VITE_FIREBASE_APPCHECK_SITE_KEY` | Frontend | Required when Edge App Check enforcement is enabled | Public | Firebase App Check reCAPTCHA site key; production builds must include it |
+| `SUPABASE_CALL_EXPIRY_ENABLED` | Edge Secrets | Optional; default `false` | Server | Set `true` only after confirming the legacy Firebase call-expiry scheduler is inactive |
 | `VITE_ADSENSE_PUBLISHER_ID` / `VITE_ADSENSE_CLIENT_ID` | Frontend build | For AdSense | Public | Emits `dist/ads.txt` at build time when configured |
 
 ## 4. Scheduler Configuration
