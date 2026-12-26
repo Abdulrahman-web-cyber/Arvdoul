@@ -1496,10 +1496,13 @@ export async function recoverStuckFanoutTasks(now = new Date()): Promise<{
       continue;
     }
     try {
+      const retries = Number(task.retries || 0) + 1;
       await firestoreCommitWrites([updateWrite(path, {
-        status: 'pending',
+        status: retries >= FANOUT_MAX_RETRIES ? 'failed' : 'pending',
+        retries,
         processingToken: null,
         processingError: 'Stuck processing lease recovered',
+        ...(retries >= FANOUT_MAX_RETRIES ? { error: 'Fan-out exceeded the maximum number of stuck-lease recoveries' } : {}),
         updatedAt: now,
       }, task.__updateTime)]);
       recovered += 1;
