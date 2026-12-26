@@ -55,6 +55,7 @@ import {
 } from '../_shared/sessionAndPrivacyHandlers.ts';
 import {
   handleDeleteUserData,
+  handleEnqueuePostFanout,
   handleGenerateAIContent,
   handleGenerateCaptionForImage,
   handleGenerateFriendRecommendations,
@@ -1471,6 +1472,7 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     // Social, Discovery, Search, AI Studio & Account Deletion
     // ------------------------------------------------------------------
+    if (rpc === 'enqueuePostFanout') return jsonResponse(await handleEnqueuePostFanout(supabase, caller, body), 200, req);
     if (rpc === 'publishVibe') return jsonResponse(await handlePublishVibe(supabase, caller, body), 200, req);
     if (rpc === 'personalizeFeed') return jsonResponse(await handlePersonalizeFeed(supabase, caller, body), 200, req);
     if (rpc === 'getPersonalizedFeedML') return jsonResponse(await handleGetPersonalizedFeedML(supabase, caller, body), 200, req);
