@@ -453,4 +453,19 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('Supabase temp storage retention is bounded and does not claim Firebase legacy cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000011_supabase_temp_storage_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'supabase_temp_storage_retention')");
+    expect(jobs).toContain('export async function purgeExpiredSupabaseTemp');
+    expect(jobs).toContain("supabase.storage.from('temp').list");
+    expect(jobs).toContain("supabase.storage.from('temp').remove");
+    expect(jobs).toContain('remainingLikely');
+    expect(migration).toContain("('supabase_temp_storage_retention', '0 */6 * * *'");
+  });
+
+
 });
