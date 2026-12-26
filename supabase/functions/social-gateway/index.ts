@@ -396,7 +396,6 @@ Deno.serve(async (req: Request) => {
           supabase: env.url && env.serviceKey ? 'configured' : 'unconfigured',
           firebaseAdmin: admin.configured ? 'configured' : 'unconfigured',
           fcmV1: admin.configured ? 'configured' : 'unconfigured',
-          outboxCronSecret: env.cronSecret ? 'configured' : 'unconfigured',
           turnRelay: hasTurn ? 'configured' : 'unconfigured',
         },
         timestamp: new Date().toISOString(),
