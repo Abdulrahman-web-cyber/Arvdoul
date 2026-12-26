@@ -108,8 +108,7 @@ export async function publishDueScheduledPosts(): Promise<{
     // scheduled-post path does not depend on a Firebase onUpdate trigger.
     const fanoutEligible = !cancelled &&
       authorId &&
-      post.visibility === 'public' &&
-      post.authorIsPrivate === false;
+      post.visibility === 'public';
     const fanoutTaskPath = fanoutEligible ? `fanout_tasks/${id}_${authorId}` : '';
     if (fanoutEligible) {
       const existingFanoutTask = await firestoreGetDoc(fanoutTaskPath, { useAdmin: true });
