@@ -43,7 +43,10 @@ const EXPECTED_TABLES = [
 const EXPECTED_RPCS = [
   '/rpc/arvdoul_check_rate_limit',
   '/rpc/arvdoul_claim_outbox_batch',
+  '/rpc/arvdoul_claim_outbox_batch_v2',
   '/rpc/arvdoul_claim_notification_batch',
+  '/rpc/arvdoul_verify_outbox_cron_secret',
+  '/rpc/arvdoul_outbox_cron_secret_configured',
   '/rpc/arvdoul_apply_ledger_entry',
 ];
 
@@ -68,6 +71,7 @@ async function main() {
   }
 
   console.log(`Target Supabase: ${supabaseUrl}`);
+  const failures = [];
   const summary = { tablesPresent: [], tablesMissing: [], rpcsPresent: [], rpcsMissing: [], buckets: 0, functions: {} };
 
   if (secretKey) {
@@ -83,9 +87,15 @@ async function main() {
       summary.rpcsPresent = EXPECTED_RPCS.filter((r) => rpcs.includes(r));
       summary.rpcsMissing = EXPECTED_RPCS.filter((r) => !rpcs.includes(r));
       console.log(`Tables present: ${summary.tablesPresent.length}/${EXPECTED_TABLES.length}`);
-      if (summary.tablesMissing.length) console.log('Tables missing (migration pending):', summary.tablesMissing.join(', '));
+      if (summary.tablesMissing.length) {
+        console.log('Tables missing (migration pending):', summary.tablesMissing.join(', '));
+        failures.push(`Missing tables: ${summary.tablesMissing.join(', ')}`);
+      }
       console.log(`RPCs present: ${summary.rpcsPresent.length}/${EXPECTED_RPCS.length}`);
-      if (summary.rpcsMissing.length) console.log('RPCs missing (migration pending):', summary.rpcsMissing.join(', '));
+      if (summary.rpcsMissing.length) {
+        console.log('RPCs missing (migration pending):', summary.rpcsMissing.join(', '));
+        failures.push(`Missing RPCs: ${summary.rpcsMissing.join(', ')}`);
+      }
     } else {
       console.log(`Schema probe status: ${schemaRes.status}`);
     }
@@ -99,6 +109,7 @@ async function main() {
       const pub = buckets.filter((b) => b.public).length;
       const priv = buckets.length - pub;
       console.log(`Storage buckets: ${buckets.length} (${pub} public, ${priv} private)`);
+      if (buckets.length !== 22) failures.push(`Expected 22 Storage buckets; found ${buckets.length}`);
     }
   } else {
     console.log('SUPABASE_SECRET_KEY not set — skipping schema/bucket probes.');
@@ -117,14 +128,27 @@ async function main() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     }).catch(() => null);
+    const optionsStatus = optRes?.status ?? 0;
+    const unauthStatus = authRes?.status ?? 0;
     summary.functions[fn.name] = {
-      options: optRes?.status ?? 0,
+      options: optionsStatus,
       health: healthStatus,
-      unauthStatus: authRes?.status ?? 0,
+      unauthStatus,
     };
+    if (![200, 204].includes(optionsStatus)) failures.push(`${fn.name}: OPTIONS returned ${optionsStatus}`);
+    if (fn.healthPath && healthStatus !== 200) failures.push(`${fn.name}: health returned ${healthStatus}`);
+    if (![401, 403, 404, 503].includes(unauthStatus)) failures.push(`${fn.name}: unauthenticated request was not rejected (${unauthStatus})`);
     console.log(
       `EdgeFn ${fn.name}: OPTIONS=${optRes?.status ?? 0} HEALTH=${healthStatus ?? 'n/a'} UNAUTH=${authRes?.status ?? 0}`,
     );
+  }
+
+  if (failures.length) {
+    console.error(`Supabase backend verification failed (${failures.length}):`);
+    for (const failure of failures) console.error(` - ${failure}`);
+    process.exitCode = 1;
+  } else {
+    console.log('Supabase backend verification passed for all available probes.');
   }
 }
 

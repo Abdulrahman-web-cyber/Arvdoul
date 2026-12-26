@@ -23,6 +23,18 @@ import {
 } from '../_shared/notificationPipeline.ts';
 import { releaseDueCreatorEarnings } from '../_shared/creatorEarningsRelease.ts';
 import { claimScheduledJob, completeScheduledJob } from '../_shared/scheduledJobRunner.ts';
+import {
+  aggregateUserCounters,
+  archiveExpiredPosts,
+  dispatchScheduledPostNotifications,
+  drainBulkNotificationJobs,
+  expireStaleLiveStreams,
+  publishDueScheduledPosts,
+  purgeExpiredOperationalRows,
+  reconcileExpiredCallsToOutbox,
+  reconcileUserPostCounts,
+  sweepLiveRoomTransport,
+} from '../_shared/firestoreScheduledJobs.ts';
 
 const MAX_BATCH_SIZE = 25;
 const DELETE_PAGE_SIZE = 100;
@@ -177,29 +189,31 @@ Deno.serve(async (req: Request) => {
   const serviceKey = String(
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SECRET_KEY') || '',
   ).trim();
-  // Security requirement: NEVER fall back to SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEY.
-  const cronSecret = String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim();
-
+  // The cron secret is stored only in Supabase Vault. The Edge Function
+  // does not need a duplicate OUTBOX_CRON_SECRET environment variable.
   if (!supabaseUrl || !serviceKey) {
     return jsonResponse({ success: false, error: 'Worker Supabase environment unconfigured' }, 503, req);
-  }
-  if (!cronSecret || cronSecret === serviceKey) {
-    return jsonResponse(
-      { success: false, error: 'OUTBOX_CRON_SECRET must be configured as a dedicated secret' },
-      503,
-      req,
-    );
-  }
-
-  const bearer = extractBearerToken(req);
-  const headerSecret = (req.headers.get('x-outbox-secret') || bearer).trim();
-  if (!headerSecret || !constantTimeEqual(headerSecret, cronSecret)) {
-    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
   }
 
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const bearer = extractBearerToken(req);
+  const headerSecret = (req.headers.get('x-outbox-secret') || bearer).trim();
+  if (!headerSecret || constantTimeEqual(headerSecret, serviceKey)) {
+    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
+  }
+
+  const { data: cronAuthorized, error: cronAuthError } = await supabase.rpc(
+    'arvdoul_verify_outbox_cron_secret',
+    { p_secret: headerSecret },
+  );
+  if (cronAuthError) {
+    return jsonResponse({ success: false, error: 'Worker secret verification is not configured' }, 503, req);
+  }
+  if (cronAuthorized !== true) {
+    return jsonResponse({ success: false, error: 'Unauthorized worker invocation' }, 401, req);
+  }
 
   const runStartedMs = Date.now();
   const nowIso = new Date().toISOString();
@@ -320,7 +334,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (alreadyProcessed) {
-      const { error: ackErr } = await supabase
+      const { data: acknowledged, error: ackErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: 'completed',
@@ -330,9 +344,13 @@ Deno.serve(async (req: Request) => {
           lock_token: null,
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
       if (ackErr) {
         warnings.push(`Idempotent ack failed for ${row.id}: ${ackErr.message}`);
+      } else if (!acknowledged) {
+        warnings.push(`Idempotent ack lease was lost for ${row.id}`);
       } else {
         skipped += 1;
       }
@@ -402,7 +420,7 @@ Deno.serve(async (req: Request) => {
         const callId = String(payload.callId || '').trim();
         if (!callId) throw new Error('Malformed call.expire payload');
         if (getFirebaseAdminAvailability().configured) {
-          const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true });
+          const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true, requireAuth: true });
           const status = String(callDoc?.status || '').toLowerCase();
           const expiresAtMs = callDoc?.expiresAt ? Date.parse(String(callDoc.expiresAt)) : NaN;
           const expired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
@@ -417,10 +435,18 @@ Deno.serve(async (req: Request) => {
             && !callDoc.connectedAt
             && status === 'timed_out';
           if (stillRingable) {
+            const callUpdateTime = String(callDoc.__updateTime || '');
+            if (!callUpdateTime) {
+              throw new Error(`Call ${callId} is missing Firestore updateTime; refusing an unconditional timeout write`);
+            }
             await firestorePatchDoc(
               `calls/${callId}`,
               { status: 'timed_out', endedAt: new Date(), updatedAt: new Date() },
-              { useAdmin: true, fieldPaths: ['status', 'endedAt', 'updatedAt'] },
+              {
+                useAdmin: true,
+                fieldPaths: ['status', 'endedAt', 'updatedAt'],
+                updateTime: callUpdateTime,
+              },
             );
           }
           if (callDoc && (stillRingable || needsNotificationRetry)) {
@@ -467,7 +493,7 @@ Deno.serve(async (req: Request) => {
         throw new Error(`cross_backend_inbox insert failed: ${inboxErr.message}`);
       }
 
-      const { error: doneErr } = await supabase
+      const { data: completedOutbox, error: doneErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: 'completed',
@@ -478,10 +504,15 @@ Deno.serve(async (req: Request) => {
           last_error: null,
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
 
       if (doneErr) {
         throw new Error(`cross_backend_outbox completion update failed: ${doneErr.message}`);
+      }
+      if (!completedOutbox) {
+        throw new Error('Outbox lease was lost before completion acknowledgement');
       }
 
       completed += 1;
@@ -491,7 +522,7 @@ Deno.serve(async (req: Request) => {
       const isDead = nextAttempts >= maxAttempts;
       const errorMsg = err instanceof Error ? err.message : String(err);
 
-      const { error: failUpdErr } = await supabase
+      const { data: failedOutbox, error: failUpdErr } = await supabase
         .from('cross_backend_outbox')
         .update({
           status: isDead ? 'dead_letter' : 'failed',
@@ -503,10 +534,12 @@ Deno.serve(async (req: Request) => {
           last_error: errorMsg.slice(0, 500),
         })
         .eq('id', row.id)
-        .eq('lock_token', claimToken);
+        .eq('lock_token', claimToken)
+        .select('id')
+        .maybeSingle();
 
-      if (failUpdErr) {
-        warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr.message}`);
+      if (failUpdErr || !failedOutbox) {
+        warnings.push(`Retry state update failed for ${row.id}: ${failUpdErr?.message || 'lease lost'}`);
       }
 
       if (isDead) deadLettered += 1;
@@ -579,25 +612,59 @@ Deno.serve(async (req: Request) => {
   let lifecycleJobsPartial = 0;
   let lifecycleJobsFailed = 0;
   if (lifecycleClaim) {
-    const { data: jobs, error: jobsQueryErr } = await supabase
-      .from('account_lifecycle_jobs')
-      .select('id, firebase_uid, job_type, status, deleted_object_count')
-      .in('status', ['queued', 'partial'])
-      .eq('job_type', 'delete')
-      .order('updated_at', { ascending: true })
-      .limit(10);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const leaseUntil = new Date(now.getTime() + STALE_LOCK_MS).toISOString();
+    const [queuedResult, staleResult] = await Promise.all([
+      supabase
+        .from('account_lifecycle_jobs')
+        .select('id, firebase_uid, job_type, status, deleted_object_count, attempts, max_attempts, locked_until')
+        .in('status', ['queued', 'partial'])
+        .eq('job_type', 'delete')
+        .order('updated_at', { ascending: true })
+        .limit(10),
+      supabase
+        .from('account_lifecycle_jobs')
+        .select('id, firebase_uid, job_type, status, deleted_object_count, attempts, max_attempts, locked_until')
+        .eq('status', 'in_progress')
+        .eq('job_type', 'delete')
+        .or(`locked_until.is.null,locked_until.lte.${nowIso}`)
+        .order('locked_until', { ascending: true, nullsFirst: true })
+        .limit(10),
+    ]);
+
+    const jobsQueryErr = queuedResult.error || staleResult.error;
+    const jobsById = new Map<string, Record<string, unknown>>();
+    for (const job of [...(queuedResult.data || []), ...(staleResult.data || [])]) {
+      jobsById.set(String(job.id), job as Record<string, unknown>);
+    }
+    const jobs = Array.from(jobsById.values()).slice(0, 10);
 
     if (jobsQueryErr) {
       warnings.push(`account_lifecycle_jobs scan failed: ${jobsQueryErr.message}`);
       lifecycleJobsFailed += 1;
     } else {
-      for (const job of jobs || []) {
-        const { data: claimedJob, error: jobClaimErr } = await supabase
+      for (const job of jobs) {
+        const claimToken = crypto.randomUUID();
+        const wasStale = job.status === 'in_progress';
+        let claimQuery = supabase
           .from('account_lifecycle_jobs')
-          .update({ status: 'in_progress' })
-          .eq('id', job.id)
-          .in('status', ['queued', 'partial'])
-          .select('id, deleted_object_count')
+          .update({
+            status: 'in_progress',
+            lock_token: claimToken,
+            locked_until: leaseUntil,
+            attempts: Number(job.attempts || 0) + 1,
+            last_attempt_at: nowIso,
+            last_error: null,
+          })
+          .eq('id', job.id);
+
+        claimQuery = wasStale
+          ? claimQuery.eq('status', 'in_progress').or(`locked_until.is.null,locked_until.lte.${nowIso}`)
+          : claimQuery.in('status', ['queued', 'partial']);
+
+        const { data: claimedJob, error: jobClaimErr } = await claimQuery
+          .select('id, deleted_object_count, attempts, max_attempts')
           .maybeSingle();
 
         if (jobClaimErr) {
@@ -612,7 +679,7 @@ Deno.serve(async (req: Request) => {
             supabase,
             supabaseUrl,
             serviceKey,
-            job.firebase_uid,
+            String(job.firebase_uid),
           );
 
           const { error: tokErr } = await supabase
@@ -628,7 +695,7 @@ Deno.serve(async (req: Request) => {
             ? `push_device_tokens update failed: ${tokErr.message}`
             : delResult.lastError;
 
-          const { error: jobUpdErr } = await supabase
+          const { data: completedJob, error: jobUpdErr } = await supabase
             .from('account_lifecycle_jobs')
             .update({
               status: fullyCleaned ? 'completed' : 'partial',
@@ -636,27 +703,42 @@ Deno.serve(async (req: Request) => {
               deleted_object_count: totalDeleted,
               last_error: fullyCleaned ? null : (combinedError || 'Additional pages pending').slice(0, 500),
               completed_at: fullyCleaned ? new Date().toISOString() : null,
+              lock_token: null,
+              locked_until: null,
             })
-            .eq('id', job.id);
+            .eq('id', job.id)
+            .eq('lock_token', claimToken)
+            .select('id')
+            .maybeSingle();
 
-          if (jobUpdErr) {
-            warnings.push(`Lifecycle job status update failed for ${job.id}: ${jobUpdErr.message}`);
-            lifecycleJobsFailed += 1;
-          } else if (fullyCleaned) {
-            lifecycleJobsCompleted += 1;
-          } else {
-            lifecycleJobsPartial += 1;
-          }
+          if (jobUpdErr) throw new Error(`Lifecycle job status update failed: ${jobUpdErr.message}`);
+          if (!completedJob) throw new Error('Lifecycle job lease was lost before completion');
+
+          if (fullyCleaned) lifecycleJobsCompleted += 1;
+          else lifecycleJobsPartial += 1;
         } catch (err) {
           const errorMsg = err instanceof Error ? err.message : String(err);
-          await supabase
+          const attempts = Number(claimedJob.attempts || 1);
+          const maxAttempts = Number(claimedJob.max_attempts || 8);
+          const terminal = attempts >= maxAttempts;
+          const { data: failedJob, error: failErr } = await supabase
             .from('account_lifecycle_jobs')
             .update({
-              status: 'failed',
+              status: terminal ? 'failed' : 'partial',
               supabase_media_cleaned: false,
               last_error: errorMsg.slice(0, 500),
+              lock_token: null,
+              locked_until: null,
+              completed_at: null,
             })
-            .eq('id', job.id);
+            .eq('id', job.id)
+            .eq('lock_token', claimToken)
+            .select('id')
+            .maybeSingle();
+
+          if (failErr || !failedJob) {
+            warnings.push(`Lifecycle failure state could not be persisted for ${job.id}: ${failErr?.message || 'lease lost'}`);
+          }
           lifecycleJobsFailed += 1;
         }
       }
@@ -733,6 +815,161 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const callExpiryEnabled = Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true';
+  const staleCallReconciliationClaim = callExpiryEnabled
+    ? await claimScheduledJob(supabase, 'stale_call_expiration')
+    : null;
+  let staleCallReconciliation = { scanned: 0, enqueued: 0 };
+  if (staleCallReconciliationClaim) {
+    staleCallReconciliation = await reconcileExpiredCallsToOutbox(supabase).catch((err) => {
+      warnings.push(`stale call reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, enqueued: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      staleCallReconciliationClaim,
+      warnings.some((warning) => warning.includes('stale call reconciliation failed')) ? 'partial' : 'ok',
+      staleCallReconciliation,
+    );
+  }
+
+  const scheduledPostPublishClaim = await claimScheduledJob(supabase, 'scheduled_post_publisher');
+  let scheduledPostPublish = { scanned: 0, published: 0, skipped: 0, failed: 0 };
+  if (scheduledPostPublishClaim) {
+    scheduledPostPublish = await publishDueScheduledPosts().catch((err) => {
+      warnings.push(`scheduled post publisher failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, published: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      scheduledPostPublishClaim,
+      scheduledPostPublish.failed > 0 ? 'partial' : 'ok',
+      scheduledPostPublish,
+    );
+  }
+
+  const expiredPostArchiveClaim = await claimScheduledJob(supabase, 'expired_post_archiver');
+  let expiredPostArchive = { scanned: 0, archived: 0, skipped: 0, failed: 0 };
+  if (expiredPostArchiveClaim) {
+    expiredPostArchive = await archiveExpiredPosts().catch((err) => {
+      warnings.push(`expired post archiver failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, archived: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      expiredPostArchiveClaim,
+      expiredPostArchive.failed > 0 ? 'partial' : 'ok',
+      expiredPostArchive,
+    );
+  }
+
+  const bulkNotificationDrainClaim = await claimScheduledJob(supabase, 'bulk_notification_drain');
+  let bulkNotificationDrain = { jobsScanned: 0, recipientsProcessed: 0, delivered: 0, skipped: 0, failed: 0 };
+  if (bulkNotificationDrainClaim) {
+    bulkNotificationDrain = await drainBulkNotificationJobs(supabase).catch((err) => {
+      warnings.push(`bulk notification drain failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { jobsScanned: 0, recipientsProcessed: 0, delivered: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      bulkNotificationDrainClaim,
+      bulkNotificationDrain.failed > 0 ? 'partial' : 'ok',
+      bulkNotificationDrain,
+    );
+  }
+
+  const liveRoomSweepClaim = await claimScheduledJob(supabase, 'live_room_transport_sweep');
+  let liveRoomSweep = { roomsScanned: 0, roomsDeleted: 0, rowsDeleted: 0, failures: 0 };
+  if (liveRoomSweepClaim) {
+    liveRoomSweep = await sweepLiveRoomTransport().catch((err) => {
+      warnings.push(`live room transport sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { roomsScanned: 0, roomsDeleted: 0, rowsDeleted: 0, failures: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      liveRoomSweepClaim,
+      liveRoomSweep.failures > 0 ? 'partial' : 'ok',
+      liveRoomSweep,
+    );
+  }
+
+  const liveStreamExpiryClaim = await claimScheduledJob(supabase, 'live_stream_expiration');
+  let liveStreamExpiry = { scanned: 0, ended: 0, skipped: 0, failed: 0 };
+  if (liveStreamExpiryClaim) {
+    liveStreamExpiry = await expireStaleLiveStreams().catch((err) => {
+      warnings.push(`stale live stream expiry failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, ended: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      liveStreamExpiryClaim,
+      liveStreamExpiry.failed > 0 ? 'partial' : 'ok',
+      liveStreamExpiry,
+    );
+  }
+
+  const operationalRetentionClaim = await claimScheduledJob(supabase, 'operational_retention');
+  let operationalRetention = {
+    pushQueue: 0, notificationDedupe: 0, systemLoadShards: 0, answerIdempotency: 0, total: 0,
+  };
+  if (operationalRetentionClaim) {
+    operationalRetention = await purgeExpiredOperationalRows().catch((err) => {
+      warnings.push(`operational retention cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { pushQueue: 0, notificationDedupe: 0, systemLoadShards: 0, answerIdempotency: 0, total: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      operationalRetentionClaim,
+      warnings.some((warning) => warning.includes('operational retention cleanup failed')) ? 'partial' : 'ok',
+      operationalRetention,
+    );
+  }
+
+  const userCounterAggregationClaim = await claimScheduledJob(supabase, 'user_counter_aggregation');
+  let userCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null as string | null };
+  if (userCounterAggregationClaim) {
+    userCounterAggregation = await aggregateUserCounters().catch((err) => {
+      warnings.push(`user counter aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      userCounterAggregationClaim,
+      warnings.some((warning) => warning.includes('user counter aggregation failed')) ? 'partial' : 'ok',
+      userCounterAggregation,
+    );
+  }
+
+  const userPostCountClaim = await claimScheduledJob(supabase, 'user_post_count_reconciliation');
+  let userPostCountReconciliation = { processed: 0, reconciled: 0, nextCursor: null as string | null };
+  if (userPostCountClaim) {
+    userPostCountReconciliation = await reconcileUserPostCounts().catch((err) => {
+      warnings.push(`user post count reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, reconciled: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      userPostCountClaim,
+      warnings.some((warning) => warning.includes('user post count reconciliation failed')) ? 'partial' : 'ok',
+      userPostCountReconciliation,
+    );
+  }
+
+  const scheduledPostNotificationClaim = await claimScheduledJob(supabase, 'scheduled_post_notification_dispatch');
+  let scheduledPostNotifications = { scanned: 0, completed: 0, skipped: 0, failed: 0 };
+  if (scheduledPostNotificationClaim) {
+    scheduledPostNotifications = await dispatchScheduledPostNotifications(supabase).catch((err) => {
+      warnings.push(`scheduled post notification dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, skipped: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      scheduledPostNotificationClaim,
+      scheduledPostNotifications.failed > 0 ? 'partial' : 'ok',
+      scheduledPostNotifications,
+    );
+  }
+
   const durationMs = Math.max(0, Date.now() - runStartedMs);
   const summaryPayload = {
     success: true,
@@ -749,6 +986,16 @@ Deno.serve(async (req: Request) => {
     lifecycleJobsFailed,
     notificationsPruned,
     creatorEarningsRelease,
+    staleCallReconciliation,
+    scheduledPostPublish,
+    expiredPostArchive,
+    scheduledPostNotifications,
+    userPostCountReconciliation,
+    userCounterAggregation,
+    operationalRetention,
+    liveRoomSweep,
+    liveStreamExpiry,
+    bulkNotificationDrain,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,

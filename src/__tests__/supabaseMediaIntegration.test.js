@@ -8,6 +8,8 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import express from 'express';
 
+const read = (relativePath) => fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+
 describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
   let mediaAuth;
   let mediaRoutes;
@@ -526,6 +528,12 @@ describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
       expect(content).not.toMatch(/sb_secret_[A-Za-z0-9_-]{8,}/);
       expect(content).not.toContain('VITE_SUPABASE_SECRET_KEY');
     }
+  });
+
+  test('direct media gateway requests include Firebase App Check attestation', () => {
+    const source = read('src/services/supabaseMediaClient.js');
+    expect(source).toContain('getFirebaseAppCheckToken');
+    expect(source).toContain("headers['X-Firebase-AppCheck']");
   });
 
   test('buildMediaEndpoint strips /api/media prefix when targeting Supabase Edge media-gateway', () => {

@@ -1,7 +1,7 @@
 // src/services/supabaseEdgeClient.js
 //
 // Single source of truth for invoking Arvdoul's Supabase Edge Functions from
-// the browser with verified Firebase Auth RS256 ID tokens.
+// the browser with verified Firebase Auth RS256 ID tokens and Firebase App Check attestation.
 //
 // Preserves full compatibility with `callableService.js`:
 //   - Never hardcodes localhost or privileged keys.
@@ -10,7 +10,7 @@
 //     Supabase Edge Function gateway (`notify-gateway`, `social-gateway`,
 //     `commerce-gateway`).
 //   - Fails cleanly with normalized Firebase-style error codes so existing
-//     Spark client fallbacks and circuit breakers work seamlessly.
+//     the single Supabase authority and circuit breakers work consistently.
 
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
@@ -309,6 +309,21 @@ async function getCallerFirebaseIdToken(forceRefresh = false) {
   }
 }
 
+async function getCallerFirebaseAppCheckToken(forceRefresh = false) {
+  try {
+    const { getAppCheckInstance, appCheckEnabled } = await import('../firebase/firebase.js');
+    if (!appCheckEnabled) return null;
+    const appCheck = await getAppCheckInstance();
+    if (!appCheck) return null;
+    const { getToken } = await import('firebase/app-check');
+    const result = await getToken(appCheck, forceRefresh);
+    return result?.token || null;
+  } catch (error) {
+    logger.debug('[supabaseEdgeClient] App Check token unavailable', { error: error?.message });
+    return null;
+  }
+}
+
 function buildEdgeError(status, payload, functionName) {
   const rawCode = payload?.error?.code || payload?.code || '';
   let code = rawCode;
@@ -420,17 +435,20 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     throw err;
   }
 
-  const perform = async (bearer) => {
+  let appCheckToken = await getCallerFirebaseAppCheckToken(false);
+  const perform = async (bearer, attestation = appCheckToken) => {
     const controller = new AbortController();
     const timeoutMs = Math.max(2000, Number(options.timeoutMs || 7000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${bearer}`,
+      };
+      if (attestation) headers['X-Firebase-AppCheck'] = attestation;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${bearer}`,
-        },
+        headers,
         body: JSON.stringify(data || {}),
         signal: controller.signal,
       });
@@ -450,8 +468,10 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     ({ res, payload } = await perform(token));
     if (res.status === 401 && !options.token) {
       const refreshed = await getCallerFirebaseIdToken(true);
+      const refreshedAppCheck = await getCallerFirebaseAppCheckToken(true);
       if (refreshed) {
-        ({ res, payload } = await perform(refreshed));
+        appCheckToken = refreshedAppCheck;
+        ({ res, payload } = await perform(refreshed, refreshedAppCheck));
       }
     }
   } catch (netErr) {
@@ -480,6 +500,7 @@ export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'we
   if (!baseUrl || !deviceId) return { synced: false, reason: 'unconfigured' };
   const idToken = await getCallerFirebaseIdToken(false);
   if (!idToken) return { synced: false, reason: 'unauthenticated' };
+  const appCheckToken = await getCallerFirebaseAppCheckToken(false);
   const subpath = action === 'unregister' ? '/devices/unregister' : '/devices/register';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
@@ -489,6 +510,7 @@ export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'we
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
+        ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}),
       },
       body: JSON.stringify(action === 'unregister' ? { deviceId } : { deviceId, token, platform }),
       signal: controller.signal,

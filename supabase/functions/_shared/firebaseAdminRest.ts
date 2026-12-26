@@ -298,14 +298,17 @@ async function resolveFirestoreAuthHeader(callerToken?: string): Promise<string 
 
 export async function firestoreGetDoc(
   docPath: string,
-  options: { callerToken?: string; useAdmin?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; requireAuth?: boolean } = {},
 ): Promise<Record<string, unknown> | null> {
   const clean = docPath.replace(/^\/+|\/+$/g, '');
   if (!clean) return null;
   const authHeader = options.useAdmin === false
     ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
     : await resolveFirestoreAuthHeader(options.callerToken);
-  if (!authHeader) return null;
+  if (!authHeader) {
+    if (options.requireAuth) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+    return null;
+  }
   const url = `${firestoreDocBaseUrl()}/${clean.split('/').map((s) => encodeURIComponent(s)).join('/')}`;
   const res = await fetch(url, { headers: { Authorization: authHeader } });
   if (res.status === 404) return null;
@@ -329,7 +332,7 @@ export async function firestoreDocExists(
 export async function firestorePatchDoc(
   docPath: string,
   data: Record<string, unknown>,
-  options: { callerToken?: string; useAdmin?: boolean; fieldPaths?: string[]; exists?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; fieldPaths?: string[]; exists?: boolean; updateTime?: string } = {},
 ): Promise<Record<string, unknown> | null> {
   const clean = docPath.replace(/^\/+|\/+$/g, '');
   const authHeader = options.useAdmin === false
@@ -343,6 +346,7 @@ export async function firestorePatchDoc(
   for (const fp of fieldPaths) qs.append('updateMask.fieldPaths', fp);
   if (options.exists === true) qs.set('currentDocument.exists', 'true');
   if (options.exists === false) qs.set('currentDocument.exists', 'false');
+  if (options.updateTime) qs.set('currentDocument.updateTime', options.updateTime);
   const url = `${firestoreDocBaseUrl()}/${clean.split('/').map((s) => encodeURIComponent(s)).join('/')}?${qs.toString()}`;
   const res = await fetch(url, {
     method: 'PATCH',
@@ -466,12 +470,15 @@ export async function firestoreDeleteDoc(docPath: string, callerToken?: string):
 export async function firestoreRunQuery(
   parentPath: string,
   structuredQuery: Record<string, unknown>,
-  options: { callerToken?: string; useAdmin?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; requireAuth?: boolean } = {},
 ): Promise<Array<Record<string, unknown>>> {
   const authHeader = options.useAdmin === false
     ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
     : await resolveFirestoreAuthHeader(options.callerToken);
-  if (!authHeader) return [];
+  if (!authHeader) {
+    if (options.requireAuth) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+    return [];
+  }
   const cleanParent = parentPath.replace(/^\/+|\/+$/g, '');
   const base = firestoreDocBaseUrl();
   const url = cleanParent
@@ -503,6 +510,46 @@ export async function firestoreRunQuery(
     }
   }
   return docs;
+}
+
+export async function firestoreRunAggregationQuery(
+  parentPath: string,
+  structuredAggregationQuery: Record<string, unknown>,
+  options: { callerToken?: string; useAdmin?: boolean } = {},
+): Promise<Record<string, number>> {
+  const authHeader = options.useAdmin === false
+    ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
+    : await resolveFirestoreAuthHeader(options.callerToken);
+  if (!authHeader) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+
+  const cleanParent = parentPath.replace(/^\/+|\/+$/g, '');
+  const base = firestoreDocBaseUrl();
+  const url = cleanParent
+    ? `${base}/${cleanParent.split('/').map((s) => encodeURIComponent(s)).join('/')}:runAggregationQuery`
+    : `${base}:runAggregationQuery`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredAggregationQuery }),
+  });
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
+    throw new Error(`Firestore runAggregationQuery failed (${response.status}): ${errorText.slice(0, 240)}`);
+  }
+
+  const rows = await response.json() as Array<{
+    result?: { aggregateFields?: Record<string, FirestoreValue> };
+  }>;
+  const fields = rows.find((row) => row?.result?.aggregateFields)?.result?.aggregateFields || {};
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    const decoded = decodeFirestoreValue(value);
+    result[key] = Number.isFinite(Number(decoded)) ? Number(decoded) : 0;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

@@ -5,18 +5,28 @@
 -- invokes it. Periodic workload cadence is controlled inside the worker.
 --
 -- Prerequisites:
---   1. Deploy outbox-worker with OUTBOX_CRON_SECRET configured as a dedicated
---      Edge Function secret.
+--   1. Apply the Vault verifier migration before enabling this schedule.
 --   2. Enable pg_cron, pg_net and supabase_vault.
---   3. Store the exact same dedicated secret in Vault:
+--   3. Store a dedicated random secret (32+ chars) and the worker URL in Vault:
 --        SELECT vault.create_secret('<RANDOM_SECRET_AT_LEAST_32_CHARS>', 'outbox_cron_secret');
 --        SELECT vault.create_secret('https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/outbox-worker', 'outbox_worker_url');
 --
--- This script deliberately refuses to schedule a job when Vault configuration
--- is missing or points to another endpoint. It never stores a service-role key.
+-- The worker verifies the x-outbox-secret header against Vault through a
+-- service-role-only RPC. No duplicate Edge Function secret is required.
+-- This script refuses to schedule a job when Vault configuration is missing
+-- or points to another endpoint. It never stores a service-role key.
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
+
+-- pg_net stores decrypted request headers in its transient request queue.
+-- Keep the Vault-derived cron secret inaccessible to application roles while
+-- requests are waiting to be sent. The cron job runs as postgres, which retains
+-- owner privileges on the extension objects.
+REVOKE ALL ON SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA net FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA net FROM PUBLIC, anon, authenticated;
 
 DO $$
 DECLARE

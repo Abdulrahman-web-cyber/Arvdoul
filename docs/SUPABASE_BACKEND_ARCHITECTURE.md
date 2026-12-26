@@ -1,6 +1,19 @@
 # Arvdoul Supabase Backend Architecture & Deployment Runbook
 
-**Status (last live probe 2026-12-19; not re-probed in this environment):** The seven Supabase Edge Functions, the database tables/RPCs and the Storage buckets were reported live on `pnwyyaqgmghlwkyxrgsu`. The Firebase project is still described as Spark, which cannot deploy the legacy Functions or the 223 composite indexes. Remaining live blockers are **unset Supabase Edge secrets** (`FIREBASE_SERVICE_ACCOUNT_JSON`, `OUTBOX_CRON_SECRET`, `TURN_URLS`/`TURN_STATIC_AUTH_SECRET`, and optionally `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET`), **pending redeploy** (`bash scripts/deploy-supabase.sh`), **99 UI-called `FUNCTIONS.*` keys with no Edge route** (frozen in `scripts/callableRoutingBaseline.json`; see N1105), and **App Check is not verified by the Edge gateways** (N1106).
+**Status (live read-only probe: 2026-12-26):** All seven Supabase Edge Functions are active in production, but their deployed versions are older than the current repository source and have not been redeployed for this Step 2 hardening. The client callable surface now has **237 registered Edge routes for 237 callable keys**, with an empty `scripts/callableRoutingBaseline.json`; `callableService` has no Firebase Functions fallback. Firebase Auth/UID, Firestore social data, RTDB presence, FCM, and Firebase Hosting remain authoritative in their existing domains.
+
+The live database still has only migrations through `20261221000002`; the eight new `20261225` migrations in the current Step 2 pull request are **not applied**. `pg_cron` and `pg_net` are available but not installed; `vault` is installed, but the required `outbox_cron_secret` and `outbox_worker_url` Vault entries are absent. No `cron.job` table exists, all six existing `scheduled_jobs` rows have null run timestamps, and the outbox is currently empty. Therefore the production worker scheduler is **not running**. App Check verification and the newer worker code exist in source but are not live until the Edge Functions are redeployed.
+
+The current changes preserve all seven bottom-navigation destinations and do not delete Firebase Functions. No production migration or Edge deployment has been performed.
+
+### Safe production cutover order
+
+1. Add `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` as GitHub Actions secrets; never paste either value into chat or commit them.
+2. Run the Supabase deployment workflow so migrations are applied before the seven Edge Functions are deployed.
+3. Run `node scripts/verify-supabase-backend.mjs` with `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) available in the local environment and confirm all expected tables, RPCs, Storage buckets, CORS preflights, health routes, and unauthenticated rejection checks pass.
+4. Add `outbox_cron_secret` and `outbox_worker_url` to Supabase Vault, then execute `supabase/cron/schedule_workers.sql`. Verify `cron.job`, worker run history, and scheduled-job timestamps before considering background processing active.
+5. Keep `SUPABASE_CALL_EXPIRY_ENABLED=false` until the legacy Firebase call-expiry scheduler is confirmed inactive. Enable it only as an explicit cutover.
+6. Deploy the frontend to Firebase Hosting only after the Edge Functions it calls are live and verified. Do not delete Firebase Functions or disable any remaining trigger until its replacement has passed production smoke tests and duplicate-ownership checks.
 
 ## 1. Authoritative Data Ownership Matrix
 
@@ -23,9 +36,9 @@
 | --- | --- | --- | --- |
 | `media-gateway` | Signed uploads, confirm, signed download URLs, metadata, list, delete, temp cleanup | Firebase RS256 ID token + Firestore resource authz | **LIVE (`HTTP 200`)** — `configured: true`, `22` buckets (`7` public, `15` private) |
 | `media-lifecycle` | `media_assets` registration/confirm/delete, account delete queuing, temp cleanup | Firebase RS256 ID token + account status check | **LIVE** (deployed on Supabase) |
-| `outbox-worker` | Outbox processing, `call.expire`, account deletion cleanup, FCM HTTP v1 queue drain, rate-limit pruning, `worker_runs` logging | Dedicated `OUTBOX_CRON_SECRET` (`x-outbox-secret` / Bearer) | **LIVE (`HTTP 503` unauth fail-closed)** — `OUTBOX_CRON_SECRET` unset |
-| `notify-gateway` | Authoritative notification writes (source-event verified), mentions, read/list/stats/delete, multi-device FCM token register/unregister/list | Firebase RS256 ID token + source-event check | **LIVE (`HTTP 200`)** — `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `outboxCronSecret: "unconfigured"` |
-| `social-gateway` | `getAdminStatus`, SSRF-safe `scrapeLink`, calls lifecycle, Vibes reactions/replies/shares/insights/delete/highlights, group create/manage/settings/invites/join requests, Polls (`votePoll`, `votePostPoll`, `getMyPollVotes`), Q&A (`addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer`), `recordPostView`, `report*` aliases, `getMutualFriends`, `propagatePostPrivacy`; **NEW (local, pending deploy):** `awardExperience`, `recordActiveDay`, `evaluateAchievements`, `claimTitle`, `setActiveTitle`, `applyForCreator`, `trackProfileView`, multi-device sessions (`registerDeviceSession`, `listDeviceSessions`, `revokeDeviceSession`, `revokeAllSessions`), and GDPR export (`exportUserData`) | Firebase RS256 ID token + block/privacy/CAS/Identity Toolkit checks | **LIVE (`HTTP 200`)** — `supabase: "configured"`, `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `outboxCronSecret: "unconfigured"`, `turnRelay: "unconfigured"` |
+| `outbox-worker` | Outbox processing, `call.expire`, account deletion cleanup, FCM HTTP v1 queue drain, rate-limit pruning, `worker_runs` logging | Current source: Vault-backed `outbox_cron_secret` verified by `arvdoul_verify_outbox_cron_secret`; deployed version is older and has not been redeployed | **ACTIVE old version; scheduler not running** — Vault entries absent and pg_cron/pg_net not installed |
+| `notify-gateway` | Authoritative notification writes (source-event verified), mentions, read/list/stats/delete, multi-device FCM token register/unregister/list | Firebase RS256 ID token + source-event check | **LIVE (`HTTP 200`)** — `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `outboxCronSecret: "unconfigured"` (Vault-backed status; requires `outbox_cron_secret` and `outbox_worker_url`) |
+| `social-gateway` | `getAdminStatus`, SSRF-safe `scrapeLink`, calls lifecycle, Vibes reactions/replies/shares/insights/delete/highlights, group create/manage/settings/invites/join requests, Polls (`votePoll`, `votePostPoll`, `getMyPollVotes`), Q&A (`addAnswer`, `editAnswer`, `deleteAnswer`, `castAnswerVote`, `acceptAnswer`), `recordPostView`, `report*` aliases, `getMutualFriends`, `propagatePostPrivacy`; **NEW (local, pending deploy):** `awardExperience`, `recordActiveDay`, `evaluateAchievements`, `claimTitle`, `setActiveTitle`, `applyForCreator`, `trackProfileView`, multi-device sessions (`registerDeviceSession`, `listDeviceSessions`, `revokeDeviceSession`, `revokeAllSessions`), and GDPR export (`exportUserData`) | Firebase RS256 ID token + block/privacy/CAS/Identity Toolkit checks | **LIVE (`HTTP 200`)** — `supabase: "configured"`, `firebaseAdmin: "unconfigured"`, `fcmV1: "unconfigured"`, `turnRelay: "unconfigured"` |
 | `community-events-gateway` | Events (`registerForEvent`, `cancelEventRegistration`, `getUserEventRegistrations`, `checkInEventAttendee`, `promoteEventWaitlist`, `submitEventFeedback`, `getEventAttendees`, `notifyEventAttendees`) & Communities (`createCommunity`, `updateCommunitySettings`, `deleteCommunity`, `joinCommunity`, `leaveCommunity`, `requestToJoin`, `approveJoinRequest`, `rejectJoinRequest`, `assignCommunityRole`, `communityModerate`, `getMyCommunities`) | Firebase RS256 ID token + role/capacity/CAS checks | **LIVE (`HTTP 200`)** — `supabase: "configured"`, `firebaseAdmin: "unconfigured"` |
 | `commerce-gateway` | Stripe HMAC webhook verification, atomic PostgreSQL wallet ledger, internal ad platform, admin financial report; **NEW (local, pending deploy):** full Advertising Center lifecycle/analytics/invoices/disputes/moderation (`createAdCampaign`, `updateAdCampaign`, `setAdCampaignStatus`, `submitAdCampaignForReview`, `getAdCampaignAnalytics`, `trackAdConversion`, `listAdInvoices`, `requestAdRefundOrDispute`, `listAdModerationQueue`, `reviewAdCampaign`, `adminResolveAdDispute`), Tips/Gifts/Boost (`sendCreatorTip`, `sendMessageGift`, `sendVibeGift`, `sendLiveGift`, `sendLiveTip`, `boostPost`) | Stripe HMAC-SHA256 (webhook) / Firebase RS256 + revocation + policy/admin checks (RPCs) | **LIVE (`HTTP 200`)** — `ledger: "postgresql_atomic"`, `stripeApi: "unconfigured"`, `stripeWebhook: "unconfigured"`, `internalAdPlatform: "configured"` |
 
@@ -33,9 +46,12 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 
 ### Migration Coverage (`FUNCTIONS.*` → `SUPABASE_EDGE_ROUTES`)
 - **Total `FUNCTIONS.*` keys:** `237`
-- **Edge-routed:** `138`
-- **UI-called but not Edge-routed:** `99` (frozen in `scripts/callableRoutingBaseline.json`; includes admin/moderation subsets, community channels, collaborations, video/Mux, search/personalized feed, `deleteUserData`, and `publishVibe`)
-- **A new unmigrated callable fails `callableRoutingCoverage.test.js`.**
+- **Edge-routed:** `237`
+- **UI-called but not Edge-routed:** `0`
+- **Missing dispatch branches:** `0` in the last repository parity audit
+- **Firestore composite indexes:** `196 / 200` in the current repository; four slots remain. These indexes stay in Firestore because Firestore remains the query authority for social data; they are not migrated to Supabase.
+- **Callable fallback:** Firebase Functions are not invoked; an unavailable Edge route fails closed.
+- Background Firestore/Storage triggers and scheduler cutover remain separate migration gates; this document does not claim that every legacy trigger has been retired.
 
 ## 3. Environment Variable Matrix
 
@@ -43,10 +59,11 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | --- | --- | --- | --- | --- |
 | `SUPABASE_URL` | Express / Edge (auto) | Yes | Server | Supabase project URL (`https://pnwyyaqgmghlwkyxrgsu.supabase.co`) |
 | `SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | Express / Edge | Yes | **Secret** | Privileged PostgreSQL & Storage server access |
-| `OUTBOX_CRON_SECRET` | Edge / pg_cron Vault | Yes | **Secret** | Dedicated secret for `outbox-worker` (never equal to service key) — **currently unset live** |
+| `outbox_cron_secret` | Supabase Vault / pg_cron | Yes for scheduler | **Secret** | Dedicated worker invocation secret; validated by `arvdoul_verify_outbox_cron_secret` and never stored in frontend env — **absent in live Vault** |
+| `outbox_worker_url` | Supabase Vault / pg_cron | Yes for scheduler | Server URL | Exact Supabase Edge worker endpoint used by the cron dispatcher — **absent in live Vault** |
 | `FIREBASE_PROJECT_ID` | Express / Edge | Yes | Server | `arvdoul-8057b` |
 | `FIREBASE_DATABASE_ID` | Express / Edge | Yes | Server | `(default)` |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | For Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1 — **currently unset live** |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`) | Edge Secrets | Required for Admin REST & FCM v1 | **Secret** | RS256 OAuth2 assertion for Firestore Admin REST & FCM HTTP v1; verify its current health after redeploy |
 | `ALLOWED_ORIGINS` | Express / Edge | Optional | Server | Comma-separated extra CORS origins |
 | `STRIPE_SECRET_KEY` | Edge Secrets | For live payments | **Secret** | Live payment intent creation (fails closed `503` when unset) — **currently unset live** |
 | `STRIPE_WEBHOOK_SECRET` | Edge Secrets | For live webhooks | **Secret** | HMAC-SHA256 `Stripe-Signature` verification — **currently unset live** |
@@ -55,6 +72,8 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 | `VITE_SUPABASE_FUNCTIONS_BASE_URL` | Frontend | Optional | Public | Overrides `${VITE_SUPABASE_URL}/functions/v1` |
 | `VITE_MEDIA_API_BASE_URL` | Frontend | Optional | Public | Overrides Express/Edge media gateway base URL |
 | `VITE_FIREBASE_VAPID_KEY` | Frontend | For web push | Public | Browser FCM registration key |
+| `VITE_FIREBASE_APPCHECK_SITE_KEY` | Frontend | Required when Edge App Check enforcement is enabled | Public | Firebase App Check reCAPTCHA site key; production builds must include it |
+| `SUPABASE_CALL_EXPIRY_ENABLED` | Edge Secrets | Optional; default `false` | Server | Set `true` only after confirming the legacy Firebase call-expiry scheduler is inactive |
 | `VITE_ADSENSE_PUBLISHER_ID` / `VITE_ADSENSE_CLIENT_ID` | Frontend build | For AdSense | Public | Emits `dist/ads.txt` at build time when configured |
 
 ## 4. Scheduler Configuration

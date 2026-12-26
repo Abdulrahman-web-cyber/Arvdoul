@@ -1,0 +1,1179 @@
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import {
+  encodeFirestoreFields,
+  firestoreBatchGetDocs,
+  firestoreCommitWrites,
+  firestoreGetDoc,
+  firestoreRunAggregationQuery,
+  firestoreRunQuery,
+  fullFirestoreDocResourceName,
+  getFirebaseAdminAvailability,
+  isFirestoreConflictError,
+} from './firebaseAdminRest.ts';
+import {
+  dispatchAuthoritativeNotification,
+  shouldDeliverNotification,
+} from './notificationPipeline.ts';
+
+type AnySupabaseClient = SupabaseClient<any, any, any>;
+type FirestoreDoc = Record<string, unknown> & {
+  __id?: string;
+  __path?: string;
+  __updateTime?: string;
+};
+
+const SCHEDULED_POST_BATCH = 50;
+const EXPIRED_POST_BATCH = 100;
+const SCHEDULED_EVENT_BATCH = 50;
+
+function postDocPath(doc: FirestoreDoc): string {
+  return String(doc.__path || (doc.__id ? `posts/${doc.__id}` : ''));
+}
+
+function updateWrite(
+  path: string,
+  values: Record<string, unknown>,
+  updateTime?: string,
+): Record<string, unknown> {
+  const fieldPaths = Object.keys(values);
+  return {
+    update: {
+      name: fullFirestoreDocResourceName(path),
+      fields: encodeFirestoreFields(values),
+    },
+    updateMask: { fieldPaths },
+    currentDocument: updateTime ? { updateTime } : { exists: true },
+  };
+}
+
+export async function publishDueScheduledPosts(): Promise<{
+  scanned: number;
+  published: number;
+  skipped: number;
+  failed: number;
+}> {
+  const now = new Date();
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'posts' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'scheduled' } } },
+          { fieldFilter: { field: { fieldPath: 'scheduledTime' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'scheduledTime' }, direction: 'ASCENDING' }],
+    limit: SCHEDULED_POST_BATCH,
+  }) as FirestoreDoc[];
+
+  let published = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const post of rows) {
+    const id = String(post.__id || '');
+    const path = postDocPath(post);
+    if (!id || !path) {
+      failed += 1;
+      continue;
+    }
+
+    const cancelled = post.isDeleted === true ||
+      post.moderationStatus === 'removed' ||
+      post.moderationStatus === 'rejected' ||
+      post.isHidden === true;
+    const authorId = String(post.authorId || '').trim();
+    const values: Record<string, unknown> = cancelled
+      ? {
+          status: 'cancelled',
+          schedulePublishSkippedReason: post.isDeleted === true
+            ? 'post_deleted'
+            : post.isHidden === true ? 'post_hidden' : 'moderation_removed',
+          updatedAt: now,
+        }
+      : {
+          status: 'published',
+          publishedAt: now,
+          updatedAt: now,
+        };
+
+    const writes: Array<Record<string, unknown>> = [
+      updateWrite(path, values, typeof post.__updateTime === 'string' ? post.__updateTime : undefined),
+    ];
+
+    if (!cancelled && authorId) {
+      const eventId = `scheduled_published_${id}`;
+      const eventPath = `scheduled_post_events/${eventId}`;
+      const existingEvent = await firestoreGetDoc(eventPath, { useAdmin: true }).catch(() => null);
+      if (!existingEvent) {
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(eventPath),
+            fields: encodeFirestoreFields({
+              eventId,
+              eventType: 'scheduled_post_published',
+              postId: id,
+              authorId,
+              status: 'pending',
+              attempts: 0,
+              createdAt: now,
+              updatedAt: now,
+            }),
+          },
+          currentDocument: { exists: false },
+        });
+      }
+    }
+
+    try {
+      await firestoreCommitWrites(writes);
+      if (cancelled) skipped += 1;
+      else published += 1;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) {
+        skipped += 1;
+        continue;
+      }
+      failed += 1;
+    }
+  }
+
+  return { scanned: rows.length, published, skipped, failed };
+}
+
+export async function archiveExpiredPosts(): Promise<{
+  scanned: number;
+  archived: number;
+  skipped: number;
+  failed: number;
+}> {
+  const now = new Date();
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'posts' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+          { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' }],
+    limit: EXPIRED_POST_BATCH,
+  }) as FirestoreDoc[];
+
+  let archived = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const post of rows) {
+    const id = String(post.__id || '');
+    const path = postDocPath(post);
+    if (!id || !path) {
+      failed += 1;
+      continue;
+    }
+    try {
+      const writes: Array<Record<string, unknown>> = [
+        updateWrite(path, {
+          isDeleted: true,
+          deletionReason: 'expired',
+          deletedAt: now,
+          updatedAt: now,
+        }, typeof post.__updateTime === 'string' ? post.__updateTime : undefined),
+      ];
+      const authorId = String(post.authorId || '').trim();
+      if (authorId) {
+        const authorDoc = await firestoreGetDoc(`users/${authorId}`, { useAdmin: true });
+        if (authorDoc) {
+          writes.push({
+            transform: {
+              document: fullFirestoreDocResourceName(`users/${authorId}`),
+              fieldTransforms: [
+                { fieldPath: 'postCount', increment: { integerValue: '-1' } },
+                { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+              ],
+            },
+          });
+        }
+      }
+      await firestoreCommitWrites(writes);
+      archived += 1;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) skipped += 1;
+      else failed += 1;
+    }
+  }
+  return { scanned: rows.length, archived, skipped, failed };
+}
+
+export async function dispatchScheduledPostNotifications(
+  supabase: AnySupabaseClient,
+): Promise<{ scanned: number; completed: number; skipped: number; failed: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED: scheduled post notifications require authoritative Firestore writes');
+  }
+
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'scheduled_post_events' }],
+    where: {
+      fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } },
+    },
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+    limit: SCHEDULED_EVENT_BATCH,
+  }) as FirestoreDoc[];
+
+  let completed = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const event of rows) {
+    const eventId = String(event.__id || '');
+    const eventPath = String(event.__path || (eventId ? `scheduled_post_events/${eventId}` : ''));
+    const postId = String(event.postId || '').trim();
+    const authorId = String(event.authorId || '').trim();
+    if (!eventId || !eventPath || !postId || !authorId) {
+      failed += 1;
+      continue;
+    }
+
+    try {
+      const [inAppGate, pushGate] = await Promise.all([
+        shouldDeliverNotification(authorId, 'system', 'inApp'),
+        shouldDeliverNotification(authorId, 'system', 'push'),
+      ]);
+      const result = await dispatchAuthoritativeNotification(supabase, {
+        recipientId: authorId,
+        type: 'system',
+        title: 'Your scheduled post is live',
+        message: 'The post you scheduled has been published.',
+        actionUrl: `/post/${postId}`,
+        metadata: { postId },
+        idempotencyKey: `scheduled_published_${postId}`,
+        enqueuePush: true,
+        immediateDrain: false,
+      });
+
+      if (inAppGate.deliver && !result.inAppPersisted) {
+        throw new Error('Scheduled post in-app notification was not persisted');
+      }
+      if (pushGate.deliver && !result.pushQueued) {
+        throw new Error(result.pushQueueReason || 'Scheduled post push was not queued');
+      }
+      const noChannel = !inAppGate.deliver && !pushGate.deliver;
+
+      const patch = updateWrite(eventPath, {
+        status: 'completed',
+        completedAt: new Date(),
+        updatedAt: new Date(),
+        lastError: null,
+      }, typeof event.__updateTime === 'string' ? event.__updateTime : undefined);
+      await firestoreCommitWrites([patch]);
+      if (noChannel) skipped += 1;
+      else completed += 1;
+    } catch (error) {
+      const attempts = Number(event.attempts || 0) + 1;
+      const terminal = attempts >= 12;
+      const values = {
+        status: terminal ? 'dead_letter' : 'pending',
+        attempts,
+        lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+        updatedAt: new Date(),
+      };
+      try {
+        await firestoreCommitWrites([
+          updateWrite(eventPath, values, typeof event.__updateTime === 'string' ? event.__updateTime : undefined),
+        ]);
+      } catch {
+        // Keep the original failure visible in the worker summary.
+      }
+      failed += 1;
+    }
+  }
+  return { scanned: rows.length, completed, skipped, failed };
+}
+
+const USER_POST_COUNT_RECONCILE_BATCH = 300;
+
+export async function reconcileUserPostCounts(): Promise<{
+  processed: number;
+  reconciled: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/user_post_count_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+
+  const structuredQuery: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: USER_POST_COUNT_RECONCILE_BATCH,
+  };
+  if (lastId) {
+    structuredQuery.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const rows = await firestoreRunQuery('', structuredQuery) as FirestoreDoc[];
+  if (rows.length === 0) {
+    if (cursorDoc) {
+      await firestoreCommitWrites([
+        updateWrite(cursorPath, { lastId: null, updatedAt: new Date() },
+          typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined),
+      ]);
+    }
+    return { processed: 0, reconciled: 0, nextCursor: null };
+  }
+
+  const userUpdates: Array<Record<string, unknown>> = [];
+  let reconciled = 0;
+  for (const user of rows) {
+    const uid = String(user.__id || '');
+    const userPath = String(user.__path || (uid ? `users/${uid}` : ''));
+    if (!uid || !userPath) continue;
+
+    const aggregate = await firestoreRunAggregationQuery('', {
+      structuredQuery: {
+        from: [{ collectionId: 'posts' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: uid } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+            ],
+          },
+        },
+      },
+      aggregations: [{ count: {}, alias: 'count' }],
+    });
+    const actualCount = Math.max(0, Math.floor(Number(aggregate.count || 0)));
+    if (Number(user.postCount || 0) !== actualCount) {
+      userUpdates.push(updateWrite(userPath, {
+        postCount: actualCount,
+        updatedAt: new Date(),
+      }, typeof user.__updateTime === 'string' ? user.__updateTime : undefined));
+      reconciled += 1;
+    }
+  }
+
+  const tailId = String(rows[rows.length - 1]?.__id || '');
+  const nextCursor = rows.length < USER_POST_COUNT_RECONCILE_BATCH ? null : tailId;
+  const cursorValues = { lastId: nextCursor, updatedAt: new Date() };
+  if (cursorDoc) {
+    userUpdates.push(updateWrite(cursorPath, cursorValues,
+      typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined));
+  } else {
+    userUpdates.push({
+      update: {
+        name: fullFirestoreDocResourceName(cursorPath),
+        fields: encodeFirestoreFields(cursorValues),
+      },
+      currentDocument: { exists: false },
+    });
+  }
+
+  if (userUpdates.length > 0) await firestoreCommitWrites(userUpdates);
+  return { processed: rows.length, reconciled, nextCursor };
+}
+
+const USER_COUNTER_RECONCILE_BATCH = 100;
+const USER_COUNTER_SHARDS = 10;
+const USER_COUNTER_FIELDS = ['followerCount', 'followingCount'] as const;
+
+function counterShardHash(value: string): string {
+  let hash = 5381;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) + hash + value.charCodeAt(index)) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function counterShardPath(uid: string, field: string, shard: number): string {
+  return `counter_shards/${counterShardHash(`users/${uid}`)}__${field}__${shard}`;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+export async function aggregateUserCounters(): Promise<{
+  processed: number;
+  mirrored: number;
+  shardsReconciled: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/user_counter_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: USER_COUNTER_RECONCILE_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const users = await firestoreRunQuery('', query) as FirestoreDoc[];
+  if (users.length === 0) {
+    if (cursorDoc) {
+      await firestoreCommitWrites([
+        updateWrite(cursorPath, { lastId: null, updatedAt: new Date() },
+          typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined),
+      ]);
+    }
+    return { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null };
+  }
+
+  const shardPaths = users.flatMap((user) => {
+    const uid = String(user.__id || '');
+    return uid
+      ? USER_COUNTER_FIELDS.flatMap((field) =>
+          Array.from({ length: USER_COUNTER_SHARDS }, (_, shard) => counterShardPath(uid, field, shard)),
+        )
+      : [];
+  });
+  const shardDocs: Record<string, Record<string, unknown> | null> = {};
+  for (let index = 0; index < shardPaths.length; index += 500) {
+    Object.assign(
+      shardDocs,
+      await firestoreBatchGetDocs(shardPaths.slice(index, index + 500), { useAdmin: true }),
+    );
+  }
+
+  const authoritative = await mapWithConcurrency(users, 10, async (user) => {
+    const uid = String(user.__id || '');
+    if (!uid) return { uid, followerCount: 0, followingCount: 0 };
+    const [followers, following] = await Promise.all([
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'follows' }],
+          where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }),
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'follows' }],
+          where: { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }),
+    ]);
+    return {
+      uid,
+      followerCount: Math.max(0, Math.floor(Number(followers.count || 0))),
+      followingCount: Math.max(0, Math.floor(Number(following.count || 0))),
+    };
+  });
+
+  const writes: Array<Record<string, unknown>> = [];
+  let mirrored = 0;
+  let shardsReconciled = 0;
+  const now = new Date();
+
+  for (let index = 0; index < users.length; index += 1) {
+    const user = users[index];
+    const uid = String(user.__id || '');
+    if (!uid) continue;
+    const counts = authoritative[index];
+    const userPatch: Record<string, unknown> = {};
+
+    for (const field of USER_COUNTER_FIELDS) {
+      const value = field === 'followerCount' ? counts.followerCount : counts.followingCount;
+      const paths = Array.from({ length: USER_COUNTER_SHARDS }, (_, shard) => counterShardPath(uid, field, shard));
+      const existing = paths.map((path) => shardDocs[path] || null);
+      const hasAnyShard = existing.some(Boolean);
+
+      // Preserve legacy raw values only when no shard has ever existed and the
+      // authoritative edge count is zero, matching the Firebase mirror contract.
+      if (hasAnyShard || value > 0) {
+        const shardZeroPath = paths[0];
+        const shardZero = existing[0];
+        const otherShardsExist = existing.slice(1).some(Boolean);
+        const shardZeroValue = Number(shardZero?.value || 0);
+        if (!shardZero || shardZeroValue !== value || otherShardsExist) {
+          writes.push({
+            update: {
+              name: fullFirestoreDocResourceName(shardZeroPath),
+              fields: encodeFirestoreFields({ value, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['value', 'updatedAt'] },
+            currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
+              ? { updateTime: shardZero.__updateTime }
+              : shardZero ? { exists: true } : { exists: false },
+          });
+          for (let shard = 1; shard < USER_COUNTER_SHARDS; shard += 1) {
+            const existingShard = existing[shard];
+            if (!existingShard) continue;
+            writes.push({
+              delete: fullFirestoreDocResourceName(paths[shard]),
+              currentDocument: typeof existingShard.__updateTime === 'string'
+                ? { updateTime: existingShard.__updateTime }
+                : { exists: true },
+            });
+          }
+          shardsReconciled += 1;
+        }
+        if (Number(user[field] || 0) !== value) userPatch[field] = value;
+      }
+    }
+
+    if (Object.keys(userPatch).length > 0) {
+      writes.push(updateWrite(String(user.__path || `users/${uid}`), {
+        ...userPatch,
+        updatedAt: now,
+      }, typeof user.__updateTime === 'string' ? user.__updateTime : undefined));
+      mirrored += 1;
+    }
+  }
+
+  const tailId = String(users[users.length - 1]?.__id || '');
+  const nextCursor = users.length < USER_COUNTER_RECONCILE_BATCH ? null : tailId;
+  const cursorValues = { lastId: nextCursor, updatedAt: now };
+  if (cursorDoc) {
+    writes.push(updateWrite(cursorPath, cursorValues,
+      typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined));
+  } else {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(cursorPath),
+        fields: encodeFirestoreFields(cursorValues),
+      },
+      currentDocument: { exists: false },
+    });
+  }
+
+  for (let index = 0; index < writes.length; index += 400) {
+    await firestoreCommitWrites(writes.slice(index, index + 400));
+  }
+  return { processed: users.length, mirrored, shardsReconciled, nextCursor };
+}
+
+const RETENTION_PAGE_SIZE = 300;
+const RETENTION_MAX_PAGES = 10;
+const PUSH_SENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PUSH_DEAD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function timestampMs(value: unknown): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+async function drainExpiredFirestoreCollection(
+  collectionId: string,
+  now: Date,
+  filter?: (doc: FirestoreDoc) => boolean,
+): Promise<number> {
+  let deleted = 0;
+  let cursorExpireAt: string | null = null;
+  let cursorPath: string | null = null;
+
+  for (let page = 0; page < RETENTION_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'expireAt' },
+          op: 'LESS_THAN',
+          value: { timestampValue: now.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath: 'expireAt' }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: RETENTION_PAGE_SIZE,
+    };
+    if (cursorExpireAt && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorExpireAt },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    const eligible = rows.filter((doc) => !filter || filter(doc));
+    const deletes = eligible
+      .filter((doc) => typeof doc.__path === 'string')
+      .map((doc) => ({
+        delete: fullFirestoreDocResourceName(String(doc.__path)),
+        ...(typeof doc.__updateTime === 'string'
+          ? { currentDocument: { updateTime: doc.__updateTime } }
+          : {}),
+      }));
+
+    for (let index = 0; index < deletes.length; index += 400) {
+      try {
+        await firestoreCommitWrites(deletes.slice(index, index + 400));
+        deleted += deletes.slice(index, index + 400).length;
+      } catch (error) {
+        if (!isFirestoreConflictError(error)) throw error;
+      }
+    }
+
+    const tail = rows[rows.length - 1];
+    cursorExpireAt = typeof tail.expireAt === 'string' ? tail.expireAt : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < RETENTION_PAGE_SIZE || !cursorExpireAt || !cursorPath) break;
+  }
+  return deleted;
+}
+
+export async function purgeExpiredOperationalRows(): Promise<{
+  pushQueue: number;
+  notificationDedupe: number;
+  systemLoadShards: number;
+  answerIdempotency: number;
+  total: number;
+}> {
+  const now = new Date();
+  const sentCutoff = now.getTime() - PUSH_SENT_TTL_MS;
+  const deadCutoff = now.getTime() - PUSH_DEAD_TTL_MS;
+  const [pushQueue, notificationDedupe, systemLoadShards, answerIdempotency] = await Promise.all([
+    drainExpiredFirestoreCollection('push_queue', now, (doc) => {
+      const status = String(doc.status || '').toLowerCase();
+      if (status === 'pending' || status === 'processing') return false;
+      const updated = timestampMs(doc.updatedAt) || timestampMs(doc.createdAt);
+      if (status === 'dead_letter') return updated === 0 || updated < deadCutoff;
+      return updated === 0 || updated < sentCutoff;
+    }),
+    drainExpiredFirestoreCollection('notification_dedupe', now),
+    drainExpiredFirestoreCollection('system_load_shards', now),
+    drainExpiredFirestoreCollection('answer_idempotency', now),
+  ]);
+  return {
+    pushQueue,
+    notificationDedupe,
+    systemLoadShards,
+    answerIdempotency,
+    total: pushQueue + notificationDedupe + systemLoadShards + answerIdempotency,
+  };
+}
+
+const LIVE_ROOM_PAGE_SIZE = 40;
+const LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE = 200;
+const LIVE_ROOM_MAX_PAGES = 5;
+
+async function sweepLiveRoomSubcollection(
+  roomPath: string,
+  collectionId: string,
+  fieldPath: string,
+  cutoff: Date,
+): Promise<number> {
+  let deleted = 0;
+  let cursorTimestamp: string | null = null;
+  let cursorPath: string | null = null;
+  for (let page = 0; page < LIVE_ROOM_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: 'LESS_THAN',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE,
+    };
+    if (cursorTimestamp && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorTimestamp },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery(roomPath, query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    const deletes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    for (let index = 0; index < deletes.length; index += 400) {
+      try {
+        const batch = deletes.slice(index, index + 400);
+        await firestoreCommitWrites(batch);
+        deleted += batch.length;
+      } catch (error) {
+        if (!isFirestoreConflictError(error)) throw error;
+      }
+    }
+    const tail = rows[rows.length - 1];
+    cursorTimestamp = typeof tail[fieldPath] === 'string' ? String(tail[fieldPath]) : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE || !cursorTimestamp || !cursorPath) break;
+  }
+  return deleted;
+}
+
+export async function sweepLiveRoomTransport(): Promise<{
+  roomsScanned: number;
+  roomsDeleted: number;
+  rowsDeleted: number;
+  failures: number;
+}> {
+  const now = Date.now();
+  const signalCutoff = new Date(now - 2 * 60 * 1000);
+  const participantCutoff = new Date(now - 10 * 60 * 1000);
+  const eventCutoff = new Date(now - 60 * 60 * 1000);
+  const emptyRoomCutoff = now - 60 * 60 * 1000;
+  let roomsScanned = 0;
+  let roomsDeleted = 0;
+  let rowsDeleted = 0;
+  let failures = 0;
+  let cursorPath: string | null = null;
+
+  for (let page = 0; page < LIVE_ROOM_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'live_rooms' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: LIVE_ROOM_PAGE_SIZE,
+    };
+    if (cursorPath) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursorPath) }],
+        before: false,
+      };
+    }
+    const rooms = await firestoreRunQuery('', query) as FirestoreDoc[];
+    if (rooms.length === 0) break;
+    roomsScanned += rooms.length;
+    const results = await mapWithConcurrency(rooms, 6, async (room) => {
+      const roomPath = String(room.__path || '');
+      if (!roomPath) return { rowsDeleted: 0, roomDeleted: 0, failed: 1 };
+      try {
+        const [signals, participants, events] = await Promise.all([
+          sweepLiveRoomSubcollection(roomPath, 'signals', 'createdAt', signalCutoff),
+          sweepLiveRoomSubcollection(roomPath, 'participants', 'updatedAt', participantCutoff),
+          sweepLiveRoomSubcollection(roomPath, 'room_events', 'createdAt', eventCutoff),
+        ]);
+        let roomDeleted = 0;
+        const lastActivity = timestampMs(room.updatedAt) || timestampMs(room.createdAt);
+        if (lastActivity > 0 && lastActivity < emptyRoomCutoff) {
+          const remaining = await firestoreRunQuery(roomPath, {
+            from: [{ collectionId: 'participants' }],
+            limit: 1,
+          }) as FirestoreDoc[];
+          if (remaining.length === 0) {
+            try {
+              await firestoreCommitWrites([{
+                delete: fullFirestoreDocResourceName(roomPath),
+                ...(typeof room.__updateTime === 'string'
+                  ? { currentDocument: { updateTime: room.__updateTime } }
+                  : {}),
+              }]);
+              roomDeleted = 1;
+            } catch (error) {
+              if (!isFirestoreConflictError(error)) throw error;
+            }
+          }
+        }
+        return { rowsDeleted: signals + participants + events, roomDeleted, failed: 0 };
+      } catch {
+        return { rowsDeleted: 0, roomDeleted: 0, failed: 1 };
+      }
+    });
+    for (const result of results) {
+      rowsDeleted += result.rowsDeleted;
+      roomsDeleted += result.roomDeleted;
+      failures += result.failed;
+    }
+    const tail = rooms[rooms.length - 1];
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rooms.length < LIVE_ROOM_PAGE_SIZE || !cursorPath) break;
+  }
+
+  return { roomsScanned, roomsDeleted, rowsDeleted, failures };
+}
+
+export async function expireStaleLiveStreams(): Promise<{
+  scanned: number;
+  ended: number;
+  skipped: number;
+  failed: number;
+}> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'live_streams' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'live' } } },
+          { fieldFilter: { field: { fieldPath: 'startTime' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'startTime' }, direction: 'ASCENDING' }],
+    limit: 100,
+  }) as FirestoreDoc[];
+
+  let ended = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const stream of rows) {
+    const path = String(stream.__path || '');
+    if (!path) {
+      failed += 1;
+      continue;
+    }
+    const startMs = timestampMs(stream.startTime);
+    const duration = startMs > 0 ? Math.max(0, Math.floor((now.getTime() - startMs) / 60_000)) : null;
+    try {
+      await firestoreCommitWrites([
+        updateWrite(path, {
+          status: 'ended',
+          endTime: now,
+          ...(duration !== null ? { duration } : {}),
+          endedAt: now,
+          updatedAt: now,
+          endedReason: 'stale_timeout',
+        }, typeof stream.__updateTime === 'string' ? stream.__updateTime : undefined),
+      ]);
+      ended += 1;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) skipped += 1;
+      else failed += 1;
+    }
+  }
+  return { scanned: rows.length, ended, skipped, failed };
+}
+
+const BULK_NOTIFICATION_BATCH_SIZE = 400;
+const BULK_NOTIFICATION_JOB_BATCH = 10;
+const BULK_NOTIFICATION_STALE_MS = 10 * 60 * 1000;
+
+async function resolveBulkNotificationAudience(job: FirestoreDoc): Promise<{
+  recipients: string[];
+  nextCursor: string | null;
+}> {
+  const audience = String(job.audience || 'all_users');
+  const cursor = typeof job.cursor === 'string' ? job.cursor : null;
+  if (audience === 'all_users') {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'users' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_BATCH_SIZE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(`users/${cursor}`) }],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    return {
+      recipients: rows.map((row) => String(row.__id || '')).filter(Boolean),
+      nextCursor: rows.length === BULK_NOTIFICATION_BATCH_SIZE
+        ? String(rows[rows.length - 1].__id || '') || null
+        : null,
+    };
+  }
+
+  if (audience === 'followers') {
+    const filters = job.filters && typeof job.filters === 'object'
+      ? job.filters as Record<string, unknown>
+      : {};
+    const creatorId = String(filters.creatorId || '').trim();
+    if (!creatorId) return { recipients: [], nextCursor: null };
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'follows' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'followingId' },
+          op: 'EQUAL',
+          value: { stringValue: creatorId },
+        },
+      },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_BATCH_SIZE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(`follows/${cursor}`) }],
+        before: false,
+      };
+    }
+    const rows = await firestoreRunQuery('', query) as FirestoreDoc[];
+    return {
+      recipients: rows.map((row) => String(row.followerId || '')).filter(Boolean),
+      nextCursor: rows.length === BULK_NOTIFICATION_BATCH_SIZE
+        ? String(rows[rows.length - 1].__id || '') || null
+        : null,
+    };
+  }
+
+  return { recipients: [], nextCursor: null };
+}
+
+async function processOneBulkNotificationJob(
+  supabase: AnySupabaseClient,
+  candidate: FirestoreDoc,
+): Promise<{ processed: number; delivered: number; skipped: number; failed: number }> {
+  const jobId = String(candidate.__id || '');
+  const jobPath = String(candidate.__path || (jobId ? `bulk_notification_jobs/${jobId}` : ''));
+  if (!jobId || !jobPath) return { processed: 0, delivered: 0, skipped: 0, failed: 1 };
+
+  const now = new Date();
+  const retryAt = timestampMs(candidate.nextRetryAt);
+  if (retryAt > now.getTime()) return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+
+  const processingAt = timestampMs(candidate.processingAt);
+  if (candidate.status === 'processing' && processingAt > 0 &&
+      now.getTime() - processingAt < BULK_NOTIFICATION_STALE_MS) {
+    return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+  }
+
+  try {
+    await firestoreCommitWrites([
+      updateWrite(jobPath, {
+        status: 'processing',
+        processingAt: now,
+        updatedAt: now,
+      }, typeof candidate.__updateTime === 'string' ? candidate.__updateTime : undefined),
+    ]);
+  } catch (error) {
+    if (isFirestoreConflictError(error)) return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+    throw error;
+  }
+
+  try {
+    const job = await firestoreGetDoc(jobPath, { useAdmin: true }) as FirestoreDoc | null;
+    if (!job || job.status !== 'processing') {
+      return { processed: 0, delivered: 0, skipped: 1, failed: 0 };
+    }
+    const { recipients: rawRecipients, nextCursor } = await resolveBulkNotificationAudience(job);
+    const recipients = Array.from(new Set(rawRecipients));
+    const template = job.template && typeof job.template === 'object'
+      ? job.template as Record<string, unknown>
+      : {};
+    const type = String(template.type || 'system').slice(0, 80);
+    const title = String(template.title || 'Announcement').slice(0, 180);
+    const message = String(template.message || '').slice(0, 2000);
+    const actionUrl = String(template.actionUrl || (template.metadata as Record<string, unknown> | null)?.actionUrl || '/notifications');
+    const metadata = template.metadata && typeof template.metadata === 'object'
+      ? template.metadata as Record<string, unknown>
+      : {};
+
+    const deliveryResults = await mapWithConcurrency(recipients, 8, async (recipientId) => {
+      const result = await dispatchAuthoritativeNotification(supabase, {
+        recipientId,
+        type,
+        title,
+        message,
+        actionUrl,
+        metadata,
+        idempotencyKey: `bulk_${jobId}_${recipientId}`,
+        enqueuePush: false,
+        immediateDrain: false,
+      });
+      if (result.inAppPersisted) return 'delivered';
+      if (result.skippedReason) return 'skipped';
+      throw new Error(result.skippedReason || 'Bulk notification could not be persisted');
+    });
+
+    const delivered = deliveryResults.filter((value) => value === 'delivered').length;
+    const skipped = deliveryResults.length - delivered;
+    const updatedAt = new Date();
+    await firestoreCommitWrites([
+      updateWrite(jobPath, {
+        status: nextCursor ? 'pending' : 'completed',
+        cursor: nextCursor,
+        totalTargets: Number(job.totalTargets || 0) + recipients.length,
+        processed: Number(job.processed || 0) + delivered,
+        processingAt: null,
+        nextRetryAt: null,
+        lastError: null,
+        updatedAt,
+        ...(nextCursor ? {} : { completedAt: updatedAt }),
+      }, typeof job.__updateTime === 'string' ? job.__updateTime : undefined),
+    ]);
+    return { processed: recipients.length, delivered, skipped, failed: 0 };
+  } catch (error) {
+    const latest = await firestoreGetDoc(jobPath, { useAdmin: true }).catch(() => null);
+    if (latest) {
+      await firestoreCommitWrites([
+        updateWrite(jobPath, {
+          status: 'pending',
+          processingAt: null,
+          nextRetryAt: new Date(Date.now() + 5 * 60 * 1000),
+          lastError: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          updatedAt: new Date(),
+        }, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined),
+      ]).catch(() => null);
+    }
+    return { processed: 0, delivered: 0, skipped: 0, failed: 1 };
+  }
+}
+
+export async function drainBulkNotificationJobs(
+  supabase: AnySupabaseClient,
+): Promise<{ jobsScanned: number; recipientsProcessed: number; delivered: number; skipped: number; failed: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED: bulk notifications require authoritative Firestore writes');
+  }
+
+  const now = new Date();
+  const staleCutoff = new Date(now.getTime() - BULK_NOTIFICATION_STALE_MS);
+  const [pendingResult, staleResult] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'bulk_notification_jobs' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+      orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_JOB_BATCH,
+    }),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'bulk_notification_jobs' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+            { fieldFilter: { field: { fieldPath: 'processingAt' }, op: 'LESS_THAN', value: { timestampValue: staleCutoff.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'processingAt' }, direction: 'ASCENDING' }],
+      limit: BULK_NOTIFICATION_JOB_BATCH,
+    }),
+  ]) as [FirestoreDoc[], FirestoreDoc[]];
+
+  const candidates = new Map<string, FirestoreDoc>();
+  for (const job of [...pendingResult, ...staleResult]) {
+    if (job.__id) candidates.set(String(job.__id), job);
+  }
+
+  let recipientsProcessed = 0;
+  let delivered = 0;
+  let skipped = 0;
+  let failed = 0;
+  const jobs = Array.from(candidates.values()).slice(0, BULK_NOTIFICATION_JOB_BATCH);
+  for (const job of jobs) {
+    const result = await processOneBulkNotificationJob(supabase, job);
+    recipientsProcessed += result.processed;
+    delivered += result.delivered;
+    skipped += result.skipped;
+    failed += result.failed;
+  }
+  return {
+    jobsScanned: jobs.length,
+    recipientsProcessed,
+    delivered,
+    skipped,
+    failed,
+  };
+}
+
+/**
+ * Reconcile expired ringing calls into the durable outbox.
+ *
+ * Call initiation normally writes its delayed call.expire event. This bounded
+ * sweeper repairs the cross-store gap if that enqueue failed after the
+ * authoritative Firestore call document was created. It never transitions a
+ * call itself; the single call.expire outbox handler owns the CAS transition
+ * and missed-call notification lifecycle.
+ */
+export async function reconcileExpiredCallsToOutbox(
+  supabase: AnySupabaseClient,
+  now = new Date(),
+): Promise<{ scanned: number; enqueued: number }> {
+  if (!getFirebaseAdminAvailability().configured) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED: expired call reconciliation requires authoritative Firestore reads');
+  }
+  const statuses = ['initiated', 'ringing'];
+  let scanned = 0;
+  let enqueued = 0;
+
+  for (const status of statuses) {
+    const rows = await firestoreRunQuery('', {
+      from: [{ collectionId: 'calls' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: status } } },
+            { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' }],
+      limit: 200,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+    scanned += rows.length;
+    for (const call of rows) {
+      const callId = String(call.__id || call.id || '').trim();
+      const expiresAt = new Date(String(call.expiresAt || ''));
+      if (!callId || !Number.isFinite(expiresAt.getTime())) continue;
+
+      const expiresAtIso = expiresAt.toISOString();
+      const { error } = await supabase.from('cross_backend_outbox').upsert(
+        {
+          event_id: `call_expire:${callId}:${expiresAtIso}`,
+          aggregate_type: 'call',
+          aggregate_id: callId,
+          event_type: 'call.expire',
+          payload: {
+            callId,
+            conversationId: String(call.conversationId || callId),
+            callerId: String(call.callerId || ''),
+            calleeIds: Array.isArray(call.calleeIds) ? call.calleeIds : [],
+            callType: String(call.callType || 'voice'),
+            callerName: String(call.callerName || 'A member'),
+          },
+          status: 'pending',
+          next_retry_at: expiresAtIso,
+        },
+        { onConflict: 'event_id', ignoreDuplicates: true },
+      );
+      if (error) {
+        throw new Error(`Expired call outbox reconciliation failed for ${callId}: ${error.message}`);
+      }
+      enqueued += 1;
+    }
+  }
+
+  return { scanned, enqueued };
+}

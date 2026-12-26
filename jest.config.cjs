@@ -10,6 +10,7 @@
 module.exports = {
   testEnvironment: 'jsdom',
   transform: { '^.+\\.(js|jsx|ts|tsx)$': 'babel-jest' },
+  transformIgnorePatterns: ['/node_modules/(?!quick-lru/)'],
   setupFilesAfterEnv: ['<rootDir>/tests/jest.setup.js'],
   testPathIgnorePatterns: ['/node_modules/', '/dist/', '/functions/'],
   moduleFileExtensions: ['js', 'jsx', 'ts', 'tsx', 'json', 'node'],

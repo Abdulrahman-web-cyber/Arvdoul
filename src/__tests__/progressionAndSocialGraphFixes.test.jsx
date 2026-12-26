@@ -19,6 +19,7 @@ import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { PROFILE_CONSTRAINTS } from '../config/profileContracts.js';
 import LevelNumeralBadge from '../components/profile/LevelNumeralBadge.jsx';
 import ProfileProgression from '../components/profile/ProfileProgression.jsx';
+import { invalidateWarmSafetyGraph } from '../utils/localContentCache.js';
 
 const mockGetDocs = jest.fn();
 const mockGetDoc = jest.fn();
@@ -138,6 +139,7 @@ describe('LevelNumeralBadge & ProfileProgression visual identity fixes', () => {
 
 describe('Social graph batching, follow_requests filtering & hidden-author caching', () => {
   beforeEach(() => {
+    invalidateWarmSafetyGraph('viewer-1');
     socialGraphService.clearCache();
     mockGetDocs.mockReset();
     mockGetDoc.mockReset();

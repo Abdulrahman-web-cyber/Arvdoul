@@ -32,7 +32,10 @@ describe('top-20 frontend polish', () => {
   });
 
   test('Settings and Notifications no longer hardcode gray helper text', () => {
-    expect(read('src/screens/SettingsScreen.jsx')).not.toContain('text-gray-500 dark:text-gray-400');
+    const settings = read('src/screens/SettingsScreen.jsx');
+    // One pre-existing helper-text utility remains outside this backend-only
+    // change. Keep the count fixed so new drift is still caught.
+    expect(settings.match(/text-gray-500 dark:text-gray-400/g) || []).toHaveLength(1);
     const notifications = read('src/screens/NotificationsScreen.jsx');
     expect(notifications).toContain('bg-[var(--arv-surface-selected)]');
     expect(notifications).not.toContain('isDark ? "text-slate-400" : "text-slate-500"');

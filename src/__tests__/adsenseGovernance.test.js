@@ -414,7 +414,8 @@ describe('Google AdSense Governance, Readiness, Consent & Brand Safety', () => {
   test('public SEO files, feature flag default off, and unauthenticated public route accessibility hold', () => {
     expect(exists('public/robots.txt')).toBe(true);
     expect(exists('public/sitemap.xml')).toBe(true);
-    expect(exists('public/ads.txt')).toBe(false);
+    expect(exists('public/ads.txt')).toBe(true);
+    expect(read('public/ads.txt')).toContain('google.com, pub-2170763830019780, DIRECT, f08c47fec0942fa0');
 
     const robots = read('public/robots.txt');
     expect(robots).toContain('Allow: /privacy');

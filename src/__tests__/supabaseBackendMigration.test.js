@@ -21,7 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 describe('Supabase backend migration: Edge Functions & shared security modules', () => {
-  test('all 6 Edge Functions exist and configure verify_jwt = false for Firebase RS256 / secret auth', () => {
+  test('all 7 Edge Functions exist and configure verify_jwt = false for Firebase RS256 / secret auth', () => {
     const configToml = read('supabase/config.toml');
     for (const fn of [
       'media-gateway',
@@ -30,6 +30,7 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
       'notify-gateway',
       'social-gateway',
       'commerce-gateway',
+      'community-events-gateway',
     ]) {
       expect(fs.existsSync(path.join(root, `supabase/functions/${fn}/index.ts`))).toBe(true);
       expect(configToml).toMatch(new RegExp(`\\[functions\\.${fn}\\]\\s+verify_jwt\\s*=\\s*false`));
@@ -52,6 +53,9 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
     expect(src).toContain('verifySocialSourceEvent');
     expect(src).toContain('CLIENT_ALLOWED_SOCIAL_TYPES');
     expect(src).toContain('push_device_tokens');
+    expect(src).toContain('if (!adminAvailable && !callerToken) return false');
+    expect(src).toContain('{ callerToken, useAdmin: false }');
+    expect(src).not.toContain('return Boolean(recipientId)');
     expect(src).toContain('devices/register');
     expect(src).toContain('devices/unregister');
   });
@@ -88,7 +92,7 @@ describe('Supabase backend migration: Edge Functions & shared security modules',
     expect(src).toContain('call.expire');
     expect(src).toContain('api_rate_limits');
     expect(src).toContain('worker_runs');
-    expect(src).toContain('OUTBOX_CRON_SECRET');
+    expect(src).toContain("'arvdoul_verify_outbox_cron_secret'");
   });
 });
 
@@ -150,15 +154,17 @@ describe('Frontend supabaseEdgeClient routing contracts', () => {
     expect(resolveEdgeRoute('scrapeLink')).toEqual({ fn: 'social-gateway', path: '/rpc/scrapeLink' });
     expect(resolveEdgeRoute('transferCoins')).toEqual({ fn: 'commerce-gateway', path: '/rpc/transferCoins' });
     expect(resolveEdgeRoute('getEligibleFeedAds')).toEqual({ fn: 'commerce-gateway', path: '/rpc/getEligibleFeedAds' });
-    expect(Object.keys(SUPABASE_EDGE_ROUTES).length).toBeGreaterThanOrEqual(25);
+    expect(Object.keys(SUPABASE_EDGE_ROUTES).length).toBeGreaterThanOrEqual(237);
     expect(getSupabaseFunctionsBaseUrl()).not.toContain('localhost');
   });
 
-  test('callableService routes migrated functions to Edge before Firebase fallback', () => {
+  test('callableService routes migrated functions through the single Supabase Edge authority', () => {
     const src = read('src/services/callableService.js');
     expect(src).toContain('invokeSupabaseEdgeRpc');
     expect(src).toContain('isSupabaseEdgeRoutingEnabled');
     expect(src).toContain('resolveEdgeRoute');
+    expect(src).toContain('Firebase Functions fallback is disabled');
+    expect(src).not.toContain('firebase/functions');
   });
 
   test('notificationsService syncs FCM device token registration to notify-gateway non-blockingly', () => {

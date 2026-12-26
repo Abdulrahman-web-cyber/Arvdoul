@@ -378,12 +378,13 @@ export default function ChatScreen() {
   }, [uid, conversationId, conversation, messages, loadError]);
 
   // Conversation load + realtime subscription
-  const loadMessages = useCallback(async (resolvedConv = null) => {
-    if (!conversationId || !uid) return;
+  const loadMessages = useCallback(async (resolvedConv = null, options = {}) => {
+    if (!conversationId || !uid) return { success: false, error: 'Conversation unavailable' };
     try {
       const svc = getMessagingService();
       const res = await svc.getMessages(conversationId, {
-        cacheFirst: false,
+        cacheFirst: options.cacheFirst !== false,
+        skipShardCounters: true,
         limit: 60,
         ...(resolvedConv ? { conversation: resolvedConv } : {}),
         deferReactions: true,
@@ -442,6 +443,7 @@ export default function ChatScreen() {
             logIgnored('src/screens/ChatScreen.jsx:delivered')
           );
         }
+        return { success: true, messages: merged, hasMore: Boolean(res.hasMore), cached: Boolean(res.cached) };
       } else {
         // A service-level failure is not an empty thread. Surface it so the
         // user can retry instead of staring at a blank conversation.
@@ -452,6 +454,7 @@ export default function ChatScreen() {
           setStreamState('error');
           setStreamError(msg);
         }
+        return { success: false, error: msg };
       }
     } catch (err) {
       const safeMsg = sanitizeChatError(err, 'Failed to load messages');
@@ -461,6 +464,7 @@ export default function ChatScreen() {
         setStreamState('error');
         setStreamError(sanitizeChatError(err, 'Could not refresh latest messages'));
       }
+      return { success: false, error: safeMsg };
     } finally {
       setLoading(false);
     }
@@ -570,7 +574,14 @@ export default function ChatScreen() {
         }
 
         const resolvedConv = conv.success ? conv.conversation : null;
-        await loadMessages(resolvedConv);
+        const loadOutcome = await loadMessages(resolvedConv, { cacheFirst: true });
+        if (!loadOutcome?.success) {
+          __log.debug('[Chat] initial message load failed; realtime subscription remains active');
+        } else if (loadOutcome.cached) {
+          // Render cached messages immediately, then refresh in the background
+          // so missed offline messages are reconciled without blocking entry.
+          void loadMessages(resolvedConv, { cacheFirst: false });
+        }
 
         // Best-effort load of sender's scheduled messages for this conversation
         svc.getScheduledMessages?.(conversationId, uid)?.then?.((schedRes) => {

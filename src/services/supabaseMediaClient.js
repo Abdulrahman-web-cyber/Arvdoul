@@ -272,6 +272,21 @@ async function getFirebaseIdToken({ optional = false } = {}) {
   }
 }
 
+async function getFirebaseAppCheckToken() {
+  try {
+    const { appCheckEnabled, getAppCheckInstance } = await import('../firebase/firebase.js');
+    if (!appCheckEnabled) return '';
+    const appCheck = await getAppCheckInstance();
+    if (!appCheck) return '';
+    const { getToken } = await import('firebase/app-check');
+    const result = await getToken(appCheck, false);
+    return result?.token || '';
+  } catch (error) {
+    logger.debug('[supabaseMediaClient] App Check token unavailable', { error: error?.message });
+    return '';
+  }
+}
+
 async function getCurrentUid() {
   try {
     let auth = typeof window !== 'undefined' ? window._arvdoul_auth : null;
@@ -293,10 +308,10 @@ async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, opt
     !primaryBase.includes('/functions/v1/media-gateway') &&
     endpoint.startsWith('/api/media/');
   const token = idToken || (await getFirebaseIdToken({ optional: optionalAuth }));
+  const appCheckToken = await getFirebaseAppCheckToken();
   const headers = { 'Content-Type': 'application/json' };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
 
   const execute = async (targetBase) => {
     const resolvedUrl = buildMediaEndpoint(endpoint, targetBase);
@@ -942,7 +957,11 @@ export async function getMediaMetadataFromSupabase(pathOrUrl) {
   const primaryBase = getMediaApiBaseUrl();
   const edgeBase = getEdgeMediaGatewayUrl();
   const token = await getFirebaseIdToken({ optional: true });
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const appCheckToken = await getFirebaseAppCheckToken();
+  const headers = {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}),
+  };
   const qs = `/api/media/metadata?path=${encodeURIComponent(storagePath)}`;
   const execute = async (base) => {
     const res = await fetch(buildMediaEndpoint(qs, base), { headers });

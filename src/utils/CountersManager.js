@@ -662,7 +662,7 @@ class CountersManager {
                 await Promise.all(deferredChunks.slice(i, i + APPLY_CHUNK_CONCURRENCY).map(processChunk));
               }
             })
-            .catch(() => {});
+            .catch(logIgnored('src/utils/CountersManager.js:665'));
         }, 0);
       }
     } catch (e) {

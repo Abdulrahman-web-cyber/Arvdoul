@@ -9,6 +9,13 @@ import {
 } from '../services/callableService.js';
 
 describe('financial fallback guard', () => {
+  it('keeps the canonical callable service independent of Firebase Functions', () => {
+    const source = read('src/services/callableService.js');
+    expect(source).not.toContain('firebase/functions');
+    expect(source).not.toContain('getFunctionsInstance');
+    expect(source).toContain('Firebase Functions fallback is disabled');
+  });
+
   it('never allows a financial mutation to fall back to Firebase', () => {
     const financialMutations = [
       FUNCTIONS.PURCHASE_COINS,
@@ -42,11 +49,16 @@ describe('financial fallback guard', () => {
     }
   });
 
-  it('allows only explicit read-only callables to fall back', () => {
-    expect(canFallbackAfterEdgeFailure(FUNCTIONS.GET_ADMIN_STATUS)).toBe(true);
-    expect(canFallbackAfterEdgeFailure(FUNCTIONS.GET_USER_NOTIFICATIONS)).toBe(true);
-    expect(canFallbackAfterEdgeFailure(FUNCTIONS.SEARCH_GLOBAL_USERS)).toBe(true);
-    expect(canFallbackAfterEdgeFailure('anUnknownFutureCallable')).toBe(false);
+  it('never falls back to Firebase Functions, including for read-only calls', () => {
+    for (const name of [
+      FUNCTIONS.GET_ADMIN_STATUS,
+      FUNCTIONS.GET_USER_NOTIFICATIONS,
+      FUNCTIONS.SEARCH_GLOBAL_USERS,
+      'anUnknownFutureCallable',
+    ]) {
+      expect(canFallbackAfterEdgeFailure(name)).toBe(false);
+      expect(isSingleAuthorityMutation(name)).toBe(true);
+    }
   });
 });
 

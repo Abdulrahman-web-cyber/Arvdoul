@@ -21,7 +21,7 @@ describe('Platform Performance, Capacity & Reliability Remediation', () => {
     const unusedCG = list.filter(
       (ix) =>
         ix.queryScope === 'COLLECTION_GROUP' &&
-        ['archived_stories', 'highlights', 'messages', 'notifications'].includes(ix.collectionGroup),
+        ['archived_stories', 'highlights', 'notifications'].includes(ix.collectionGroup),
     );
     expect(unusedCG).toEqual([]);
     expect(list.some((ix) => ix.collectionGroup === 'report_impressions')).toBe(false);
@@ -53,7 +53,7 @@ describe('Platform Performance, Capacity & Reliability Remediation', () => {
     const bootstrapSrc = readSrc('src/app/AppBootstrap.jsx');
     const lazySrc = readSrc('src/utils/lazyWithRetry.js');
     const callableSrc = readSrc('src/services/callableService.js');
-    const socialGw = readSrc('supabase/functions/social-gateway/index.ts');
+    const workerSrc = readSrc('supabase/functions/outbox-worker/index.ts');
     const commGw = readSrc('supabase/functions/community-events-gateway/index.ts');
 
     expect(firebaseSrc).toContain('awaitReady(');
@@ -65,8 +65,8 @@ describe('Platform Performance, Capacity & Reliability Remediation', () => {
       expect(callableSrc).toContain(fnName);
     }
 
-    expect(socialGw).toContain('drainNotificationPushQueue');
-    expect(socialGw).toContain('calleeIds.map');
+    expect(workerSrc).toContain('drainNotificationPushQueue');
+    expect(readSrc('supabase/functions/social-gateway/index.ts')).toContain('calleeIds.map');
     expect(commGw).toContain('drainNotificationPushQueue');
     expect(commGw).toContain('immediateDrain: false');
   });

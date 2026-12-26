@@ -1,6 +1,6 @@
 # Arvdoul environment contract
 
-Last reviewed: 2026-12-22. This file is the runtime matrix; `.env.example` is the
+Last reviewed: 2026-12-25. This file is the runtime matrix; `.env.example` is the
 copyable template. A variable that no runtime reads must not be advertised, and a
 variable a runtime needs must not be missing from this matrix.
 
@@ -65,9 +65,12 @@ Required for the current backend:
 
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY` (canonical) or `SUPABASE_SERVICE_ROLE_KEY` (alias)
-- `OUTBOX_CRON_SECRET` — dedicated, random, **not** equal to the service key
 - `FIREBASE_PROJECT_ID` (`arvdoul-8057b`)
+- `FIREBASE_PROJECT_NUMBER` (`892956185588`)
 - `FIREBASE_DATABASE_ID` (`(default)`)
+- `ENFORCE_APP_CHECK` — defaults to `true` in Edge code; set `false` only for local development
+- `FIREBASE_APP_CHECK_APP_IDS` — optional comma-separated App ID allowlist
+- `SUPABASE_CALL_EXPIRY_ENABLED` — keep `false` until the legacy Firebase `expireStaleCalls` schedule is confirmed inactive; set `true` only during the explicit call-expiry cutover.
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — or `FIREBASE_CLIENT_EMAIL` +
   `FIREBASE_PRIVATE_KEY`; needed for Firestore Admin REST and FCM HTTP v1
 - `ALLOWED_ORIGINS` — extra CORS origins for a custom domain
@@ -82,6 +85,16 @@ Optional / feature-specific:
   `AI_RATE_LIMIT_PER_MIN` — AI gateway; AI Studio is off by default.
 - `ALLOW_INSECURE_MEDIA_FALLBACK` — keep `false` in production.
 
+## 3b. Supabase Vault (database secrets, not Edge environment variables)
+
+- `outbox_cron_secret` — generate a random value of at least 32 characters and store it in Vault.
+- `outbox_worker_url` — `https://pnwyyaqgmghlwkyxrgsu.supabase.co/functions/v1/outbox-worker`.
+- The worker validates `x-outbox-secret` through the service-role-only
+  `arvdoul_verify_outbox_cron_secret` RPC. Do not duplicate this secret in
+  Edge Function environment variables or the Express process.
+- `supabase/cron/schedule_workers.sql` installs the one-minute `pg_cron` dispatcher
+  after both Vault secrets and the Vault verifier migration exist.
+
 ## 4. Express server (`server.ts`)
 
 `npm start` is a separate Node runtime, not the Firebase Hosting path:
@@ -89,7 +102,7 @@ Optional / feature-specific:
 - `PORT` (default 3000), `NODE_ENV`
 - `GEMINI_API_KEY` — Google Gemini key for `/api/ai/*`
 - `ALLOWED_ORIGINS`
-- `SUPABASE_*`, `FIREBASE_*`, `OUTBOX_CRON_SECRET` as above
+- `SUPABASE_*`, `FIREBASE_*` as above
 - `STRIPE_*` only if the Express Stripe routes are enabled
 
 ## 5. Legacy Firebase Functions (`functions/`)
@@ -102,11 +115,18 @@ as deployed until it is either:
 1. migrated to a Supabase Edge route, or
 2. explicitly deployed with a documented, approved `firebase deploy --only functions`.
 
-The UI still calls 99 `FUNCTIONS.*` keys with no Edge route (frozen in
-`scripts/callableRoutingBaseline.json`). If those Firebase Functions are not
-deployed, those surfaces fail with `functions/not-found`; if they are deployed,
-the app has two backends and two sets of authorization rules. This is a launch
-blocker, not a detail. See `docs/PRODUCTION_READINESS_2026-12-22.md` N1105.
+The client callable registry currently has 237 operations and the
+Supabase Edge route registry covers all 237; the checked-in
+`scripts/callableRoutingBaseline.json` is empty. The client callable service
+does not fall back to Firebase Cloud Functions when Edge routing is unavailable
+or fails. This removes the Spark dependency for callable requests.
+
+This does **not** by itself complete the background-trigger migration. Firestore
+document triggers, Storage triggers, and scheduled jobs must each have a
+verified Supabase event producer/consumer or a documented retirement decision
+before the legacy `functions/` source can be removed. Firebase Admin
+credentials are still required for privileged Firestore REST operations and
+FCM HTTP v1 delivery.
 
 ## 6. Free-tier facts (checked 2026-12-22)
 

@@ -48,6 +48,8 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(schedule).toContain("WHERE name = 'outbox_cron_secret'");
     expect(schedule).toContain('char_length(v_cron_secret) < 32');
     expect(schedule).toContain('does not match the expected Arvdoul worker endpoint');
+    expect(schedule).toContain('REVOKE ALL ON SCHEMA net FROM PUBLIC, anon, authenticated');
+    expect(schedule).toContain('REVOKE ALL ON ALL TABLES IN SCHEMA net FROM PUBLIC, anon, authenticated');
   });
 
   test('coin spend idempotency is bound to actor and immutable request shape', () => {
@@ -79,7 +81,6 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(runner).toContain("update.lte('locked_until', now.toISOString())");
     expect(runner).toContain(".eq('lock_token', claim.claimToken)");
     expect(migration).toContain("('creator_earnings_release', '*/10 * * * *'");
-    expect(migration).toContain("WHERE job_name = 'stale_call_expiration'");
   });
 
   test('outbox worker uses the atomic SKIP LOCKED claim RPC', () => {
@@ -90,4 +91,139 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(migration).toContain('FOR UPDATE SKIP LOCKED');
     expect(migration).toContain('lock_token = gen_random_uuid()');
   });
+
+  test('bulk notification jobs are paginated, idempotent, preference-aware, and recoverable', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000012_bulk_notification_drain.sql');
+    const indexes = JSON.parse(read('firestore.indexes.json')).indexes;
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'bulk_notification_drain')");
+    expect(jobs).toContain('processOneBulkNotificationJob');
+    expect(jobs).toContain('bulk_\u0024{jobId}_\u0024{recipientId}');
+    expect(jobs).toContain('BULK_NOTIFICATION_STALE_MS');
+    expect(jobs).toContain('nextCursor ? \'pending\' : \'completed\'');
+    expect(jobs).toContain('enqueuePush: false');
+    expect(migration).toContain("'*/5 * * * *'");
+    expect(indexes.some((index) =>
+      index.collectionGroup === 'bulk_notification_jobs' &&
+      index.fields.some((field) => field.fieldPath === 'processingAt')
+    )).toBe(true);
+  });
+
+  test('live room transport and stale stream schedules run in Supabase', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000011_live_room_jobs.sql');
+    expect(worker).toContain("claimScheduledJob(supabase, 'live_room_transport_sweep')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'live_stream_expiration')");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'signals'");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'participants'");
+    expect(jobs).toContain("sweepLiveRoomSubcollection(roomPath, 'room_events'");
+    expect(jobs).toContain("endedReason: 'stale_timeout'");
+    expect(migration).toContain("'*/5 * * * *'");
+    expect(migration).toContain("'*/10 * * * *'");
+  });
+
+  test('operational retention is bounded and preserves active notification queue entries', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000010_operational_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'operational_retention')");
+    expect(jobs).toContain('RETENTION_MAX_PAGES = 10');
+    expect(jobs).toContain("status === 'pending' || status === 'processing'");
+    expect(jobs).toContain('PUSH_DEAD_TTL_MS');
+    expect(migration).toContain("'0 2 * * *'");
+  });
+
+  test('sharded follower/following counters are reconciled from authoritative follow edges', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261225000009_user_counter_aggregation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_counter_aggregation')");
+    expect(jobs).toContain('function counterShardHash');
+    expect(jobs).toContain('counterShardPath');
+    expect(jobs).toContain("fieldPath: 'followingId'");
+    expect(jobs).toContain("fieldPath: 'followerId'");
+    expect(jobs).toContain('firestoreBatchGetDocs');
+    expect(runner).toContain("scheduleExpr === '0 * * * *'");
+    expect(migration).toContain("'*/15 * * * *'");
+  });
+
+  test('hourly post-count reconciliation uses Firestore aggregation and a durable cursor', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const rest = read('supabase/functions/_shared/firebaseAdminRest.ts');
+    const migration = read('supabase/migrations/20261225000008_user_post_count_reconciliation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_post_count_reconciliation')");
+    expect(jobs).toContain('firestoreRunAggregationQuery');
+    expect(jobs).toContain("fieldPath: 'isDeleted'");
+    expect(jobs).toContain('user_post_count_cursor');
+    expect(rest).toContain('export async function firestoreRunAggregationQuery');
+    expect(migration).toContain("'0 * * * *'");
+  });
+
+  test('scheduled post publication, expiry, and notification delivery run through Supabase', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000007_scheduled_post_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'scheduled_post_publisher')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'expired_post_archiver')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'scheduled_post_notification_dispatch')");
+    expect(jobs).toContain('scheduled_post_events');
+    expect(jobs).toContain('currentDocument: updateTime ? { updateTime } : { exists: true }');
+    expect(jobs).toContain('shouldDeliverNotification(authorId, \'system\', \'inApp\')');
+    expect(jobs).toContain('dispatchAuthoritativeNotification');
+    expect(jobs).toContain("postCount', increment: { integerValue: '-1' }");
+    expect(jobs).toContain('FIREBASE_SERVICE_ACCOUNT_UNCONFIGURED');
+    expect(migration).toContain("('scheduled_post_publisher', '*/5 * * * *'");
+    expect(migration).toContain("('scheduled_post_notification_dispatch', '* * * * *'");
+  });
+
+  test('account lifecycle jobs have recoverable fenced leases and bounded retries', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261225000005_account_lifecycle_job_leases.sql');
+    expect(worker).toContain(".eq('status', 'in_progress')");
+    expect(worker).toContain('locked_until.is.null,locked_until.lte.');
+    expect(worker).toContain(".eq('lock_token', claimToken)");
+    expect(worker).toContain("status: terminal ? 'failed' : 'partial'");
+    expect(migration).toContain('ADD COLUMN IF NOT EXISTS lock_token uuid');
+    expect(migration).toContain('max_attempts BETWEEN 1 AND 20');
+  });
+
+  test('outbox completion and retry writes verify that the worker still owns its lease', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain("if (!completedOutbox)");
+    expect(worker).toContain("if (!acknowledged)");
+    expect(worker).toContain("if (failUpdErr || !failedOutbox)");
+    expect(worker).toContain(".eq('lock_token', claimToken)\n        .select('id')\n        .maybeSingle()");
+  });
+
+  test('call expiry has a bounded repair sweep and an explicit legacy-owner cutover gate', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
+    const firebaseCalls = read('functions/calls.js');
+    const socialGateway = read('supabase/functions/social-gateway/index.ts');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'stale_call_expiration')");
+    expect(worker).toContain("Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true'");
+    expect(worker).toContain('reconcileExpiredCallsToOutbox(supabase)');
+    expect(jobs).toContain("from: [{ collectionId: 'calls' }]");
+    expect(jobs).toContain("event_type: 'call.expire'");
+    expect(jobs).toContain("{ onConflict: 'event_id', ignoreDuplicates: true }");
+    expect(migration).toContain("('stale_call_expiration', '* * * * *'");
+    expect(migration).not.toContain("SET enabled = false");
+    expect(firebaseCalls).toContain("exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes')");
+    expect(socialGateway).toContain('authoritative Firestore service is not configured');
+    expect(socialGateway).toContain('call_expiry_enqueue_failed');
+    expect(socialGateway).toContain("Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true'");
+    expect(read('.env.example')).toContain('SUPABASE_CALL_EXPIRY_ENABLED=false');
+  });
+
 });

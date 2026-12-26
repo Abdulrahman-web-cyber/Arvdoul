@@ -12,6 +12,7 @@ import { LayoutChromeProvider, useLayoutChrome } from "../context/LayoutChromeCo
 import { UnifiedSyncProgressBar } from "../components/Navigation/RouteProgressBar.jsx";
 import { cn } from "../lib/utils";
 import { brandCanvasBackground } from "../design-system/tokens.js";
+import { logIgnored } from "../utils/logIgnored.js";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContextValue.js";
 import { unlockAudioContext } from "../hooks/useSound.js";
@@ -147,7 +148,7 @@ function MainLayoutShell({ children }) {
     if (!user?.uid) return undefined;
     const unsubscribe = notificationsService.subscribeToUserNotifications(user.uid, () => {});
     return () => {
-      try { unsubscribe?.(); } catch { /* noop */ }
+      try { unsubscribe?.(); } catch (error) { logIgnored('src/layouts/MainLayout.jsx:150')(error); }
     };
   }, [user?.uid]);
 

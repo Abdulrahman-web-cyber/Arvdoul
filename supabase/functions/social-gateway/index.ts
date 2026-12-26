@@ -396,7 +396,6 @@ Deno.serve(async (req: Request) => {
           supabase: env.url && env.serviceKey ? 'configured' : 'unconfigured',
           firebaseAdmin: admin.configured ? 'configured' : 'unconfigured',
           fcmV1: admin.configured ? 'configured' : 'unconfigured',
-          outboxCronSecret: env.cronSecret ? 'configured' : 'unconfigured',
           turnRelay: hasTurn ? 'configured' : 'unconfigured',
         },
         timestamp: new Date().toISOString(),
@@ -631,23 +630,39 @@ Deno.serve(async (req: Request) => {
         sfuConfigured: iceConfig.sfuConfigured,
       };
 
-      if (getFirebaseAdminAvailability().configured) {
-        await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
+      if (!getFirebaseAdminAvailability().configured) {
+        throw new GatewayHttpError(
+          503,
+          'functions/unavailable',
+          'Call initiation is temporarily unavailable because the authoritative Firestore service is not configured.',
+        );
       }
+      await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
 
-      // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly.
-      await supabase.from('cross_backend_outbox').upsert(
-        {
-          event_id: `call_expire:${callId}:${expiresAtIso}`,
-          aggregate_type: 'call',
-          aggregate_id: callId,
-          event_type: 'call.expire',
-          payload: { callId, conversationId, callerId: caller.uid, calleeIds, callType, callerName },
-          status: 'pending',
-          next_retry_at: expiresAtIso,
-        },
-        { onConflict: 'event_id', ignoreDuplicates: true },
-      );
+      // Do not activate a second timeout owner until the legacy Firebase
+      // scheduler is confirmed inactive and the explicit cutover flag is set.
+      if (Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true') {
+        const { error: expiryEnqueueError } = await supabase.from('cross_backend_outbox').upsert(
+          {
+            event_id: `call_expire:${callId}:${expiresAtIso}`,
+            aggregate_type: 'call',
+            aggregate_id: callId,
+            event_type: 'call.expire',
+            payload: { callId, conversationId, callerId: caller.uid, calleeIds, callType, callerName },
+            status: 'pending',
+            next_retry_at: expiresAtIso,
+          },
+          { onConflict: 'event_id', ignoreDuplicates: true },
+        );
+        if (expiryEnqueueError) {
+          console.warn(JSON.stringify({ level: 'WARN', event: 'call_expiry_enqueue_failed',
+            callId,
+            message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
+          }));
+        }
+      } else {
+        console.info(JSON.stringify({ level: 'INFO', event: 'call_expiry_cutover_pending', callId }));
+      }
 
       for (const calleeId of calleeIds) {
         const callTargetUrl = `/call/${conversationId || callId}?incoming=1&callId=${encodeURIComponent(callId)}&type=${encodeURIComponent(callType)}`;

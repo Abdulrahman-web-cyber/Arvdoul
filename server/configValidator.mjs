@@ -60,15 +60,11 @@ export function validateServerConfig({ cwd = process.cwd(), env = process.env } 
     errors.push('ALLOW_INSECURE_MEDIA_FALLBACK=true is forbidden in production.');
   }
 
-  const outboxSecret = String(env.OUTBOX_CRON_SECRET || '').trim();
   const allowedOrigins = String(env.ALLOWED_ORIGINS || env.APP_URL || '').trim();
 
   // 3. Optional AI / background worker advisories
   if (!env.GEMINI_API_KEY) {
     warnings.push('GEMINI_API_KEY is unset; /api/ai/* endpoints will return 503 ai_unconfigured.');
-  }
-  if (!outboxSecret) {
-    warnings.push('OUTBOX_CRON_SECRET is unset; Supabase outbox-worker requires a dedicated cron secret.');
   }
 
   const supabaseConfigured = Boolean(supabaseUrl && supabaseSecret);
@@ -86,7 +82,6 @@ export function validateServerConfig({ cwd = process.cwd(), env = process.env } 
       secretConfigured: Boolean(supabaseSecret),
     },
     allowedOriginsConfigured: Boolean(allowedOrigins),
-    outboxWorkerSecretConfigured: Boolean(outboxSecret),
     aiConfigured: Boolean(env.GEMINI_API_KEY),
     errors,
     warnings,

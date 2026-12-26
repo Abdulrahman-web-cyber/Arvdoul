@@ -14,7 +14,9 @@ import {
   buildCorsHeaders,
   extractBearerToken,
   isVerifiedSessionClaims,
+  isFirebaseAppCheckEnforced,
   jsonResponse,
+  verifyFirebaseAppCheckToken,
   verifyFirebaseIdToken,
   type VerifiedFirebaseCaller,
 } from '../_shared/firebaseAuth.ts';
@@ -828,6 +830,14 @@ Deno.serve(async (req: Request) => {
         buckets: { total: ALL_BUCKETS.size, public: PUBLIC_BUCKETS.size, private: PRIVATE_BUCKETS.size },
         timestamp: new Date().toISOString(),
       }, 200, req);
+    }
+
+    if (isFirebaseAppCheckEnforced()) {
+      const appCheckToken = String(req.headers.get('x-firebase-appcheck') || '').trim();
+      const appId = await verifyFirebaseAppCheckToken(appCheckToken);
+      if (!appId) {
+        return jsonResponse({ success: false, error: 'Valid Firebase App Check attestation required.', code: 'storage/unauthenticated' }, 401, req);
+      }
     }
 
     const token = extractBearerToken(req);

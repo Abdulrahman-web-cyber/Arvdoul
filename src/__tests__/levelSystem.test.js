@@ -88,18 +88,18 @@ describe('awardExperience contract (server-authoritative)', () => {
 
   beforeEach(() => {
     jest.resetModules();
-    callableImpl = async () => ({ data: { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 } });
-    jest.unstable_mockModule('firebase/functions', () => ({
-      getFunctions: jest.fn(() => ({})),
-      httpsCallable: jest.fn(() => (...args) => callableImpl(...args)),
+    callableImpl = async () => ({ success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 });
+    jest.unstable_mockModule('../services/callableService.js', () => ({
+      callFunction: jest.fn((_name, payload) => callableImpl(payload)),
+      FUNCTIONS: { AWARD_EXPERIENCE: 'awardExperience' },
     }));
   });
 
-  test('delegates to the awardExperience Cloud Function', async () => {
+  test('delegates to the awardExperience Supabase Edge operation', async () => {
     const seen = [];
     callableImpl = async (payload) => {
       seen.push(payload);
-      return { data: { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 } };
+      return { success: true, xpAwarded: 10, leveledUp: false, newLevel: 1, coinReward: 0 };
     };
     const fresh = await import('../services/levelSystemService.js');
     const res = await fresh.levelSystemService.awardExperience({
@@ -114,7 +114,7 @@ describe('awardExperience contract (server-authoritative)', () => {
 
   test('surfaces the server level-up payload untouched', async () => {
     callableImpl = async () => ({
-      data: { success: true, xpAwarded: 20, leveledUp: true, newLevel: 2, coinReward: 10 },
+      success: true, xpAwarded: 20, leveledUp: true, newLevel: 2, coinReward: 10,
     });
     const fresh = await import('../services/levelSystemService.js');
     const res = await fresh.levelSystemService.awardExperience({
@@ -137,7 +137,7 @@ describe('awardExperience contract (server-authoritative)', () => {
   });
 
   test('a non-success server response is not treated as an award', async () => {
-    callableImpl = async () => ({ data: { success: false } });
+    callableImpl = async () => ({ success: false });
     const fresh = await import('../services/levelSystemService.js');
     await expect(
       fresh.levelSystemService.awardExperience({ userId: 'uid1', action: 'post_created' })

@@ -597,6 +597,8 @@ class SessionPrivateKeyMap {
 }
 
 //  MAIN SERVICE CLASS
+const CONVERSATION_LIST_AD_EMPTY_COOLDOWN_MS = 60_000;
+
 class UltimateMessagingService {
   constructor() {
     this.firestore = null;
@@ -5718,20 +5720,53 @@ class UltimateMessagingService {
 
   async _injectConversationListAds(conversations, userId, _options) {
     if (!conversations.length) return conversations;
+    if (Number(this._emptyConversationAdUntil) > Date.now()) return conversations;
     const { getMonetizationService } = await import('./monetizationService.js');
     const monetization = getMonetizationService();
-    const interval = MESSAGING_CONFIG.MONETIZATION.CONVERSATION_LIST_AD_INTERVAL;
+    const interval = Math.max(1, Number(MESSAGING_CONFIG.MONETIZATION.CONVERSATION_LIST_AD_INTERVAL) || 5);
 
-    const result = [];
-    let convIndex = 0;
-    for (let i = 0; i < conversations.length; i++) {
-      result.push(conversations[i]);
-      convIndex++;
-      if (convIndex % interval === 0) {
-        const ad = await this._fetchConversationListAd(monetization, userId, result.length);
-        if (ad) result.push(ad);
-      }
+    const slots = [];
+    for (let index = interval; index <= conversations.length; index += interval) {
+      slots.push({
+        afterIndex: index,
+        // Preserve the insertion position semantics when earlier ad slots fill.
+        resultPosition: index + slots.length,
+      });
     }
+    if (!slots.length) return conversations;
+
+    // Resolve only two sponsored slots at a time. The page is bounded, so this
+    // avoids sequential network latency without creating an unbounded burst.
+    const ads = new Array(slots.length);
+    let nextSlot = 0;
+    const resolveWorker = async () => {
+      while (nextSlot < slots.length) {
+        const slotIndex = nextSlot++;
+        ads[slotIndex] = await this._fetchConversationListAd(
+          monetization,
+          userId,
+          slots[slotIndex].resultPosition,
+        );
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(2, slots.length) }, () => resolveWorker()),
+    );
+    if (ads.every((ad) => !ad)) {
+      this._emptyConversationAdUntil = Date.now() + CONVERSATION_LIST_AD_EMPTY_COOLDOWN_MS;
+    } else {
+      this._emptyConversationAdUntil = 0;
+    }
+
+    const adByAfterIndex = new Map(
+      slots.map((slot, index) => [slot.afterIndex, ads[index]]),
+    );
+    const result = [];
+    conversations.forEach((conversation, index) => {
+      result.push(conversation);
+      const ad = adByAfterIndex.get(index + 1);
+      if (ad) result.push(ad);
+    });
     return result;
   }
 
