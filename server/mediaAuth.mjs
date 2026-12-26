@@ -135,6 +135,88 @@ export function makeHttpError(status, code, message) {
   return err;
 }
 
+const FIREBASE_APPCHECK_JWK_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
+const DEFAULT_FIREBASE_PROJECT_NUMBER = '892956185588';
+let cachedAppCheckJwks = null;
+let cachedAppCheckJwksExpiresAt = 0;
+let inflightAppCheckJwksPromise = null;
+
+function isFirebaseAppCheckEnforced() {
+  const raw = process.env.ENFORCE_APP_CHECK;
+  if (raw == null || String(raw).trim() === '') {
+    return String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  }
+  return !['0', 'false', 'no', 'off'].includes(String(raw).trim().toLowerCase());
+}
+
+async function fetchFirebaseAppCheckJwks() {
+  const now = Date.now();
+  if (cachedAppCheckJwks && now < cachedAppCheckJwksExpiresAt) return cachedAppCheckJwks;
+  if (inflightAppCheckJwksPromise) return inflightAppCheckJwksPromise;
+  inflightAppCheckJwksPromise = (async () => {
+    const response = await fetch(FIREBASE_APPCHECK_JWK_URL, { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Firebase App Check JWK fetch failed (${response.status})`);
+    const cacheControl = String(response.headers.get('cache-control') || '');
+    const maxAgeMatch = cacheControl.match(/max-age=(\\d+)/i);
+    const maxAgeSeconds = Math.min(6 * 60 * 60, maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600);
+    const body = await response.json();
+    const keys = new Map();
+    for (const key of body?.keys || []) {
+      if (key?.kid) keys.set(key.kid, key);
+    }
+    if (!keys.size) throw new Error('Firebase App Check JWK set is empty');
+    cachedAppCheckJwks = keys;
+    cachedAppCheckJwksExpiresAt = Date.now() + maxAgeSeconds * 1000;
+    return keys;
+  })().finally(() => {
+    inflightAppCheckJwksPromise = null;
+  });
+  return inflightAppCheckJwksPromise;
+}
+
+export async function verifyFirebaseAppCheckTokenViaGoogleJwks(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = decodeBase64UrlJson(headerB64);
+    payload = decodeBase64UrlJson(payloadB64);
+  } catch {
+    return null;
+  }
+  if (header?.alg !== 'RS256' || header?.typ !== 'JWT' || !header?.kid) return null;
+
+  const projectNumber = String(process.env.FIREBASE_PROJECT_NUMBER || DEFAULT_FIREBASE_PROJECT_NUMBER);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (payload?.iss !== `https://firebaseappcheck.googleapis.com/${projectNumber}`) return null;
+  const audience = Array.isArray(payload?.aud) ? payload.aud : [payload?.aud];
+  if (!audience.includes(`projects/${projectNumber}`)) return null;
+  if (typeof payload?.exp !== 'number' || payload.exp <= nowSeconds) return null;
+  if (typeof payload?.iat !== 'number' || payload.iat > nowSeconds + 300 || payload.iat < nowSeconds - 6 * 60 * 60) return null;
+  if (typeof payload?.sub !== 'string' || !payload.sub) return null;
+
+  const allowedAppIds = String(process.env.FIREBASE_APP_CHECK_APP_IDS || '')
+    .split(',').map((value) => value.trim()).filter(Boolean);
+  if (allowedAppIds.length && !allowedAppIds.includes(payload.sub)) return null;
+
+  try {
+    const keys = await fetchFirebaseAppCheckJwks();
+    const jwk = keys.get(header.kid);
+    if (!jwk) return null;
+    const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+    const signature = Buffer.from(signatureB64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (signatureB64.length % 4)) % 4), 'base64');
+    const valid = crypto.verify('RSA-SHA256', Buffer.from(`${headerB64}.${payloadB64}`), publicKey, signature);
+    return valid ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export { isFirebaseAppCheckEnforced };
+
 export function isVerifiedSessionClaims(claims) {
   if (!claims || typeof claims !== 'object') return false;
   if (claims.email_verified === true || claims.email_verified === 'true') return true;
