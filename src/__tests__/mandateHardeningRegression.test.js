@@ -18,9 +18,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 describe('Master Mandate Hardening — Edge Client & Gateway Parity', () => {
-  test('supabaseEdgeClient never trips circuit on 404 and requires 3 transient failures with 12000ms default timeout', () => {
+  test('supabaseEdgeClient never trips circuit on 404 and requires 2 transient failures with 12000ms default timeout', () => {
     const src = read('src/services/supabaseEdgeClient.js');
-    expect(src).toContain('EDGE_GATEWAY_FAILURE_THRESHOLD = 3');
+    expect(src).toContain('EDGE_GATEWAY_FAILURE_THRESHOLD = 2');
     expect(src).toContain('EDGE_GATEWAY_CIRCUIT_TTL_MS = 45_000');
     expect(src).toContain('res.status === 502 || res.status === 503 || res.status === 504');
     expect(src).not.toMatch(/res\.status\s*===\s*404.*recordTransientFailure/s);
