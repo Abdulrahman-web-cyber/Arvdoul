@@ -102,7 +102,7 @@ describe('getMessagingInstance when FCM is unsupported', () => {
     expect(getFreshStart).toBeGreaterThan(-1);
     const getFreshBody = src.slice(getFreshStart, getFreshStart + 2000);
     expect(getFreshBody).toContain("Notification.permission !== 'granted'");
-    expect(getFreshBody).toContain("messaging/permission-blocked");
+    expect(getFreshBody).toContain("this._lastPushErrorReason = 'permission-not-granted'");
   });
 
   test('HomeScreen openDB upgrade accepts (db, oldVersion, _newVersion, transaction) with transaction as 4th arg', () => {
