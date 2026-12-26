@@ -29,7 +29,7 @@ The current `outbox-worker` claims and runs these jobs:
 | `rate_limit_prune` | Supabase rate-limit and notification retention pruning | Partial; does not replace every Firebase rate-limit cleanup |
 | `creator_earnings_release` | PostgreSQL creator-earnings release | Code exists; reconcile legacy Firebase ownership before cutover |
 | `stale_call_expiration` | Reconciles expired Firestore calls into the outbox; gated by `SUPABASE_CALL_EXPIRY_ENABLED` | Code exists; explicit single-owner cutover still required |
-| `scheduled_post_publisher` | Publishes due scheduled posts | Code exists; compare full Firebase behavior and ownership |
+| `scheduled_post_publisher` | Publishes due scheduled posts | Code exists; now atomically creates a public-post fan-out task during scheduled publication. Visibility-change trigger and Mux/video producers still need single-owner migration |
 | `expired_post_archiver` | Archives expired posts | Code exists; compare full Firebase behavior and ownership |
 | `bulk_notification_drain` | Drains Firestore bulk-notification jobs | Code exists; reconcile Firebase trigger/scheduler ownership |
 | `live_room_transport_sweep` | Cleans stale live-room transport rows | Code exists; compare all Firebase cleanup behavior |
@@ -63,7 +63,7 @@ The worker also has a safe-event contract: an unknown outbox event type must be 
 
 Firestore document triggers are event-driven, not merely scheduled scans. Each must be moved to a server-authoritative write path or a durable transactional outbox producer before the Firebase trigger can be retired. The current inventory includes:
 
-- Feed fan-out task creation and recovery. Pending post fan-out tasks now have a Supabase scheduled consumer; the existing Firestore onCreate trigger and Supabase worker share updateTime CAS plus processing tokens during transition. Story fan-out remains separate.
+- Feed fan-out task creation and recovery. Pending post fan-out tasks have a bounded Supabase scheduled consumer (two tasks per run, 400 followers per page), five-minute stale recovery, and fifteen-minute retry/retention. The existing Firestore onCreate trigger and Supabase worker share updateTime CAS plus processing tokens; scheduled publication now creates its task in the same Firestore commit. Visibility-change and Mux/video task producers still need migration. Story fan-out remains separate.
 - Story/Vibe fan-out, moderation recovery, expiry, and aggregate updates.
 - Comment creation, moderation, mentions, and reaction/counter propagation.
 - Video/Mux lifecycle events and media processing.
