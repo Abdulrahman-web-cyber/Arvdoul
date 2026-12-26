@@ -1257,6 +1257,2083 @@ export async function reconcileExpiredCallsToOutbox(
 }
 
 
+
+
+
+
+
+
+
+
+
+/** Supabase-only temp-bucket TTL sweep; Firebase Storage legacy objects are intentionally untouched. */
+export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoffMs = now.getTime() - 24 * 60 * 60 * 1000;
+  const cursorPath = 'system/supabase_temp_storage_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const savedPending = Array.isArray(cursorDoc?.pending) ? cursorDoc.pending as Array<Record<string, unknown>> : [];
+  let pending: Array<{ prefix: string; offset: number }> = savedPending
+    .map((item) => ({
+      prefix: String(item.prefix || ''),
+      offset: Math.max(0, Number(item.offset) || 0),
+    }));
+  if (pending.length === 0) pending = [{ prefix: '', offset: 0 }];
+
+  let scanned = 0;
+  let deleted = 0;
+  const maxPages = 200;
+
+  for (let page = 0; page < maxPages && pending.length > 0; page += 1) {
+    const current = pending.shift()!;
+    const { data, error } = await supabase.storage.from('temp').list(current.prefix, {
+      limit: 1000,
+      offset: current.offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw new Error(`Temp storage listing failed: ${error.message}`);
+    const rows = Array.isArray(data) ? data : [];
+    scanned += rows.length;
+    const expiredPaths: string[] = [];
+
+    for (const row of rows) {
+      const name = String(row?.name || '').replace(/^\/+/, '');
+      if (!name) continue;
+      const path = name.includes('/') ? name : `${current.prefix}${name}`;
+      if (row?.id == null) {
+        pending.push({ prefix: path.endsWith('/') ? path : `${path}/`, offset: 0 });
+        continue;
+      }
+      const timestamp = Date.parse(String(row.updated_at || row.created_at || ''));
+      if (Number.isFinite(timestamp) && timestamp < cutoffMs) expiredPaths.push(path);
+    }
+
+    for (let offset = 0; offset < expiredPaths.length; offset += 100) {
+      const batch = expiredPaths.slice(offset, offset + 100);
+      // Never remove an object still referenced by an active/pending media
+      // asset. The primary expired_media_cleanup job owns those lifecycle rows.
+      const { data: trackedAssets, error: trackingError } = await supabase
+        .from('media_assets')
+        .select('object_key, status')
+        .eq('bucket_id', 'temp')
+        .in('object_key', batch);
+      if (trackingError) throw new Error(`Temp asset reference check failed: ${trackingError.message}`);
+      const tracked = new Map<string, string>((trackedAssets || []).map((asset): [string, string] => [String(asset.object_key), String(asset.status)]));
+      const safeToDelete = batch.filter((path) => {
+        const status = tracked.get(path);
+        return status === undefined || status === 'deleted';
+      });
+      if (safeToDelete.length === 0) continue;
+      const { error: deleteError } = await supabase.storage.from('temp').remove(safeToDelete);
+      if (deleteError) throw new Error(`Temp storage delete failed: ${deleteError.message}`);
+      deleted += safeToDelete.length;
+    }
+
+    if (rows.length >= 1000) {
+      // If this page deleted files, the listing offsets shifted: re-read the
+      // same offset. Otherwise move to the next page. A crash after delete but
+      // before cursor persistence safely repeats idempotent removals.
+      pending.push({
+        prefix: current.prefix,
+        offset: expiredPaths.length > 0 ? current.offset : current.offset + 1000,
+      });
+    }
+
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const values = { pending, updatedAt: now };
+    const cursorWrite = latest
+      ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
+  }
+
+  return {
+    scanned,
+    deleted,
+    failed: 0,
+    remainingLikely: pending.length > 0,
+  };
+}
+
+
+/** Bridges legacy Firestore push_queue rows into the idempotent Supabase FCM queue. */
+export async function bridgeLegacyFirestorePushQueue(
+  supabase: AnySupabaseClient,
+  now = new Date(),
+): Promise<{
+  scanned: number;
+  bridged: number;
+  retried: number;
+  deadLettered: number;
+  failed: number;
+}> {
+  const batchSize = 100;
+  const staleCutoff = new Date(now.getTime() - 10 * 60 * 1000);
+  const [pendingDue, pendingLegacy, processing] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+            { fieldFilter: { field: { fieldPath: 'nextRetryAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'nextRetryAt' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'push_queue' }],
+      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: batchSize,
+    }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+  ]);
+
+  const tasks = new Map<string, FirestoreDoc>();
+  for (const task of pendingDue) {
+    if (typeof task.__path === 'string') tasks.set(task.__path, task);
+  }
+  for (const task of pendingLegacy) {
+    const nextRetryMs = timestampMs(task.nextRetryAt);
+    if ((!task.nextRetryAt || nextRetryMs <= now.getTime()) && typeof task.__path === 'string') {
+      tasks.set(task.__path, task);
+    }
+  }
+  for (const task of processing) {
+    const processingMs = timestampMs(task.processingStartedAt);
+    if ((processingMs === 0 || processingMs <= staleCutoff.getTime()) && typeof task.__path === 'string') {
+      tasks.set(task.__path, task);
+    }
+  }
+
+  const selected = [...tasks.values()].slice(0, batchSize);
+  let bridged = 0;
+  let retried = 0;
+  let deadLettered = 0;
+  let failed = 0;
+
+  for (const task of selected) {
+    const path = String(task.__path || '');
+    if (!path || typeof task.__updateTime !== 'string') {
+      failed += 1;
+      continue;
+    }
+    if (task.deliveredAt) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'completed',
+        lockToken: null,
+        lockedUntil: null,
+        updatedAt: now,
+      }, task.__updateTime)]);
+      continue;
+    }
+
+    const userId = String(task.userId || '').trim();
+    const payload = task.payload && typeof task.payload === 'object'
+      ? task.payload as Record<string, unknown>
+      : null;
+    if (!userId || !payload) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'dead_letter',
+        lastError: 'invalid legacy push task metadata',
+        lockToken: null,
+        lockedUntil: null,
+        updatedAt: now,
+      }, task.__updateTime)]);
+      deadLettered += 1;
+      continue;
+    }
+
+    const claimToken = crypto.randomUUID();
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'processing',
+        lockToken: claimToken,
+        lockedUntil: new Date(now.getTime() + 10 * 60 * 1000),
+        processingStartedAt: now,
+        attempts: Math.max(0, Number(task.retries || task.attempts) || 0) + 1,
+        updatedAt: now,
+      }, task.__updateTime)]);
+    } catch (error) {
+      if (isFirestoreConflictError(error)) continue;
+      throw error;
+    }
+
+    const data = payload.data && typeof payload.data === 'object'
+      ? payload.data as Record<string, unknown>
+      : {};
+    const type = String(payload.type || data.type || 'system');
+    const notificationId = String(payload.notificationId || data.notificationId || path.split('/').pop());
+    const safeData: Record<string, string> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (value !== null && value !== undefined) safeData[key] = String(value);
+    }
+    const linkCandidate = String(payload.link || payload.actionUrl || data.actionUrl || data.url || '/notifications');
+    const safeLink = linkCandidate.startsWith('/') && !linkCandidate.startsWith('//')
+      ? linkCandidate.slice(0, 500)
+      : '/notifications';
+    const queueRow = {
+      idempotency_key: `fcm:legacy:${String(path.split('/').pop())}`,
+      recipient_uid: userId,
+      notification_id: notificationId,
+      event_type: type,
+      channel: 'fcm',
+      payload: {
+        title: String(payload.title || 'Arvdoul').slice(0, 120),
+        body: String(payload.body || payload.message || '').slice(0, 300),
+        type,
+        priority: payload.priority === 'high' ? 'high' : 'normal',
+        collapseKey: typeof payload.collapseKey === 'string' ? payload.collapseKey : undefined,
+        link: safeLink,
+        senderId: String(payload.senderId || data.senderId || data.fromUserId || '') || null,
+        data: safeData,
+      },
+      status: 'queued',
+      next_retry_at: now.toISOString(),
+    };
+
+    const { error: queueError } = await supabase
+      .from('notification_dispatch_queue')
+      .upsert(queueRow, { onConflict: 'idempotency_key', ignoreDuplicates: true });
+    if (queueError) {
+      const current = await firestoreGetDoc(path, { useAdmin: true });
+      if (current?.lockToken === claimToken && typeof current.__updateTime === 'string') {
+        await firestoreCommitWrites([updateWrite(path, {
+          status: 'pending',
+          nextRetryAt: new Date(now.getTime() + 5 * 60 * 1000),
+          lastError: queueError.message.slice(0, 300),
+          lockToken: null,
+          lockedUntil: null,
+          updatedAt: now,
+        }, current.__updateTime)]);
+      }
+      retried += 1;
+      continue;
+    }
+
+    const { data: queueState, error: stateError } = await supabase
+      .from('notification_dispatch_queue')
+      .select('id, status')
+      .eq('idempotency_key', queueRow.idempotency_key)
+      .maybeSingle();
+    if (stateError || !queueState) {
+      const current = await firestoreGetDoc(path, { useAdmin: true });
+      if (current?.lockToken === claimToken && typeof current.__updateTime === 'string') {
+        await firestoreCommitWrites([updateWrite(path, {
+          status: 'pending',
+          nextRetryAt: new Date(now.getTime() + 5 * 60 * 1000),
+          lastError: stateError?.message || 'Supabase push queue row could not be confirmed',
+          lockToken: null,
+          lockedUntil: null,
+          updatedAt: now,
+        }, current.__updateTime)]);
+      }
+      retried += 1;
+      continue;
+    }
+
+    const isDead = queueState.status === 'dead_letter';
+    const finalized = await finalizeMediaDeletionTask(path, claimToken, {
+      status: isDead ? 'dead_letter' : 'completed',
+      bridgedToSupabase: !isDead,
+      dispatchQueueId: queueState.id,
+      completedAt: now,
+      lastError: isDead ? 'Supabase FCM dispatch is dead-lettered' : null,
+      lockToken: null,
+      lockedUntil: null,
+      updatedAt: now,
+    });
+    if (!finalized) {
+      failed += 1;
+      continue;
+    }
+    if (isDead) deadLettered += 1;
+    else bridged += 1;
+  }
+
+  return { scanned: selected.length, bridged, retried, deadLettered, failed };
+}
+
+const MEDIA_DELETION_QUEUE_BATCH = 5;
+const MEDIA_DELETION_LEASE_MS = 10 * 60 * 1000;
+const MEDIA_DELETION_MAX_ATTEMPTS = 20;
+const MEDIA_OWNER_BUCKETS = [
+  'avatars', 'posts', 'videos', 'thumbnails', 'sounds', 'comments', 'events',
+  'stories', 'communities', 'group-photos', 'audio_exports', 'temp', 'users',
+  'post-images', 'post-videos', 'vibes-media', 'sparks-media', 'audio-media',
+  'verification-documents', 'moderation-evidence',
+] as const;
+
+async function removeSupabaseStoragePaths(
+  supabase: AnySupabaseClient,
+  bucket: string,
+  paths: string[],
+): Promise<number> {
+  let removed = 0;
+  for (let offset = 0; offset < paths.length; offset += 100) {
+    const batch = paths.slice(offset, offset + 100);
+    if (batch.length === 0) continue;
+    const { error } = await supabase.storage.from(bucket).remove(batch);
+    if (error) throw new Error(`Storage delete failed for ${bucket}: ${error.message}`);
+    removed += batch.length;
+  }
+  return removed;
+}
+
+async function purgeSupabaseOwnerBucket(
+  supabase: AnySupabaseClient,
+  bucket: string,
+  uid: string,
+): Promise<number> {
+  const pending: Array<{ prefix: string; offset: number }> = [{ prefix: `${uid}/`, offset: 0 }];
+  const objects: string[] = [];
+  for (let page = 0; page < 200 && pending.length > 0; page += 1) {
+    const current = pending.shift()!;
+    const { data, error } = await supabase.storage.from(bucket).list(current.prefix, {
+      limit: 1000,
+      offset: current.offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw new Error(`Storage listing failed for ${bucket}: ${error.message}`);
+    const rows = Array.isArray(data) ? data : [];
+    for (const row of rows) {
+      const name = String(row?.name || '').replace(/^\/+/, '');
+      if (!name) continue;
+      const path = name.includes('/') ? name : `${current.prefix}${name}`;
+      if (row?.id == null) pending.push({ prefix: path.endsWith('/') ? path : `${path}/`, offset: 0 });
+      else objects.push(path);
+    }
+    if (rows.length >= 1000) pending.push({ prefix: current.prefix, offset: current.offset + 1000 });
+  }
+  const removed = await removeSupabaseStoragePaths(supabase, bucket, objects);
+  if (pending.length > 0) {
+    throw new Error(`Storage purge page limit reached for ${bucket}; removed ${removed} objects and will retry remaining content`);
+  }
+  return removed;
+}
+
+async function finalizeMediaDeletionTask(
+  path: string,
+  claimToken: string,
+  values: Record<string, unknown>,
+): Promise<boolean> {
+  const current = await firestoreGetDoc(path, { useAdmin: true });
+  if (!current || current.lockToken !== claimToken || typeof current.__updateTime !== 'string') return false;
+  await firestoreCommitWrites([updateWrite(path, values, current.__updateTime)]);
+  return true;
+}
+
+/** Durable Supabase Storage account-deletion queue consumer with fenced Firestore leases. */
+export async function drainMediaDeletionQueue(supabase: AnySupabaseClient, now = new Date()): Promise<{
+  scanned: number;
+  completed: number;
+  retried: number;
+  failed: number;
+  deletedObjects: number;
+}> {
+  const pending = await firestoreRunQuery('', {
+    from: [{ collectionId: 'media_deletion_queue' }],
+    where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: MEDIA_DELETION_QUEUE_BATCH,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  const processing = await firestoreRunQuery('', {
+    from: [{ collectionId: 'media_deletion_queue' }],
+    where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: 25,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  const stale = processing.filter((row) => {
+    const lockedUntilMs = timestampMs(row.lockedUntil);
+    return lockedUntilMs === 0 || lockedUntilMs <= now.getTime();
+  });
+  const unique = new Map<string, FirestoreDoc>();
+  [...pending, ...stale].forEach((row) => {
+    if (typeof row.__path === 'string') unique.set(row.__path, row);
+  });
+  const tasks = [...unique.values()].slice(0, MEDIA_DELETION_QUEUE_BATCH);
+  let completed = 0;
+  let retried = 0;
+  let failed = 0;
+  let deletedObjects = 0;
+
+  for (const task of tasks) {
+    const path = String(task.__path || '');
+    if (!path || typeof task.__updateTime !== 'string') {
+      failed += 1;
+      continue;
+    }
+    const uid = String(task.userId || '').trim();
+    if (!uid) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'failed',
+        lastError: 'missing uid',
+        lockToken: null,
+        lockedUntil: null,
+        updatedAt: now,
+      }, task.__updateTime)]);
+      failed += 1;
+      continue;
+    }
+
+    const claimToken = crypto.randomUUID();
+    const attempts = Math.max(0, Number(task.attempts) || 0) + 1;
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'processing',
+        lockToken: claimToken,
+        lockedUntil: new Date(now.getTime() + MEDIA_DELETION_LEASE_MS),
+        attempts,
+        updatedAt: now,
+      }, task.__updateTime)]);
+    } catch (error) {
+      if (isFirestoreConflictError(error)) continue;
+      throw error;
+    }
+
+    let taskDeleted = 0;
+    const failures: string[] = [];
+    const byBucket = new Map<string, string[]>();
+    const explicitPaths = Array.isArray(task.paths) ? task.paths as Array<Record<string, unknown>> : [];
+    for (const ref of explicitPaths) {
+      const bucket = String(ref?.bucket || '').trim();
+      const key = String(ref?.key || '').trim();
+      if (!bucket || !key) continue;
+      const bucketPaths = byBucket.get(bucket) || [];
+      bucketPaths.push(key);
+      byBucket.set(bucket, bucketPaths);
+    }
+
+    for (const [bucket, keys] of byBucket.entries()) {
+      try {
+        taskDeleted += await removeSupabaseStoragePaths(supabase, bucket, keys);
+      } catch {
+        failures.push(bucket);
+      }
+    }
+
+    const namespaces = Array.isArray(task.namespaces) && task.namespaces.length > 0
+      ? task.namespaces.map((value) => String(value)).filter(Boolean)
+      : [...MEDIA_OWNER_BUCKETS];
+    for (const bucket of namespaces) {
+      try {
+        taskDeleted += await purgeSupabaseOwnerBucket(supabase, bucket, uid);
+      } catch {
+        failures.push(bucket);
+      }
+    }
+
+    deletedObjects += taskDeleted;
+    const terminal = failures.length > 0 && attempts >= MEDIA_DELETION_MAX_ATTEMPTS;
+    const values: Record<string, unknown> = {
+      status: failures.length === 0 ? 'completed' : terminal ? 'failed' : 'pending',
+      deletedObjects: Number(task.deletedObjects || 0) + taskDeleted,
+      failedNamespaces: failures,
+      lastError: failures.length ? `failed: ${failures.join(',')}` : null,
+      lockToken: null,
+      lockedUntil: null,
+      updatedAt: new Date(),
+      ...(failures.length === 0 ? { completedAt: new Date() } : {}),
+    };
+    const finalized = await finalizeMediaDeletionTask(path, claimToken, values);
+    if (!finalized) {
+      failed += 1;
+      continue;
+    }
+    if (failures.length === 0) completed += 1;
+    else if (terminal) failed += 1;
+    else retried += 1;
+  }
+
+  return { scanned: tasks.length, completed, retried, failed, deletedObjects };
+}
+
+/** Deletes expired flat rate-limit parents and their bounded shard subcollections. */
+export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promise<{
+  parentsDeleted: number;
+  shardsDeleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const pageSize = 15;
+  const maxPages = 10;
+  let parentsDeleted = 0;
+  let shardsDeleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (const fieldPath of ['expireAt', 'expiresAt']) {
+    for (let page = 0; page < maxPages; page += 1) {
+      const query: Record<string, unknown> = {
+        from: [{ collectionId: 'rate_limits' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'LESS_THAN',
+            value: { timestampValue: now.toISOString() },
+          },
+        },
+        limit: pageSize,
+      };
+      const parents = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+      if (parents.length === 0) break;
+      let pageFailed = false;
+      for (const parent of parents) {
+        const parentPath = String(parent.__path || '');
+        if (!parentPath) {
+          failed += 1;
+          pageFailed = true;
+          continue;
+        }
+        try {
+          let parentShardsDeleted = 0;
+          let childPagesRemaining = false;
+          for (let childPage = 0; childPage < 10; childPage += 1) {
+            const shards = await firestoreRunQuery(parentPath, {
+              from: [{ collectionId: 'shards' }],
+              orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+              limit: 25,
+            }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+            if (shards.length === 0) break;
+            const shardDeletes = shards
+              .filter((shard) => typeof shard.__path === 'string')
+              .map((shard) => ({
+                delete: fullFirestoreDocResourceName(String(shard.__path)),
+                ...(typeof shard.__updateTime === 'string'
+                  ? { currentDocument: { updateTime: shard.__updateTime } }
+                  : {}),
+              }));
+            await firestoreCommitWrites(shardDeletes);
+            parentShardsDeleted += shardDeletes.length;
+            if (shards.length < 25) break;
+            if (childPage === 9) childPagesRemaining = true;
+          }
+          if (childPagesRemaining) {
+            failed += 1;
+            pageFailed = true;
+            continue;
+          }
+          await firestoreCommitWrites([{
+            delete: fullFirestoreDocResourceName(parentPath),
+            ...(typeof parent.__updateTime === 'string'
+              ? { currentDocument: { updateTime: parent.__updateTime } }
+              : {}),
+          }]);
+          parentsDeleted += 1;
+          shardsDeleted += parentShardsDeleted;
+        } catch (error) {
+          if (isFirestoreConflictError(error)) {
+            failed += 1;
+            pageFailed = true;
+          } else {
+            throw error;
+          }
+        }
+      }
+      if (pageFailed) {
+        remainingLikely = true;
+        break;
+      }
+      if (parents.length < pageSize) break;
+      if (page === maxPages - 1) remainingLikely = true;
+    }
+    if (remainingLikely) break;
+  }
+
+  return { parentsDeleted, shardsDeleted, failed, remainingLikely };
+}
+
+/** Bounded TTL cleanup for the three AI quota/usage collections. */
+export async function cleanupExpiredAiUsage(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const collections = ['ai_rate_limits', 'ai_usage_daily', 'ai_usage_logs'];
+  const pageSize = 400;
+  const maxPagesPerCollection = 10;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (const collectionId of collections) {
+    for (let page = 0; page < maxPagesPerCollection; page += 1) {
+      const rows = await firestoreRunQuery('', {
+        from: [{ collectionId }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'expireAt' },
+            op: 'LESS_THAN',
+            value: { timestampValue: now.toISOString() },
+          },
+        },
+        orderBy: [
+          { field: { fieldPath: 'expireAt' }, direction: 'ASCENDING' },
+          { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+        ],
+        limit: pageSize,
+      }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+      if (rows.length === 0) break;
+      scanned += rows.length;
+      const writes = rows
+        .filter((row) => typeof row.__path === 'string')
+        .map((row) => ({
+          delete: fullFirestoreDocResourceName(String(row.__path)),
+          ...(typeof row.__updateTime === 'string'
+            ? { currentDocument: { updateTime: row.__updateTime } }
+            : {}),
+        }));
+      try {
+        for (let offset = 0; offset < writes.length; offset += 400) {
+          await firestoreCommitWrites(writes.slice(offset, offset + 400));
+          deleted += writes.slice(offset, offset + 400).length;
+        }
+      } catch (error) {
+        if (isFirestoreConflictError(error)) {
+          failed += 1;
+          remainingLikely = true;
+          break;
+        }
+        throw error;
+      }
+      if (rows.length < pageSize) break;
+      if (page === maxPagesPerCollection - 1) remainingLikely = true;
+    }
+    if (remainingLikely) break;
+  }
+
+  return { scanned, deleted, failed, remainingLikely };
+}
+
+
+
+/** Deletes terminal calls older than one day only after bounded signal cleanup. */
+export async function cleanupOldCalls(now = new Date()): Promise<{
+  scanned: number;
+  deletedCalls: number;
+  deletedSignals: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const terminalStatuses = ['ended', 'terminated', 'completed', 'failed', 'rejected', 'missed', 'cancelled', 'timed_out'];
+  const callPageSize = 25;
+  const maxCallPages = 10;
+  const signalPageSize = 500;
+  const maxSignalPagesPerCall = 10;
+  let scanned = 0;
+  let deletedCalls = 0;
+  let deletedSignals = 0;
+  let failed = 0;
+  let remainingLikely = false;
+
+  for (let page = 0; page < maxCallPages; page += 1) {
+    const calls = await firestoreRunQuery('', {
+      from: [{ collectionId: 'calls' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            {
+              fieldFilter: {
+                field: { fieldPath: 'status' },
+                op: 'IN',
+                value: { arrayValue: { values: terminalStatuses.map((status) => ({ stringValue: status })) } },
+              },
+            },
+            {
+              fieldFilter: {
+                field: { fieldPath: 'createdAt' },
+                op: 'LESS_THAN',
+                value: { timestampValue: cutoff.toISOString() },
+              },
+            },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      limit: callPageSize,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (calls.length === 0) break;
+    scanned += calls.length;
+
+    for (const call of calls) {
+      const callPath = String(call.__path || '');
+      if (!callPath || typeof call.__updateTime !== 'string') {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      let callSignalsDeleted = 0;
+      let signalCleanupComplete = false;
+      for (let signalPage = 0; signalPage < maxSignalPagesPerCall; signalPage += 1) {
+        const signals = await firestoreRunQuery(callPath, {
+          from: [{ collectionId: 'signals' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: signalPageSize,
+        }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+        if (signals.length === 0) {
+          signalCleanupComplete = true;
+          break;
+        }
+        const deletes = signals
+          .filter((signal) => typeof signal.__path === 'string')
+          .map((signal) => ({
+            delete: fullFirestoreDocResourceName(String(signal.__path)),
+            ...(typeof signal.__updateTime === 'string'
+              ? { currentDocument: { updateTime: signal.__updateTime } }
+              : {}),
+          }));
+        try {
+          for (let offset = 0; offset < deletes.length; offset += 400) {
+            await firestoreCommitWrites(deletes.slice(offset, offset + 400));
+            callSignalsDeleted += deletes.slice(offset, offset + 400).length;
+          }
+        } catch (error) {
+          if (isFirestoreConflictError(error)) {
+            failed += 1;
+            remainingLikely = true;
+            break;
+          }
+          throw error;
+        }
+        if (signals.length < signalPageSize) {
+          signalCleanupComplete = true;
+          break;
+        }
+      }
+      deletedSignals += callSignalsDeleted;
+      if (!signalCleanupComplete) {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      try {
+        await firestoreCommitWrites([{
+          delete: fullFirestoreDocResourceName(callPath),
+          currentDocument: { updateTime: call.__updateTime },
+        }]);
+        deletedCalls += 1;
+      } catch (error) {
+        if (isFirestoreConflictError(error)) {
+          failed += 1;
+          remainingLikely = true;
+          break;
+        }
+        throw error;
+      }
+    }
+
+    if (remainingLikely || calls.length < callPageSize) break;
+    if (page === maxCallPages - 1) remainingLikely = true;
+  }
+
+  return { scanned, deletedCalls, deletedSignals, failed, remainingLikely };
+}
+
+const STORY_STATS_BATCH = 200;
+const STORY_SHARD_LIMIT = 20;
+
+async function readStoryViewCount(storyPath: string, collectionId: 'views' | 'viewers'): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery(storyPath, {
+      structuredQuery: { from: [{ collectionId }] },
+      aggregations: [{ count: {}, alias: 'count' }],
+    }, { useAdmin: true });
+    const count = result.count == null ? 0 : Number(result.count);
+    return Number.isFinite(count) && count >= 0 ? count : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reconciles Vibe story views and interaction analytics into the story stats map. */
+export async function aggregateStoryStats(now = new Date()): Promise<{
+  processed: number;
+  aggregated: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/story_stats_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastStoryId = typeof cursorDoc?.lastStoryId === 'string' ? cursorDoc.lastStoryId : null;
+  const lastExpiresAt = typeof cursorDoc?.lastExpiresAt === 'string' ? cursorDoc.lastExpiresAt : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'stories' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'GREATER_THAN', value: { timestampValue: now.toISOString() } } },
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+        ],
+      },
+    },
+    orderBy: [
+      { field: { fieldPath: 'expiresAt' }, direction: 'ASCENDING' },
+      { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+    ],
+    limit: STORY_STATS_BATCH,
+  };
+  if (lastStoryId && lastExpiresAt) {
+    query.startAt = {
+      values: [
+        { timestampValue: lastExpiresAt },
+        { referenceValue: fullFirestoreDocResourceName(`stories/${lastStoryId}`) },
+      ],
+      before: false,
+    };
+  }
+
+  const stories = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (stories.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastStoryId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastStoryId: null, lastExpiresAt: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, aggregated: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(stories, 8, async (story) => {
+    const storyId = String(story.__id || '').trim();
+    const storyPath = String(story.__path || (storyId ? `stories/${storyId}` : ''));
+    if (!storyId || !storyPath) return { aggregated: false, failed: true };
+    try {
+      const [viewShards, viewsCount, viewersCount, analyticsShards] = await Promise.all([
+        firestoreRunQuery(storyPath, {
+          from: [{ collectionId: 'view_shards' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: STORY_SHARD_LIMIT,
+        }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+        readStoryViewCount(storyPath, 'views'),
+        readStoryViewCount(storyPath, 'viewers'),
+        firestoreRunQuery(storyPath, {
+          from: [{ collectionId: 'analytics_shards' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: STORY_SHARD_LIMIT,
+        }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+      ]);
+
+      let totalViews = 0;
+      for (const shard of viewShards) {
+        const count = Number(shard.count || 0);
+        if (!Number.isFinite(count) || count < 0) throw new Error('Invalid story view shard count');
+        totalViews += count;
+      }
+      let completions = 0;
+      let forwardTaps = 0;
+      let backTaps = 0;
+      let replies = 0;
+      let comments = 0;
+      for (const shard of analyticsShards) {
+        completions += Math.max(0, Number(shard.completions) || 0);
+        forwardTaps += Math.max(0, Number(shard.forwardTaps) || 0);
+        backTaps += Math.max(0, Number(shard.backTaps) || 0);
+        replies += Math.max(0, Number(shard.replies) || 0);
+        comments += Math.max(0, Number(shard.comments) || 0);
+      }
+
+      const existingStats = story.stats && typeof story.stats === 'object'
+        ? story.stats as Record<string, unknown>
+        : {};
+      const authoritativeViews = [viewsCount, viewersCount]
+        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      const finalViews = Math.max(
+        totalViews,
+        Number(existingStats.views) || 0,
+        ...authoritativeViews,
+      );
+      const finalCompletions = Math.max(completions, Number(existingStats.completions) || 0);
+      const finalForwardTaps = Math.max(forwardTaps, Number(existingStats.forwardTaps) || 0);
+      const finalBackTaps = Math.max(backTaps, Number(existingStats.backTaps) || 0);
+      const finalReplies = Math.max(replies, Number(existingStats.replies) || 0);
+      const finalComments = Math.max(comments, Number(existingStats.comments) || 0);
+      const reactions = existingStats.reactionBreakdown && typeof existingStats.reactionBreakdown === 'object'
+        ? { ...existingStats.reactionBreakdown as Record<string, unknown> }
+        : existingStats.reactions && typeof existingStats.reactions === 'object'
+          ? { ...existingStats.reactions as Record<string, unknown> }
+          : {};
+
+      const stats = {
+        ...existingStats,
+        views: finalViews,
+        reactions,
+        completions: finalCompletions,
+        forwardTaps: finalForwardTaps,
+        backTaps: finalBackTaps,
+        replies: finalReplies,
+        comments: finalComments,
+        completionRate: finalViews > 0 ? Math.min(1, finalCompletions / finalViews) : 0,
+      };
+      await firestoreCommitWrites([updateWrite(storyPath, { stats, updatedAt: now },
+        typeof story.__updateTime === 'string' ? story.__updateTime : undefined)]);
+      return { aggregated: true, failed: false };
+    } catch {
+      return { aggregated: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const aggregated = outcomes.filter((outcome) => outcome.aggregated).length;
+  const tail = stories[stories.length - 1];
+  const tailId = String(tail.__id || '');
+  const tailExpiresAt = typeof tail.expiresAt === 'string'
+    ? tail.expiresAt
+    : timestampMs(tail.expiresAt) > 0 ? new Date(timestampMs(tail.expiresAt)).toISOString() : null;
+  const nextCursor = failed > 0 || stories.length < STORY_STATS_BATCH ? null : tailId;
+  if (failed === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const values = {
+      lastStoryId: nextCursor,
+      lastExpiresAt: nextCursor ? tailExpiresAt : null,
+      updatedAt: now,
+      totalProcessed: aggregated,
+    };
+    const write = latest
+      ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([write]);
+  }
+
+  return { processed: stories.length, aggregated, failed, nextCursor: failed > 0 ? lastStoryId : nextCursor };
+}
+
+/** Recovers stories left in moderation processing for more than ten minutes. */
+export async function recoverStuckStoryModerations(now = new Date()): Promise<{
+  scanned: number;
+  recovered: number;
+  failed: number;
+}> {
+  const cutoff = new Date(now.getTime() - 10 * 60 * 1000);
+  const stories = await firestoreRunQuery('', {
+    from: [{ collectionId: 'stories' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'moderationStatus' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { fieldFilter: { field: { fieldPath: 'moderationStartedAt' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    limit: 100,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  const outcomes = await mapWithConcurrency(stories, 8, async (story) => {
+    if (typeof story.__path !== 'string') return false;
+    try {
+      await firestoreCommitWrites([updateWrite(String(story.__path), {
+        moderationStatus: 'pending',
+        moderationNotes: 'Automatically recovered from stuck moderation',
+        updatedAt: now,
+      }, typeof story.__updateTime === 'string' ? story.__updateTime : undefined)]);
+      return true;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) return false;
+      throw error;
+    }
+  });
+  const recovered = outcomes.filter(Boolean).length;
+  const failed = outcomes.length - recovered;
+  return { scanned: stories.length, recovered, failed };
+}
+
+const FEED_SCORE_BATCH = 1000;
+
+function deterministicFeedRandom(postId: string, seed: string): number {
+  let hash = 0;
+  const value = `${postId}_${seed}`;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) - hash) + value.charCodeAt(index);
+    hash |= 0;
+  }
+  return (Math.abs(hash) % 1000) / 1000;
+}
+
+/** Updates trending and personalization scores in one stable, name-cursor pass. */
+export async function updateFeedRankingScores(now = new Date()): Promise<{
+  processed: number;
+  updated: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/feed_score_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastPath = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'posts' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+          { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } },
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: FEED_SCORE_BATCH,
+  };
+  if (lastPath) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(lastPath) }],
+      before: false,
+    };
+  }
+
+  const posts = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (posts.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastPath) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, updated: 0, nextCursor: null };
+  }
+
+  const writes: Array<Record<string, unknown>> = [];
+  for (const post of posts) {
+    const postId = String(post.__id || '').trim();
+    const path = String(post.__path || (postId ? `posts/${postId}` : ''));
+    if (!postId || !path) continue;
+    const stats = post.stats && typeof post.stats === 'object'
+      ? post.stats as Record<string, unknown>
+      : {};
+    const likes = Math.max(0, Number(stats.likes) || 0);
+    const comments = Math.max(0, Number(stats.comments) || 0);
+    const shares = Math.max(0, Number(stats.shares) || 0);
+    const saves = Math.max(0, Number(stats.saves) || 0);
+    const gifts = Math.max(0, Number(stats.gifts) || 0);
+    const views = Math.max(0, Number(stats.views) || 0);
+    const engagement = likes + comments * 2 + shares * 3 + saves * 3 + gifts * 4 + views * 0.1;
+    const createdAtMs = timestampMs(post.createdAt) || now.getTime();
+    const ageHours = Math.max(0, (now.getTime() - createdAtMs) / 3600000);
+    const velocityBoost = ageHours < 6 && engagement >= 5 ? 1.25 : 1;
+    const basePersonalization = engagement * velocityBoost * Math.exp(-ageHours / 48);
+    const baseTrending = engagement * velocityBoost * Math.exp(-ageHours / 6);
+    const personalizationScore = Number((basePersonalization * (0.98 + deterministicFeedRandom(postId, 'pers') * 0.04)).toFixed(6));
+    const trendingScore = Number((baseTrending * (0.98 + deterministicFeedRandom(postId, 'trend') * 0.04)).toFixed(6));
+    writes.push(updateWrite(path, {
+      trendingScore,
+      personalizationScore,
+      scoreUpdatedAt: now,
+    }));
+  }
+
+  for (let offset = 0; offset < writes.length; offset += 400) {
+    await firestoreCommitWrites(writes.slice(offset, offset + 400));
+  }
+
+  const tailPath = String(posts[posts.length - 1].__path || '');
+  const nextCursor = posts.length < FEED_SCORE_BATCH ? null : tailPath || null;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastPath: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: posts.length, updated: writes.length, nextCursor };
+}
+
+const VIDEO_METRICS_BATCH = 200;
+const VIDEO_RANKING_BATCH = 200;
+const SHARE_EVENT_RETENTION_PAGE = 400;
+const SHARE_EVENT_RETENTION_MAX_PAGES = 10;
+
+async function readVideoShardSum(videoId: string, collectionId: 'view_shards' | 'like_shards'): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery(`videos/${videoId}`, {
+      structuredQuery: { from: [{ collectionId }] },
+      aggregations: [{ sum: { field: { fieldPath: 'count' } }, alias: 'total' }],
+    }, { useAdmin: true });
+    const total = result.total == null ? 0 : Number(result.total);
+    return Number.isFinite(total) && total >= 0 ? total : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readVideoCommentCount(videoId: string): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery('', {
+      structuredQuery: {
+        from: [{ collectionId: 'comments' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: videoId } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+            ],
+          },
+        },
+      },
+      aggregations: [{ count: {}, alias: 'count' }],
+    }, { useAdmin: true });
+    const count = result.count == null ? 0 : Number(result.count);
+    return Number.isFinite(count) && count >= 0 ? count : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Mirrors video views/likes/comments while preserving monotonic historical views/likes. */
+export async function aggregateVideoMetrics(now = new Date()): Promise<{
+  processed: number;
+  mirrored: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/video_metrics_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'videos' }],
+    where: { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: VIDEO_METRICS_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`videos/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const videos = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (videos.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, mirrored: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(videos, 8, async (video) => {
+    const videoId = String(video.__id || '').trim();
+    const path = String(video.__path || (videoId ? `videos/${videoId}` : ''));
+    if (!videoId || !path) return { mirrored: false, failed: true };
+    try {
+      const [viewShards, likeShards, comments] = await Promise.all([
+        readVideoShardSum(videoId, 'view_shards'),
+        readVideoShardSum(videoId, 'like_shards'),
+        readVideoCommentCount(videoId),
+      ]);
+      const probeFailed = viewShards === undefined || likeShards === undefined || comments === undefined;
+      const stats = video.stats && typeof video.stats === 'object'
+        ? video.stats as Record<string, unknown>
+        : {};
+      const storedViews = Math.max(0, Number(stats.views) || 0);
+      const storedLikes = Math.max(0, Number(stats.likes) || 0);
+      const patch: Record<string, number> = {};
+      if (viewShards !== undefined) {
+        const resolved = Math.max(storedViews, viewShards);
+        if (resolved !== storedViews) patch.views = resolved;
+      }
+      if (likeShards !== undefined) {
+        const resolved = Math.max(storedLikes, likeShards);
+        if (resolved !== storedLikes) patch.likes = resolved;
+      }
+      if (comments !== undefined && Number(stats.comments || 0) !== comments) {
+        patch.comments = comments;
+      }
+
+      if (Object.keys(patch).length === 0) return { mirrored: false, failed: probeFailed };
+      const fields = encodeFirestoreFields({ stats: patch, updatedAt: now });
+      const fieldPaths = [...Object.keys(patch).map((field) => `stats.${field}`), 'updatedAt'];
+      await firestoreCommitWrites([{
+        update: { name: fullFirestoreDocResourceName(path), fields },
+        updateMask: { fieldPaths },
+        currentDocument: typeof video.__updateTime === 'string'
+          ? { updateTime: video.__updateTime }
+          : { exists: true },
+      }]);
+      return { mirrored: true, failed: probeFailed };
+    } catch {
+      return { mirrored: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const mirrored = outcomes.filter((outcome) => outcome.mirrored).length;
+  const tailId = String(videos[videos.length - 1].__id || '');
+  const nextCursor = videos.length < VIDEO_METRICS_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: videos.length, mirrored, failed, nextCursor };
+}
+
+/** Mirrors the legacy engagement ranking formula onto videos and canonical posts. */
+export async function updateVideoRankingScores(now = new Date()): Promise<{
+  processed: number;
+  updated: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/video_ranking_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'videos' }],
+    where: { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: VIDEO_RANKING_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`videos/${lastId}`) }],
+      before: false,
+    };
+  }
+  const videos = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (videos.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, updated: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(videos, 8, async (video) => {
+    const videoId = String(video.__id || '').trim();
+    const path = String(video.__path || (videoId ? `videos/${videoId}` : ''));
+    if (!videoId || !path) return { updated: false, failed: true };
+    if (video.status !== 'ready') return { updated: false, failed: false };
+    try {
+      const stats = video.stats && typeof video.stats === 'object'
+        ? video.stats as Record<string, unknown>
+        : {};
+      const views = Math.max(0, Number(stats.views) || 0);
+      const likes = Math.max(0, Number(stats.likes) || 0);
+      const comments = Math.max(0, Number(stats.comments) || 0);
+      const shares = Math.max(0, Number(stats.shares) || 0);
+      const totalWatchTime = Math.max(0, Number(stats.totalWatchTime) || 0);
+      const viewerCount = Math.max(1, Number(stats.viewerCount) || 1);
+      const averageWatch = totalWatchTime / viewerCount;
+      const duration = Math.max(1, Number(video.duration) || 1);
+      const watchRatio = averageWatch / duration;
+      let score = views * 0.2 + likes + comments * 2 + shares * 3 + watchRatio * 5;
+      if (views > 1000 && (likes + comments + shares) / views > 0.1) score *= 1.5;
+      const createdAtMs = timestampMs(video.createdAt) || now.getTime();
+      const ageHours = Math.max(0, (now.getTime() - createdAtMs) / 3600000);
+      score *= Math.exp(-ageHours / 48);
+
+      await firestoreCommitWrites([updateWrite(path, { rankingScore: score, updatedAt: now },
+        typeof video.__updateTime === 'string' ? video.__updateTime : undefined)]);
+      const canonicalPostId = String(video.canonicalPostId || '').trim();
+      if (canonicalPostId) {
+        const canonical = await firestoreGetDoc(`posts/${canonicalPostId}`, { useAdmin: true });
+        if (canonical) {
+          await firestoreCommitWrites([updateWrite(`posts/${canonicalPostId}`, {
+            rankingScore: score,
+            updatedAt: now,
+          }, typeof canonical.__updateTime === 'string' ? canonical.__updateTime : undefined)]);
+        }
+      }
+      return { updated: true, failed: false };
+    } catch {
+      return { updated: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const updated = outcomes.filter((outcome) => outcome.updated).length;
+  const tailId = String(videos[videos.length - 1].__id || '');
+  const nextCursor = videos.length < VIDEO_RANKING_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: videos.length, updated, failed, nextCursor };
+}
+
+/** Bounded retention for the legacy video share-event collection. */
+export async function cleanupOldShareEvents(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+  for (let page = 0; page < SHARE_EVENT_RETENTION_MAX_PAGES; page += 1) {
+    const rows = await firestoreRunQuery('', {
+      from: [{ collectionId: 'share_events' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'createdAt' },
+          op: 'LESS_THAN_OR_EQUAL',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: SHARE_EVENT_RETENTION_PAGE,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    const writes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      throw error;
+    }
+    if (rows.length < SHARE_EVENT_RETENTION_PAGE) break;
+    if (page === SHARE_EVENT_RETENTION_MAX_PAGES - 1) remainingLikely = true;
+  }
+  return { scanned, deleted, failed, remainingLikely };
+}
+
+const POST_COUNTER_BATCH = 200;
+const POST_COUNTER_CONCURRENCY = 8;
+const POST_COUNTER_SHARDS = 10;
+const POST_COUNTER_FIELDS = ['likes', 'comments', 'shares', 'saves', 'views'] as const;
+
+function postCounterShardPath(postId: string, field: string, shard: number): string {
+  return `counter_shards/${counterShardHash(`posts/${postId}`)}__${field}__${shard}`;
+}
+
+async function readAuthoritativePostCounter(
+  postId: string,
+  field: typeof POST_COUNTER_FIELDS[number],
+): Promise<number | undefined> {
+  try {
+    let parentPath = '';
+    let collectionId = '';
+    let filters: Record<string, unknown> | undefined;
+    let aggregation: Record<string, unknown> = { count: {}, alias: 'count' };
+
+    if (field === 'likes' || field === 'saves') {
+      parentPath = `posts/${postId}`;
+      collectionId = field;
+    } else if (field === 'comments') {
+      collectionId = 'comments';
+      filters = {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: postId } } },
+            { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+          ],
+        },
+      };
+    } else if (field === 'shares') {
+      collectionId = 'shares';
+      filters = {
+        fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: postId } },
+      };
+    } else {
+      parentPath = `posts/${postId}`;
+      collectionId = 'daily_stats';
+      aggregation = { sum: { field: { fieldPath: 'views' } }, alias: 'total' };
+    }
+
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId }],
+      ...(filters ? { where: filters } : {}),
+    };
+    const result = await firestoreRunAggregationQuery(parentPath, {
+      structuredQuery,
+      aggregations: [aggregation],
+    }, { useAdmin: true });
+    const value = Number(field === 'views' ? result.total : result.count);
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reconciles post engagement shards against canonical edge collections and
+ * mirrors truthful counts into posts/{id}.stats for feed/search readers.
+ */
+export async function aggregatePostCounters(now = new Date()): Promise<{
+  processed: number;
+  mirrored: number;
+  shardsReconciled: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/post_counters_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'posts' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: POST_COUNTER_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`posts/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const posts = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (posts.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, mirrored: 0, shardsReconciled: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(posts, POST_COUNTER_CONCURRENCY, async (post) => {
+    const postId = String(post.__id || '').trim();
+    const postPath = String(post.__path || (postId ? `posts/${postId}` : ''));
+    if (!postId || !postPath) return { mirrored: false, shardsReconciled: 0, failed: true };
+    try {
+      const shardPaths = POST_COUNTER_FIELDS.flatMap((field) =>
+        Array.from({ length: POST_COUNTER_SHARDS }, (_, shard) => postCounterShardPath(postId, field, shard)),
+      );
+      const shardDocs: Record<string, Record<string, unknown> | null> = {};
+      for (let offset = 0; offset < shardPaths.length; offset += 500) {
+        Object.assign(shardDocs, await firestoreBatchGetDocs(shardPaths.slice(offset, offset + 500), { useAdmin: true }));
+      }
+
+      const authoritative = await Promise.all(POST_COUNTER_FIELDS.map((field) =>
+        readAuthoritativePostCounter(postId, field),
+      ));
+      const stats = post.stats && typeof post.stats === 'object'
+        ? post.stats as Record<string, unknown>
+        : {};
+      const statsPatch: Record<string, number> = {};
+      const shardWrites: Array<Record<string, unknown>> = [];
+      let shardsReconciled = 0;
+
+      for (let index = 0; index < POST_COUNTER_FIELDS.length; index += 1) {
+        const field = POST_COUNTER_FIELDS[index];
+        const paths = Array.from({ length: POST_COUNTER_SHARDS }, (_, shard) => postCounterShardPath(postId, field, shard));
+        const existing = paths.map((path) => shardDocs[path] || null);
+        const found = existing.filter(Boolean).length;
+        const shardSum = existing.reduce((sum, doc) => {
+          const shardValue = Number(doc?.value ?? 0);
+          if (!Number.isFinite(shardValue) || shardValue < 0) {
+            throw new Error(`Invalid ${field} counter shard value for post ${postId}`);
+          }
+          return sum + shardValue;
+        }, 0);
+        const authoritativeCount = authoritative[index];
+
+        if (found === 0 && (authoritativeCount === undefined || authoritativeCount === 0)) continue;
+        const value = authoritativeCount !== undefined ? authoritativeCount : shardSum;
+
+        if (authoritativeCount !== undefined && found > 0 && shardSum !== authoritativeCount) {
+          const shardZero = existing[0];
+          shardWrites.push({
+            update: {
+              name: fullFirestoreDocResourceName(paths[0]),
+              fields: encodeFirestoreFields({ value: authoritativeCount }),
+            },
+            updateMask: { fieldPaths: ['value'] },
+            currentDocument: shardZero && typeof shardZero.__updateTime === 'string'
+              ? { updateTime: shardZero.__updateTime }
+              : shardZero ? { exists: true } : { exists: false },
+          });
+          for (let shard = 1; shard < POST_COUNTER_SHARDS; shard += 1) {
+            const existingShard = existing[shard];
+            if (!existingShard) continue;
+            shardWrites.push({
+              delete: fullFirestoreDocResourceName(paths[shard]),
+              ...(typeof existingShard.__updateTime === 'string'
+                ? { currentDocument: { updateTime: existingShard.__updateTime } }
+                : { currentDocument: { exists: true } }),
+            });
+          }
+          shardsReconciled += 1;
+        }
+
+        if ((stats[field] || 0) !== value) statsPatch[field] = value;
+      }
+
+      for (let offset = 0; offset < shardWrites.length; offset += 400) {
+        await firestoreCommitWrites(shardWrites.slice(offset, offset + 400));
+      }
+
+      const mirrored = Object.keys(statsPatch).length > 0;
+      if (mirrored) {
+        const fields = encodeFirestoreFields({ stats: statsPatch, updatedAt: now });
+        const fieldPaths = [...Object.keys(statsPatch).map((field) => `stats.${field}`), 'updatedAt'];
+        await firestoreCommitWrites([{
+          update: { name: fullFirestoreDocResourceName(postPath), fields },
+          updateMask: { fieldPaths },
+          currentDocument: typeof post.__updateTime === 'string'
+            ? { updateTime: post.__updateTime }
+            : { exists: true },
+        }]);
+      }
+      return { mirrored, shardsReconciled, failed: false };
+    } catch {
+      return { mirrored: false, shardsReconciled: 0, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const mirrored = outcomes.filter((outcome) => outcome.mirrored).length;
+  const shardsReconciled = outcomes.reduce((sum, outcome) => sum + outcome.shardsReconciled, 0);
+  const tailId = String(posts[posts.length - 1].__id || '');
+  const nextCursor = posts.length < POST_COUNTER_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const cursorValues = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, cursorValues, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: {
+          name: fullFirestoreDocResourceName(cursorPath),
+          fields: encodeFirestoreFields(cursorValues),
+        },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: posts.length, mirrored, shardsReconciled, failed, nextCursor };
+}
+
+/**
+ * Reconciles denormalized friend counts against deterministic mutual-follow
+ * pairs. Legacy users without friend_pairs receive a bounded backfill from
+ * reciprocal follow edges before the public counter is mirrored.
+ */
+export async function reconcileUserFriendCounts(now = new Date()): Promise<{
+  processed: number;
+  reconciled: number;
+  pairsBackfilled: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const batchSize = 200;
+  const cursorPath = 'system/user_friend_count_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'users' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: batchSize,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`users/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const users = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (users.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(users, 8, async (user) => {
+    const uid = String(user.__id || '').trim();
+    const userPath = String(user.__path || (uid ? `users/${uid}` : ''));
+    if (!uid || !userPath) return { reconciled: false, backfilled: 0, failed: true };
+    try {
+      const pairCountResult = await firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'friend_pairs' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'participants' },
+              op: 'ARRAY_CONTAINS',
+              value: { stringValue: uid },
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }, { useAdmin: true });
+      const pairCount = Number(pairCountResult.count);
+      if (!Number.isFinite(pairCount) || pairCount < 0) {
+        throw new Error('Authoritative friend-pair count could not be resolved');
+      }
+      let real = Math.max(0, Math.floor(pairCount));
+      let pairsBackfilled = 0;
+
+      if (typeof user.friendCount !== 'number' && real === 0) {
+        const outgoing = await firestoreRunQuery('', {
+          from: [{ collectionId: 'follows' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'followerId' },
+              op: 'EQUAL',
+              value: { stringValue: uid },
+            },
+          },
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: 300,
+        }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+        const targets = [...new Set(outgoing
+          .map((edge) => String(edge.followingId || '').trim())
+          .filter((target) => target && target !== uid))];
+
+        for (let offset = 0; offset < targets.length; offset += 30) {
+          const chunk = targets.slice(offset, offset + 30);
+          if (chunk.length === 0) continue;
+          const reverseEdges = await firestoreRunQuery('', {
+            from: [{ collectionId: 'follows' }],
+            where: {
+              compositeFilter: {
+                op: 'AND',
+                filters: [
+                  { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: uid } } },
+                  {
+                    fieldFilter: {
+                      field: { fieldPath: 'followerId' },
+                      op: 'IN',
+                      value: { arrayValue: { values: chunk.map((target) => ({ stringValue: target })) } },
+                    },
+                  },
+                ],
+              },
+            },
+          }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+          const mutualIds = [...new Set(reverseEdges
+            .map((edge) => String(edge.followerId || '').trim())
+            .filter((otherId) => otherId && otherId !== uid))];
+          const pairWrites = mutualIds.map((otherId) => {
+              const participants = [uid, otherId].sort();
+              const pairId = participants.join('_');
+              return upsertWrite(`friend_pairs/${pairId}`, { participants, createdAt: now });
+            });
+          for (let writeOffset = 0; writeOffset < pairWrites.length; writeOffset += 400) {
+            await firestoreCommitWrites(pairWrites.slice(writeOffset, writeOffset + 400));
+          }
+          pairsBackfilled += pairWrites.length;
+        }
+        real += pairsBackfilled;
+      }
+
+      const current = Number(user.friendCount);
+      const needsMirror = !Number.isFinite(current) || current !== real;
+      if (needsMirror) {
+        await firestoreCommitWrites([updateWrite(userPath, { friendCount: real, updatedAt: now },
+          typeof user.__updateTime === 'string' ? user.__updateTime : undefined)]);
+      }
+      return { reconciled: needsMirror, backfilled: pairsBackfilled, failed: false };
+    } catch {
+      return { reconciled: false, backfilled: 0, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const reconciled = outcomes.filter((outcome) => outcome.reconciled).length;
+  const pairsBackfilled = outcomes.reduce((sum, outcome) => sum + outcome.backfilled, 0);
+  const tailId = String(users[users.length - 1].__id || '');
+  const nextCursor = failed > 0 || users.length < batchSize ? null : tailId;
+  if (failed === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const cursorValues = { lastId: nextCursor, updatedAt: now };
+    const write = latest
+      ? updateWrite(cursorPath, cursorValues, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([write]);
+  }
+
+  return { processed: users.length, reconciled, pairsBackfilled, failed, nextCursor: failed > 0 ? lastId : nextCursor };
+}
+
+/**
+ * Replaces the five-minute Firebase systemHealthSnapshot schedule. Counts are
+ * aggregation queries (never collection scans); probe failures are persisted as
+ * degraded telemetry instead of being silently reported as healthy.
+ */
+export async function writeSystemHealthSnapshot(now = new Date()): Promise<{
+  pushQueuePending: number;
+  pushQueueDeadLetter: number;
+  moderationReportsOpen: number;
+  payoutsPending: number;
+  probeFailures: number;
+  probeLatencyMs: number;
+}> {
+  const startedAt = Date.now();
+  const probes = [
+    { collectionId: 'push_queue', status: 'pending', key: 'pushQueuePending' },
+    { collectionId: 'push_queue', status: 'dead_letter', key: 'pushQueueDeadLetter' },
+    { collectionId: 'user_reports', status: 'pending', key: 'moderationReportsOpen' },
+    { collectionId: 'creator_payouts', status: 'pending', key: 'payoutsPending' },
+  ] as const;
+
+  const results = await Promise.all(probes.map(async (probe) => {
+    try {
+      const aggregate = await firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: probe.collectionId }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: probe.status },
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }, { useAdmin: true });
+      const count = Number(aggregate.count);
+      if (!Number.isFinite(count) || count < 0) throw new Error('Invalid aggregation count');
+      return { key: probe.key, count: Math.floor(count), ok: true };
+    } catch {
+      return { key: probe.key, count: 0, ok: false };
+    }
+  }));
+
+  const values: Record<string, unknown> = {
+    probeLatencyMs: Math.max(0, Date.now() - startedAt),
+    degraded: results.some((result) => !result.ok) ? 1 : 0,
+    probeFailures: results.filter((result) => !result.ok).length,
+    updatedAt: now,
+    updatedAtMs: now.getTime(),
+  };
+  for (const result of results) values[result.key] = result.count;
+
+  await firestoreCommitWrites([upsertWrite('system_metrics/current', values)]);
+  return {
+    pushQueuePending: Number(values.pushQueuePending || 0),
+    pushQueueDeadLetter: Number(values.pushQueueDeadLetter || 0),
+    moderationReportsOpen: Number(values.moderationReportsOpen || 0),
+    payoutsPending: Number(values.payoutsPending || 0),
+    probeFailures: Number(values.probeFailures || 0),
+    probeLatencyMs: Number(values.probeLatencyMs || 0),
+  };
+}
+
+/**
+ * Cursor-bounded replacement for Firebase comment-history/reaction retention.
+ * Child rows are deleted only when their expiry field is older than the cutoff;
+ * updateTime preconditions prevent deleting a row modified after it was read.
+ */
+const COMMENT_RETENTION_PARENT_PAGE = 100;
+const COMMENT_RETENTION_CHILD_PAGE = 200;
+const COMMENT_RETENTION_MAX_PARENT_PAGES = 10;
+const COMMENT_RETENTION_MAX_CHILD_PAGES = 5;
+const RATE_LIMIT_SHARD_PAGE = 500;
+const RATE_LIMIT_SHARD_MAX_PAGES = 10;
+
+async function deleteExpiredCommentChildren(
+  parentPath: string,
+  collectionId: 'history' | 'reactions',
+  fieldPath: 'archivedAt' | 'createdAt',
+  cutoff: Date,
+): Promise<{ scanned: number; deleted: number; failed: number }> {
+  let cursorValue: string | null = null;
+  let cursorPath: string | null = null;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < COMMENT_RETENTION_MAX_CHILD_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: 'LESS_THAN',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: COMMENT_RETENTION_CHILD_PAGE,
+    };
+    if (cursorValue && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorValue },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery(parentPath, query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    const writes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += 1;
+      else throw error;
+    }
+
+    const tail = rows[rows.length - 1];
+    cursorValue = typeof tail[fieldPath] === 'string' ? tail[fieldPath] as string : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < COMMENT_RETENTION_CHILD_PAGE || !cursorValue || !cursorPath) break;
+  }
+
+  return { scanned, deleted, failed };
+}
+
+export async function cleanupOldCommentData(now = new Date()): Promise<{
+  commentsScanned: number;
+  childRowsScanned: number;
+  childRowsDeleted: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const historyCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const reactionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const cursorPath = 'system/comment_retention_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastCommentPath = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  let cursor = lastCommentPath;
+  let commentsScanned = 0;
+  let childRowsScanned = 0;
+  let childRowsDeleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < COMMENT_RETENTION_MAX_PARENT_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'comments' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: COMMENT_RETENTION_PARENT_PAGE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
+        before: false,
+      };
+    }
+
+    const comments = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (comments.length === 0) {
+      const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+      if (latestCursorDoc?.lastPath) {
+        await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+          typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)]);
+      }
+      cursor = null;
+      break;
+    }
+    commentsScanned += comments.length;
+
+    const outcomes = await mapWithConcurrency(comments, 4, async (comment) => {
+      const path = String(comment.__path || '');
+      if (!path) return { scanned: 0, deleted: 0, failed: 1 };
+      try {
+        const [history, reactions] = await Promise.all([
+          deleteExpiredCommentChildren(path, 'history', 'archivedAt', historyCutoff),
+          deleteExpiredCommentChildren(path, 'reactions', 'createdAt', reactionCutoff),
+        ]);
+        return {
+          scanned: history.scanned + reactions.scanned,
+          deleted: history.deleted + reactions.deleted,
+          failed: history.failed + reactions.failed,
+        };
+      } catch {
+        return { scanned: 0, deleted: 0, failed: 1 };
+      }
+    });
+
+    for (const outcome of outcomes) {
+      childRowsScanned += outcome.scanned;
+      childRowsDeleted += outcome.deleted;
+      failed += outcome.failed;
+    }
+
+    if (failed > 0) break;
+    const tailPath = String(comments[comments.length - 1].__path || '');
+    cursor = tailPath || null;
+    const nextCursor = comments.length < COMMENT_RETENTION_PARENT_PAGE ? null : cursor;
+    const cursorValues = { lastPath: nextCursor, updatedAt: now };
+    const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const cursorWrite = latestCursorDoc
+      ? updateWrite(cursorPath, cursorValues, typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
+    if (!nextCursor) {
+      cursor = null;
+      break;
+    }
+  }
+
+  return {
+    commentsScanned,
+    childRowsScanned,
+    childRowsDeleted,
+    failed,
+    nextCursor: cursor,
+  };
+}
+
+/**
+ * Collection-group retention for rate-limit shard documents. A durable cursor
+ * prevents each invocation from rescanning the first page forever on large
+ * installations. Timestamp and numeric legacy encodings are both supported.
+ */
+export async function deleteOldRateLimitShards(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cutoffMs = now.getTime() - 48 * 60 * 60 * 1000;
+  const cursorPath = 'system/rate_limit_shard_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  let cursor = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < RATE_LIMIT_SHARD_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'shards', allDescendants: true }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: RATE_LIMIT_SHARD_PAGE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (rows.length === 0) {
+      const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+      if (latestCursorDoc?.lastPath) {
+        await firestoreCommitWrites([updateWrite(cursorPath, { lastPath: null, updatedAt: now },
+          typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)]);
+      }
+      cursor = null;
+      break;
+    }
+    scanned += rows.length;
+    const expired = rows.filter((row) => {
+      const expiresAtMs = timestampMs(row.expireAt);
+      const windowStartMs = typeof row.windowStart === 'number' ? row.windowStart : 0;
+      return (expiresAtMs > 0 && expiresAtMs < cutoffMs) ||
+        (windowStartMs > 0 && windowStartMs < cutoffMs);
+    });
+    const writes = expired
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += 1;
+      else throw error;
+    }
+
+    const tailPath = String(rows[rows.length - 1].__path || '');
+    cursor = tailPath || null;
+    const nextCursor = rows.length < RATE_LIMIT_SHARD_PAGE ? null : cursor;
+    const cursorValues = { lastPath: nextCursor, updatedAt: now };
+    const latestCursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const cursorWrite = latestCursorDoc
+      ? updateWrite(cursorPath, cursorValues, typeof latestCursorDoc.__updateTime === 'string' ? latestCursorDoc.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
+    if (!nextCursor) {
+      cursor = null;
+      break;
+    }
+  }
+
+  return { scanned, deleted, failed, nextCursor: cursor };
+}
+
 // ---------------------------------------------------------------------------
 // Feed fan-out task lifecycle. Firestore's onCreate trigger remains a
 // compatible fast path, while this scheduled consumer provides the Spark-safe

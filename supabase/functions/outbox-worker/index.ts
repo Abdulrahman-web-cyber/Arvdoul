@@ -33,6 +33,23 @@ import {
   processPendingPostFanoutTasks,
   recoverStuckFanoutTasks,
   cleanupAndRetryFanoutTasks,
+  cleanupOldCommentData,
+  deleteOldRateLimitShards,
+  writeSystemHealthSnapshot,
+  reconcileUserFriendCounts,
+  aggregatePostCounters,
+  aggregateVideoMetrics,
+  updateVideoRankingScores,
+  cleanupOldShareEvents,
+  updateFeedRankingScores,
+  cleanupExpiredRateLimitDocuments,
+  cleanupExpiredAiUsage,
+  drainMediaDeletionQueue,
+  purgeExpiredSupabaseTemp,
+  aggregateStoryStats,
+  recoverStuckStoryModerations,
+  cleanupOldCalls,
+  bridgeLegacyFirestorePushQueue,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -993,6 +1010,58 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const systemHealthSnapshotClaim = await claimScheduledJob(supabase, 'system_health_snapshot');
+  let systemHealthSnapshot = {
+    pushQueuePending: 0,
+    pushQueueDeadLetter: 0,
+    moderationReportsOpen: 0,
+    payoutsPending: 0,
+    probeFailures: 0,
+    probeLatencyMs: 0,
+  };
+  if (systemHealthSnapshotClaim) {
+    systemHealthSnapshot = await writeSystemHealthSnapshot().catch((err) => {
+      warnings.push(`system health snapshot failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { ...systemHealthSnapshot, probeFailures: 4 };
+    });
+    await completeScheduledJob(
+      supabase,
+      systemHealthSnapshotClaim,
+      systemHealthSnapshot.probeFailures > 0 ? 'partial' : 'ok',
+      systemHealthSnapshot,
+    );
+  }
+
+  const commentRetentionClaim = await claimScheduledJob(supabase, 'comment_data_retention');
+  let commentRetention = { commentsScanned: 0, childRowsScanned: 0, childRowsDeleted: 0, failed: 0, nextCursor: null as string | null };
+  if (commentRetentionClaim) {
+    commentRetention = await cleanupOldCommentData().catch((err) => {
+      warnings.push(`comment retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { commentsScanned: 0, childRowsScanned: 0, childRowsDeleted: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      commentRetentionClaim,
+      commentRetention.failed > 0 ? 'partial' : 'ok',
+      commentRetention,
+    );
+  }
+
+  const rateLimitShardPruneClaim = await claimScheduledJob(supabase, 'rate_limit_shard_prune');
+  let rateLimitShardPrune = { scanned: 0, deleted: 0, failed: 0, nextCursor: null as string | null };
+  if (rateLimitShardPruneClaim) {
+    rateLimitShardPrune = await deleteOldRateLimitShards().catch((err) => {
+      warnings.push(`rate-limit shard prune failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      rateLimitShardPruneClaim,
+      rateLimitShardPrune.failed > 0 ? 'partial' : 'ok',
+      rateLimitShardPrune,
+    );
+  }
+
   const userCounterAggregationClaim = await claimScheduledJob(supabase, 'user_counter_aggregation');
   let userCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, nextCursor: null as string | null };
   if (userCounterAggregationClaim) {
@@ -1005,6 +1074,247 @@ Deno.serve(async (req: Request) => {
       userCounterAggregationClaim,
       warnings.some((warning) => warning.includes('user counter aggregation failed')) ? 'partial' : 'ok',
       userCounterAggregation,
+    );
+  }
+
+  const legacyPushQueueBridgeClaim = await claimScheduledJob(supabase, 'legacy_push_queue_bridge');
+  let legacyPushQueueBridge = { scanned: 0, bridged: 0, retried: 0, deadLettered: 0, failed: 0 };
+  if (legacyPushQueueBridgeClaim) {
+    legacyPushQueueBridge = await bridgeLegacyFirestorePushQueue(supabase).catch((err) => {
+      warnings.push(`legacy Firestore push queue bridge failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, bridged: 0, retried: 0, deadLettered: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      legacyPushQueueBridgeClaim,
+      legacyPushQueueBridge.failed > 0 || legacyPushQueueBridge.retried > 0 || legacyPushQueueBridge.deadLettered > 0 ? 'partial' : 'ok',
+      legacyPushQueueBridge,
+    );
+  }
+
+  const callHistoryCleanupClaim = await claimScheduledJob(supabase, 'call_history_cleanup');
+  let callHistoryCleanup = { scanned: 0, deletedCalls: 0, deletedSignals: 0, failed: 0, remainingLikely: false };
+  if (callHistoryCleanupClaim) {
+    callHistoryCleanup = await cleanupOldCalls().catch((err) => {
+      warnings.push(`call history cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deletedCalls: 0, deletedSignals: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      callHistoryCleanupClaim,
+      callHistoryCleanup.failed > 0 || callHistoryCleanup.remainingLikely ? 'partial' : 'ok',
+      callHistoryCleanup,
+    );
+  }
+
+  const storyStatsClaim = await claimScheduledJob(supabase, 'story_stats_aggregation');
+  let storyStats = { processed: 0, aggregated: 0, failed: 0, nextCursor: null as string | null };
+  if (storyStatsClaim) {
+    storyStats = await aggregateStoryStats().catch((err) => {
+      warnings.push(`story stats aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, aggregated: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      storyStatsClaim,
+      storyStats.failed > 0 ? 'partial' : 'ok',
+      storyStats,
+    );
+  }
+
+  const storyModerationRecoveryClaim = await claimScheduledJob(supabase, 'story_moderation_recovery');
+  let storyModerationRecovery = { scanned: 0, recovered: 0, failed: 0 };
+  if (storyModerationRecoveryClaim) {
+    storyModerationRecovery = await recoverStuckStoryModerations().catch((err) => {
+      warnings.push(`story moderation recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, recovered: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      storyModerationRecoveryClaim,
+      storyModerationRecovery.failed > 0 ? 'partial' : 'ok',
+      storyModerationRecovery,
+    );
+  }
+
+  const supabaseTempRetentionClaim = await claimScheduledJob(supabase, 'supabase_temp_storage_retention');
+  let supabaseTempRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (supabaseTempRetentionClaim) {
+    supabaseTempRetention = await purgeExpiredSupabaseTemp(supabase).catch((err) => {
+      warnings.push(`Supabase temp storage retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      supabaseTempRetentionClaim,
+      supabaseTempRetention.failed > 0 || supabaseTempRetention.remainingLikely ? 'partial' : 'ok',
+      supabaseTempRetention,
+    );
+  }
+
+  const mediaDeletionQueueClaim = await claimScheduledJob(supabase, 'media_deletion_queue_drain');
+  let mediaDeletionQueue = { scanned: 0, completed: 0, retried: 0, failed: 0, deletedObjects: 0 };
+  if (mediaDeletionQueueClaim) {
+    mediaDeletionQueue = await drainMediaDeletionQueue(supabase).catch((err) => {
+      warnings.push(`media deletion queue failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, retried: 0, failed: 1, deletedObjects: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      mediaDeletionQueueClaim,
+      mediaDeletionQueue.failed > 0 || mediaDeletionQueue.retried > 0 ? 'partial' : 'ok',
+      mediaDeletionQueue,
+    );
+  }
+
+  const financialIntegrityClaim = await claimScheduledJob(supabase, 'financial_integrity_audit');
+  let financialIntegrity: Record<string, unknown> = { status: 'not_run', anomaly_count: 0 };
+  if (financialIntegrityClaim) {
+    const { data, error } = await supabase.rpc('arvdoul_audit_financial_integrity');
+    if (error) {
+      warnings.push(`financial integrity audit failed: ${error.message}`);
+      financialIntegrity = { status: 'failed', anomaly_count: 0, error: error.message.slice(0, 300) };
+      await completeScheduledJob(supabase, financialIntegrityClaim, 'failed', financialIntegrity, error.message);
+    } else {
+      financialIntegrity = data && typeof data === 'object'
+        ? data as Record<string, unknown>
+        : { status: 'failed', anomaly_count: 0 };
+      const anomalyCount = Math.max(0, Number(financialIntegrity.anomaly_count) || 0);
+      if (financialIntegrity.status === 'failed' || !data || typeof data !== 'object') {
+        warnings.push('financial integrity audit returned an invalid result');
+        await completeScheduledJob(supabase, financialIntegrityClaim, 'failed', financialIntegrity, 'Invalid audit result');
+      } else if (anomalyCount > 0) {
+        warnings.push(`financial integrity audit detected ${anomalyCount} wallet/ledger anomalies`);
+        await completeScheduledJob(
+          supabase,
+          financialIntegrityClaim,
+          'failed',
+          financialIntegrity,
+          `${anomalyCount} financial integrity anomalies detected`,
+        );
+      } else {
+        await completeScheduledJob(supabase, financialIntegrityClaim, 'ok', financialIntegrity);
+      }
+    }
+  }
+
+  const rateLimitParentCleanupClaim = await claimScheduledJob(supabase, 'rate_limit_parent_cleanup');
+  let rateLimitParentCleanup = { parentsDeleted: 0, shardsDeleted: 0, failed: 0, remainingLikely: false };
+  if (rateLimitParentCleanupClaim) {
+    rateLimitParentCleanup = await cleanupExpiredRateLimitDocuments().catch((err) => {
+      warnings.push(`rate-limit parent cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { parentsDeleted: 0, shardsDeleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      rateLimitParentCleanupClaim,
+      rateLimitParentCleanup.failed > 0 || rateLimitParentCleanup.remainingLikely ? 'partial' : 'ok',
+      rateLimitParentCleanup,
+    );
+  }
+
+  const aiUsageRetentionClaim = await claimScheduledJob(supabase, 'ai_usage_retention');
+  let aiUsageRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (aiUsageRetentionClaim) {
+    aiUsageRetention = await cleanupExpiredAiUsage().catch((err) => {
+      warnings.push(`AI usage retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      aiUsageRetentionClaim,
+      aiUsageRetention.failed > 0 || aiUsageRetention.remainingLikely ? 'partial' : 'ok',
+      aiUsageRetention,
+    );
+  }
+
+  const feedRankingClaim = await claimScheduledJob(supabase, 'feed_ranking_scores');
+  let feedRanking = { processed: 0, updated: 0, nextCursor: null as string | null };
+  if (feedRankingClaim) {
+    feedRanking = await updateFeedRankingScores().catch((err) => {
+      warnings.push(`feed ranking update failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, updated: 0, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      feedRankingClaim,
+      warnings.some((warning) => warning.includes('feed ranking update failed')) ? 'partial' : 'ok',
+      feedRanking,
+    );
+  }
+
+  const videoMetricsClaim = await claimScheduledJob(supabase, 'video_metrics_aggregation');
+  let videoMetrics = { processed: 0, mirrored: 0, failed: 0, nextCursor: null as string | null };
+  if (videoMetricsClaim) {
+    videoMetrics = await aggregateVideoMetrics().catch((err) => {
+      warnings.push(`video metrics aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, mirrored: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      videoMetricsClaim,
+      videoMetrics.failed > 0 ? 'partial' : 'ok',
+      videoMetrics,
+    );
+  }
+
+  const videoRankingClaim = await claimScheduledJob(supabase, 'video_ranking_scores');
+  let videoRanking = { processed: 0, updated: 0, failed: 0, nextCursor: null as string | null };
+  if (videoRankingClaim) {
+    videoRanking = await updateVideoRankingScores().catch((err) => {
+      warnings.push(`video ranking update failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, updated: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      videoRankingClaim,
+      videoRanking.failed > 0 ? 'partial' : 'ok',
+      videoRanking,
+    );
+  }
+
+  const shareEventRetentionClaim = await claimScheduledJob(supabase, 'video_share_event_retention');
+  let shareEventRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (shareEventRetentionClaim) {
+    shareEventRetention = await cleanupOldShareEvents().catch((err) => {
+      warnings.push(`video share-event retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      shareEventRetentionClaim,
+      shareEventRetention.failed > 0 || shareEventRetention.remainingLikely ? 'partial' : 'ok',
+      shareEventRetention,
+    );
+  }
+
+  const postCounterAggregationClaim = await claimScheduledJob(supabase, 'post_counter_aggregation');
+  let postCounterAggregation = { processed: 0, mirrored: 0, shardsReconciled: 0, failed: 0, nextCursor: null as string | null };
+  if (postCounterAggregationClaim) {
+    postCounterAggregation = await aggregatePostCounters().catch((err) => {
+      warnings.push(`post counter aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, mirrored: 0, shardsReconciled: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      postCounterAggregationClaim,
+      postCounterAggregation.failed > 0 ? 'partial' : 'ok',
+      postCounterAggregation,
+    );
+  }
+
+  const friendCountReconciliationClaim = await claimScheduledJob(supabase, 'user_friend_count_reconciliation');
+  let friendCountReconciliation = { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 0, nextCursor: null as string | null };
+  if (friendCountReconciliationClaim) {
+    friendCountReconciliation = await reconcileUserFriendCounts().catch((err) => {
+      warnings.push(`friend count reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, reconciled: 0, pairsBackfilled: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      friendCountReconciliationClaim,
+      friendCountReconciliation.failed > 0 ? 'partial' : 'ok',
+      friendCountReconciliation,
     );
   }
 
@@ -1039,8 +1349,65 @@ Deno.serve(async (req: Request) => {
   }
 
   const durationMs = Math.max(0, Date.now() - runStartedMs);
+  const scheduledJobResults: unknown[] = [
+    creatorEarningsRelease,
+    staleCallReconciliation,
+    scheduledPostPublish,
+    expiredPostArchive,
+    scheduledPostNotifications,
+    userPostCountReconciliation,
+    userCounterAggregation,
+    friendCountReconciliation,
+    postCounterAggregation,
+    legacyPushQueueBridge,
+    callHistoryCleanup,
+    storyStats,
+    storyModerationRecovery,
+    supabaseTempRetention,
+    mediaDeletionQueue,
+    rateLimitParentCleanup,
+    aiUsageRetention,
+    feedRanking,
+    videoMetrics,
+    videoRanking,
+    shareEventRetention,
+    operationalRetention,
+    liveRoomSweep,
+    liveStreamExpiry,
+    bulkNotificationDrain,
+    feedFanoutDispatch,
+    feedFanoutRecovery,
+    feedFanoutCleanup,
+    commentRetention,
+    rateLimitShardPrune,
+    systemHealthSnapshot,
+    pushDrain,
+  ];
+  const scheduledJobFailures = scheduledJobResults.reduce((total, result) => {
+    if (!result || typeof result !== 'object') return total;
+    const failed = Number((result as Record<string, unknown>).failed || 0);
+    return total + (Number.isFinite(failed) ? Math.max(0, failed) : 0);
+  }, 0) +
+    mediaDeletionQueue.retried +
+    legacyPushQueueBridge.retried +
+    legacyPushQueueBridge.deadLettered +
+    (callHistoryCleanup.remainingLikely ? 1 : 0) +
+    systemHealthSnapshot.probeFailures +
+    (supabaseTempRetention.remainingLikely ? 1 : 0) +
+    (shareEventRetention.remainingLikely ? 1 : 0) +
+    (rateLimitParentCleanup.remainingLikely ? 1 : 0) +
+    (aiUsageRetention.remainingLikely ? 1 : 0) +
+    (financialIntegrity.status === 'failed' || Number(financialIntegrity.anomaly_count || 0) > 0 ? 1 : 0);
+  const workerPartial = warnings.length > 0 ||
+    scheduledJobFailures > 0 ||
+    deadLettered > 0 ||
+    expiredTempFailed > 0 ||
+    lifecycleJobsPartial > 0 ||
+    lifecycleJobsFailed > 0;
   const summaryPayload = {
-    success: true,
+    success: !workerPartial,
+    status: workerPartial ? 'partial' : 'ok',
+    scheduledJobFailures,
     staleRecovered,
     processed: (pendingEvents || []).length,
     completed,
@@ -1060,6 +1427,21 @@ Deno.serve(async (req: Request) => {
     scheduledPostNotifications,
     userPostCountReconciliation,
     userCounterAggregation,
+    friendCountReconciliation,
+    postCounterAggregation,
+    legacyPushQueueBridge,
+    callHistoryCleanup,
+    storyStats,
+    storyModerationRecovery,
+    supabaseTempRetention,
+    mediaDeletionQueue,
+    financialIntegrity,
+    rateLimitParentCleanup,
+    aiUsageRetention,
+    feedRanking,
+    videoMetrics,
+    videoRanking,
+    shareEventRetention,
     operationalRetention,
     liveRoomSweep,
     liveStreamExpiry,
@@ -1067,6 +1449,9 @@ Deno.serve(async (req: Request) => {
     feedFanoutDispatch,
     feedFanoutRecovery,
     feedFanoutCleanup,
+    commentRetention,
+    rateLimitShardPrune,
+    systemHealthSnapshot,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,

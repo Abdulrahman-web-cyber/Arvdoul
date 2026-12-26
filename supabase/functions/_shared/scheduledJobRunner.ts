@@ -33,6 +33,18 @@ function nextCronRun(scheduleExpr: string, from: Date): Date {
       from.getUTCHours(), nextMinute, 0, 0,
     ));
   }
+  const hourInterval = scheduleExpr.match(/^0 \*\/(\d+) \* \* \*$/);
+  if (hourInterval) {
+    const interval = Number(hourInterval[1]);
+    if (!Number.isInteger(interval) || interval < 1 || interval > 23) {
+      throw new Error(`Unsupported scheduled job hour interval: ${scheduleExpr}`);
+    }
+    const nextHour = Math.floor(from.getUTCHours() / interval) * interval + interval;
+    return new Date(Date.UTC(
+      from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(),
+      nextHour, 0, 0, 0,
+    ));
+  }
   const dailyAt = scheduleExpr.match(/^0 (\d{1,2}) \* \* \*$/);
   if (dailyAt) {
     const hour = Number(dailyAt[1]);

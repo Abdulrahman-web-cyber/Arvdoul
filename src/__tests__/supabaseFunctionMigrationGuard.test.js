@@ -273,4 +273,254 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(read('.env.example')).toContain('SUPABASE_CALL_EXPIRY_ENABLED=false');
   });
 
+
+  test('scheduled job runner supports the 12-hour cron cadence used by migrated retention', () => {
+    const runner = read('supabase/functions/_shared/scheduledJobRunner.ts');
+    const migration = read('supabase/migrations/20261226000002_comment_rate_limit_retention_jobs.sql');
+    expect(runner).toContain('const hourInterval = scheduleExpr.match');
+    expect(runner).toContain('Unsupported scheduled job hour interval');
+    expect(migration).toContain("'0 */12 * * *'");
+  });
+
+  test('comment history and rate-limit shard retention are cursor-bounded Supabase jobs', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000002_comment_rate_limit_retention_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'comment_data_retention')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_shard_prune')");
+    expect(jobs).toContain('export async function cleanupOldCommentData');
+    expect(jobs).toContain('export async function deleteOldRateLimitShards');
+    expect(jobs).toContain('comment_retention_cursor');
+    expect(jobs).toContain('rate_limit_shard_cursor');
+    expect(jobs).toContain("collectionId: 'shards', allDescendants: true");
+    expect(jobs).toContain('currentDocument: { updateTime: row.__updateTime }');
+    expect(migration).toContain("('comment_data_retention', '0 3 * * *'");
+    expect(migration).toContain("('rate_limit_shard_prune', '0 */12 * * *'");
+  });
+
+
+
+  test('system health snapshot uses bounded Firestore aggregation probes', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000003_system_health_snapshot_job.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'system_health_snapshot')");
+    expect(jobs).toContain('export async function writeSystemHealthSnapshot');
+    expect(jobs).toContain("collectionId: 'push_queue', status: 'pending'");
+    expect(jobs).toContain("collectionId: 'user_reports', status: 'pending'");
+    expect(jobs).toContain("collectionId: 'creator_payouts', status: 'pending'");
+    expect(jobs).toContain('probeFailures');
+    expect(migration).toContain("('system_health_snapshot', '*/5 * * * *'");
+  });
+
+
+
+  test('mutual friend count reconciliation preserves reciprocal-edge backfill semantics', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000004_user_friend_count_reconciliation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_friend_count_reconciliation')");
+    expect(jobs).toContain('export async function reconcileUserFriendCounts');
+    expect(jobs).toContain("collectionId: 'friend_pairs'");
+    expect(jobs).toContain("op: 'ARRAY_CONTAINS'");
+    expect(jobs).toContain("op: 'IN'");
+    expect(jobs).toContain('user_friend_count_cursor');
+    expect(jobs).toContain('const participants = [uid, otherId].sort()');
+    expect(migration).toContain("('user_friend_count_reconciliation', '0 * * * *'");
+  });
+
+
+
+  test('post engagement counter aggregation mirrors canonical counts and repairs shards', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000005_post_counter_aggregation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'post_counter_aggregation')");
+    expect(jobs).toContain('export async function aggregatePostCounters');
+    expect(jobs).toContain("const POST_COUNTER_FIELDS = ['likes', 'comments', 'shares', 'saves', 'views']");
+    expect(jobs).toContain("op: 'ARRAY_CONTAINS'");
+    expect(jobs).toContain("alias: 'total'");
+    expect(jobs).toContain('post_counters_cursor');
+    expect(jobs).toContain("fieldPaths = [...Object.keys(statsPatch).map((field) => `stats.${field}`), 'updatedAt']");
+    expect(migration).toContain("('post_counter_aggregation', '*/5 * * * *'");
+  });
+
+
+
+  test('video metrics, ranking, and share-event retention have bounded Supabase workers', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000006_video_metrics_ranking_retention_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_metrics_aggregation')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_ranking_scores')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'video_share_event_retention')");
+    expect(jobs).toContain('export async function aggregateVideoMetrics');
+    expect(jobs).toContain('export async function updateVideoRankingScores');
+    expect(jobs).toContain('export async function cleanupOldShareEvents');
+    expect(jobs).toContain('Math.max(storedViews, viewShards)');
+    expect(jobs).toContain('Math.max(storedLikes, likeShards)');
+    expect(jobs).toContain('video_metrics_cursor');
+    expect(jobs).toContain('video_ranking_cursor');
+    expect(migration).toContain("('video_metrics_aggregation', '*/5 * * * *'");
+    expect(migration).toContain("('video_ranking_scores', '*/15 * * * *'");
+  });
+
+
+
+  test('feed ranking updates both score projections with a stable document-name cursor', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000007_feed_ranking_scores.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'feed_ranking_scores')");
+    expect(jobs).toContain('export async function updateFeedRankingScores');
+    expect(jobs).toContain('feed_score_cursor');
+    expect(jobs).toContain('deterministicFeedRandom(postId, \'pers\')');
+    expect(jobs).toContain('deterministicFeedRandom(postId, \'trend\')');
+    expect(jobs).toContain('personalizationScore');
+    expect(jobs).toContain('trendingScore');
+    expect(jobs).toContain('orderBy: [{ field: { fieldPath: \'__name__\' }, direction: \'ASCENDING\' }]');
+    expect(migration).toContain("('feed_ranking_scores', '*/15 * * * *'");
+  });
+
+
+
+  test('flat rate-limit parents and AI usage collections receive bounded TTL cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000008_rate_limit_ai_usage_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'rate_limit_parent_cleanup')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'ai_usage_retention')");
+    expect(jobs).toContain('export async function cleanupExpiredRateLimitDocuments');
+    expect(jobs).toContain('export async function cleanupExpiredAiUsage');
+    expect(jobs).toContain("for (const fieldPath of ['expireAt', 'expiresAt'])");
+    expect(jobs).toContain("const collections = ['ai_rate_limits', 'ai_usage_daily', 'ai_usage_logs']");
+    expect(jobs).toContain('childPagesRemaining');
+    expect(migration).toContain("('rate_limit_parent_cleanup', '0 2 * * *'");
+    expect(migration).toContain("('ai_usage_retention', '0 5 * * *'");
+  });
+
+
+
+  test('financial reconciliation audits PostgreSQL ledger and wallet projections only', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const migration = read('supabase/migrations/20261226000009_financial_integrity_audit.sql');
+    const legacy = read('functions/ledgerReconciliation.js');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'financial_integrity_audit')");
+    expect(worker).toContain("supabase.rpc('arvdoul_audit_financial_integrity')");
+    expect(migration).toContain('public.financial_ledger');
+    expect(migration).toContain('public.wallet_balances');
+    expect(migration).toContain('expected_lifetime_earned_minor');
+    expect(migration).toContain('expected_lifetime_spent_minor');
+    expect(migration).toContain("('financial_integrity_audit', '0 */12 * * *'");
+    expect(legacy).toContain("db.collection('ledger_entries')");
+    expect(migration).not.toContain("FROM public.ledger_entries");
+  });
+
+
+
+  test('media deletion queue uses fenced leases and Supabase Storage idempotent cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000010_media_deletion_queue_drain.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'media_deletion_queue_drain')");
+    expect(jobs).toContain('export async function drainMediaDeletionQueue');
+    expect(jobs).toContain('MEDIA_DELETION_LEASE_MS');
+    expect(jobs).toContain('finalizeMediaDeletionTask');
+    expect(jobs).toContain("supabase.storage.from(bucket).remove(batch)");
+    expect(jobs).toContain("collectionId: 'media_deletion_queue'");
+    expect(jobs).toContain("status: failures.length === 0 ? 'completed' : terminal ? 'failed' : 'pending'");
+    expect(migration).toContain("('media_deletion_queue_drain', '0 * * * *'");
+  });
+
+
+
+  test('outbox worker never reports unconditional success when scheduled work is partial', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    expect(worker).toContain('const workerPartial = warnings.length > 0');
+    expect(worker).toContain('success: !workerPartial');
+    expect(worker).toContain("status: workerPartial ? 'partial' : 'ok'");
+    expect(worker).toContain('scheduledJobFailures');
+    expect(worker).not.toContain('const summaryPayload = {\n    success: true');
+  });
+
+
+
+  test('Supabase temp storage retention is bounded and does not claim Firebase legacy cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000011_supabase_temp_storage_retention.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'supabase_temp_storage_retention')");
+    expect(jobs).toContain('export async function purgeExpiredSupabaseTemp');
+    expect(jobs).toContain("supabase.storage.from('temp').list");
+    expect(jobs).toContain("supabase.storage.from('temp').remove");
+    expect(jobs).toContain(".from('media_assets')");
+    expect(jobs).toContain("return status === undefined || status === 'deleted'");
+    expect(jobs).toContain('remainingLikely');
+    expect(migration).toContain("('supabase_temp_storage_retention', '0 */6 * * *'");
+  });
+
+
+
+  test('Vibe story stats and moderation recovery preserve Firestore-owned projections', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000012_story_stats_moderation_jobs.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'story_stats_aggregation')");
+    expect(worker).toContain("claimScheduledJob(supabase, 'story_moderation_recovery')");
+    expect(jobs).toContain('export async function aggregateStoryStats');
+    expect(jobs).toContain('export async function recoverStuckStoryModerations');
+    expect(jobs).toContain("collectionId: 'view_shards'");
+    expect(jobs).toContain("collectionId: 'analytics_shards'");
+    expect(jobs).toContain("collectionId: 'views'");
+    expect(jobs).toContain('story_stats_cursor');
+    expect(jobs).toContain('Automatically recovered from stuck moderation');
+    expect(migration).toContain("('story_stats_aggregation', '*/30 * * * *'");
+    expect(migration).toContain("('story_moderation_recovery', '*/15 * * *'");
+  });
+
+
+
+  test('terminal call cleanup removes signals before calls with bounded CAS batches', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000013_call_history_cleanup.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'call_history_cleanup')");
+    expect(jobs).toContain('export async function cleanupOldCalls');
+    expect(jobs).toContain("collectionId: 'signals'");
+    expect(jobs).toContain("op: 'IN'");
+    expect(jobs).toContain("currentDocument: { updateTime: call.__updateTime }");
+    expect(jobs).toContain('maxSignalPagesPerCall');
+    expect(migration).toContain("('call_history_cleanup', '0 6 * * *'");
+  });
+
+
+
+  test('legacy Firestore push tasks are bridged idempotently into Supabase FCM dispatch', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000014_legacy_push_queue_bridge.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'legacy_push_queue_bridge')");
+    expect(jobs).toContain('export async function bridgeLegacyFirestorePushQueue');
+    expect(jobs).toContain("collectionId: 'push_queue'");
+    expect(jobs).toContain("idempotency_key: `fcm:legacy:${String(path.split('/').pop())}`");
+    expect(jobs).toContain("from('notification_dispatch_queue')");
+    expect(jobs).toContain('bridgedToSupabase: !isDead');
+    expect(jobs).toContain('finalizeMediaDeletionTask(path, claimToken');
+    expect(migration).toContain("('legacy_push_queue_bridge', '*/5 * * * *'");
+  });
+
+
 });
