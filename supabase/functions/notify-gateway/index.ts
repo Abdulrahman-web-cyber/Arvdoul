@@ -29,7 +29,6 @@ import {
   CLIENT_ALLOWED_SOCIAL_TYPES,
   NOTIFICATION_SHARDS,
   dispatchAuthoritativeNotification,
-  sendTestPushToUser,
 } from '../_shared/notificationPipeline.ts';
 import {
   GatewayHttpError,
