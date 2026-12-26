@@ -44,6 +44,7 @@ import {
   updateFeedRankingScores,
   cleanupExpiredRateLimitDocuments,
   cleanupExpiredAiUsage,
+  drainMediaDeletionQueue,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1071,6 +1072,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const mediaDeletionQueueClaim = await claimScheduledJob(supabase, 'media_deletion_queue_drain');
+  let mediaDeletionQueue = { scanned: 0, completed: 0, retried: 0, failed: 0, deletedObjects: 0 };
+  if (mediaDeletionQueueClaim) {
+    mediaDeletionQueue = await drainMediaDeletionQueue(supabase).catch((err) => {
+      warnings.push(`media deletion queue failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, completed: 0, retried: 0, failed: 1, deletedObjects: 0 };
+    });
+    await completeScheduledJob(
+      supabase,
+      mediaDeletionQueueClaim,
+      mediaDeletionQueue.failed > 0 || mediaDeletionQueue.retried > 0 ? 'partial' : 'ok',
+      mediaDeletionQueue,
+    );
+  }
+
   const financialIntegrityClaim = await claimScheduledJob(supabase, 'financial_integrity_audit');
   let financialIntegrity: Record<string, unknown> = { status: 'not_run', anomaly_count: 0 };
   if (financialIntegrityClaim) {
@@ -1276,6 +1292,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    mediaDeletionQueue,
     financialIntegrity,
     rateLimitParentCleanup,
     aiUsageRetention,
