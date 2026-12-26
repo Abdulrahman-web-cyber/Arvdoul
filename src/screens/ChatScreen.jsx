@@ -44,7 +44,6 @@ import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import { filterLiveMessages } from '../utils/messageExpiry.js';
 import { asArray } from '../utils/collectionShape.js';
-import { getAdaptiveTuning, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { cn } from '../lib/utils';
