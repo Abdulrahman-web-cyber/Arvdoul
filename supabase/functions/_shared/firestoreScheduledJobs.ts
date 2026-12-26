@@ -1274,13 +1274,21 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
   remainingLikely: boolean;
 }> {
   const cutoffMs = now.getTime() - 24 * 60 * 60 * 1000;
-  const pending: Array<{ prefix: string; offset: number }> = [{ prefix: '', offset: 0 }];
-  const expiredPaths: string[] = [];
-  let scanned = 0;
-  let failed = 0;
-  let remainingLikely = false;
+  const cursorPath = 'system/supabase_temp_storage_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const savedPending = Array.isArray(cursorDoc?.pending) ? cursorDoc.pending as Array<Record<string, unknown>> : [];
+  let pending: Array<{ prefix: string; offset: number }> = savedPending
+    .map((item) => ({
+      prefix: String(item.prefix || ''),
+      offset: Math.max(0, Number(item.offset) || 0),
+    }));
+  if (pending.length === 0) pending = [{ prefix: '', offset: 0 }];
 
-  for (let page = 0; page < 200 && pending.length > 0; page += 1) {
+  let scanned = 0;
+  let deleted = 0;
+  const maxPages = 200;
+
+  for (let page = 0; page < maxPages && pending.length > 0; page += 1) {
     const current = pending.shift()!;
     const { data, error } = await supabase.storage.from('temp').list(current.prefix, {
       limit: 1000,
@@ -1290,6 +1298,8 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
     if (error) throw new Error(`Temp storage listing failed: ${error.message}`);
     const rows = Array.isArray(data) ? data : [];
     scanned += rows.length;
+    const expiredPaths: string[] = [];
+
     for (const row of rows) {
       const name = String(row?.name || '').replace(/^\/+/, '');
       if (!name) continue;
@@ -1301,22 +1311,41 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
       const timestamp = Date.parse(String(row.updated_at || row.created_at || ''));
       if (Number.isFinite(timestamp) && timestamp < cutoffMs) expiredPaths.push(path);
     }
-    if (rows.length >= 1000) pending.push({ prefix: current.prefix, offset: current.offset + 1000 });
-    if (page === 199 && pending.length > 0) remainingLikely = true;
-  }
 
-  let deleted = 0;
-  for (let offset = 0; offset < expiredPaths.length; offset += 100) {
-    const batch = expiredPaths.slice(offset, offset + 100);
-    const { error } = await supabase.storage.from('temp').remove(batch);
-    if (error) {
-      failed += batch.length;
-      break;
+    for (let offset = 0; offset < expiredPaths.length; offset += 100) {
+      const batch = expiredPaths.slice(offset, offset + 100);
+      const { error: deleteError } = await supabase.storage.from('temp').remove(batch);
+      if (deleteError) throw new Error(`Temp storage delete failed: ${deleteError.message}`);
+      deleted += batch.length;
     }
-    deleted += batch.length;
+
+    if (rows.length >= 1000) {
+      // If this page deleted files, the listing offsets shifted: re-read the
+      // same offset. Otherwise move to the next page. A crash after delete but
+      // before cursor persistence safely repeats idempotent removals.
+      pending.push({
+        prefix: current.prefix,
+        offset: expiredPaths.length > 0 ? current.offset : current.offset + 1000,
+      });
+    }
+
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const values = { pending, updatedAt: now };
+    const cursorWrite = latest
+      ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
   }
 
-  return { scanned, deleted, failed, remainingLikely: remainingLikely || pending.length > 0 };
+  return {
+    scanned,
+    deleted,
+    failed: 0,
+    remainingLikely: pending.length > 0,
+  };
 }
 
 const MEDIA_DELETION_QUEUE_BATCH = 5;
