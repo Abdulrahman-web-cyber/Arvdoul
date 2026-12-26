@@ -1261,6 +1261,285 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+const VIDEO_METRICS_BATCH = 200;
+const VIDEO_RANKING_BATCH = 200;
+const SHARE_EVENT_RETENTION_PAGE = 400;
+const SHARE_EVENT_RETENTION_MAX_PAGES = 10;
+
+async function readVideoShardSum(videoId: string, collectionId: 'view_shards' | 'like_shards'): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery(`videos/${videoId}`, {
+      structuredQuery: { from: [{ collectionId }] },
+      aggregations: [{ sum: { field: { fieldPath: 'count' } }, alias: 'total' }],
+    }, { useAdmin: true });
+    const total = Number(result.total);
+    return Number.isFinite(total) && total >= 0 ? total : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readVideoCommentCount(videoId: string): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery('', {
+      structuredQuery: {
+        from: [{ collectionId: 'comments' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'postId' }, op: 'EQUAL', value: { stringValue: videoId } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+            ],
+          },
+        },
+      },
+      aggregations: [{ count: {}, alias: 'count' }],
+    }, { useAdmin: true });
+    const count = Number(result.count);
+    return Number.isFinite(count) && count >= 0 ? count : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Mirrors video views/likes/comments while preserving monotonic historical views/likes. */
+export async function aggregateVideoMetrics(now = new Date()): Promise<{
+  processed: number;
+  mirrored: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/video_metrics_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'videos' }],
+    where: { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: VIDEO_METRICS_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`videos/${lastId}`) }],
+      before: false,
+    };
+  }
+
+  const videos = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (videos.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? { updateTime: latest.__updateTime } : undefined)]);
+    }
+    return { processed: 0, mirrored: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(videos, 8, async (video) => {
+    const videoId = String(video.__id || '').trim();
+    const path = String(video.__path || (videoId ? `videos/${videoId}` : ''));
+    if (!videoId || !path) return { mirrored: false, failed: true };
+    try {
+      const [viewShards, likeShards, comments] = await Promise.all([
+        readVideoShardSum(videoId, 'view_shards'),
+        readVideoShardSum(videoId, 'like_shards'),
+        readVideoCommentCount(videoId),
+      ]);
+      const stats = video.stats && typeof video.stats === 'object'
+        ? video.stats as Record<string, unknown>
+        : {};
+      const storedViews = Math.max(0, Number(stats.views) || 0);
+      const storedLikes = Math.max(0, Number(stats.likes) || 0);
+      const patch: Record<string, number> = {};
+      if (viewShards !== undefined) {
+        const resolved = Math.max(storedViews, viewShards);
+        if (resolved !== storedViews) patch.views = resolved;
+      }
+      if (likeShards !== undefined) {
+        const resolved = Math.max(storedLikes, likeShards);
+        if (resolved !== storedLikes) patch.likes = resolved;
+      }
+      if (comments !== undefined && Number(stats.comments || 0) !== comments) {
+        patch.comments = comments;
+      }
+
+      if (Object.keys(patch).length === 0) return { mirrored: false, failed: false };
+      const fields = encodeFirestoreFields({ stats: patch, updatedAt: now });
+      const fieldPaths = [...Object.keys(patch).map((field) => `stats.${field}`), 'updatedAt'];
+      await firestoreCommitWrites([{
+        update: { name: fullFirestoreDocResourceName(path), fields },
+        updateMask: { fieldPaths },
+        currentDocument: typeof video.__updateTime === 'string'
+          ? { updateTime: video.__updateTime }
+          : { exists: true },
+      }]);
+      return { mirrored: true, failed: false };
+    } catch {
+      return { mirrored: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const mirrored = outcomes.filter((outcome) => outcome.mirrored).length;
+  const tailId = String(videos[videos.length - 1].__id || '');
+  const nextCursor = videos.length < VIDEO_METRICS_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: videos.length, mirrored, failed, nextCursor };
+}
+
+/** Mirrors the legacy engagement ranking formula onto videos and canonical posts. */
+export async function updateVideoRankingScores(now = new Date()): Promise<{
+  processed: number;
+  updated: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/video_ranking_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'videos' }],
+    where: { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: VIDEO_RANKING_BATCH,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`videos/${lastId}`) }],
+      before: false,
+    };
+  }
+  const videos = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (videos.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? { updateTime: latest.__updateTime } : undefined)]);
+    }
+    return { processed: 0, updated: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(videos, 8, async (video) => {
+    const videoId = String(video.__id || '').trim();
+    const path = String(video.__path || (videoId ? `videos/${videoId}` : ''));
+    if (!videoId || !path) return { updated: false, failed: true };
+    if (video.status !== 'ready') return { updated: false, failed: false };
+    try {
+      const stats = video.stats && typeof video.stats === 'object'
+        ? video.stats as Record<string, unknown>
+        : {};
+      const views = Math.max(0, Number(stats.views) || 0);
+      const likes = Math.max(0, Number(stats.likes) || 0);
+      const comments = Math.max(0, Number(stats.comments) || 0);
+      const shares = Math.max(0, Number(stats.shares) || 0);
+      const totalWatchTime = Math.max(0, Number(stats.totalWatchTime) || 0);
+      const viewerCount = Math.max(1, Number(stats.viewerCount) || 1);
+      const averageWatch = totalWatchTime / viewerCount;
+      const duration = Math.max(1, Number(video.duration) || 1);
+      const watchRatio = averageWatch / duration;
+      let score = views * 0.2 + likes + comments * 2 + shares * 3 + watchRatio * 5;
+      if (views > 1000 && (likes + comments + shares) / views > 0.1) score *= 1.5;
+      const createdAtMs = timestampMs(video.createdAt) || now.getTime();
+      const ageHours = Math.max(0, (now.getTime() - createdAtMs) / 3600000);
+      score *= Math.exp(-ageHours / 48);
+
+      await firestoreCommitWrites([updateWrite(path, { rankingScore: score, updatedAt: now },
+        typeof video.__updateTime === 'string' ? video.__updateTime : undefined)]);
+      const canonicalPostId = String(video.canonicalPostId || '').trim();
+      if (canonicalPostId) {
+        const canonical = await firestoreGetDoc(`posts/${canonicalPostId}`, { useAdmin: true });
+        if (canonical) {
+          await firestoreCommitWrites([updateWrite(`posts/${canonicalPostId}`, {
+            rankingScore: score,
+            updatedAt: now,
+          }, typeof canonical.__updateTime === 'string' ? canonical.__updateTime : undefined)]).catch(() => null);
+        }
+      }
+      return { updated: true, failed: false };
+    } catch {
+      return { updated: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const updated = outcomes.filter((outcome) => outcome.updated).length;
+  const tailId = String(videos[videos.length - 1].__id || '');
+  const nextCursor = videos.length < VIDEO_RANKING_BATCH ? null : tailId;
+  const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const values = { lastId: nextCursor, updatedAt: now };
+  const cursorWrite = latest
+    ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+    : {
+        update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+        currentDocument: { exists: false },
+      };
+  await firestoreCommitWrites([cursorWrite]);
+  return { processed: videos.length, updated, failed, nextCursor };
+}
+
+/** Bounded retention for the legacy video share-event collection. */
+export async function cleanupOldShareEvents(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+  for (let page = 0; page < SHARE_EVENT_RETENTION_MAX_PAGES; page += 1) {
+    const rows = await firestoreRunQuery('', {
+      from: [{ collectionId: 'share_events' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'createdAt' },
+          op: 'LESS_THAN_OR_EQUAL',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: SHARE_EVENT_RETENTION_PAGE,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    const writes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += 1;
+      else throw error;
+    }
+    if (rows.length < SHARE_EVENT_RETENTION_PAGE) break;
+    if (page === SHARE_EVENT_RETENTION_MAX_PAGES - 1) remainingLikely = true;
+  }
+  return { scanned, deleted, failed, remainingLikely };
+}
+
 const POST_COUNTER_BATCH = 200;
 const POST_COUNTER_CONCURRENCY = 8;
 const POST_COUNTER_SHARDS = 10;
