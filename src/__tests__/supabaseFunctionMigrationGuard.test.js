@@ -308,4 +308,21 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('mutual friend count reconciliation preserves reciprocal-edge backfill semantics', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000004_user_friend_count_reconciliation.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'user_friend_count_reconciliation')");
+    expect(jobs).toContain('export async function reconcileUserFriendCounts');
+    expect(jobs).toContain("collectionId: 'friend_pairs'");
+    expect(jobs).toContain("op: 'ARRAY_CONTAINS'");
+    expect(jobs).toContain("op: 'IN'");
+    expect(jobs).toContain('user_friend_count_cursor');
+    expect(jobs).toContain('const participants = [uid, otherId].sort()');
+    expect(migration).toContain("('user_friend_count_reconciliation', '0 * * * *'");
+  });
+
+
 });
