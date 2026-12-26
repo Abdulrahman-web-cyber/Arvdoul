@@ -292,4 +292,20 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('system health snapshot uses bounded Firestore aggregation probes', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000003_system_health_snapshot_job.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'system_health_snapshot')");
+    expect(jobs).toContain('export async function writeSystemHealthSnapshot');
+    expect(jobs).toContain("collectionId: 'push_queue', status: 'pending'");
+    expect(jobs).toContain("collectionId: 'user_reports', status: 'pending'");
+    expect(jobs).toContain("collectionId: 'creator_payouts', status: 'pending'");
+    expect(jobs).toContain('probeFailures');
+    expect(migration).toContain("('system_health_snapshot', '*/5 * * * *'");
+  });
+
+
 });
