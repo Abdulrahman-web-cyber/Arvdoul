@@ -434,10 +434,18 @@ Deno.serve(async (req: Request) => {
             && !callDoc.connectedAt
             && status === 'timed_out';
           if (stillRingable) {
+            const callUpdateTime = String(callDoc.__updateTime || '');
+            if (!callUpdateTime) {
+              throw new Error(`Call ${callId} is missing Firestore updateTime; refusing an unconditional timeout write`);
+            }
             await firestorePatchDoc(
               `calls/${callId}`,
               { status: 'timed_out', endedAt: new Date(), updatedAt: new Date() },
-              { useAdmin: true, fieldPaths: ['status', 'endedAt', 'updatedAt'] },
+              {
+                useAdmin: true,
+                fieldPaths: ['status', 'endedAt', 'updatedAt'],
+                updateTime: callUpdateTime,
+              },
             );
           }
           if (callDoc && (stillRingable || needsNotificationRetry)) {
