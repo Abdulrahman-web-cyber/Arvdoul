@@ -15,13 +15,12 @@ SET schedule_expr = EXCLUDED.schedule_expr,
     target_function = EXCLUDED.target_function,
     enabled = true;
 
--- Call expiration is scheduled as a durable delayed call.expire outbox event
--- when a call is initiated. A second polling schedule would duplicate ownership.
-UPDATE public.scheduled_jobs
-SET enabled = false,
-    last_status = 'skipped',
-    last_summary = jsonb_build_object(
-      'reason', 'Call expiry is driven by delayed call.expire outbox events at call initiation.'
-    ),
-    updated_at = now()
-WHERE job_name = 'stale_call_expiration';
+-- Call initiation enqueues the delayed event; this bounded reconciliation job
+-- repairs a missed enqueue after the Firestore call document was created.
+INSERT INTO public.scheduled_jobs (job_name, schedule_expr, target_function, enabled)
+VALUES ('stale_call_expiration', '* * * * *', 'outbox-worker', true)
+ON CONFLICT (job_name) DO UPDATE
+SET schedule_expr = EXCLUDED.schedule_expr,
+    target_function = EXCLUDED.target_function,
+    enabled = true,
+    updated_at = now();
