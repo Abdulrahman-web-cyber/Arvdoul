@@ -272,10 +272,13 @@ exports.recoverStuckFanoutTasks = functions.pubsub
           !updatedAt ||
           updatedAt.getTime() >= stuckTimeout.getTime()
         ) return;
+        const retries = Number(data.retries || 0) + 1;
         t.update(doc.ref, {
-          status: 'pending',
+          status: retries >= FAILED_TASK_MAX_RETRIES ? 'failed' : 'pending',
+          retries,
           processingToken: null,
           processingError: 'Stuck lock recovered',
+          ...(retries >= FAILED_TASK_MAX_RETRIES ? { error: 'Fan-out exceeded the maximum number of stuck-lease recoveries' } : {}),
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       });
