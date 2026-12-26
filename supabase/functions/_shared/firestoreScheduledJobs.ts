@@ -1257,6 +1257,264 @@ export async function reconcileExpiredCallsToOutbox(
 }
 
 
+
+/**
+ * Cursor-bounded replacement for Firebase comment-history/reaction retention.
+ * Child rows are deleted only when their expiry field is older than the cutoff;
+ * updateTime preconditions prevent deleting a row modified after it was read.
+ */
+const COMMENT_RETENTION_PARENT_PAGE = 100;
+const COMMENT_RETENTION_CHILD_PAGE = 200;
+const COMMENT_RETENTION_MAX_PARENT_PAGES = 10;
+const COMMENT_RETENTION_MAX_CHILD_PAGES = 5;
+const RATE_LIMIT_SHARD_PAGE = 500;
+const RATE_LIMIT_SHARD_MAX_PAGES = 10;
+
+async function deleteExpiredCommentChildren(
+  parentPath: string,
+  collectionId: 'history' | 'reactions',
+  fieldPath: 'archivedAt' | 'createdAt',
+  cutoff: Date,
+): Promise<{ scanned: number; deleted: number; failed: number }> {
+  let cursorValue: string | null = null;
+  let cursorPath: string | null = null;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < COMMENT_RETENTION_MAX_CHILD_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: 'LESS_THAN',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: COMMENT_RETENTION_CHILD_PAGE,
+    };
+    if (cursorValue && cursorPath) {
+      query.startAt = {
+        values: [
+          { timestampValue: cursorValue },
+          { referenceValue: fullFirestoreDocResourceName(cursorPath) },
+        ],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery(parentPath, query) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    const writes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += 1;
+      else throw error;
+    }
+
+    const tail = rows[rows.length - 1];
+    cursorValue = typeof tail[fieldPath] === 'string' ? tail[fieldPath] as string : null;
+    cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
+    if (rows.length < COMMENT_RETENTION_CHILD_PAGE || !cursorValue || !cursorPath) break;
+  }
+
+  return { scanned, deleted, failed };
+}
+
+export async function cleanupOldCommentData(now = new Date()): Promise<{
+  commentsScanned: number;
+  childRowsScanned: number;
+  childRowsDeleted: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const historyCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const reactionCutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const cursorPath = 'system/comment_retention_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastCommentPath = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  let cursor = lastCommentPath;
+  let commentsScanned = 0;
+  let childRowsScanned = 0;
+  let childRowsDeleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < COMMENT_RETENTION_MAX_PARENT_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'comments' }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: COMMENT_RETENTION_PARENT_PAGE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
+        before: false,
+      };
+    }
+
+    const comments = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (comments.length === 0) {
+      cursor = null;
+      break;
+    }
+    commentsScanned += comments.length;
+
+    const outcomes = await mapWithConcurrency(comments, 4, async (comment) => {
+      const path = String(comment.__path || '');
+      if (!path) return { scanned: 0, deleted: 0, failed: 1 };
+      try {
+        const [history, reactions] = await Promise.all([
+          deleteExpiredCommentChildren(path, 'history', 'archivedAt', historyCutoff),
+          deleteExpiredCommentChildren(path, 'reactions', 'createdAt', reactionCutoff),
+        ]);
+        return {
+          scanned: history.scanned + reactions.scanned,
+          deleted: history.deleted + reactions.deleted,
+          failed: history.failed + reactions.failed,
+        };
+      } catch {
+        return { scanned: 0, deleted: 0, failed: 1 };
+      }
+    });
+
+    for (const outcome of outcomes) {
+      childRowsScanned += outcome.scanned;
+      childRowsDeleted += outcome.deleted;
+      failed += outcome.failed;
+    }
+
+    if (failed > 0) break;
+    const tailPath = String(comments[comments.length - 1].__path || '');
+    cursor = tailPath || null;
+    const nextCursor = comments.length < COMMENT_RETENTION_PARENT_PAGE ? null : cursor;
+    const cursorValues = { lastPath: nextCursor, updatedAt: now };
+    const cursorWrite = cursorDoc
+      ? updateWrite(cursorPath, cursorValues, typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
+    if (!nextCursor) {
+      cursor = null;
+      break;
+    }
+  }
+
+  return {
+    commentsScanned,
+    childRowsScanned,
+    childRowsDeleted,
+    failed,
+    nextCursor: cursor,
+  };
+}
+
+/**
+ * Collection-group retention for rate-limit shard documents. A durable cursor
+ * prevents each invocation from rescanning the first page forever on large
+ * installations. Timestamp and numeric legacy encodings are both supported.
+ */
+export async function deleteOldRateLimitShards(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cutoffMs = now.getTime() - 48 * 60 * 60 * 1000;
+  const cursorPath = 'system/rate_limit_shard_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  let cursor = typeof cursorDoc?.lastPath === 'string' ? cursorDoc.lastPath : null;
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+
+  for (let page = 0; page < RATE_LIMIT_SHARD_MAX_PAGES; page += 1) {
+    const query: Record<string, unknown> = {
+      from: [{ collectionId: 'shards', allDescendants: true }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: RATE_LIMIT_SHARD_PAGE,
+    };
+    if (cursor) {
+      query.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(cursor) }],
+        before: false,
+      };
+    }
+
+    const rows = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (rows.length === 0) {
+      cursor = null;
+      break;
+    }
+    scanned += rows.length;
+    const expired = rows.filter((row) => {
+      const expiresAtMs = timestampMs(row.expireAt);
+      const windowStartMs = typeof row.windowStart === 'number' ? row.windowStart : 0;
+      return (expiresAtMs > 0 && expiresAtMs < cutoffMs) ||
+        (windowStartMs > 0 && windowStartMs < cutoffMs);
+    });
+    const writes = expired
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += 1;
+      else throw error;
+    }
+
+    const tailPath = String(rows[rows.length - 1].__path || '');
+    cursor = tailPath || null;
+    const nextCursor = rows.length < RATE_LIMIT_SHARD_PAGE ? null : cursor;
+    const cursorValues = { lastPath: nextCursor, updatedAt: now };
+    const cursorWrite = cursorDoc
+      ? updateWrite(cursorPath, cursorValues, typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined)
+      : {
+          update: {
+            name: fullFirestoreDocResourceName(cursorPath),
+            fields: encodeFirestoreFields(cursorValues),
+          },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([cursorWrite]);
+    if (!nextCursor) {
+      cursor = null;
+      break;
+    }
+  }
+
+  return { scanned, deleted, failed, nextCursor: cursor };
+}
+
 // ---------------------------------------------------------------------------
 // Feed fan-out task lifecycle. Firestore's onCreate trigger remains a
 // compatible fast path, while this scheduled consumer provides the Spark-safe
