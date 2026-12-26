@@ -2256,7 +2256,7 @@ export async function aggregatePostCounters(now = new Date()): Promise<{
           shardsReconciled += 1;
         }
 
-        if (Number(stats[field] || 0) !== value) statsPatch[field] = value;
+        if ((stats[field] || 0) !== value) statsPatch[field] = value;
       }
 
       for (let offset = 0; offset < shardWrites.length; offset += 400) {
