@@ -485,7 +485,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(jobs).toContain("collectionId: 'views'");
     expect(jobs).toContain('story_stats_cursor');
     expect(jobs).toContain('Automatically recovered from stuck moderation');
-    expect(migration).toContain("('story_stats_aggregation', '0 */30 * * *'");
+    expect(migration).toContain("('story_stats_aggregation', '*/30 * * * *'");
     expect(migration).toContain("('story_moderation_recovery', '*/15 * * *'");
   });
 
