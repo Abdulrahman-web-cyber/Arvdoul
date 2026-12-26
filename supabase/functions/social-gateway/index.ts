@@ -655,13 +655,13 @@ Deno.serve(async (req: Request) => {
           { onConflict: 'event_id', ignoreDuplicates: true },
         );
         if (expiryEnqueueError) {
-          logStructured('WARN', SERVICE_NAME, 'call_expiry_enqueue_failed', {
+          console.warn(JSON.stringify({ level: 'WARN', event: 'call_expiry_enqueue_failed',
             callId,
             message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
           });
         }
       } else {
-        logStructured('INFO', SERVICE_NAME, 'call_expiry_cutover_pending', { callId });
+        console.info(JSON.stringify({ level: 'INFO', event: 'call_expiry_cutover_pending', callId }));
       }
 
       for (const calleeId of calleeIds) {
