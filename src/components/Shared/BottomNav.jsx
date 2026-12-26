@@ -83,7 +83,7 @@ const NAV_ITEMS = Object.freeze([
     label: "Profile",
     path: NAVIGATION_PATHS.profile,
     icon: "profile",
-    matchPaths: ["/profile", "/profile/*", "/user/*"],
+    matchPaths: ["/profile", "/profile/*", "/user/*", "/u/*"],
   },
   {
     id: "vibes",
