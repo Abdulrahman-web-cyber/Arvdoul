@@ -594,3 +594,21 @@ export async function drainNotificationPushQueue(
 
   return stats;
 }
+ 
+export async function sendTestPushToUser(
+  supabase: SupabaseClient,
+  recipientId: string,
+): Promise<NotificationWriteResult> {
+  if (!recipientId) {
+    return { delivered: false, skippedReason: 'missing_recipient', inAppPersisted: false, pushQueued: false };
+  }
+  return dispatchAuthoritativeNotification(supabase, {
+    recipientId,
+    type: 'system_alert',
+    title: 'Arvdoul notification test',
+    message: 'Your Arvdoul push notification connection is working.',
+    priority: 'normal',
+    idempotencyKey: `push_test_${recipientId}_${crypto.randomUUID()}`,
+    metadata: { category: 'system', test: true },
+  });
+}
