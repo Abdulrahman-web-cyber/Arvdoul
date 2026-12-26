@@ -203,7 +203,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(worker).toContain(".eq('lock_token', claimToken)\n        .select('id')\n        .maybeSingle()");
   });
 
-  test('call expiry has one outbox owner plus a bounded repair sweep for missed enqueue writes', () => {
+  test('call expiry has a bounded repair sweep and an explicit legacy-owner cutover gate', () => {
     const worker = read('supabase/functions/outbox-worker/index.ts');
     const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
     const migration = read('supabase/migrations/20261225000004_scheduled_job_leases.sql');
