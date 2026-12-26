@@ -470,7 +470,7 @@ export async function firestoreDeleteDoc(docPath: string, callerToken?: string):
 export async function firestoreRunQuery(
   parentPath: string,
   structuredQuery: Record<string, unknown>,
-  options: { callerToken?: string; useAdmin?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; requireAuth?: boolean } = {},
 ): Promise<Array<Record<string, unknown>>> {
   const authHeader = options.useAdmin === false
     ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
