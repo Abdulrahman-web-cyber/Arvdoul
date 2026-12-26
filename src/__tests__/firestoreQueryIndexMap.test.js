@@ -164,4 +164,9 @@ describe('Firestore query ↔ index map', () => {
   test('the index file is substantial (guards a wiped config)', () => {
     expect((indexes.indexes || []).length).toBeGreaterThan(100);
   });
+
+  test('keeps the composite index inventory below the Firebase project limit', () => {
+    expect((indexes.indexes || []).length).toBeLessThanOrEqual(200);
+  });
+
 });
