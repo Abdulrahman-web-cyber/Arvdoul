@@ -63,10 +63,16 @@ async function verifySocialSourceEvent(
 ): Promise<boolean> {
   // Never allow unverified social events claiming financial/system/admin types.
   if (!CLIENT_ALLOWED_SOCIAL_TYPES.has(type)) return false;
-  if (!getFirebaseAdminAvailability().configured) {
-    // Without Admin REST, only verify docs visible to caller's own token.
-    return Boolean(recipientId);
-  }
+  const adminAvailable = getFirebaseAdminAvailability().configured;
+  if (!adminAvailable && !callerToken) return false;
+  // When Admin credentials are absent, verify every source document with the
+  // caller's Firebase ID token and Firestore Security Rules. Never accept a
+  // notification merely because a recipient ID was supplied.
+  const readSourceDoc = (path: string) => firestoreGetDoc(
+    path,
+    adminAvailable ? { useAdmin: true } : { callerToken, useAdmin: false },
+  ).catch(() => null);
+
   const postId = typeof metadata.postId === 'string' ? metadata.postId : '';
   const storyId = typeof metadata.storyId === 'string' ? metadata.storyId : '';
   const convId = typeof metadata.conversationId === 'string' ? metadata.conversationId : '';
@@ -76,34 +82,34 @@ async function verifySocialSourceEvent(
     const edgePath = type === 'follow'
       ? `follows/${callerUid}_${recipientId}`
       : `follow_requests/${callerUid}_${recipientId}`;
-    const doc = await firestoreGetDoc(edgePath, { useAdmin: true }).catch(() => null);
+    const doc = await readSourceDoc(edgePath);
     return Boolean(doc);
   }
   if (type === 'like' || type === 'post_like') {
     if (!postId) return false;
-    const like = await firestoreGetDoc(`posts/${postId}/likes/${callerUid}`, { useAdmin: true }).catch(() => null);
+    const like = await readSourceDoc(`posts/${postId}/likes/${callerUid}`);
     return Boolean(like);
   }
   if (type === 'message' || type === 'group_message' || type === 'message_request') {
     if (!convId) return false;
-    const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true }).catch(() => null);
+    const conv = await readSourceDoc(`conversations/${convId}`);
     const participants = Array.isArray(conv?.participants) ? conv.participants : [];
     return participants.includes(callerUid) && participants.includes(recipientId);
   }
   if (type === 'incoming_call' || type === 'missed_call' || type === 'voice_call' || type === 'video_call') {
     if (!callId) return false;
-    const call = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true }).catch(() => null);
+    const call = await readSourceDoc(`calls/${callId}`);
     const participants = Array.isArray(call?.participants) ? call.participants : [];
     return participants.includes(callerUid) && participants.includes(recipientId);
   }
   if (type === 'vibe_reaction' || type === 'vibe_reply' || type === 'vibe_share') {
     if (!storyId) return false;
-    const story = await firestoreGetDoc(`stories/${storyId}`, { useAdmin: true }).catch(() => null);
+    const story = await readSourceDoc(`stories/${storyId}`);
     return Boolean(story && story.isDeleted !== true);
   }
   // Comments/mentions/replies/shares/invites require an existing referenced doc or non-empty target.
   if (postId) {
-    const post = await firestoreGetDoc(`posts/${postId}`, { callerToken }).catch(() => null);
+    const post = await readSourceDoc(`posts/${postId}`);
     return Boolean(post && post.isDeleted !== true);
   }
   return Boolean(metadata.targetId || convId || metadata.eventId);
@@ -119,7 +125,14 @@ Deno.serve(async (req: Request) => {
   try {
     if (route === '/health' && req.method === 'GET') {
       const admin = getFirebaseAdminAvailability();
-      const hasCron = Boolean(String(Deno.env.get('OUTBOX_CRON_SECRET') || '').trim());
+      let hasCron = false;
+      try {
+        const { supabase } = createServiceSupabaseClient();
+        const { data, error } = await supabase.rpc('arvdoul_outbox_cron_secret_configured');
+        hasCron = !error && data === true;
+      } catch {
+        hasCron = false;
+      }
       return jsonResponse({
         success: true,
         service: SERVICE_NAME,
