@@ -329,7 +329,7 @@ export async function firestoreDocExists(
 export async function firestorePatchDoc(
   docPath: string,
   data: Record<string, unknown>,
-  options: { callerToken?: string; useAdmin?: boolean; fieldPaths?: string[]; exists?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; fieldPaths?: string[]; exists?: boolean; updateTime?: string } = {},
 ): Promise<Record<string, unknown> | null> {
   const clean = docPath.replace(/^\/+|\/+$/g, '');
   const authHeader = options.useAdmin === false
@@ -343,6 +343,7 @@ export async function firestorePatchDoc(
   for (const fp of fieldPaths) qs.append('updateMask.fieldPaths', fp);
   if (options.exists === true) qs.set('currentDocument.exists', 'true');
   if (options.exists === false) qs.set('currentDocument.exists', 'false');
+  if (options.updateTime) qs.set('currentDocument.updateTime', options.updateTime);
   const url = `${firestoreDocBaseUrl()}/${clean.split('/').map((s) => encodeURIComponent(s)).join('/')}?${qs.toString()}`;
   const res = await fetch(url, {
     method: 'PATCH',
