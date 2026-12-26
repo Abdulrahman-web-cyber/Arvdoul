@@ -639,29 +639,29 @@ Deno.serve(async (req: Request) => {
       }
       await firestorePatchDoc(`calls/${callId}`, callFields, { useAdmin: true });
 
-      // Enqueue stale-call expiration in Supabase outbox so rings expire cleanly.
-      const { error: expiryEnqueueError } = await supabase.from('cross_backend_outbox').upsert(
-        {
-          event_id: `call_expire:${callId}:${expiresAtIso}`,
-          aggregate_type: 'call',
-          aggregate_id: callId,
-          event_type: 'call.expire',
-          payload: { callId, conversationId, callerId: caller.uid, calleeIds, callType, callerName },
-          status: 'pending',
-          next_retry_at: expiresAtIso,
-        },
-        { onConflict: 'event_id', ignoreDuplicates: true },
-      );
-      if (expiryEnqueueError) {
-        // The bounded scheduled reconciliation repairs this cross-store gap.
-        // Keep the already-created call response truthful; never silently lose
-        // the timeout event or fabricate an immediate call failure.
-        console.warn(JSON.stringify({
-          level: 'WARN',
-          event: 'call_expiry_enqueue_failed',
-          callId,
-          message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
-        }));
+      // Do not activate a second timeout owner until the legacy Firebase
+      // scheduler is confirmed inactive and the explicit cutover flag is set.
+      if (Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true') {
+        const { error: expiryEnqueueError } = await supabase.from('cross_backend_outbox').upsert(
+          {
+            event_id: `call_expire:${callId}:${expiresAtIso}`,
+            aggregate_type: 'call',
+            aggregate_id: callId,
+            event_type: 'call.expire',
+            payload: { callId, conversationId, callerId: caller.uid, calleeIds, callType, callerName },
+            status: 'pending',
+            next_retry_at: expiresAtIso,
+          },
+          { onConflict: 'event_id', ignoreDuplicates: true },
+        );
+        if (expiryEnqueueError) {
+          logStructured('WARN', SERVICE_NAME, 'call_expiry_enqueue_failed', {
+            callId,
+            message: String(expiryEnqueueError.message || 'outbox enqueue failed').slice(0, 300),
+          });
+        }
+      } else {
+        logStructured('INFO', SERVICE_NAME, 'call_expiry_cutover_pending', { callId });
       }
 
       for (const calleeId of calleeIds) {
