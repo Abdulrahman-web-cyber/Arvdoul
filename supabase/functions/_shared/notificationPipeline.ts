@@ -600,7 +600,7 @@ export function sendTestPushToUser(
   recipientId: string,
 ): Promise<NotificationWriteResult> {
   if (!recipientId) {
-    return { delivered: false, skippedReason: 'missing_recipient', inAppPersisted: false, pushQueued: false };
+    return Promise.resolve({ delivered: false, skippedReason: 'missing_recipient', inAppPersisted: false, pushQueued: false });
   }
   return dispatchAuthoritativeNotification(supabase, {
     recipientId,
