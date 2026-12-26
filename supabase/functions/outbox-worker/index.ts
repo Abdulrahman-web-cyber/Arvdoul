@@ -857,11 +857,11 @@ Deno.serve(async (req: Request) => {
   }
 
   const feedFanoutDispatchClaim = await claimScheduledJob(supabase, 'feed_fanout_dispatch');
-  let feedFanoutDispatch = { scanned: 0, completed: 0, failed: 0, skipped: 0 };
+  let feedFanoutDispatch = { scanned: 0, completed: 0, failed: 0, continued: 0, skipped: 0 };
   if (feedFanoutDispatchClaim) {
     feedFanoutDispatch = await processPendingPostFanoutTasks().catch((err) => {
       warnings.push(`feed fan-out dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
-      return { scanned: 0, completed: 0, failed: 1, skipped: 0 };
+      return { scanned: 0, completed: 0, failed: 1, continued: 0, skipped: 0 };
     });
     await completeScheduledJob(
       supabase,
@@ -887,11 +887,11 @@ Deno.serve(async (req: Request) => {
   }
 
   const feedFanoutCleanupClaim = await claimScheduledJob(supabase, 'feed_fanout_cleanup');
-  let feedFanoutCleanup = { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 0, skipped: 0 };
+  let feedFanoutCleanup = { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 0, continued: 0, skipped: 0 };
   if (feedFanoutCleanupClaim) {
     feedFanoutCleanup = await cleanupAndRetryFanoutTasks().catch((err) => {
       warnings.push(`feed fan-out cleanup failed: ${err instanceof Error ? err.message : String(err)}`);
-      return { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 1, skipped: 0 };
+      return { deleted: 0, cleanupRemainingLikely: false, retried: 0, completed: 0, failed: 1, continued: 0, skipped: 0 };
     });
     await completeScheduledJob(
       supabase,
