@@ -8,6 +8,8 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import express from 'express';
 
+const read = (relativePath) => fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+
 describe('Supabase Hybrid Media Auth, Routes & Client Integration', () => {
   let mediaAuth;
   let mediaRoutes;
