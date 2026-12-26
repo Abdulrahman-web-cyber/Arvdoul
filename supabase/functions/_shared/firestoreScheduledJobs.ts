@@ -1727,6 +1727,205 @@ export async function cleanupExpiredAiUsage(now = new Date()): Promise<{
   return { scanned, deleted, failed, remainingLikely };
 }
 
+
+const STORY_STATS_BATCH = 200;
+const STORY_SHARD_LIMIT = 20;
+
+async function readStoryViewCount(storyPath: string, collectionId: 'views' | 'viewers'): Promise<number | undefined> {
+  try {
+    const result = await firestoreRunAggregationQuery(storyPath, {
+      structuredQuery: { from: [{ collectionId }] },
+      aggregations: [{ count: {}, alias: 'count' }],
+    }, { useAdmin: true });
+    const count = result.count == null ? 0 : Number(result.count);
+    return Number.isFinite(count) && count >= 0 ? count : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reconciles Vibe story views and interaction analytics into the story stats map. */
+export async function aggregateStoryStats(now = new Date()): Promise<{
+  processed: number;
+  aggregated: number;
+  failed: number;
+  nextCursor: string | null;
+}> {
+  const cursorPath = 'system/story_stats_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true });
+  const lastStoryId = typeof cursorDoc?.lastStoryId === 'string' ? cursorDoc.lastStoryId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'stories' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'GREATER_THAN', value: { timestampValue: now.toISOString() } } },
+          { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: STORY_STATS_BATCH,
+  };
+  if (lastStoryId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`stories/${lastStoryId}`) }],
+      before: false,
+    };
+  }
+
+  const stories = await firestoreRunQuery('', query, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  if (stories.length === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    if (latest?.lastStoryId) {
+      await firestoreCommitWrites([updateWrite(cursorPath, { lastStoryId: null, updatedAt: now },
+        typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)]);
+    }
+    return { processed: 0, aggregated: 0, failed: 0, nextCursor: null };
+  }
+
+  const outcomes = await mapWithConcurrency(stories, 8, async (story) => {
+    const storyId = String(story.__id || '').trim();
+    const storyPath = String(story.__path || (storyId ? `stories/${storyId}` : ''));
+    if (!storyId || !storyPath) return { aggregated: false, failed: true };
+    try {
+      const [viewShards, viewsCount, viewersCount, analyticsShards] = await Promise.all([
+        firestoreRunQuery(storyPath, {
+          from: [{ collectionId: 'view_shards' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: STORY_SHARD_LIMIT,
+        }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+        readStoryViewCount(storyPath, 'views'),
+        readStoryViewCount(storyPath, 'viewers'),
+        firestoreRunQuery(storyPath, {
+          from: [{ collectionId: 'analytics_shards' }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: STORY_SHARD_LIMIT,
+        }, { useAdmin: true, requireAuth: true }) as Promise<FirestoreDoc[]>,
+      ]);
+
+      let totalViews = 0;
+      for (const shard of viewShards) {
+        const count = Number(shard.count || 0);
+        if (!Number.isFinite(count) || count < 0) throw new Error('Invalid story view shard count');
+        totalViews += count;
+      }
+      let completions = 0;
+      let forwardTaps = 0;
+      let backTaps = 0;
+      let replies = 0;
+      let comments = 0;
+      for (const shard of analyticsShards) {
+        completions += Math.max(0, Number(shard.completions) || 0);
+        forwardTaps += Math.max(0, Number(shard.forwardTaps) || 0);
+        backTaps += Math.max(0, Number(shard.backTaps) || 0);
+        replies += Math.max(0, Number(shard.replies) || 0);
+        comments += Math.max(0, Number(shard.comments) || 0);
+      }
+
+      const existingStats = story.stats && typeof story.stats === 'object'
+        ? story.stats as Record<string, unknown>
+        : {};
+      const authoritativeViews = [viewsCount, viewersCount]
+        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      const finalViews = Math.max(
+        totalViews,
+        Number(existingStats.views) || 0,
+        ...authoritativeViews,
+      );
+      const finalCompletions = Math.max(completions, Number(existingStats.completions) || 0);
+      const finalForwardTaps = Math.max(forwardTaps, Number(existingStats.forwardTaps) || 0);
+      const finalBackTaps = Math.max(backTaps, Number(existingStats.backTaps) || 0);
+      const finalReplies = Math.max(replies, Number(existingStats.replies) || 0);
+      const finalComments = Math.max(comments, Number(existingStats.comments) || 0);
+      const reactions = existingStats.reactionBreakdown && typeof existingStats.reactionBreakdown === 'object'
+        ? { ...existingStats.reactionBreakdown as Record<string, unknown> }
+        : existingStats.reactions && typeof existingStats.reactions === 'object'
+          ? { ...existingStats.reactions as Record<string, unknown> }
+          : {};
+
+      const stats = {
+        ...existingStats,
+        views: finalViews,
+        reactions,
+        completions: finalCompletions,
+        forwardTaps: finalForwardTaps,
+        backTaps: finalBackTaps,
+        replies: finalReplies,
+        comments: finalComments,
+        completionRate: finalViews > 0 ? Math.min(1, finalCompletions / finalViews) : 0,
+      };
+      await firestoreCommitWrites([updateWrite(storyPath, { stats, updatedAt: now },
+        typeof story.__updateTime === 'string' ? story.__updateTime : undefined)]);
+      return { aggregated: true, failed: false };
+    } catch {
+      return { aggregated: false, failed: true };
+    }
+  });
+
+  const failed = outcomes.filter((outcome) => outcome.failed).length;
+  const aggregated = outcomes.filter((outcome) => outcome.aggregated).length;
+  const tailId = String(stories[stories.length - 1].__id || '');
+  const nextCursor = failed > 0 || stories.length < STORY_STATS_BATCH ? null : tailId;
+  if (failed === 0) {
+    const latest = await firestoreGetDoc(cursorPath, { useAdmin: true });
+    const values = { lastStoryId: nextCursor, updatedAt: now, totalProcessed: aggregated };
+    const write = latest
+      ? updateWrite(cursorPath, values, typeof latest.__updateTime === 'string' ? latest.__updateTime : undefined)
+      : {
+          update: { name: fullFirestoreDocResourceName(cursorPath), fields: encodeFirestoreFields(values) },
+          currentDocument: { exists: false },
+        };
+    await firestoreCommitWrites([write]);
+  }
+
+  return { processed: stories.length, aggregated, failed, nextCursor: failed > 0 ? lastStoryId : nextCursor };
+}
+
+/** Recovers stories left in moderation processing for more than ten minutes. */
+export async function recoverStuckStoryModerations(now = new Date()): Promise<{
+  scanned: number;
+  recovered: number;
+  failed: number;
+}> {
+  const cutoff = new Date(now.getTime() - 10 * 60 * 1000);
+  const stories = await firestoreRunQuery('', {
+    from: [{ collectionId: 'stories' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'moderationStatus' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { fieldFilter: { field: { fieldPath: 'moderationStartedAt' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: 100,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  const writes = stories
+    .filter((story) => typeof story.__path === 'string')
+    .map((story) => updateWrite(String(story.__path), {
+      moderationStatus: 'pending',
+      moderationNotes: 'Automatically recovered from stuck moderation',
+      updatedAt: now,
+    }, typeof story.__updateTime === 'string' ? story.__updateTime : undefined));
+  let recovered = 0;
+  let failed = 0;
+  for (let offset = 0; offset < writes.length; offset += 400) {
+    try {
+      await firestoreCommitWrites(writes.slice(offset, offset + 400));
+      recovered += writes.slice(offset, offset + 400).length;
+    } catch (error) {
+      if (isFirestoreConflictError(error)) failed += writes.slice(offset, offset + 400).length;
+      else throw error;
+    }
+  }
+  return { scanned: stories.length, recovered, failed };
+}
+
 const FEED_SCORE_BATCH = 1000;
 
 function deterministicFeedRandom(postId: string, seed: string): number {
