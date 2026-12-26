@@ -211,6 +211,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     const socialGateway = read('supabase/functions/social-gateway/index.ts');
 
     expect(worker).toContain("claimScheduledJob(supabase, 'stale_call_expiration')");
+    expect(worker).toContain("Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true'");
     expect(worker).toContain('reconcileExpiredCallsToOutbox(supabase)');
     expect(jobs).toContain("from: [{ collectionId: 'calls' }]");
     expect(jobs).toContain("event_type: 'call.expire'");
@@ -220,6 +221,8 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(firebaseCalls).toContain("exports.expireStaleCalls = functions.pubsub.schedule('every 1 minutes')");
     expect(socialGateway).toContain('authoritative Firestore service is not configured');
     expect(socialGateway).toContain('call_expiry_enqueue_failed');
+    expect(socialGateway).toContain("Deno.env.get('SUPABASE_CALL_EXPIRY_ENABLED') === 'true'");
+    expect(read('.env.example')).toContain('SUPABASE_CALL_EXPIRY_ENABLED=false');
   });
 
 });
