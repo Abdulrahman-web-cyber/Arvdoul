@@ -1177,3 +1177,341 @@ export async function reconcileExpiredCallsToOutbox(
 
   return { scanned, enqueued };
 }
+
+
+// ---------------------------------------------------------------------------
+// Feed fan-out task lifecycle. Firestore's onCreate trigger remains a
+// compatible fast path, while this scheduled consumer provides the Spark-safe
+// durable fallback. Both claim with Firestore updateTime CAS and a processing
+// token, so only one owner can execute a task at a time.
+// ---------------------------------------------------------------------------
+const FANOUT_TASK_PAGE = 400;
+const FANOUT_TASK_BATCH = 2;
+const FANOUT_THRESHOLD = 10_000;
+const FANOUT_STUCK_MS = 10 * 60 * 1000;
+const FANOUT_STALE_MS = 24 * 60 * 60 * 1000;
+const FANOUT_RETRY_AGE_MS = 60 * 60 * 1000;
+const FANOUT_MAX_RETRIES = 3;
+
+function upsertWrite(path: string, values: Record<string, unknown>): Record<string, unknown> {
+  return {
+    update: {
+      name: fullFirestoreDocResourceName(path),
+      fields: encodeFirestoreFields(values),
+    },
+    updateMask: { fieldPaths: Object.keys(values) },
+  };
+}
+
+function fanoutTaskPath(task: FirestoreDoc): string {
+  return String(task.__path || (task.__id ? `fanout_tasks/${task.__id}` : ''));
+}
+
+async function claimFanoutTask(task: FirestoreDoc, now: Date): Promise<{ token: string; claimed: FirestoreDoc } | null> {
+  const path = fanoutTaskPath(task);
+  const updateTime = typeof task.__updateTime === 'string' ? task.__updateTime : '';
+  if (!path || !updateTime || !task.__id) return null;
+  const token = crypto.randomUUID();
+  await firestoreCommitWrites([updateWrite(path, {
+    status: 'processing',
+    processingToken: token,
+    updatedAt: now,
+    processingError: null,
+  }, updateTime)]);
+  const claimed = await firestoreGetDoc(path, { useAdmin: true });
+  if (!claimed || claimed.processingToken !== token) return null;
+  return { token, claimed: claimed as FirestoreDoc };
+}
+
+async function finishFanoutTask(
+  taskPath: string,
+  token: string,
+  patch: Record<string, unknown>,
+): Promise<boolean> {
+  const current = await firestoreGetDoc(taskPath, { useAdmin: true }) as FirestoreDoc | null;
+  if (!current || current.processingToken !== token || typeof current.__updateTime !== 'string') return false;
+  await firestoreCommitWrites([updateWrite(taskPath, {
+    ...patch,
+    processingToken: null,
+    updatedAt: new Date(),
+  }, current.__updateTime)]);
+  return true;
+}
+
+async function fanoutPostTask(task: FirestoreDoc): Promise<{ fannedOut: number; skippedHighFollowerCount: boolean }> {
+  const postId = String(task.postId || '').trim();
+  const authorId = String(task.authorId || '').trim();
+  const snapshot = task.snapshot && typeof task.snapshot === 'object'
+    ? task.snapshot as Record<string, unknown>
+    : null;
+  if (!postId || !authorId || !snapshot) throw new Error('Fan-out task is missing postId, authorId, or snapshot');
+
+  const followerCountResult = await firestoreRunAggregationQuery('', {
+    structuredQuery: {
+      from: [{ collectionId: 'follows' }],
+      where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
+    },
+    aggregations: [{ alias: 'follower_count', count: {} }],
+  }, { useAdmin: true });
+  const followerCount = Number(followerCountResult.follower_count);
+  if (!Number.isFinite(followerCount)) throw new Error('Authoritative follower count could not be resolved');
+  if (followerCount > FANOUT_THRESHOLD) {
+    return { fannedOut: 0, skippedHighFollowerCount: true };
+  }
+
+  const now = new Date();
+  const feedEntry = {
+    postId,
+    authorId,
+    type: String(snapshot.type || 'post'),
+    content: String(snapshot.content || ''),
+    media: Array.isArray(snapshot.media) ? snapshot.media : [],
+    tags: Array.isArray(snapshot.tags) ? snapshot.tags : [],
+    createdAt: now,
+    createdAtMs: now.getTime(),
+  };
+  let lastFollowerPath: string | null = null;
+  let fannedOut = 0;
+
+  for (;;) {
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId: 'follows' }],
+      where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: authorId } } },
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: FANOUT_TASK_PAGE,
+    };
+    if (lastFollowerPath) {
+      structuredQuery.startAt = {
+        values: [{ referenceValue: fullFirestoreDocResourceName(lastFollowerPath) }],
+        before: false,
+      };
+    }
+    const followers = await firestoreRunQuery('', structuredQuery, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (followers.length === 0) break;
+
+    const writes: Array<Record<string, unknown>> = [];
+    for (const follower of followers) {
+      const followerId = String(follower.followerId || '').trim();
+      if (followerId) {
+        writes.push(upsertWrite(`users/${followerId}/feeds/${postId}`, feedEntry));
+      }
+    }
+    for (let offset = 0; offset < writes.length; offset += 400) {
+      await firestoreCommitWrites(writes.slice(offset, offset + 400));
+    }
+    fannedOut += writes.length;
+    const lastPath = String(followers[followers.length - 1].__path || '');
+    if (!lastPath || followers.length < FANOUT_TASK_PAGE) break;
+    lastFollowerPath = lastPath;
+  }
+
+  return { fannedOut, skippedHighFollowerCount: false };
+}
+
+async function processFanoutTask(task: FirestoreDoc, now: Date): Promise<{ completed: number; failed: number; skipped: number }> {
+  const claim = await claimFanoutTask(task, now);
+  if (!claim) return { completed: 0, failed: 0, skipped: 1 };
+  const path = fanoutTaskPath(claim.claimed);
+  try {
+    const result = await fanoutPostTask(claim.claimed);
+    const done = await finishFanoutTask(path, claim.token, {
+      status: 'completed',
+      fanoutTo: result.fannedOut,
+      message: result.skippedHighFollowerCount ? 'Skipped fan-out: high follower count uses pull model' : null,
+      completedAt: new Date(),
+      error: null,
+    });
+    return done ? { completed: 1, failed: 0, skipped: 0 } : { completed: 0, failed: 0, skipped: 1 };
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    const done = await finishFanoutTask(path, claim.token, {
+      status: 'failed',
+      error: message,
+      failedAt: new Date(),
+    }).catch(() => false);
+    return done ? { completed: 0, failed: 1, skipped: 0 } : { completed: 0, failed: 0, skipped: 1 };
+  }
+}
+
+export async function processPendingPostFanoutTasks(now = new Date()): Promise<{
+  scanned: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+}> {
+  const tasks = await firestoreRunQuery('', {
+    from: [{ collectionId: 'fanout_tasks' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+          { unaryFilter: { field: { fieldPath: 'postId' }, op: 'IS_NOT_NULL' } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+    limit: FANOUT_TASK_BATCH,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  let completed = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const task of tasks) {
+    const result = await processFanoutTask(task, now);
+    completed += result.completed;
+    failed += result.failed;
+    skipped += result.skipped;
+  }
+  return { scanned: tasks.length, completed, failed, skipped };
+}
+
+export async function recoverStuckFanoutTasks(now = new Date()): Promise<{
+  scanned: number;
+  recovered: number;
+  skipped: number;
+}> {
+  const cutoff = new Date(now.getTime() - FANOUT_STUCK_MS);
+  const tasks = await firestoreRunQuery('', {
+    from: [{ collectionId: 'fanout_tasks' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { fieldFilter: { field: { fieldPath: 'updatedAt' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'ASCENDING' }],
+    limit: 20,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  let recovered = 0;
+  let skipped = 0;
+  for (const task of tasks) {
+    const path = fanoutTaskPath(task);
+    if (!path || typeof task.__updateTime !== 'string') {
+      skipped += 1;
+      continue;
+    }
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'pending',
+        processingToken: null,
+        processingError: 'Stuck processing lease recovered',
+        updatedAt: now,
+      }, task.__updateTime)]);
+      recovered += 1;
+    } catch {
+      // A concurrent worker changed the document after this scan. Its newer
+      // state wins; the next scheduled pass will inspect it again if needed.
+      skipped += 1;
+    }
+  }
+  return { scanned: tasks.length, recovered, skipped };
+}
+
+export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
+  deleted: number;
+  cleanupRemainingLikely: boolean;
+  retried: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+}> {
+  const staleCutoff = new Date(now.getTime() - FANOUT_STALE_MS);
+  let deleted = 0;
+  let cleanupRemainingLikely = false;
+  for (let page = 0; page < 10; page += 1) {
+    const stale = await firestoreRunQuery('', {
+      from: [{ collectionId: 'fanout_tasks' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'status' }, op: 'IN', value: { arrayValue: { values: [{ stringValue: 'completed' }, { stringValue: 'failed' }] } } } },
+            { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'LESS_THAN', value: { timestampValue: staleCutoff.toISOString() } } },
+          ],
+        },
+      },
+      orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+      limit: FANOUT_TASK_PAGE,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (stale.length === 0) break;
+    const writes = stale.map((task) => task.__path
+      ? { delete: fullFirestoreDocResourceName(String(task.__path)) }
+      : null).filter(Boolean) as Array<Record<string, unknown>>;
+    await firestoreCommitWrites(writes);
+    deleted += writes.length;
+    if (stale.length < FANOUT_TASK_PAGE) break;
+    if (page === 9) cleanupRemainingLikely = true;
+  }
+
+  const retryCutoff = new Date(now.getTime() - FANOUT_RETRY_AGE_MS);
+  const failedTasks = await firestoreRunQuery('', {
+    from: [{ collectionId: 'fanout_tasks' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'failed' } } },
+          { fieldFilter: { field: { fieldPath: 'createdAt' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: retryCutoff.toISOString() } } },
+          { fieldFilter: { field: { fieldPath: 'retries' }, op: 'LESS_THAN', value: { integerValue: FANOUT_MAX_RETRIES } } },
+          { unaryFilter: { field: { fieldPath: 'postId' }, op: 'IS_NOT_NULL' } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+    limit: FANOUT_TASK_BATCH,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+
+  let completed = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const task of failedTasks) {
+    const claim = await claimFanoutTask(task, now);
+    if (!claim) {
+      skipped += 1;
+      continue;
+    }
+    const path = fanoutTaskPath(claim.claimed);
+    const claimedDoc = await firestoreGetDoc(path, { useAdmin: true }) as FirestoreDoc | null;
+    if (claimedDoc?.processingToken !== claim.token) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      const result = await fanoutPostTask(claimedDoc);
+      const done = await finishFanoutTask(path, claim.token, {
+        status: 'completed',
+        retries: Number(task.retries || 0) + 1,
+        fanoutTo: result.fannedOut,
+        message: result.skippedHighFollowerCount ? 'Skipped fan-out: high follower count uses pull model' : null,
+        completedAt: now,
+        error: null,
+      });
+      if (done) completed += 1;
+      else skipped += 1;
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      const done = await finishFanoutTask(path, claim.token, {
+        status: 'failed',
+        retries: Number(task.retries || 0) + 1,
+        error: message,
+        failedAt: now,
+      }).catch(() => false);
+      if (done) failed += 1;
+      else skipped += 1;
+    }
+  }
+
+  return {
+    deleted,
+    cleanupRemainingLikely,
+    retried: failedTasks.length,
+    completed,
+    failed,
+    skipped,
+  };
+}
