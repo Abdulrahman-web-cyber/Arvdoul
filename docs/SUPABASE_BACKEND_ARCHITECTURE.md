@@ -49,7 +49,7 @@ All functions deploy with `--no-verify-jwt` (`supabase/config.toml`) because cal
 - **Edge-routed:** `237`
 - **UI-called but not Edge-routed:** `0`
 - **Missing dispatch branches:** `0` in the last repository parity audit
-- **Firestore composite indexes:** `196 / 200` in the current repository; four slots remain. These indexes stay in Firestore because Firestore remains the query authority for social data; they are not migrated to Supabase.
+- **Firestore composite indexes:** `197 / 200` in the current repository; three slots remain. These indexes stay in Firestore because Firestore remains the query authority for social data; they are not migrated to Supabase.
 - **Callable fallback:** Firebase Functions are not invoked; an unavailable Edge route fails closed.
 - Background Firestore/Storage triggers and scheduler cutover remain separate migration gates; this document does not claim that every legacy trigger has been retired.
 
