@@ -1314,9 +1314,23 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
 
     for (let offset = 0; offset < expiredPaths.length; offset += 100) {
       const batch = expiredPaths.slice(offset, offset + 100);
-      const { error: deleteError } = await supabase.storage.from('temp').remove(batch);
+      // Never remove an object still referenced by an active/pending media
+      // asset. The primary expired_media_cleanup job owns those lifecycle rows.
+      const { data: trackedAssets, error: trackingError } = await supabase
+        .from('media_assets')
+        .select('object_key, status')
+        .eq('bucket_id', 'temp')
+        .in('object_key', batch);
+      if (trackingError) throw new Error(`Temp asset reference check failed: ${trackingError.message}`);
+      const tracked = new Map((trackedAssets || []).map((asset) => [String(asset.object_key), String(asset.status)]));
+      const safeToDelete = batch.filter((path) => {
+        const status = tracked.get(path);
+        return status === undefined || status === 'deleted';
+      });
+      if (safeToDelete.length === 0) continue;
+      const { error: deleteError } = await supabase.storage.from('temp').remove(safeToDelete);
       if (deleteError) throw new Error(`Temp storage delete failed: ${deleteError.message}`);
-      deleted += batch.length;
+      deleted += safeToDelete.length;
     }
 
     if (rows.length >= 1000) {
