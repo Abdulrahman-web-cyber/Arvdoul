@@ -493,6 +493,10 @@ class EnterpriseFirestoreService {
         }),
         status,
         isDeleted: false,
+        // Server-owned fan-out lifecycle markers. The Edge producer atomically
+        // creates the fanout_tasks row and replaces these null values.
+        fanoutQueuedAt: null,
+        fanoutSkipReason: null,
         identityMeta: postData.identityMeta || null,
         distributionSettings: postData.distributionSettings || null,
         engagementControls: postData.engagementControls || null,
@@ -580,6 +584,23 @@ class EnterpriseFirestoreService {
       }
 
       await setDoc(postRef, cleanPostDoc);
+
+      // The client write remains Firestore-authoritative. This best-effort
+      // Edge enqueue removes dependence on a Firestore onWrite trigger; a
+      // scheduled reconciliation scans fanoutQueuedAt == null if this call
+      // is offline or the Edge gateway is not configured yet.
+      if (!isScheduled && status === 'published') {
+        try {
+          const { callFunction, FUNCTIONS } = await import('./callableService.js');
+          await callFunction(FUNCTIONS.ENQUEUE_POST_FANOUT, { postId });
+        } catch (fanoutError) {
+          logger.warn('Post fan-out enqueue deferred to server reconciliation', {
+            postId,
+            code: fanoutError?.code || 'unknown',
+          });
+        }
+      }
+
       this.cache.set(postId, { ...cleanPostDoc, id: postId, _cachedAt: Date.now() });
       this.invalidateCachePattern(`user_posts_${postData.authorId}*`);
       import('./searchService.js')
