@@ -5718,6 +5718,7 @@ class UltimateMessagingService {
 
   async _injectConversationListAds(conversations, userId, _options) {
     if (!conversations.length) return conversations;
+    if (Number(this._emptyConversationAdUntil) > Date.now()) return conversations;
     const { getMonetizationService } = await import('./monetizationService.js');
     const monetization = getMonetizationService();
     const interval = Math.max(1, Number(MESSAGING_CONFIG.MONETIZATION.CONVERSATION_LIST_AD_INTERVAL) || 5);
@@ -5749,6 +5750,11 @@ class UltimateMessagingService {
     await Promise.all(
       Array.from({ length: Math.min(2, slots.length) }, () => resolveWorker()),
     );
+    if (ads.every((ad) => !ad)) {
+      this._emptyConversationAdUntil = Date.now() + CONVERSATION_LIST_AD_EMPTY_COOLDOWN_MS;
+    } else {
+      this._emptyConversationAdUntil = 0;
+    }
 
     const adByAfterIndex = new Map(
       slots.map((slot, index) => [slot.afterIndex, ads[index]]),
