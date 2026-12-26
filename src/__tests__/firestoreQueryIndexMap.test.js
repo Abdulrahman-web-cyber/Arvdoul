@@ -34,6 +34,8 @@ const SERVER_ONLY_COLLECTIONS = new Set([
   'ai_usage_logs',
   'rate_limits',
   'enterprise_tenants',
+  'scheduled_post_events',
+  'bulk_notification_jobs',
 ]);
 
 function stripComments(src) {
