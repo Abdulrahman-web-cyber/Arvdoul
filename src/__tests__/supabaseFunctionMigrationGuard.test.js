@@ -425,4 +425,21 @@ describe('Firebase Functions to Supabase migration guards', () => {
   });
 
 
+
+  test('media deletion queue uses fenced leases and Supabase Storage idempotent cleanup', () => {
+    const worker = read('supabase/functions/outbox-worker/index.ts');
+    const jobs = read('supabase/functions/_shared/firestoreScheduledJobs.ts');
+    const migration = read('supabase/migrations/20261226000010_media_deletion_queue_drain.sql');
+
+    expect(worker).toContain("claimScheduledJob(supabase, 'media_deletion_queue_drain')");
+    expect(jobs).toContain('export async function drainMediaDeletionQueue');
+    expect(jobs).toContain('MEDIA_DELETION_LEASE_MS');
+    expect(jobs).toContain('finalizeMediaDeletionTask');
+    expect(jobs).toContain("supabase.storage.from(bucket).remove(batch)");
+    expect(jobs).toContain("collectionId: 'media_deletion_queue'");
+    expect(jobs).toContain("status: failures.length === 0 ? 'completed' : terminal ? 'failed' : 'pending'");
+    expect(migration).toContain("('media_deletion_queue_drain', '0 * * * *'");
+  });
+
+
 });
