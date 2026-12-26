@@ -597,6 +597,8 @@ class SessionPrivateKeyMap {
 }
 
 //  MAIN SERVICE CLASS
+const CONVERSATION_LIST_AD_EMPTY_COOLDOWN_MS = 60_000;
+
 class UltimateMessagingService {
   constructor() {
     this.firestore = null;
