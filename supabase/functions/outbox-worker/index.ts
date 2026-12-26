@@ -35,6 +35,7 @@ import {
   cleanupAndRetryFanoutTasks,
   cleanupOldCommentData,
   deleteOldRateLimitShards,
+  writeSystemHealthSnapshot,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -995,6 +996,28 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const systemHealthSnapshotClaim = await claimScheduledJob(supabase, 'system_health_snapshot');
+  let systemHealthSnapshot = {
+    pushQueuePending: 0,
+    pushQueueDeadLetter: 0,
+    moderationReportsOpen: 0,
+    payoutsPending: 0,
+    probeFailures: 0,
+    probeLatencyMs: 0,
+  };
+  if (systemHealthSnapshotClaim) {
+    systemHealthSnapshot = await writeSystemHealthSnapshot().catch((err) => {
+      warnings.push(`system health snapshot failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { ...systemHealthSnapshot, probeFailures: 4 };
+    });
+    await completeScheduledJob(
+      supabase,
+      systemHealthSnapshotClaim,
+      systemHealthSnapshot.probeFailures > 0 ? 'partial' : 'ok',
+      systemHealthSnapshot,
+    );
+  }
+
   const commentRetentionClaim = await claimScheduledJob(supabase, 'comment_data_retention');
   let commentRetention = { commentsScanned: 0, childRowsScanned: 0, childRowsDeleted: 0, failed: 0, nextCursor: null as string | null };
   if (commentRetentionClaim) {
@@ -1101,6 +1124,7 @@ Deno.serve(async (req: Request) => {
     feedFanoutCleanup,
     commentRetention,
     rateLimitShardPrune,
+    systemHealthSnapshot,
     pushDrain,
     durationMs,
     warningsCount: warnings.length,
