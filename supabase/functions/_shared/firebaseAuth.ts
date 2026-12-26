@@ -7,6 +7,8 @@ const GOOGLE_JWK_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
 const DEFAULT_FIREBASE_PROJECT_ID = 'arvdoul-8057b';
+const DEFAULT_FIREBASE_PROJECT_NUMBER = '892956185588';
+const FIREBASE_APPCHECK_JWK_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
 const TRUSTED_UNVERIFIED_PROVIDERS = new Set(['google.com', 'apple.com', 'phone', 'custom']);
 
 interface CachedJwks {
@@ -15,6 +17,7 @@ interface CachedJwks {
 }
 
 let cachedJwks: CachedJwks | null = null;
+let cachedAppCheckJwks: CachedJwks | null = null;
 
 export interface VerifiedFirebaseCaller {
   uid: string;
@@ -75,7 +78,7 @@ export function buildCorsHeaders(req?: Request): Record<string, string> {
   const matchedOrigin = origin && isAllowedOrigin(origin, allowed) ? origin : allowed[0];
   return {
     'Access-Control-Allow-Origin': matchedOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-outbox-secret, x-requested-with',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-outbox-secret, x-firebase-appcheck, x-requested-with',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -203,6 +206,100 @@ export async function verifyFirebaseIdToken(
 export function extractBearerToken(req: Request): string {
   const authHeader = req.headers.get('authorization') || '';
   return authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+}
+
+function isAppCheckEnforced(): boolean {
+  // Production defaults to enforcement. Local development can explicitly set
+  // ENFORCE_APP_CHECK=false; an unset Edge secret must never silently disable it.
+  const raw = Deno.env.get('ENFORCE_APP_CHECK');
+  if (raw == null || String(raw).trim() === '') return true;
+  const value = String(raw).trim().toLowerCase();
+  return !['0', 'false', 'no', 'off'].includes(value);
+}
+
+async function getFirebaseAppCheckJwks(): Promise<Record<string, JsonWebKey>> {
+  const now = Date.now();
+  if (cachedAppCheckJwks && now < cachedAppCheckJwks.expiresAt) {
+    return cachedAppCheckJwks.keys;
+  }
+  const res = await fetch(FIREBASE_APPCHECK_JWK_URL, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Unable to fetch Firebase App Check JWK keys (${res.status})`);
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\\d+)/i);
+  const maxAgeSec = Math.min(6 * 60 * 60, maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600);
+  const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
+  const map: Record<string, JsonWebKey> = {};
+  for (const key of body?.keys || []) {
+    if (key.kid) map[key.kid] = key;
+  }
+  if (Object.keys(map).length === 0) throw new Error('Firebase App Check JWK set is empty');
+  cachedAppCheckJwks = { keys: map, expiresAt: now + maxAgeSec * 1000 };
+  return map;
+}
+
+export async function verifyFirebaseAppCheckToken(
+  token: string,
+  expectedProjectNumber = Deno.env.get('FIREBASE_PROJECT_NUMBER') || DEFAULT_FIREBASE_PROJECT_NUMBER,
+): Promise<string | null> {
+  if (!token || !expectedProjectNumber) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  let header: { alg?: string; kid?: string; typ?: string };
+  let payload: Record<string, unknown>;
+  try {
+    header = decodeBase64UrlJson(headerB64);
+    payload = decodeBase64UrlJson(payloadB64);
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'RS256' || header.typ !== 'JWT' || !header.kid) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload.iss !== `https://firebaseappcheck.googleapis.com/${expectedProjectNumber}`) return null;
+  const audience = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!audience.includes(`projects/${expectedProjectNumber}`)) return null;
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300 || payload.iat < nowSec - 6 * 60 * 60) return null;
+  if (typeof payload.sub !== 'string' || !payload.sub) return null;
+
+  const allowedAppIds = String(Deno.env.get('FIREBASE_APP_CHECK_APP_IDS') || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (allowedAppIds.length > 0 && !allowedAppIds.includes(payload.sub)) return null;
+
+  const jwks = await getFirebaseAppCheckJwks().catch(() => null);
+  const jwk = jwks?.[header.kid];
+  if (!jwk) return null;
+
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    const dataBytes = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const sigBytes = decodeBase64UrlToBytes(sigB64);
+    const valid = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5',
+      cryptoKey,
+      sigBytes as unknown as BufferSource,
+      dataBytes as unknown as BufferSource,
+    );
+    return valid ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isFirebaseAppCheckEnforced(): boolean {
+  return isAppCheckEnforced();
 }
 
 export function constantTimeEqual(a: string, b: string): boolean {
