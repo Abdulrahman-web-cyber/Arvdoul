@@ -1264,6 +1264,203 @@ export async function reconcileExpiredCallsToOutbox(
 
 
 
+
+const MEDIA_DELETION_QUEUE_BATCH = 5;
+const MEDIA_DELETION_LEASE_MS = 10 * 60 * 1000;
+const MEDIA_DELETION_MAX_ATTEMPTS = 20;
+const MEDIA_OWNER_BUCKETS = [
+  'avatars', 'posts', 'videos', 'thumbnails', 'sounds', 'comments', 'events',
+  'stories', 'communities', 'group-photos', 'audio_exports', 'temp', 'users',
+  'post-images', 'post-videos', 'vibes-media', 'sparks-media', 'audio-media',
+  'verification-documents', 'moderation-evidence',
+] as const;
+
+async function removeSupabaseStoragePaths(
+  supabase: AnySupabaseClient,
+  bucket: string,
+  paths: string[],
+): Promise<number> {
+  let removed = 0;
+  for (let offset = 0; offset < paths.length; offset += 100) {
+    const batch = paths.slice(offset, offset + 100);
+    if (batch.length === 0) continue;
+    const { error } = await supabase.storage.from(bucket).remove(batch);
+    if (error) throw new Error(`Storage delete failed for ${bucket}: ${error.message}`);
+    removed += batch.length;
+  }
+  return removed;
+}
+
+async function purgeSupabaseOwnerBucket(
+  supabase: AnySupabaseClient,
+  bucket: string,
+  uid: string,
+): Promise<number> {
+  const pending: Array<{ prefix: string; offset: number }> = [{ prefix: `${uid}/`, offset: 0 }];
+  const objects: string[] = [];
+  for (let page = 0; page < 200 && pending.length > 0; page += 1) {
+    const current = pending.shift()!;
+    const { data, error } = await supabase.storage.from(bucket).list(current.prefix, {
+      limit: 1000,
+      offset: current.offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw new Error(`Storage listing failed for ${bucket}: ${error.message}`);
+    const rows = Array.isArray(data) ? data : [];
+    for (const row of rows) {
+      const name = String(row?.name || '').replace(/^\/+/, '');
+      if (!name) continue;
+      const path = name.includes('/') ? name : `${current.prefix}${name}`;
+      if (row?.id == null) pending.push({ prefix: path.endsWith('/') ? path : `${path}/`, offset: 0 });
+      else objects.push(path);
+    }
+    if (rows.length >= 1000) pending.push({ prefix: current.prefix, offset: current.offset + 1000 });
+  }
+  const removed = await removeSupabaseStoragePaths(supabase, bucket, objects);
+  if (pending.length > 0) {
+    throw new Error(`Storage purge page limit reached for ${bucket}; removed ${removed} objects and will retry remaining content`);
+  }
+  return removed;
+}
+
+async function finalizeMediaDeletionTask(
+  path: string,
+  claimToken: string,
+  values: Record<string, unknown>,
+): Promise<boolean> {
+  const current = await firestoreGetDoc(path, { useAdmin: true });
+  if (!current || current.lockToken !== claimToken || typeof current.__updateTime !== 'string') return false;
+  await firestoreCommitWrites([updateWrite(path, values, current.__updateTime)]);
+  return true;
+}
+
+/** Durable Supabase Storage account-deletion queue consumer with fenced Firestore leases. */
+export async function drainMediaDeletionQueue(supabase: AnySupabaseClient, now = new Date()): Promise<{
+  scanned: number;
+  completed: number;
+  retried: number;
+  failed: number;
+  deletedObjects: number;
+}> {
+  const pending = await firestoreRunQuery('', {
+    from: [{ collectionId: 'media_deletion_queue' }],
+    where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: MEDIA_DELETION_QUEUE_BATCH,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  const stale = await firestoreRunQuery('', {
+    from: [{ collectionId: 'media_deletion_queue' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { fieldFilter: { field: { fieldPath: 'lockedUntil' }, op: 'LESS_THAN', value: { timestampValue: now.toISOString() } } },
+        ],
+      },
+    },
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: MEDIA_DELETION_QUEUE_BATCH,
+  }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+  const unique = new Map<string, FirestoreDoc>();
+  [...pending, ...stale].forEach((row) => {
+    if (typeof row.__path === 'string') unique.set(row.__path, row);
+  });
+  const tasks = [...unique.values()].slice(0, MEDIA_DELETION_QUEUE_BATCH);
+  let completed = 0;
+  let retried = 0;
+  let failed = 0;
+  let deletedObjects = 0;
+
+  for (const task of tasks) {
+    const path = String(task.__path || '');
+    if (!path || typeof task.__updateTime !== 'string') {
+      failed += 1;
+      continue;
+    }
+    const uid = String(task.userId || '').trim();
+    if (!uid) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'failed',
+        lastError: 'missing uid',
+        updatedAt: now,
+      }, task.__updateTime)]);
+      failed += 1;
+      continue;
+    }
+
+    const claimToken = crypto.randomUUID();
+    const attempts = Math.max(0, Number(task.attempts) || 0) + 1;
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'processing',
+        lockToken: claimToken,
+        lockedUntil: new Date(now.getTime() + MEDIA_DELETION_LEASE_MS),
+        attempts,
+        updatedAt: now,
+      }, task.__updateTime)]);
+    } catch (error) {
+      if (isFirestoreConflictError(error)) continue;
+      throw error;
+    }
+
+    let taskDeleted = 0;
+    const failures: string[] = [];
+    const byBucket = new Map<string, string[]>();
+    const explicitPaths = Array.isArray(task.paths) ? task.paths as Array<Record<string, unknown>> : [];
+    for (const ref of explicitPaths) {
+      const bucket = String(ref?.bucket || '').trim();
+      const key = String(ref?.key || '').trim();
+      if (!bucket || !key) continue;
+      const bucketPaths = byBucket.get(bucket) || [];
+      bucketPaths.push(key);
+      byBucket.set(bucket, bucketPaths);
+    }
+
+    for (const [bucket, keys] of byBucket.entries()) {
+      try {
+        taskDeleted += await removeSupabaseStoragePaths(supabase, bucket, keys);
+      } catch {
+        failures.push(bucket);
+      }
+    }
+
+    const namespaces = Array.isArray(task.namespaces) && task.namespaces.length > 0
+      ? task.namespaces.map((value) => String(value)).filter(Boolean)
+      : [...MEDIA_OWNER_BUCKETS];
+    for (const bucket of namespaces) {
+      try {
+        taskDeleted += await purgeSupabaseOwnerBucket(supabase, bucket, uid);
+      } catch {
+        failures.push(bucket);
+      }
+    }
+
+    deletedObjects += taskDeleted;
+    const terminal = failures.length > 0 && attempts >= MEDIA_DELETION_MAX_ATTEMPTS;
+    const values: Record<string, unknown> = {
+      status: failures.length === 0 ? 'completed' : terminal ? 'failed' : 'pending',
+      deletedObjects: Number(task.deletedObjects || 0) + taskDeleted,
+      failedNamespaces: failures,
+      lastError: failures.length ? `failed: ${failures.join(',')}` : null,
+      lockToken: null,
+      lockedUntil: null,
+      updatedAt: new Date(),
+      ...(failures.length === 0 ? { completedAt: new Date() } : {}),
+    };
+    const finalized = await finalizeMediaDeletionTask(path, claimToken, values);
+    if (!finalized) {
+      failed += 1;
+      continue;
+    }
+    if (failures.length === 0) completed += 1;
+    else if (terminal) failed += 1;
+    else retried += 1;
+  }
+
+  return { scanned: tasks.length, completed, retried, failed, deletedObjects };
+}
+
 /** Deletes expired flat rate-limit parents and their bounded shard subcollections. */
 export async function cleanupExpiredRateLimitDocuments(now = new Date()): Promise<{
   parentsDeleted: number;
