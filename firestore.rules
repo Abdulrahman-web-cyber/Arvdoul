@@ -1010,6 +1010,10 @@ service cloud.firestore {
         request.resource.data.authorIsPrivate ==
           (exists(/databases/$(database)/documents/users/$(uid())) &&
             get(/databases/$(database)/documents/users/$(uid())).data.get('isPrivate', false) == true) &&
+        // Fan-out lifecycle markers are server-owned; clients may only seed
+        // them as null so an offline post can be reconciled by the Edge worker.
+        request.resource.data.get('fanoutQueuedAt', null) == null &&
+        request.resource.data.get('fanoutSkipReason', null) == null &&
         // `boostData` is the paid-promotion record, written only by the
         // server-side `boostPost` callable after it debits coins. A create must
         // not seed it (else a client mints a free promotion at post-creation).
@@ -1082,7 +1086,8 @@ service cloud.firestore {
               // Identity/visibility are denormalised onto the post for read
               // gating; an author must not rewrite them to bypass the parent
               // user's privacy setting or reassign the post to someone else.
-              'authorId', 'authorIsPrivate', 'authorName', 'authorPhoto', 'communityId'
+              'authorId', 'authorIsPrivate', 'authorName', 'authorPhoto', 'communityId',
+              'fanoutQueuedAt', 'fanoutSkipReason'
             ])) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'stats', 'updatedAt'
