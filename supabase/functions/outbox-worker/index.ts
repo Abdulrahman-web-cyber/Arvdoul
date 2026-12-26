@@ -45,6 +45,7 @@ import {
   cleanupExpiredRateLimitDocuments,
   cleanupExpiredAiUsage,
   drainMediaDeletionQueue,
+  purgeExpiredSupabaseTemp,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1072,6 +1073,21 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const supabaseTempRetentionClaim = await claimScheduledJob(supabase, 'supabase_temp_storage_retention');
+  let supabaseTempRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (supabaseTempRetentionClaim) {
+    supabaseTempRetention = await purgeExpiredSupabaseTemp(supabase).catch((err) => {
+      warnings.push(`Supabase temp storage retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      supabaseTempRetentionClaim,
+      supabaseTempRetention.failed > 0 || supabaseTempRetention.remainingLikely ? 'partial' : 'ok',
+      supabaseTempRetention,
+    );
+  }
+
   const mediaDeletionQueueClaim = await claimScheduledJob(supabase, 'media_deletion_queue_drain');
   let mediaDeletionQueue = { scanned: 0, completed: 0, retried: 0, failed: 0, deletedObjects: 0 };
   if (mediaDeletionQueueClaim) {
@@ -1340,6 +1356,7 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    supabaseTempRetention,
     mediaDeletionQueue,
     financialIntegrity,
     rateLimitParentCleanup,
