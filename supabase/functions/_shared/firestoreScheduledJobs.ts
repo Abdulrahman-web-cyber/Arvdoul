@@ -1322,7 +1322,7 @@ export async function purgeExpiredSupabaseTemp(supabase: AnySupabaseClient, now 
         .eq('bucket_id', 'temp')
         .in('object_key', batch);
       if (trackingError) throw new Error(`Temp asset reference check failed: ${trackingError.message}`);
-      const tracked = new Map((trackedAssets || []).map((asset) => [String(asset.object_key), String(asset.status)]));
+      const tracked = new Map<string, string>((trackedAssets || []).map((asset): [string, string] => [String(asset.object_key), String(asset.status)]));
       const safeToDelete = batch.filter((path) => {
         const status = tracked.get(path);
         return status === undefined || status === 'deleted';
