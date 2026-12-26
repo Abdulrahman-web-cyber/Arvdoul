@@ -41,6 +41,13 @@ const DELETE_PAGE_SIZE = 100;
 const MAX_DELETE_PAGES_PER_RUN = 10;
 const STALE_LOCK_MS = 10 * 60 * 1000;
 
+class PermanentOutboxError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermanentOutboxError';
+  }
+}
+
 function computeNextRetryIso(attempts: number): string {
   const backoffSec = Math.min(3600, Math.pow(2, Math.max(1, attempts)) * 15);
   return new Date(Date.now() + backoffSec * 1000).toISOString();
@@ -483,6 +490,13 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      } else {
+        // Never acknowledge an event whose side effect has no registered handler.
+        // Unsupported event types are permanent contract errors and go directly
+        // to the dead-letter queue for operator inspection/replay after a fix.
+        throw new PermanentOutboxError(`Unsupported outbox event type: ${String(row.event_type || 'missing')}`);
+      }
+
       const { error: inboxErr } = await supabase.from('cross_backend_inbox').insert({
         event_id: row.event_id,
         consumer_name: 'outbox-worker',
@@ -519,7 +533,8 @@ Deno.serve(async (req: Request) => {
     } catch (err) {
       const nextAttempts = Number(row.attempts || 0) + 1;
       const maxAttempts = Number(row.max_attempts || 5);
-      const isDead = nextAttempts >= maxAttempts;
+      const isPermanent = err instanceof PermanentOutboxError;
+      const isDead = isPermanent || nextAttempts >= maxAttempts;
       const errorMsg = err instanceof Error ? err.message : String(err);
 
       const { data: failedOutbox, error: failUpdErr } = await supabase
