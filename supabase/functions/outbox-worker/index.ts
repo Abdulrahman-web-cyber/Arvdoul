@@ -420,7 +420,7 @@ Deno.serve(async (req: Request) => {
         const callId = String(payload.callId || '').trim();
         if (!callId) throw new Error('Malformed call.expire payload');
         if (getFirebaseAdminAvailability().configured) {
-          const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true });
+          const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true, requireAuth: true });
           const status = String(callDoc?.status || '').toLowerCase();
           const expiresAtMs = callDoc?.expiresAt ? Date.parse(String(callDoc.expiresAt)) : NaN;
           const expired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
