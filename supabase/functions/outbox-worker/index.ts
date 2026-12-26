@@ -46,6 +46,8 @@ import {
   cleanupExpiredAiUsage,
   drainMediaDeletionQueue,
   purgeExpiredSupabaseTemp,
+  aggregateStoryStats,
+  recoverStuckStoryModerations,
   purgeExpiredOperationalRows,
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
@@ -1073,6 +1075,36 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const storyStatsClaim = await claimScheduledJob(supabase, 'story_stats_aggregation');
+  let storyStats = { processed: 0, aggregated: 0, failed: 0, nextCursor: null as string | null };
+  if (storyStatsClaim) {
+    storyStats = await aggregateStoryStats().catch((err) => {
+      warnings.push(`story stats aggregation failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { processed: 0, aggregated: 0, failed: 1, nextCursor: null };
+    });
+    await completeScheduledJob(
+      supabase,
+      storyStatsClaim,
+      storyStats.failed > 0 ? 'partial' : 'ok',
+      storyStats,
+    );
+  }
+
+  const storyModerationRecoveryClaim = await claimScheduledJob(supabase, 'story_moderation_recovery');
+  let storyModerationRecovery = { scanned: 0, recovered: 0, failed: 0 };
+  if (storyModerationRecoveryClaim) {
+    storyModerationRecovery = await recoverStuckStoryModerations().catch((err) => {
+      warnings.push(`story moderation recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, recovered: 0, failed: 1 };
+    });
+    await completeScheduledJob(
+      supabase,
+      storyModerationRecoveryClaim,
+      storyModerationRecovery.failed > 0 ? 'partial' : 'ok',
+      storyModerationRecovery,
+    );
+  }
+
   const supabaseTempRetentionClaim = await claimScheduledJob(supabase, 'supabase_temp_storage_retention');
   let supabaseTempRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
   if (supabaseTempRetentionClaim) {
@@ -1295,6 +1327,10 @@ Deno.serve(async (req: Request) => {
     userCounterAggregation,
     friendCountReconciliation,
     postCounterAggregation,
+    storyStats,
+    storyModerationRecovery,
+    storyStats,
+    storyModerationRecovery,
     supabaseTempRetention,
     mediaDeletionQueue,
     rateLimitParentCleanup,
