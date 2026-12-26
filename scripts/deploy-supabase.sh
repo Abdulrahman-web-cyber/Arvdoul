@@ -40,6 +40,7 @@ node scripts/verify-supabase-backend.mjs
 
 echo "==> Reminder: verify Supabase Edge secrets are configured in Dashboard -> Edge Functions -> Secrets:"
 echo "    Required: FIREBASE_PROJECT_ID, FIREBASE_PROJECT_NUMBER, FIREBASE_DATABASE_ID, ENFORCE_APP_CHECK=true, ALLOWED_ORIGINS"
+echo "    Keep SUPABASE_CALL_EXPIRY_ENABLED=false until the legacy Firebase call-expiry schedule is confirmed inactive; enable only during cutover."
 echo "    Required in Supabase Vault: outbox_cron_secret + outbox_worker_url (see supabase/cron/schedule_workers.sql)"
 echo "    Required for Firestore Admin REST + FCM HTTP v1: FIREBASE_SERVICE_ACCOUNT_JSON (or FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY)"
 echo "    Required for live Stripe payments: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET"
