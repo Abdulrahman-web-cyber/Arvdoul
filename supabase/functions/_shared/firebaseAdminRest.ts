@@ -298,14 +298,17 @@ async function resolveFirestoreAuthHeader(callerToken?: string): Promise<string 
 
 export async function firestoreGetDoc(
   docPath: string,
-  options: { callerToken?: string; useAdmin?: boolean } = {},
+  options: { callerToken?: string; useAdmin?: boolean; requireAuth?: boolean } = {},
 ): Promise<Record<string, unknown> | null> {
   const clean = docPath.replace(/^\/+|\/+$/g, '');
   if (!clean) return null;
   const authHeader = options.useAdmin === false
     ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
     : await resolveFirestoreAuthHeader(options.callerToken);
-  if (!authHeader) return null;
+  if (!authHeader) {
+    if (options.requireAuth) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+    return null;
+  }
   const url = `${firestoreDocBaseUrl()}/${clean.split('/').map((s) => encodeURIComponent(s)).join('/')}`;
   const res = await fetch(url, { headers: { Authorization: authHeader } });
   if (res.status === 404) return null;
@@ -472,7 +475,10 @@ export async function firestoreRunQuery(
   const authHeader = options.useAdmin === false
     ? (options.callerToken ? `Bearer ${options.callerToken}` : null)
     : await resolveFirestoreAuthHeader(options.callerToken);
-  if (!authHeader) return [];
+  if (!authHeader) {
+    if (options.requireAuth) throw new Error('FIRESTORE_AUTH_UNAVAILABLE');
+    return [];
+  }
   const cleanParent = parentPath.replace(/^\/+|\/+$/g, '');
   const base = firestoreDocBaseUrl();
   const url = cleanParent
