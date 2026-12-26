@@ -1269,20 +1269,45 @@ Deno.serve(async (req: Request) => {
   }
 
   const durationMs = Math.max(0, Date.now() - runStartedMs);
-  const scheduledJobFailures =
-    commentRetention.failed +
-    rateLimitShardPrune.failed +
-    systemHealthSnapshot.probeFailures +
-    friendCountReconciliation.failed +
-    postCounterAggregation.failed +
-    mediaDeletionQueue.failed +
+  const scheduledJobResults: unknown[] = [
+    creatorEarningsRelease,
+    staleCallReconciliation,
+    scheduledPostPublish,
+    expiredPostArchive,
+    scheduledPostNotifications,
+    userPostCountReconciliation,
+    userCounterAggregation,
+    friendCountReconciliation,
+    postCounterAggregation,
+    mediaDeletionQueue,
+    rateLimitParentCleanup,
+    aiUsageRetention,
+    feedRanking,
+    videoMetrics,
+    videoRanking,
+    shareEventRetention,
+    operationalRetention,
+    liveRoomSweep,
+    liveStreamExpiry,
+    bulkNotificationDrain,
+    feedFanoutDispatch,
+    feedFanoutRecovery,
+    feedFanoutCleanup,
+    commentRetention,
+    rateLimitShardPrune,
+    systemHealthSnapshot,
+    pushDrain,
+  ];
+  const scheduledJobFailures = scheduledJobResults.reduce((total, result) => {
+    if (!result || typeof result !== 'object') return total;
+    const failed = Number((result as Record<string, unknown>).failed || 0);
+    return total + (Number.isFinite(failed) ? Math.max(0, failed) : 0);
+  }, 0) +
     mediaDeletionQueue.retried +
-    rateLimitParentCleanup.failed +
-    aiUsageRetention.failed +
-    videoMetrics.failed +
-    videoRanking.failed +
-    shareEventRetention.failed +
+    (mediaDeletionQueue.retried > 0 ? 0 : 0) +
     (shareEventRetention.remainingLikely ? 1 : 0) +
+    (rateLimitParentCleanup.remainingLikely ? 1 : 0) +
+    (aiUsageRetention.remainingLikely ? 1 : 0) +
     (financialIntegrity.status === 'failed' || Number(financialIntegrity.anomaly_count || 0) > 0 ? 1 : 0);
   const workerPartial = warnings.length > 0 ||
     scheduledJobFailures > 0 ||
