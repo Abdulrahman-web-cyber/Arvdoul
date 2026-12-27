@@ -65,8 +65,10 @@ function sumCredits(items, reasons) {
 export default function CreatorPayoutScreen() {
   const navigate = useNavigate();
   const { user, userProfile, authInitialized } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
   const creatorPayoutsEnabled = useFeatureFlag('monetization.creator_payouts');

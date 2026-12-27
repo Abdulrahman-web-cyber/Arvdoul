@@ -113,7 +113,7 @@ const FollowButton = memo(({
           ? cn('text-onmedia shadow-lg', loading ? 'opacity-90 cursor-wait' : 'hover:scale-105 hover:shadow-xl')
           : cn(
               loading ? 'opacity-90 cursor-wait' : '',
-              theme === 'dark'
+              (theme === 'dark' || theme === 'midnight')
                 ? 'bg-white/[0.06] text-[color-mix(in_srgb,var(--arv-text-on-media)_85%,transparent)] border border-white/15 hover:bg-white/[0.10] backdrop-blur'
                 : 'bg-arv-surface-inset text-arv-ink-secondary border border-arv-line hover:bg-[var(--arv-surface-pressed)]'
             )

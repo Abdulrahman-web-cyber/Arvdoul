@@ -46,10 +46,12 @@ const STATUS_CONFIG = {
 export default function ProjectDetailScreen() {
   const navigate = useNavigate();
   const { projectId } = useParams();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
   const { user } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const backgroundStyle = useMemo(() => ({
     background: brandCanvasBackground(isDark),

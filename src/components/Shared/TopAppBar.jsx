@@ -163,7 +163,7 @@ const CircularButton = memo(
     const reducedMotion = useReducedMotion();
     const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
     const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
-    const isDark = theme === "dark";
+    const isDark = theme === "dark" || theme === "midnight";
     const tokens = isDark ? TOKENS.dark : TOKENS.light;
     const useGlassButton = blurEnabled && !(solid && isDark);
 
@@ -276,13 +276,16 @@ export const TopAppBar = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { track } = useAnalytics();
   const reducedMotion = useReducedMotion();
   const { tier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
 
-  const isDark = theme === "dark";
+  const isDark = typeof ctxIsDark === "boolean"
+    ? ctxIsDark
+    : (rawTheme === "dark" || rawTheme === "midnight" || (rawTheme === "system" && (resolvedTheme === "dark" || resolvedTheme === "midnight")));
+  const theme = isDark ? "dark" : "light";
   const tokens = isDark ? TOKENS.dark : TOKENS.light;
 
   const scrollState = useScrollState(scrollContainerRef, location.pathname);

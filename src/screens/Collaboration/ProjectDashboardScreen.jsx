@@ -55,9 +55,11 @@ export default function ProjectDashboardScreen() {
   const postIdParam = searchParams.get('postId') || '';
   const tabParam = searchParams.get('tab') || (postIdParam ? 'partnerships' : 'projects');
 
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { hasTopAppBar } = useLayoutChrome();
   const [hubTab, setHubTab] = useState(tabParam === 'partnerships' ? 'partnerships' : 'projects');
 

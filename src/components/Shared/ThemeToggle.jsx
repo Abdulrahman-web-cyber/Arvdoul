@@ -5,7 +5,7 @@ import { useTheme } from "@context/ThemeContext";
 import { cn } from "../../lib/utils";
 
 export default function ThemeToggle({ variant = "default" }) {
-  const { theme, toggleTheme, systemTheme } = useTheme();
+  const { theme, toggleTheme, systemTheme, resolvedTheme, isDark } = useTheme() || {};
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -23,22 +23,26 @@ export default function ThemeToggle({ variant = "default" }) {
     );
   }
 
-  // Determine actual applied theme (resolves 'system' to systemTheme)
-  const currentTheme = theme === "system" ? systemTheme : theme;
+  // Determine actual applied theme (resolves 'system' and 'midnight')
+  const currentTheme = theme === "system"
+    ? (resolvedTheme || systemTheme || (isDark ? "dark" : "light"))
+    : theme;
 
   // Show icon based on actual applied theme
   const icon = {
     light: <Sun className="w-5 h-5" />,
     dark: <Moon className="w-5 h-5" />,
+    midnight: <Moon className="w-5 h-5" />,
     system: <Monitor className="w-5 h-5" />,
-  }[currentTheme];
+  }[currentTheme] || <Monitor className="w-5 h-5" />;
 
   // Show label based on user-selected theme
   const label = {
     light: "Light",
     dark: "Dark",
+    midnight: "Midnight",
     system: "System",
-  }[theme];
+  }[theme] || "System";
 
   const handleClick = () => {
     toggleTheme();

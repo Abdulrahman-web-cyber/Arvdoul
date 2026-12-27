@@ -414,7 +414,7 @@ const ProfileMetricsGrid = memo(({
   showCoins = false,
 }) => {
   // Single component-level theme authority.
-  const themeName = theme === 'dark' ? 'dark' : 'light';
+  const themeName = (theme === 'dark' || theme === 'midnight') ? 'dark' : 'light';
 
   const hasHandler = typeof onMetricPress === 'function';
 

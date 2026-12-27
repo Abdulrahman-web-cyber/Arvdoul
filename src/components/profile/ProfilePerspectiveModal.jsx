@@ -49,7 +49,7 @@ export const ProfilePerspectiveModal = memo(({
   const { dialogRef, handleKeyDown } = useDialogA11y({ open: isOpen, onClose });
 
   if (!isOpen) return null;
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   const modal = (
     <div

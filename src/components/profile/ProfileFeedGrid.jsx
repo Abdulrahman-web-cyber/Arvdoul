@@ -82,7 +82,7 @@ const ProfileFeedGrid = memo(({
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const currentUserId = currentUser?.uid || null;
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const [likedPosts, setLikedPosts] = useState({});
   const [savedMap, setSavedMap] = useState({});
   // The server's reported like state per post. The displayed count must be

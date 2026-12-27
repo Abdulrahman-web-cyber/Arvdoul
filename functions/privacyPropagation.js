@@ -58,8 +58,7 @@ async function propagateStoriesForAuthor(authorId, isPrivate, maxStories = MAX_P
     lastId = snap.docs[snap.docs.length - 1].id;
     if (snap.size < BATCH_LIMIT) break;
   }
-  const storiesUpdated = await propagateStoriesForAuthor(authorId, isPrivate);
-  return updated + storiesUpdated;
+  return updated;
 }
 
 /**
@@ -101,7 +100,14 @@ exports.propagatePostPrivacy = functions.https.onCall(callableOptions(), async (
   const snap = await db.doc(`users/${uid}`).get();
   const isPrivate = snap.exists && snap.data().isPrivate === true;
   const updated = await propagateForAuthor(uid, isPrivate);
-  return { success: true, isPrivate, updated };
+  const storiesUpdated = isPrivate ? await propagateStoriesForAuthor(uid, true) : 0;
+  return {
+    success: true,
+    isPrivate,
+    updated: updated + storiesUpdated,
+    postsUpdated: updated,
+    storiesUpdated,
+  };
 });
 
 // One-off / resumable sweep so legacy posts (published before the field existed)

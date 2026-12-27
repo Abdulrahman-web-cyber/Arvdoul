@@ -189,10 +189,12 @@ const RankCard = ({ rank, item, isDark, vibeRing = null, onStoryPress = null }) 
 };
 
 export default function RankingsScreen() {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
   const { tier, blurEnabled } = useAdaptiveMaterial();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('creators');
   const [activeCategory, setActiveCategory] = useState('followers');

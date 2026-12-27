@@ -88,7 +88,7 @@ const ProfileLocationModal = memo(({
   theme = 'light',
   onLocationUpdated,
 }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const [selectedLocation, setSelectedLocation] = useState(currentLocation || '');
   const [searchQuery, setSearchQuery] = useState('');
   const [privacy, setPrivacy] = useState(currentPrivacy || 'public'); // 'public', 'country_only', 'hidden'

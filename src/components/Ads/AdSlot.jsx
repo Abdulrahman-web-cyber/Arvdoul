@@ -25,8 +25,10 @@ export default function AdSlot({
   className = '',
 }) {
   const { pathname } = useLocation();
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { decision: consentDecision } = useConsent();
   const adsenseWebEnabled = useFeatureFlag('ads.adsense_web');
   const insRef = useRef(null);

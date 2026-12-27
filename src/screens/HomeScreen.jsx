@@ -1067,9 +1067,12 @@ export default function HomeScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user, isAuthenticated, loading: authLoading, authInitialized } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
+  const theme = isDark ? 'dark' : 'light';
   const deviceTier = useMemo(() => getDevicePerformanceTier(), []);
   // Adaptive tuning (Lite Mode / low-end device) - the canonical device heuristics
   // module owns the thresholds; re-read when the preference changes at runtime.

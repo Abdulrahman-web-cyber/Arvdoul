@@ -40,9 +40,11 @@ const TABS = [
 export default function PerksRewardsScreen() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { tier, blurEnabled } = useAdaptiveMaterial();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const authProfile = userProfile || user;
   const authProfileRef = useRef(authProfile);

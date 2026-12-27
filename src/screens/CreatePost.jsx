@@ -142,10 +142,12 @@ function CreatePostProvider({ children }) {
     }
   }, [navigate, searchParams]);
   const communityIdParam = searchParams.get('community') || null;
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
   const promptDialog = usePrompt();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const prefersReducedMotion = useReducedMotion();
 
   const [state, dispatch] = useReducer(reducer, null, () => {

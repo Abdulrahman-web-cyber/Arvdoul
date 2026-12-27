@@ -1055,7 +1055,7 @@ UltimateMethodToggle.displayName = 'UltimateMethodToggle';
 export default function LoginScreen() {
   const navigate = useNavigate();
   const themeCtx = useTheme?.() || { theme: 'light' };
-  const { theme } = themeCtx;
+  const { theme, resolvedTheme: ctxResolvedTheme, isDark: ctxIsDark } = themeCtx;
   const {
     user,
     authError,
@@ -1087,9 +1087,15 @@ export default function LoginScreen() {
 
   const emailRef = useRef(null);
 
-  const resolvedTheme = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
+  const isDarkTheme = theme === 'dark' || theme === 'midnight'
+    ? true
+    : theme === 'light'
+      ? false
+      : (typeof ctxIsDark === 'boolean'
+          ? ctxIsDark
+          : (ctxResolvedTheme === 'dark' || ctxResolvedTheme === 'midnight' ||
+              (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches))));
+  const resolvedTheme = isDarkTheme ? 'dark' : 'light';
 
   // Shake on error
   const triggerShake = useCallback(() => {

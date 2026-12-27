@@ -132,8 +132,10 @@ export default function ConversationSettingsScreen() {
   const navigate = useNavigate();
   const { conversationId } = useParams();
   const { user, loading: authLoading } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
 

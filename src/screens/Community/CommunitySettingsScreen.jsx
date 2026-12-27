@@ -41,8 +41,10 @@ export default function CommunitySettingsScreen() {
   const { communityId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { hasTopAppBar } = useLayoutChrome();
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const communityService = useMemo(() => getCommunityService(), []);

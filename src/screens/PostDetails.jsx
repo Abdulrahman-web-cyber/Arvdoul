@@ -30,9 +30,11 @@ export default function PostDetails() {
   const { postId } = useParams();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const [post, setPost] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -309,7 +311,7 @@ export default function PostDetails() {
             onClose={() => setShowComments(false)}
             post={post}
             currentUser={currentUser}
-            theme={theme}
+            theme={isDark ? 'dark' : 'light'}
             onCommentAdded={() => {
               const nextComments = (post?.stats?.comments ?? 0) + 1;
               countersManager.seedCachedCounts({ docPath: `posts/${post.id}`, stats: { comments: nextComments } });
@@ -354,7 +356,7 @@ export default function PostDetails() {
             onClose={() => setShowOptions(false)}
             post={post}
             currentUser={currentUser}
-            theme={theme}
+            theme={isDark ? 'dark' : 'light'}
             onPostDeleted={() => navigate('/home')}
             onPostRemoved={() => navigate('/home')}
             onPostUpdated={(_, updates) => {

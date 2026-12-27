@@ -73,8 +73,10 @@ function computeWaveformPeaks(audioBuffer, samples = 240) {
 }
 
 export default function AudioEditorScreen() {
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();

@@ -20,8 +20,10 @@ const PUBLIC_CONTENT_ROUTES = ['/about', '/contact', '/help'];
 
 export default function ConsentBanner() {
   const { pathname } = useLocation();
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const {
     decision,
     showBanner,

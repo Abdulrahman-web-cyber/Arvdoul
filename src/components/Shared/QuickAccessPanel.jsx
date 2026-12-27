@@ -215,7 +215,11 @@ const LevelBadge = memo(({ level, size = "md", showLevel = true }) => {
 const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme, toggleTheme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark, toggleTheme } = useTheme() || {};
+  const isDark = typeof ctxIsDark === "boolean"
+    ? ctxIsDark
+    : (rawTheme === "dark" || rawTheme === "midnight" || (rawTheme === "system" && (resolvedTheme === "dark" || resolvedTheme === "midnight")));
+  const theme = isDark ? "dark" : "light";
   const authCtx = useContext(AuthContext);
   const { track } = useAnalytics();
   // `userStats` / `monetization` were never slices on the store, so their

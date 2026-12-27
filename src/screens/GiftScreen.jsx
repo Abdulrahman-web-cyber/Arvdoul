@@ -39,8 +39,10 @@ export default function GiftScreen() {
   const { userId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const isSelfGift = Boolean(user?.uid && userId === user.uid);
   const { blurEnabled, motionEnabled, tier } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();

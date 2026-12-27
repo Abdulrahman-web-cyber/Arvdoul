@@ -70,9 +70,11 @@ function writeWarmPolls(category, userId, items) {
 }
 
 export default function PollsScreen() {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [polls, setPolls] = useState(() => readWarmPolls('All', user?.uid) || []);

@@ -107,10 +107,13 @@ const RoyalEligibilityChecklist = memo(function RoyalEligibilityChecklist({
 export default function LevelRoadmapScreen() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user: authUser, userProfile: authUserProfile } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
   const { blurEnabled, tier } = useAdaptiveMaterial();
 
   const storeProfile = useProfileStore((s) => s.profile);

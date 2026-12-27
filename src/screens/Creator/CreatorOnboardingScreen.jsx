@@ -29,11 +29,13 @@ const CATEGORIES = [
 export default function CreatorOnboardingScreen() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const storeProfile = useProfileStore((s) => s.profile);
   const { tier } = useAdaptiveMaterial();
 
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   // A missing level is unknown, not Level 1 — read from profileStore, userProfile,
   // or auth user so a recently leveled-up citizen is recognized immediately.
   const resolvedLevelRaw =

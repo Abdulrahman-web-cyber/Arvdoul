@@ -574,7 +574,7 @@ export default function OTPVerification() {
   const navigate = useNavigate();
   const location = useLocation();
   const auth = useAuth();
-  const { theme } = useTheme();
+  const { theme, resolvedTheme: ctxResolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const reducedMotion = useReducedMotion();
   const lowPerf = isLowPerformance();
 
@@ -605,12 +605,15 @@ export default function OTPVerification() {
   const lastAttemptTime = useRef(0);
   const isMounted = useRef(true);
 
-  const resolvedTheme =
-    theme === "system"
-      ? typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme;
+  const isDarkTheme = theme === "dark" || theme === "midnight"
+    ? true
+    : theme === "light"
+      ? false
+      : (typeof ctxIsDark === "boolean"
+          ? ctxIsDark
+          : (ctxResolvedTheme === "dark" || ctxResolvedTheme === "midnight" ||
+              (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches))));
+  const resolvedTheme = isDarkTheme ? "dark" : "light";
 
   useEffect(() => {
     const draft = sessionStorage.getItem("otp_draft");

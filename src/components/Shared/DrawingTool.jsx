@@ -25,7 +25,7 @@ export default function DrawingTool({
   theme = 'dark',
   isDark,
 }) {
-  const dark = isDark ?? theme === 'dark';
+  const dark = isDark ?? (theme === 'dark' || theme === 'midnight');
   const [internalMode, setInternalMode] = useState('draw'); // 'draw' | 'erase'
   const mode = controlledMode ?? internalMode;
   const setMode = (next) => {

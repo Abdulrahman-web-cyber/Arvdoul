@@ -23,8 +23,10 @@ export default function JoinGroupScreen() {
   const [params] = useSearchParams();
   const inviteId = params.get('invite');
   const { user } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const [status, setStatus] = useState('idle'); // idle | joining | pending | error
   const [error, setError] = useState(null);

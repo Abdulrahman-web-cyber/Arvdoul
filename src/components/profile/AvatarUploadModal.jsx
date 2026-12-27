@@ -29,7 +29,7 @@ const AvatarUploadModal = memo(({
   currentAvatarUrl,
   theme = 'light',
 }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const fileInputRef = useRef(null);
 
   const [imageSrc, setImageSrc] = useState(null);

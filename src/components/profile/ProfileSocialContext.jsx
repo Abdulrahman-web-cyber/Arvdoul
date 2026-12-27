@@ -27,7 +27,7 @@ const ProfileSocialContext = memo(({
   onFriendClick,
   onCommunityClick = null,
 }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const [communitiesExpanded, setCommunitiesExpanded] = useState(false);
 
   const communitiesCount = Array.isArray(sharedCommunities) ? sharedCommunities.length : 0;

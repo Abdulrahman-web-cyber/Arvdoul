@@ -2399,7 +2399,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
           : dialog && dialog.kind === 'removeAvatar' ? 'Remove your photo?' : 'Remove this link?'}
         size="sm"
       >
-        <div className="epf-theme" data-theme={theme}>
+        <div className="epf-theme" data-theme={theme === 'dark' || theme === 'midnight' ? 'dark' : 'light'}>
           <div className="epf-stack" style={{ gap: 16 }}>
             <p className="epf-hint" style={{ fontSize: 14 }}>
               {dialog && dialog.kind === 'discard' ? 'Your edits to this profile will be lost.'
@@ -2437,7 +2437,7 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
 const SAFE_GRADIENT = typeof BRAND_GRADIENT === 'string' && /gradient\(/i.test(BRAND_GRADIENT) && !/[;{}]/.test(BRAND_GRADIENT) ? BRAND_GRADIENT : undefined;
 
 function Shell({ theme, children }) {
-  const themeName = theme === 'dark' ? 'dark' : 'light';
+  const themeName = theme === 'dark' || theme === 'midnight' ? 'dark' : 'light';
   const glow = brandRgba(0.35);
   return (
     <div className="epf-root" data-theme={themeName} style={{ '--epf-grad': SAFE_GRADIENT, '--epf-glow': glow }}>
@@ -2492,7 +2492,10 @@ function GateStatus({ theme, kind, onBack, onRetry }) {
 
 export default function EditProfileScreen() {
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
   const auth = useAuth() || {};
   const { user, userProfile, updateUserProfile, userService } = auth;
   const loadStoreProfile = useProfileStore((state) => state.loadProfile);

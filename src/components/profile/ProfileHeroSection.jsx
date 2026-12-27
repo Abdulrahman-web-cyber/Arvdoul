@@ -873,7 +873,7 @@ export const ProfileHeroSection = memo(({
 }) => {
   const navigate = useNavigate();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const callsEnabled = useFeatureFlag('messaging.calls');
 
   const { blurEnabled, tier } = useAdaptiveMaterial();

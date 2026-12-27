@@ -35,7 +35,7 @@ export default function DataUsageScreen() {
   const { hasTopAppBar } = useLayoutChrome();
   const { user } = useAuth();
   const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
-  const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
+  const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : (theme === 'dark' || theme === 'midnight');
 
   const [usage, setUsage] = useState({ used: null, quota: null, supported: true });
   const [cacheEntries, setCacheEntries] = useState(null); // null = unknown

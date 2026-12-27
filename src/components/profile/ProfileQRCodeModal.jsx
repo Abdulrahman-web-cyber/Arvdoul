@@ -37,7 +37,7 @@ const ProfileQRCodeModal = memo(({
     onClose: () => { if (!showScanner) onClose?.(); },
   });
 
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const username = pickHandle([profile?.username, profile?.handle]) || '';
   const displayName = pickDisplayName([profile?.displayName, profile?.name], { fallback: '—' });
   const avatarUrl = getSafeAvatarUrl(profile?.photoURL, displayName, profile?.id || profile?.uid);

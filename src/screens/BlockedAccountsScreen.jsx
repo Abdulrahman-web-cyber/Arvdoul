@@ -46,7 +46,7 @@ export default function BlockedAccountsScreen() {
   const { user } = useAuth();
   const { theme, isDark: resolvedIsDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
+  const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : (theme === 'dark' || theme === 'midnight');
   const uid = user?.uid;
 
   const [activeTab, setActiveTab] = useState('blocked');

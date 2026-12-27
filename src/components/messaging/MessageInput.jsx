@@ -196,7 +196,7 @@ const MessageInput = React.memo(
     const recordedVoiceUrlRef = useRef(null);
     const previewAudioRef = useRef(null);
 
-    const isDark = theme === 'dark';
+    const isDark = theme === 'dark' || theme === 'midnight';
 
     useEffect(() => {
       setRecentEmojis(readRecentEmojis(uid));

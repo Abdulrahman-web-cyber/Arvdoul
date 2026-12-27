@@ -480,7 +480,7 @@ const ProfileCreatorDashboard = memo(({
   const headingId = `pcd-${safeId}-h`;
   const hintId = `pcd-${safeId}-hint`;
   const noteId = `pcd-${safeId}-note`;
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   const level = positiveInteger(userLevel);
   const milestone = positiveInteger(LEVEL_GATES?.creatorProfile);

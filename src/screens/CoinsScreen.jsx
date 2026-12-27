@@ -64,7 +64,7 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg) => {
 export default function CoinsScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
   const { motionEnabled } = useAdaptiveMaterial();
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
@@ -132,7 +132,9 @@ export default function CoinsScreen() {
     };
   });
 
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const colors = {
     bg: 'arv-page',
     card: isDark ? 'bg-arv-surface-raised' : 'bg-white shadow-sm',

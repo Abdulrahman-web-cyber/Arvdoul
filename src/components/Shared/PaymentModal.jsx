@@ -175,8 +175,10 @@ function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, on
 }
 
 export default function PaymentModal({ open, title, amountLabel, amountCents, currency = 'usd', onConfirm, onClose }) {
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   useEffect(() => {

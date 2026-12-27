@@ -58,8 +58,10 @@ export default function SponsoredPostCard({
   const navigate = useNavigate();
   const location = useLocation();
   const cardInstanceId = useId();
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { user } = useAuth();
   const { decision: consentDecision } = useConsent();
   const { blurEnabled } = useAdaptiveMaterial();

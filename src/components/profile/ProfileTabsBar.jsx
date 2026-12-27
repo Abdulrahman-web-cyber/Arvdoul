@@ -308,7 +308,7 @@ const ProfileTabsBar = memo(({
   // Keyboard focus position only. The selected tab is always the parent's `activeTab`.
   const [focusId, setFocusId] = useState(null);
 
-  const themeName = theme === 'dark' ? 'dark' : 'light';
+  const themeName = theme === 'dark' || theme === 'midnight' ? 'dark' : 'light';
   const isLite = readLiteMode();
 
   const visibleTabs = isOwner === true ? OWNER_TABS : VISITOR_TABS;

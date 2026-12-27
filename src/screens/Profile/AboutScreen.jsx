@@ -34,9 +34,12 @@ import {
 export default function AboutScreen() {
   const navigate = useNavigate();
   const { userId } = useParams();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
 
   const { user: authUser, authInitialized } = useAuth();
   const { profile: storeProfile, loading: storeLoading, error: storeError, loadProfile } = useProfileStore(useShallow((state) => ({
@@ -187,7 +190,7 @@ export default function AboutScreen() {
   const relationshipReady = isActualOwner || !currentUserId ||
     (relationshipTargetId === expectedRelationshipTarget && Boolean(relationship));
 
-  if (currentUserId && !isActualOwner && !relationshipReady && !relationshipError) {
+  if (currentUserId && !isActualOwner && !relationshipReady && !relationshipError && !(storeError && !storeProfileMatchesTarget)) {
     return (
       <div className={cn('min-h-[70vh] flex items-center justify-center p-4', isDark ? 'text-onmedia' : 'text-arv-ink')}>
         <div className="w-full max-w-md space-y-3" role="status" aria-label="Verifying profile privacy">
@@ -207,8 +210,12 @@ export default function AboutScreen() {
           <h2 className="font-display text-xl font-bold">Profile Access Could Not Be Verified</h2>
           <p className="text-sm text-arv-ink-secondary dark:text-arv-ink-secondary">Arvdoul could not verify this profile's privacy and safety relationship. Its details are withheld until verification succeeds.</p>
           <button type="button" onClick={() => {
-            const resolvedUid = storeProfile?.uid || storeProfile?.id;
-            if (!currentUserId || !resolvedUid) return;
+            const resolvedUid = storeProfileMatchesTarget ? (storeProfile?.uid || storeProfile?.id) : null;
+            if (!currentUserId) return;
+            if (!resolvedUid) {
+              if (targetId) loadProfile(targetId, currentUserId);
+              return;
+            }
             getUserService().getRelationshipState(currentUserId, resolvedUid)
               .then((rel) => {
                 setRelationship(rel);
@@ -304,7 +311,7 @@ export default function AboutScreen() {
           </div>
         )}
 
-        {storeLoading && !storeProfile ? (
+        {storeLoading && !storeProfileMatchesTarget ? (
           <div className="p-5 rounded-2xl arv-glass-c space-y-3">
             <Skeleton className="h-6 w-40 rounded-lg" />
             <Skeleton className="h-4 w-full rounded-md" />

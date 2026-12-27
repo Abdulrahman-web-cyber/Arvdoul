@@ -25,12 +25,14 @@ import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 const CATEGORIES = ['All', 'Digital Assets', 'Audio & Sounds', 'Merch & Apparel', 'Mentorship & VIP'];
 
 export default function MarketplaceScreen() {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
   const { blurEnabled } = useAdaptiveMaterial();
   const marketplaceEnabled = useFeatureFlag('monetization.marketplace');
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [warmProducts] = useState(() => readWarmMarketplace(user?.uid, 'All'));

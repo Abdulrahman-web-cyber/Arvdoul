@@ -575,6 +575,7 @@ function toMs(val) {
   }
   if (typeof val.toMillis === 'function') return val.toMillis();
   if (typeof val.seconds === 'number') return val.seconds * 1000;
+  if (typeof val._seconds === 'number') return val._seconds * 1000;
   return null;
 }
 
@@ -953,9 +954,8 @@ export async function authorizeReadRequest({
       if (storyDoc.userId && storyDoc.userId !== ownerUid) {
         throw makeHttpError(403, 'storage/unauthorized', 'Story ownership mismatch.');
       }
-      const expRaw = storyDoc.expiresAt;
-      const expMs = typeof expRaw === 'number' ? expRaw : (expRaw && typeof expRaw === 'string' ? Date.parse(expRaw) : (expRaw?.seconds ? expRaw.seconds * 1000 : NaN));
-      if (Number.isFinite(expMs) && expMs <= Date.now()) {
+      const expMs = toMs(storyDoc.expiresAt);
+      if (expMs !== null && expMs <= Date.now()) {
         throw makeHttpError(403, 'storage/unauthorized', 'Story has expired.');
       }
       if (await isRestrictedByOwner(fsReader, ownerUid, uid)) {

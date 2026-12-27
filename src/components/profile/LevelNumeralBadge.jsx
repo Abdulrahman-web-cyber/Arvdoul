@@ -126,7 +126,7 @@ const LevelNumeralBadge = memo(({
     const decade = Math.min(9, Math.max(0, Math.floor((intLevel - 1) / 10)));
     const unit = intLevel % 10;
     const paletteSet = NOBLE_PALETTES[decade];
-    const palette = theme === 'dark' ? paletteSet.dark : paletteSet.light;
+    const palette = (theme === 'dark' || theme === 'midnight') ? paletteSet.dark : paletteSet.light;
     const pathD = getFrameGeometry(intLevel);
     // Micro-pip coordinates vary per unit digit so each level number carries unique facet pips
     const pipCount = Math.min(4, 1 + (unit % 4));

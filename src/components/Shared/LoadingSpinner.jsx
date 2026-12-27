@@ -35,7 +35,11 @@ const LoadingSpinner = React.memo(
     trailEffect = false,
     ariaLabel = "Loading...",
   }) => {
-    const { theme } = useTheme();
+    const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+    const resolvedIsDark = typeof ctxIsDark === 'boolean'
+      ? ctxIsDark
+      : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
+    const resolvedTone = resolvedIsDark ? 'dark' : 'light';
     const controls = useAnimation();
     const prefersReducedMotion = useReducedMotion();
     const [ref, inView] = useInView({ threshold: 0.1 });
@@ -59,7 +63,7 @@ const LoadingSpinner = React.memo(
     };
 
     const spinnerColor =
-      colorSchemes[color]?.[theme] || color || tokens.color.brand.violet;
+      colorSchemes[color]?.[resolvedTone] || color || tokens.color.brand.violet;
 
     const numericSize = resolveNumericSize(size);
     const safeDotCount = Math.max(6, Math.min(24, Number(dotCount) || 12));

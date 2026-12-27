@@ -37,8 +37,10 @@ function toEpochMs(value) {
 export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
   const navigate = useNavigate();
   const { user, loading: authLoading, authInitialized } = useAuth();
-  const { theme } = useTheme();
-  const isDark = theme !== 'light';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const uidSeed = (() => {
     if (user?.uid) return user.uid;

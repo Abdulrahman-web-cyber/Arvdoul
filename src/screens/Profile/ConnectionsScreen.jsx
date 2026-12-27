@@ -57,10 +57,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
   const { userId } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled } = useAdaptiveMaterial();
-  const isDark = theme !== 'light';
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
 
   const { user: authUser, userProfile, authInitialized } = useAuth();
   // AuthContext is the sole identity authority; persisted store data cannot

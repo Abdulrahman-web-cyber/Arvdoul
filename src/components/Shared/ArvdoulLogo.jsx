@@ -24,7 +24,7 @@ export const ArvdoulEmblem = memo(({
   try {
     const themeCtx = useTheme?.();
     if (themeCtx) {
-      isDarkTheme = themeCtx.isDark ?? (themeCtx.theme === 'dark');
+      isDarkTheme = themeCtx.isDark ?? (themeCtx.theme === 'dark' || themeCtx.theme === 'midnight');
     }
   } catch {
     if (typeof window !== 'undefined' && window.matchMedia) {
@@ -34,7 +34,7 @@ export const ArvdoulEmblem = memo(({
 
   const effectiveTheme = (theme === 'light' || theme === 'white')
     ? 'light'
-    : (theme === 'dark' ? 'dark' : (isDarkTheme ? 'dark' : 'light'));
+    : ((theme === 'dark' || theme === 'midnight') ? 'dark' : (isDarkTheme ? 'dark' : 'light'));
 
   const isLight = effectiveTheme === 'light';
   const logoSrc = '/icons/arvdoul-mark.svg';
@@ -101,7 +101,7 @@ export const ArvdoulWordmark = memo(({
   try {
     const themeCtx = useTheme?.();
     if (themeCtx) {
-      isDarkTheme = themeCtx.isDark ?? (themeCtx.resolvedTheme === 'dark' || themeCtx.theme === 'dark');
+      isDarkTheme = themeCtx.isDark ?? (themeCtx.resolvedTheme === 'dark' || themeCtx.resolvedTheme === 'midnight' || themeCtx.theme === 'dark' || themeCtx.theme === 'midnight');
     }
   } catch {
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

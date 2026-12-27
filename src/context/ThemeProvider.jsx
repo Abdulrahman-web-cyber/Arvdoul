@@ -202,7 +202,7 @@ export const ThemeProvider = memo(({ children }) => {
   const [theme, setThemeState] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = safeStorageGet('theme');
-      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+      if (saved === 'light' || saved === 'dark' || saved === 'midnight' || saved === 'system') {
         return saved;
       }
     }
@@ -237,7 +237,7 @@ export const ThemeProvider = memo(({ children }) => {
 
   // Calculate resolved theme
   const resolvedTheme = theme === 'system' ? systemTheme : theme;
-  const isDark = resolvedTheme === 'dark';
+  const isDark = resolvedTheme === 'dark' || resolvedTheme === 'midnight';
 
   // Get current theme config
   const currentTheme = isDark ? DARK_THEME : LIGHT_THEME;
@@ -247,8 +247,12 @@ export const ThemeProvider = memo(({ children }) => {
     if (typeof window === 'undefined') return;
 
     const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(resolvedTheme);
+    root.classList.remove('light', 'dark', 'midnight');
+    if (resolvedTheme === 'midnight') {
+      root.classList.add('dark', 'midnight');
+    } else {
+      root.classList.add(resolvedTheme);
+    }
     safeStorageSet('theme', theme);
     
     // Apply CSS custom properties for easy access
@@ -272,7 +276,7 @@ export const ThemeProvider = memo(({ children }) => {
 
   // Update theme
   const setTheme = useCallback((newTheme) => {
-    if (newTheme === 'light' || newTheme === 'dark' || newTheme === 'system') {
+    if (newTheme === 'light' || newTheme === 'dark' || newTheme === 'midnight' || newTheme === 'system') {
       setThemeState(newTheme);
     }
   }, []);
@@ -281,7 +285,7 @@ export const ThemeProvider = memo(({ children }) => {
   const toggleTheme = useCallback(() => {
     setThemeState(current => {
       if (current === 'light') return 'dark';
-      if (current === 'dark') return 'light';
+      if (current === 'dark' || current === 'midnight') return 'light';
       return systemTheme === 'light' ? 'dark' : 'light';
     });
   }, [systemTheme]);

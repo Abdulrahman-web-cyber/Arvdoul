@@ -81,9 +81,11 @@ function isTransactionCredit(tx, amount) {
 export default function WalletScreen() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
 
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
 
   const [warmSnapshot] = useState(() => readWarmEconomy(user?.uid || null, 'wallet'));

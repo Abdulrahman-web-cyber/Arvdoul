@@ -536,8 +536,11 @@ function LazyModal({ onFail, children }) {
 export default function ProfileMyScreen() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
   const [searchParams] = useSearchParams();
 
   // --- Authenticated identity -------------------------------------------

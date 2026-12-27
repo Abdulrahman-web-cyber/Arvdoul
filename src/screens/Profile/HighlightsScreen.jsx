@@ -29,7 +29,10 @@ const EMOJI_OPTIONS = ['✨', '🔥', '💖', '🎵', '✈️', '📸', '⚡', '
 export default function HighlightsScreen() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
   const { user: authUser, authInitialized } = useAuth();
   const authUid = authUser?.uid || null;
   const storeUser = useAppStore(state => state.currentUser);
@@ -232,7 +235,7 @@ export default function HighlightsScreen() {
           <div className="arv-glass-c text-center py-16 px-6 rounded-3xl">
             <div className={cn(
               'w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center',
-              theme === 'dark' ? 'bg-white/[0.06] text-arv-ink-muted' : 'bg-arv-surface-inset text-arv-ink-secondary'
+              (theme === 'dark' || theme === 'midnight') ? 'bg-white/[0.06] text-arv-ink-muted' : 'bg-arv-surface-inset text-arv-ink-secondary'
             )}>
               <Plus className="w-7 h-7" />
             </div>

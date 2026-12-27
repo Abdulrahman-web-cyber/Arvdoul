@@ -21,7 +21,7 @@ const ProfilePinnedPosts = memo(({
   onViewAll,
 }) => {
   const navigate = useNavigate();
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   const items = React.useMemo(() => {
     if (Array.isArray(posts) && posts.length > 0) {

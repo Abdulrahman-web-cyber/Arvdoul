@@ -39,7 +39,7 @@ const ProfileQRScannerModal = memo(({
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const viewerId = currentUser?.uid || null;
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   const [scanHint, setScanHint] = useState('');
   const videoRef = useRef(null);

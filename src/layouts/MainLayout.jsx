@@ -31,11 +31,13 @@ function safeInternalPath(url) {
 }
 
 function MainLayoutShell({ children }) {
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
-  const isDark = theme === "dark";
+  const isDark = typeof ctxIsDark === "boolean"
+    ? ctxIsDark
+    : (theme === "dark" || theme === "midnight" || (theme === "system" && (resolvedTheme === "dark" || resolvedTheme === "midnight")));
   const mainContentRef = useRef(null);
   const scrollPositionsRef = useRef(new Map());
   const { hasTopAppBar, bottomNavSuppressed } = useLayoutChrome();

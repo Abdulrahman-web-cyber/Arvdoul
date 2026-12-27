@@ -108,6 +108,7 @@ const NAV_ITEMS = Object.freeze([
 
 const isDarkTheme = (theme) =>
   theme === "dark" ||
+  theme === "midnight" ||
   theme?.mode === "dark" ||
   theme?.isDark === true;
 
@@ -833,7 +834,7 @@ NavigationHandle.propTypes = {
 function BottomNav() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { theme: themeMode } = useTheme();
+  const { theme: themeMode, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { trackEvent } = useAnalytics();
 
   const { user: authUser, userProfile } = useAuth();
@@ -848,7 +849,9 @@ function BottomNav() {
   const reducedMotion = useReducedMotion();
   const { tier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const effectiveReducedMotion = Boolean(reducedMotion || !motionEnabled);
-  const dark = isDarkTheme(themeMode);
+  const dark = typeof ctxIsDark === "boolean"
+    ? ctxIsDark
+    : isDarkTheme(themeMode === "system" ? resolvedTheme : themeMode);
 
   const [visible, setVisible] = useState(true);
   const [quickAccessOpen, setQuickAccessOpen] = useState(false);

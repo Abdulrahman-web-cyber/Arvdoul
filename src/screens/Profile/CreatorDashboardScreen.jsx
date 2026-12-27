@@ -41,7 +41,10 @@ const formatNumber = (num) => {
  */
 export default function CreatorDashboardScreen() {
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
   const { tier, blurEnabled } = useAdaptiveMaterial();
   const { user: authUser, userProfile, authInitialized } = useAuth();
   const storeUser = useAppStore(state => state.currentUser);
@@ -220,7 +223,7 @@ export default function CreatorDashboardScreen() {
   return (
     <div className={cn(
       'min-h-[100dvh] pb-20',
-      theme === 'dark' ? 'bg-arv-canvas text-onmedia' : 'bg-arv-canvas text-arv-ink'
+      (theme === 'dark' || theme === 'midnight') ? 'bg-arv-canvas text-onmedia' : 'bg-arv-canvas text-arv-ink'
     )}>
       {/* Top Sub-Toolbar: Timeframe & Actions (TopAppBar handles main app title and back navigation) */}
       <div
@@ -228,7 +231,7 @@ export default function CreatorDashboardScreen() {
         className={cn(
           'sticky top-0 z-20 border-b transition-colors',
           blurEnabled ? 'backdrop-blur' : '',
-          theme === 'dark'
+          (theme === 'dark' || theme === 'midnight')
             ? (blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)] border-white/[0.08]' : 'bg-arv-canvas border-white/[0.08]')
             : (blurEnabled ? 'bg-white/90 border-arv-line shadow-sm' : 'bg-white border-arv-line shadow-sm')
         )}
@@ -499,7 +502,7 @@ export default function CreatorDashboardScreen() {
             {/* Sovereign Creator Earnings & Payout Action Card */}
             <div className={cn(
               'p-5 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all shadow-sm',
-              theme === 'dark'
+              (theme === 'dark' || theme === 'midnight')
                 ? 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] via-[color-mix(in_srgb,var(--arv-brand-violet)_10%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)]'
                 : 'bg-gradient-to-r from-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] via-[color-mix(in_srgb,var(--arv-brand-violet)_15%,transparent)] to-[color-mix(in_srgb,var(--arv-info)_15%,transparent)] border-[var(--arv-warning)]'
             )}>
@@ -524,7 +527,7 @@ export default function CreatorDashboardScreen() {
                   onClick={() => navigate('/coins')}
                   className={cn(
                     'flex-1 sm:flex-none min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold transition border cursor-pointer whitespace-nowrap',
-                    theme === 'dark'
+                    (theme === 'dark' || theme === 'midnight')
                       ? 'border-white/10 hover:bg-white/10 text-onmedia'
                       : 'border-arv-line hover:bg-white text-arv-ink'
                   )}
@@ -551,7 +554,7 @@ export default function CreatorDashboardScreen() {
                 onClick={() => navigate('/wallet')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
+                  (theme === 'dark' || theme === 'midnight') ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-warning)] block">Ledger 1 · Virtual Coins</span>
@@ -562,7 +565,7 @@ export default function CreatorDashboardScreen() {
                 onClick={() => navigate('/creator-payout')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
+                  (theme === 'dark' || theme === 'midnight') ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-success)] block">Ledger 2 · Monetization</span>
@@ -573,7 +576,7 @@ export default function CreatorDashboardScreen() {
                 onClick={() => navigate('/ads')}
                 className={cn(
                   'p-4 rounded-2xl border text-left transition-all cursor-pointer',
-                  theme === 'dark' ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
+                  (theme === 'dark' || theme === 'midnight') ? 'bg-white/[0.03] border-white/[0.08] hover:border-[color-mix(in_srgb,var(--arv-brand-violet)_40%,transparent)]' : 'bg-white border-arv-line hover:border-[var(--arv-brand-violet)] shadow-sm'
                 )}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)] block">Ledger 3 · Advertising</span>

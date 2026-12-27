@@ -44,7 +44,7 @@ const STREAK_MILESTONES = [7, 14, 30, 100];
 export default function ProgressScreen() {
   const navigate = useNavigate();
   const { user, userProfile } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
 
   const authProfile = userProfile || user;
   const authProfileRef = useRef(authProfile);
@@ -61,7 +61,9 @@ export default function ProgressScreen() {
   const [activeStreak, setActiveStreak] = useState(null);
   const [activeDaysCount, setActiveDaysCount] = useState(null);
 
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const loadProgression = useCallback(async ({ forceProfileRefresh = false } = {}) => {
     if (!currentUid) return;

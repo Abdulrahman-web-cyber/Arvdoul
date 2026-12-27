@@ -28,7 +28,7 @@ const CATEGORIES = [
 
 export default function AchievementsScreen() {
   const { user, userProfile, authInitialized } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -40,7 +40,9 @@ export default function AchievementsScreen() {
   const [inspectingItem, setInspectingItem] = useState(null);
   const inspectDialog = useDialogA11y({ open: Boolean(inspectingItem), onClose: () => setInspectingItem(null) });
 
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const loadAchievements = useCallback(async ({ forceProfile = false } = {}) => {
     if (!authInitialized) return;

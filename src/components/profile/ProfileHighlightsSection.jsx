@@ -319,7 +319,7 @@ const ProfileHighlightsSection = memo(({
 }) => {
   const navigate = useNavigate();
   const headingId = `phl-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   // Only a real id may reach the service; there is no implicit "me".
   const serviceUserId = !managedByParent ? normalizeId(userId) : null;

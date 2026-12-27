@@ -44,7 +44,7 @@ export const ProfileVerificationModal = memo(({
   theme = 'light',
   onVerificationSubmitted
 }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const userId = profile?.id || profile?.uid;
 
   const [category, setCategory] = useState(CATEGORIES[0]);

@@ -93,10 +93,12 @@ export default function NotificationsScreen() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (theme === 'dark' || theme === 'midnight' || (theme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const [mainTab, setMainTab] = useState(() => {
     const params = new URLSearchParams(location.search);

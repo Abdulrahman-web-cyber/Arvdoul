@@ -65,8 +65,10 @@ function base64ToBlob(base64, mimeType) {
 
 export default function AIStudioScreen() {
   const navigate = useNavigate();
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   const [activeTab, setActiveTab] = useState('copilot');
   const [loading, setLoading] = useState(false);

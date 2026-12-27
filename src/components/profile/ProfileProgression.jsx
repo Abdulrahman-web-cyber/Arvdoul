@@ -402,7 +402,7 @@ const ProfileProgression = memo(({
   useInsertionEffect(() => acquireStyles(), []);
 
   // Normalised once; used for the root and for LevelNumeralBadge.
-  const themeName = theme === 'dark' ? 'dark' : 'light';
+  const themeName = theme === 'dark' || theme === 'midnight' ? 'dark' : 'light';
 
   // Strict booleans: only a real `true` enables a flag. Anything else (strings, objects, null)
   // hides the corresponding information or treats the viewer as a visitor (privacy-safe).

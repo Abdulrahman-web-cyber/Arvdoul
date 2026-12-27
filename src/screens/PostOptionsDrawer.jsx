@@ -111,8 +111,14 @@ export default function PostOptionsDrawer({
   onPostUpdated = undefined,
 }) {
   const navigate = useNavigate();
-  const { theme: ctxTheme } = useTheme() || {};
-  const resolvedTheme = theme || ctxTheme || 'dark';
+  const { theme: ctxTheme, resolvedTheme: ctxResolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const rawTheme = theme || ctxTheme || 'dark';
+  const resolvedDark = rawTheme === 'dark' || rawTheme === 'midnight'
+    ? true
+    : rawTheme === 'light'
+      ? false
+      : (typeof ctxIsDark === 'boolean' ? ctxIsDark : (ctxResolvedTheme === 'dark' || ctxResolvedTheme === 'midnight'));
+  const resolvedTheme = resolvedDark ? 'dark' : 'light';
   const safePost = post || {};
 
   const ownerId = safePost.authorId || safePost.userId || safePost.ownerId;
@@ -1371,7 +1377,7 @@ export default function PostOptionsDrawer({
 }
 
 const ConfirmModal = ({ title, message, confirmText, danger, onConfirm, onCancel, loading, theme }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
       <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />
@@ -1394,7 +1400,7 @@ const ConfirmModal = ({ title, message, confirmText, danger, onConfirm, onCancel
 };
 
 const ReportModal = ({ reasons, value, onChange, onConfirm, onCancel, loading, theme }) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
       <div className="absolute inset-0 arv-media-overlay" onClick={onCancel} />

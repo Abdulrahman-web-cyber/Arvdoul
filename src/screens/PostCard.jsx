@@ -310,7 +310,7 @@ const POSTCARD_STYLE_ID = 'arvdoul-postcard-styles';
  * it is no longer an effect, and the old glow keys (`followGlow`, `actionBarGlow`, `actionBarBg`) are gone.
  */
 const getDesignTokens = (theme) => {
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   return {
     isDark,
     primary: isDark ? '#6EB1FF' : '#0B55E0',
@@ -1079,10 +1079,13 @@ function PostCardContent({
   deferViewerHydration = false,
   enableRealtimeStats = false,
 }) {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { userProfile: authUserProfile } = useAuth();
-  const tokens = useMemo(() => getDesignTokens(theme), [theme]);
-  const themeAttr = theme === 'dark' ? 'dark' : 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
+  const themeAttr = isDark ? 'dark' : 'light';
+  const tokens = useMemo(() => getDesignTokens(themeAttr), [themeAttr]);
   const osReducedMotion = usePrefersReducedMotion();
   const { motionEnabled, isLiteMode } = useAdaptiveMaterial();
   const prefersReducedMotion = Boolean(osReducedMotion || !motionEnabled);
@@ -2835,7 +2838,7 @@ function PostCardContent({
       )}
 
       {/* CONTENT */}
-      {isTextOnly && <TextCard content={post.content} tokens={tokens} isDark={theme === 'dark'} postId={postId} onAnalytics={handleAnalytics} onNavigate={navigate} />}
+      {isTextOnly && <TextCard content={post.content} tokens={tokens} isDark={isDark} postId={postId} onAnalytics={handleAnalytics} onNavigate={navigate} />}
       {!isRepost && !isTextOnly && post.content && (
         <p className="pc-body"><RichText text={post.content} onNavigate={navigate} stopPropagation /></p>
       )}
@@ -3241,7 +3244,7 @@ const CardGiftPicker = ({ onSelect, onClose, sending, balance, theme }) => {
 
 /** Skeleton with the card's real geometry, for feeds that want a placeholder before data arrives. */
 export const PostCardSkeleton = ({ theme = 'dark' }) => (
-  <div data-pc-theme={theme === 'dark' ? 'dark' : 'light'} className="pc-card" aria-hidden="true">
+  <div data-pc-theme={theme === 'dark' || theme === 'midnight' ? 'dark' : 'light'} className="pc-card" aria-hidden="true">
     <div className="pc-head">
       <span className="pc-avatar pc-pulse" style={{ display: 'block' }} />
       <div className="pc-id">
@@ -3269,14 +3272,17 @@ function PostCardRouterBridge(props) {
  * another account starts from a clean slate (see the lifecycle contract at the top of this file).
  */
 export default function PostCard(props) {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const inRouter = useInRouterContext();
   const { post, currentUser } = props;
   if (!post || !post.id) return null;
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const identityKey = `${post.id}:${currentUser?.uid || 'anon'}`;
   const useBridge = inRouter && typeof props.navigate !== 'function';
   return (
-    <PostErrorBoundary key={identityKey} onRetry={props.onRetry} theme={theme === 'dark' ? 'dark' : 'light'}>
+    <PostErrorBoundary key={identityKey} onRetry={props.onRetry} theme={isDark ? 'dark' : 'light'}>
       {useBridge ? (
         <PostCardRouterBridge key={identityKey} {...props} />
       ) : (

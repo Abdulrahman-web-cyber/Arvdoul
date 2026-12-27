@@ -176,7 +176,7 @@ const ProfileOptionsMenu = ({
   }, [user?.uid, userId, isOwner]);
 
   const profileUrl = getProfileUrl(profile || { uid: userId });
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
 
   const menuA11y = useDialogA11y({ open: true, onClose });
   const reportA11y = useDialogA11y({

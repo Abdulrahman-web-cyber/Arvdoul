@@ -1857,9 +1857,13 @@ const CommentItem = memo(({
 export default function CommentsDrawer({ isOpen, onClose, post, currentUser, theme, onCommentAdded = undefined, onCommentDeleted = undefined }) {
   const [searchParams] = useSearchParams();
   const confirm = useConfirm();
-  const { theme: ctxTheme } = useTheme() || {};
-  const resolvedTheme = theme || ctxTheme || 'dark';
-  const isDark = resolvedTheme === 'dark';
+  const { theme: ctxTheme, resolvedTheme: ctxResolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const rawTheme = theme || ctxTheme || 'dark';
+  const isDark = rawTheme === 'dark' || rawTheme === 'midnight'
+    ? true
+    : rawTheme === 'light'
+      ? false
+      : (typeof ctxIsDark === 'boolean' ? ctxIsDark : (ctxResolvedTheme === 'dark' || ctxResolvedTheme === 'midnight'));
   const postId = post?.id;
   const deepLinkedCommentId = searchParams.get('commentId');
 

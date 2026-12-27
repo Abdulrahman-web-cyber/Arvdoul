@@ -119,9 +119,11 @@ export default function LiveScreen() {
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkStreamId = searchParams.get('stream');
   const { user } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
   const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
 
   const liveConfig = useMemo(() => {

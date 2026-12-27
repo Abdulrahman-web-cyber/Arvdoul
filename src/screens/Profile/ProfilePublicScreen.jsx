@@ -68,8 +68,11 @@ export default function ProfilePublicScreen() {
   const { user: currentUser, authInitialized } = useAuth();
   const currentUserId = currentUser?.uid || null;
   const routeUserId = userId ? String(userId).replace(/^@/, '').trim() : '';
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
   const { blurEnabled } = useAdaptiveMaterial();
   const stateCardClass = 'arv-glass-c';
 

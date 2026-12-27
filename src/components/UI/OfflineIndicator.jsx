@@ -18,11 +18,13 @@ import { subscribeSyncStatus } from '../../offline/syncEngine.js';
 import { useTheme } from '../../context/ThemeContext';
 
 export const OfflineIndicator = ({ id = 'offline-indicator-banner' }) => {
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const location = useLocation();
   const pathname = location?.pathname || '/';
   const isSplash = pathname === '/';
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
 
   // TopAppBar owns the inline responsive offline/sync banner on all screens where it renders.
   // OfflineIndicator acts strictly as a lightweight fallback on full-bleed routes where TopAppBar

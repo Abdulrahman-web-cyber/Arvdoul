@@ -93,10 +93,13 @@ export default function PassportScreen() {
   const { userId: paramUserId } = useParams();
   const navigate = useNavigate();
   const { user, userProfile, authInitialized } = useAuth();
-  const { theme } = useTheme();
+  const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
 
-  const isDark = theme === 'dark' || theme === 'midnight';
+  const theme = (rawTheme === 'dark' || rawTheme === 'midnight')
+    ? rawTheme
+    : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
+  const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
   const rawParam = paramUserId ? String(paramUserId).trim() : '';
   const targetUserId = (!rawParam || rawParam.toLowerCase() === 'me')
     ? (user?.uid || null)

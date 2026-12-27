@@ -21,7 +21,7 @@ const ProfileFeaturedSection = memo(({
   onViewAll,
 }) => {
   const navigate = useNavigate();
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'midnight';
   const creatorName = pickDisplayName([profile?.displayName, profile?.name], { fallback: '—' });
 
   const items = React.useMemo(() => {

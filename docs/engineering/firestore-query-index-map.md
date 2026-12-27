@@ -17,12 +17,11 @@ rules never mention (dead config).
 
 ## Current state
 
-- `firestore.indexes.json`: 131 composite indexes (`COLLECTION` + `COLLECTION_GROUP`).
-- Client multi-constraint queries: 8 shapes, all covered.
-- The only shape not requiring an explicit index is `follows where followerId == X
-  orderBy __name__` (automatic).
-- A dead `reels(createdAt)` index was removed — `reels` is never read with an order
-  (the `userExport` function reads it with a single equality, served automatically).
+- `firestore.indexes.json`: **198 / 200** composite indexes (`COLLECTION` + `3` `COLLECTION_GROUP`: 2 on `reactions`, 1 on `messages`; `0` `fieldOverrides`; **2 slots remaining** against the default per-database 200-index limit).
+- Exact duplicates: `0`. Strict prefix duplicates: `0`.
+- Directional equality-order pairs (`3`): `blocks`, `follows`, `restricts` — retain both directions until confirmed unused, because actor-equality + `in` queries (`socialGraphService.getEdgeSet`) require the equality field first.
+- Snapshot verification note: `node scripts/audit-firestore-indexes.mjs` reported `133` queries analyzed / `0` missing across the visible tree (`src/` up to `screens/` + `functions/`). Re-run in the full repository (including `src/services/`) and compare against remote `(default)` indexes before retiring any finance/ad (`38` indexes) or `sponsored_posts` (`1` index) entries.
+- A dead `reels(createdAt)` index was previously removed — `reels` is read with a single equality (`userExport`), served automatically.
 
 ## Index scopes and rules
 
