@@ -99,13 +99,25 @@ function cleanHttpUrl(raw: unknown): string {
 function toMillis(val: unknown): number {
   if (!val) return 0;
   if (typeof val === 'number' && Number.isFinite(val)) return val;
-  if (typeof val === 'string') {
-    const ms = new Date(val).getTime();
-    return Number.isNaN(ms) ? 0 : ms;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
   }
-  if (typeof val === 'object' && val !== null && 'seconds' in val) {
-    const s = Number((val as { seconds?: unknown }).seconds);
-    return Number.isFinite(s) ? s * 1000 : 0;
+  if (typeof val === 'string') {
+    const ms = Date.parse(val);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof val === 'object' && val !== null) {
+    const rec = val as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const ms = rec.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (rawSec != null) {
+      const s = Number(rawSec);
+      return Number.isFinite(s) ? s * 1000 : 0;
+    }
   }
   return 0;
 }

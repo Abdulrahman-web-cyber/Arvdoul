@@ -2231,27 +2231,40 @@ export function AuthProvider({ children }) {
     return undefined;
   }, [user?.uid]);
 
-  // Keep `user_presence/{uid}` fresh while the tab is active (180s < 5m staleness threshold)
-  // and mark offline on pagehide/sign-out so 1:1 chats show accurate Online / Last seen status.
+  // Keep `user_presence/{uid}` fresh while the user is actively interacting
+  // (240s < 5m staleness threshold), and skip writes on idle open tabs.
   const lastPresenceBeatRef = useRef(0);
+  const lastPresenceActivityRef = useRef(Date.now());
   useEffect(() => {
     const activeUid = user?.uid;
     if (!activeUid || !userService?.updateLastActive) return undefined;
 
-    const beat = (force = false) => {
+    lastPresenceActivityRef.current = Date.now();
+    const markActivity = () => {
+      lastPresenceActivityRef.current = Date.now();
+    };
+
+    const beat = (force = false, requireRecentActivity = false) => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (!force && now - lastPresenceBeatRef.current < 60 * 1000) return;
+      if (requireRecentActivity && now - lastPresenceActivityRef.current > 5 * 60 * 1000) return;
+      if (!force && now - lastPresenceBeatRef.current < 90 * 1000) return;
       lastPresenceBeatRef.current = now;
       userService.updateLastActive(activeUid, { skipActiveDay: true }).catch(logIgnored('AuthContext:presence'));
     };
 
-    beat(true);
-    const interval = setInterval(() => beat(true), 180 * 1000);
+    beat(true, false);
+    const interval = setInterval(() => beat(true, true), 240 * 1000);
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') beat(false);
+      if (document.visibilityState === 'visible') {
+        lastPresenceActivityRef.current = Date.now();
+        beat(false, false);
+      }
     };
-    const handleFocus = () => beat(false);
+    const handleFocus = () => {
+      lastPresenceActivityRef.current = Date.now();
+      beat(false, false);
+    };
     const handlePageHide = () => {
       userService.setOfflinePresence?.(activeUid)?.catch?.(logIgnored('AuthContext:offline-presence'));
     };
@@ -2262,6 +2275,8 @@ export function AuthProvider({ children }) {
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocus);
       window.addEventListener('pagehide', handlePageHide);
+      window.addEventListener('pointerdown', markActivity, { passive: true });
+      window.addEventListener('keydown', markActivity, { passive: true });
     }
 
     return () => {
@@ -2272,6 +2287,8 @@ export function AuthProvider({ children }) {
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
         window.removeEventListener('pagehide', handlePageHide);
+        window.removeEventListener('pointerdown', markActivity);
+        window.removeEventListener('keydown', markActivity);
       }
     };
   }, [user?.uid, userService]);

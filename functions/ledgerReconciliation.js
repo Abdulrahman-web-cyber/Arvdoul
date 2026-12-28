@@ -105,8 +105,7 @@ exports.auditLedgerDoubleEntryIntegrity = functions.pubsub
     let truncated = false;
 
     for (let page = 0; page < 4; page += 1) {
-      let query = db
-        .collection('ledger_entries')
+      let query = db.collection('ledger_entries')
         .where('createdAt', '>=', cutoff)
         .orderBy('createdAt', 'desc')
         .limit(AUDIT_PAGE_SIZE);

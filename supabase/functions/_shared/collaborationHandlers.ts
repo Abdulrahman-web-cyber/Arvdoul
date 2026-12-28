@@ -15,6 +15,7 @@ import {
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  parseTimestampMs,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
 import { creditCreatorCashEarnings } from './creatorEarnings.ts';
@@ -431,8 +432,8 @@ export async function handleAcceptCollaborationInvite(
   if (!tokenEmail || tokenEmail !== String(invite.email || '').toLowerCase()) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'This invite was issued to a different email address.');
   }
-  const expMs = invite.expiresAt ? Date.parse(String(invite.expiresAt)) : 0;
-  if (expMs > 0 && expMs < Date.now()) {
+  const expMs = invite.expiresAt ? parseTimestampMs(invite.expiresAt) : NaN;
+  if (Number.isFinite(expMs) && expMs > 0 && expMs < Date.now()) {
     throw new GatewayHttpError(409, 'functions/failed-precondition', 'This invite has expired.');
   }
 

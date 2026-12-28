@@ -657,10 +657,26 @@ const PUSH_SENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PUSH_DEAD_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function timestampMs(value: unknown): number {
-  if (typeof value === 'number') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
   if (typeof value === 'string') {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (value && typeof value === 'object') {
+    const rec = value as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const ms = rec.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (rawSec != null) {
+      const s = Number(rawSec);
+      return Number.isFinite(s) ? s * 1000 : 0;
+    }
   }
   return 0;
 }
@@ -722,7 +738,10 @@ async function drainExpiredFirestoreCollection(
     }
 
     const tail = rows[rows.length - 1];
-    cursorExpireAt = typeof tail.expireAt === 'string' ? tail.expireAt : null;
+    const tailExpMs = timestampMs(tail.expireAt);
+    cursorExpireAt = typeof tail.expireAt === 'string'
+      ? tail.expireAt
+      : tailExpMs > 0 ? new Date(tailExpMs).toISOString() : null;
     cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
     if (rows.length < RETENTION_PAGE_SIZE || !cursorExpireAt || !cursorPath) break;
   }
@@ -818,7 +837,10 @@ async function sweepLiveRoomSubcollection(
       }
     }
     const tail = rows[rows.length - 1];
-    cursorTimestamp = typeof tail[fieldPath] === 'string' ? String(tail[fieldPath]) : null;
+    const tailTsMs = timestampMs(tail[fieldPath]);
+    cursorTimestamp = typeof tail[fieldPath] === 'string'
+      ? String(tail[fieldPath])
+      : tailTsMs > 0 ? new Date(tailTsMs).toISOString() : null;
     cursorPath = typeof tail.__path === 'string' ? tail.__path : null;
     if (rows.length < LIVE_ROOM_SUBCOLLECTION_PAGE_SIZE || !cursorTimestamp || !cursorPath) break;
   }
@@ -1223,10 +1245,10 @@ export async function reconcileExpiredCallsToOutbox(
     scanned += rows.length;
     for (const call of rows) {
       const callId = String(call.__id || call.id || '').trim();
-      const expiresAt = new Date(String(call.expiresAt || ''));
-      if (!callId || !Number.isFinite(expiresAt.getTime())) continue;
+      const expiresMs = timestampMs(call.expiresAt);
+      if (!callId || expiresMs <= 0) continue;
 
-      const expiresAtIso = expiresAt.toISOString();
+      const expiresAtIso = new Date(expiresMs).toISOString();
       const { error } = await supabase.from('cross_backend_outbox').upsert(
         {
           event_id: `call_expire:${callId}:${expiresAtIso}`,

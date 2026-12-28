@@ -410,6 +410,84 @@ class UltimateAnalyticsService {
     }
   }
 
+  /**
+   * Fast path for bottom-nav badge checks: reads only `profile_analytics/{uid}`
+   * + the single `totalViews` counter with a 5-minute L1 + localStorage cache.
+   * Skips recent-posts engagement scans, wallet reads, `totalReach`, and ranking.
+   */
+  async getFastProfileViewsTotal(userId, { forceRefresh = false } = {}) {
+    if (!userId) return null;
+    const cacheKey = `fast_views_${userId}`;
+    const storageKey = `arvdoul_fast_views_${userId}`;
+    const TTL_MS = 5 * 60 * 1000;
+
+    if (!forceRefresh) {
+      const mem = this.cache.get(cacheKey);
+      if (mem && typeof mem.totalViews === 'number' && Date.now() - (mem.ts || 0) < TTL_MS) {
+        return { totalViews: mem.totalViews, cached: true };
+      }
+      if (typeof window !== 'undefined' && window.localStorage) {
+        try {
+          const raw = window.localStorage.getItem(storageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.totalViews === 'number' && Date.now() - (parsed.ts || 0) < TTL_MS) {
+              this.cache.set(cacheKey, parsed);
+              return { totalViews: parsed.totalViews, cached: true };
+            }
+          }
+        } catch (err) {
+          logger.debug('Fast profile views cache read skipped', { error: err?.message });
+        }
+      }
+    }
+
+    if (this._fastViewsInFlight?.get?.(userId)) {
+      return this._fastViewsInFlight.get(userId);
+    }
+    if (!this._fastViewsInFlight) this._fastViewsInFlight = new Map();
+
+    const promise = (async () => {
+      try {
+        await this._ensureInitialized();
+        const { doc, getDoc } = await import('firebase/firestore');
+        const docPath = `profile_analytics/${userId}`;
+        if (forceRefresh) {
+          countersManager.invalidate({ docPath, field: 'totalViews' });
+        }
+        const snap = await getDoc(doc(this.firestore, 'profile_analytics', userId)).catch(() => null);
+        let fallbackViews = 0;
+        if (snap?.exists?.()) {
+          const data = snap.data() || {};
+          const dailyEntries = data.dailyStats && typeof data.dailyStats === 'object'
+            ? Object.values(data.dailyStats)
+            : [];
+          const dailyViewsSum = dailyEntries.reduce((sum, entry) => sum + (Number(entry?.views) || 0), 0);
+          fallbackViews = Math.max(Number(data.totalViews) || 0, dailyViewsSum);
+        }
+        const shardViews = await countersManager.get({ docPath, field: 'totalViews', fallback: fallbackViews });
+        const totalViews = Math.max(0, Math.max(Number(shardViews) || 0, fallbackViews));
+        const entry = { totalViews, ts: Date.now() };
+        this.cache.set(cacheKey, entry);
+        if (typeof window !== 'undefined' && window.localStorage) {
+          try {
+            window.localStorage.setItem(storageKey, JSON.stringify(entry));
+          } catch (err) {
+            logger.debug('Fast profile views cache write skipped', { error: err?.message });
+          }
+        }
+        return { totalViews, cached: false };
+      } catch (err) {
+        logger.debug('Fast profile views fetch skipped', { userId, error: err?.message });
+        return null;
+      } finally {
+        this._fastViewsInFlight.delete(userId);
+      }
+    })();
+    this._fastViewsInFlight.set(userId, promise);
+    return promise;
+  }
+
   _extractDailyStats(dailyStatsMap, startDate, endDate = new Date()) {
     if (!dailyStatsMap) return [];
     

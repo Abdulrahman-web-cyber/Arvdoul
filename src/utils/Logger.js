@@ -130,13 +130,47 @@ function sanitizeValue(key, value) {
   return value;
 }
 
+function formatErrorMeta(err) {
+  return {
+    message: err.message || String(err),
+    name: err.name || 'Error',
+    ...(err.code ? { code: err.code } : {}),
+  };
+}
+
+function normalizeTopLevelMeta(meta) {
+  if (meta === undefined || meta === null) return {};
+  if (meta instanceof Error) {
+    return {
+      error: meta.message || String(meta),
+      errorName: meta.name || 'Error',
+      ...(meta.code ? { code: meta.code } : {}),
+    };
+  }
+  if (Array.isArray(meta)) return { items: meta };
+  if (typeof meta !== 'object') return { detail: meta };
+  return meta;
+}
+
 function sanitizeMeta(meta, seen = new Set()) {
   if (!meta || typeof meta !== 'object') return meta;
+  if (meta instanceof Error) return formatErrorMeta(meta);
+  if (Array.isArray(meta)) {
+    if (seen.has(meta)) return '[CIRCULAR]';
+    seen.add(meta);
+    const arr = meta.map((item) => (
+      item && typeof item === 'object' && !(item instanceof Date) ? sanitizeMeta(item, seen) : item
+    ));
+    seen.delete(meta);
+    return arr;
+  }
   if (seen.has(meta)) return '[CIRCULAR]';
   seen.add(meta);
   const out = {};
   for (const [k, v] of Object.entries(meta)) {
-    if (v && typeof v === 'object' && !(v instanceof Date)) {
+    if (v instanceof Error) {
+      out[k] = formatErrorMeta(v);
+    } else if (v && typeof v === 'object' && !(v instanceof Date)) {
       out[k] = sanitizeMeta(v, seen);
     } else {
       out[k] = sanitizeValue(k, v);
@@ -181,13 +215,14 @@ export class Logger {
     if (!this.enabled) return;
     if (LOG_LEVELS[level] < this.minLevel) return;
 
+    const normalizedMeta = normalizeTopLevelMeta(meta);
     const entry = {
       ts: new Date().toISOString(),
       level,
       logger: this.name,
-      correlationId: meta.correlationId || this._correlationId || GLOBAL_CORRELATION_ID || null,
+      correlationId: normalizedMeta.correlationId || this._correlationId || GLOBAL_CORRELATION_ID || null,
       message,
-      ...sanitizeMeta(meta),
+      ...sanitizeMeta(normalizedMeta),
     };
 
     const method = level === 'debug' ? 'debug' : level === 'warn' ? 'warn' : level === 'error' ? 'error' : level === 'fatal' ? 'error' : 'info';

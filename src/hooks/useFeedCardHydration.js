@@ -257,7 +257,7 @@ export function useFeedCardHydration(posts, viewerUid) {
   const lastVibeRefreshAtRef = useRef(0);
   useEffect(() => {
     if (!viewerUid) return undefined;
-    const REHYDRATE_COOLDOWN_MS = 60 * 1000;
+    const REHYDRATE_COOLDOWN_MS = 3 * 60 * 1000;
     const VIBES_EVENT_COOLDOWN_MS = 1500;
     const rehydrate = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;

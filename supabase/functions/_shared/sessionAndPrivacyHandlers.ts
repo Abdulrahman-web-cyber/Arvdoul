@@ -330,6 +330,18 @@ export async function handleExportUserData(
   const uid = caller.uid;
 
   const warnings: string[] = [];
+  const safeCollectDoc = async (
+    label: string,
+    fn: () => Promise<Record<string, unknown> | null>,
+  ): Promise<Record<string, unknown> | null> => {
+    try {
+      return await fn();
+    } catch (err) {
+      warnings.push(`${label}: ${err instanceof Error ? err.message : 'read failed'}`);
+      return null;
+    }
+  };
+
   const [
     profile,
     privateProfile,
@@ -338,7 +350,8 @@ export async function handleExportUserData(
     videos,
     commentsByUser,
     commentsByAuthor,
-    stories,
+    storiesByUser,
+    storiesByOwner,
     highlights,
     reels,
     following,
@@ -347,21 +360,22 @@ export async function handleExportUserData(
     savedPosts,
     likedPosts,
   ] = await Promise.all([
-    firestoreGetDoc(`users/${uid}`, { callerToken: caller.token, useAdmin }),
-    firestoreGetDoc(`users_private/${uid}`, { callerToken: caller.token, useAdmin }),
-    firestoreGetDoc(`user_settings/${uid}`, { callerToken: caller.token, useAdmin }),
-    collectWhere('posts', 'authorId', uid, caller.token, useAdmin),
-    collectWhere('videos', 'userId', uid, caller.token, useAdmin),
-    collectWhere('comments', 'userId', uid, caller.token, useAdmin),
-    collectWhere('comments', 'authorId', uid, caller.token, useAdmin),
-    collectWhere('stories', 'userId', uid, caller.token, useAdmin),
-    collectWhere('highlights', 'userId', uid, caller.token, useAdmin),
-    collectWhere('reels', 'userId', uid, caller.token, useAdmin),
-    collectWhere('follows', 'followerId', uid, caller.token, useAdmin),
-    collectWhere('follows', 'followingId', uid, caller.token, useAdmin),
-    collectWhere('blocks', 'blockerId', uid, caller.token, useAdmin),
-    collectSubcollection(`users/${uid}`, 'saved_posts', caller.token, useAdmin),
-    collectSubcollection(`users/${uid}`, 'liked_posts', caller.token, useAdmin),
+    safeCollectDoc('profile', () => firestoreGetDoc(`users/${uid}`, { callerToken: caller.token, useAdmin })),
+    safeCollectDoc('privateProfile', () => firestoreGetDoc(`users_private/${uid}`, { callerToken: caller.token, useAdmin })),
+    safeCollectDoc('settings', () => firestoreGetDoc(`user_settings/${uid}`, { callerToken: caller.token, useAdmin })),
+    safeCollect('posts', () => collectWhere('posts', 'authorId', uid, caller.token, useAdmin), warnings),
+    safeCollect('videos', () => collectWhere('videos', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('comments/userId', () => collectWhere('comments', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('comments/authorId', () => collectWhere('comments', 'authorId', uid, caller.token, useAdmin), warnings),
+    safeCollect('stories/userId', () => collectWhere('stories', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('stories/ownerId', () => collectWhere('stories', 'ownerId', uid, caller.token, useAdmin), warnings),
+    safeCollect('highlights', () => collectWhere('highlights', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('reels', () => collectWhere('reels', 'userId', uid, caller.token, useAdmin), warnings),
+    safeCollect('follows/following', () => collectWhere('follows', 'followerId', uid, caller.token, useAdmin), warnings),
+    safeCollect('follows/followers', () => collectWhere('follows', 'followingId', uid, caller.token, useAdmin), warnings),
+    safeCollect('blocks', () => collectWhere('blocks', 'blockerId', uid, caller.token, useAdmin), warnings),
+    safeCollect('saved_posts', () => collectSubcollection(`users/${uid}`, 'saved_posts', caller.token, useAdmin), warnings),
+    safeCollect('liked_posts', () => collectSubcollection(`users/${uid}`, 'liked_posts', caller.token, useAdmin), warnings),
   ]);
 
   const [
@@ -445,6 +459,13 @@ export async function handleExportUserData(
   const adLedger = adAccountIds.length
     ? (await supabase.from('ad_billing_ledger').select('*').in('ad_account_id', adAccountIds).limit(MAX_EXPORT_DOCS_PER_COLLECTION)).data || []
     : [];
+
+  const storiesMap = new Map<string, Record<string, unknown>>();
+  for (const s of [...storiesByUser, ...storiesByOwner]) {
+    const id = String(s.id || s.__id || '');
+    if (id) storiesMap.set(id, s);
+  }
+  const stories = Array.from(storiesMap.values()).slice(0, MAX_EXPORT_DOCS_PER_COLLECTION);
 
   const commentsMap = new Map<string, Record<string, unknown>>();
   for (const c of [...commentsByUser, ...commentsByAuthor]) {

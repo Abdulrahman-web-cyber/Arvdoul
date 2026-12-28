@@ -113,9 +113,14 @@ export function createMediaRouter({
   function checkRateLimit(uid) {
     const key = uid || '__anon__';
     const now = Date.now();
-    if (rateWindows.size > 5000) {
+    if (rateWindows.size >= 5000) {
       for (const [k, v] of rateWindows.entries()) {
         if (now > v.resetAt) rateWindows.delete(k);
+      }
+      while (rateWindows.size >= 5000) {
+        const oldestKey = rateWindows.keys().next().value;
+        if (oldestKey === undefined) break;
+        rateWindows.delete(oldestKey);
       }
     }
     const entry = rateWindows.get(key);
@@ -772,6 +777,66 @@ export function createMediaRouter({
   return router;
 }
 
+const linkPreviewRateWindows = new Map();
+const LINK_PREVIEW_RATE_WINDOW_MS = 60_000;
+const LINK_PREVIEW_RATE_MAX = 60;
+const LINK_PREVIEW_MAX_BYTES = 128 * 1024;
+
+function checkLinkPreviewRateLimit(uid) {
+  const now = Date.now();
+  if (linkPreviewRateWindows.size >= 5000) {
+    for (const [k, v] of linkPreviewRateWindows.entries()) {
+      if (now > v.resetAt) linkPreviewRateWindows.delete(k);
+    }
+    while (linkPreviewRateWindows.size >= 5000) {
+      const oldestKey = linkPreviewRateWindows.keys().next().value;
+      if (oldestKey === undefined) break;
+      linkPreviewRateWindows.delete(oldestKey);
+    }
+  }
+  const entry = linkPreviewRateWindows.get(uid);
+  if (!entry || now > entry.resetAt) {
+    linkPreviewRateWindows.set(uid, { count: 1, resetAt: now + LINK_PREVIEW_RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= LINK_PREVIEW_RATE_MAX) return false;
+  entry.count += 1;
+  return true;
+}
+
+async function readBoundedResponseText(response, maxBytes = LINK_PREVIEW_MAX_BYTES) {
+  if (!response?.body || typeof response.body.getReader !== 'function') {
+    return (await response.text()).slice(0, maxBytes);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        await reader.cancel().catch(() => null);
+        break;
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+}
+
 // Express handler for /api/link-preview (Spark-plan fallback for scrapeLink callable)
 export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
   try {
@@ -783,6 +848,9 @@ export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
     const claims = await verifyTokenClaims(token);
     if (!claims?.uid) {
       return res.status(401).json({ error: 'Invalid Firebase ID token.' });
+    }
+    if (!checkLinkPreviewRateLimit(claims.uid)) {
+      return res.status(429).json({ error: 'Too many link preview requests.' });
     }
 
     const parsed = await assertSafeExternalUrl(req.body?.url);
@@ -799,6 +867,7 @@ export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
     }).finally(() => clearTimeout(timer));
 
     if (!response.ok || response.status >= 300) {
+      await response.body?.cancel?.().catch(() => null);
       return res.json({
         url: parsed.toString(),
         title: parsed.hostname,
@@ -808,7 +877,7 @@ export async function handleLinkPreviewRequest(req, res, verifyTokenClaims) {
       });
     }
 
-    const rawHtml = (await response.text()).slice(0, 120_000);
+    const rawHtml = await readBoundedResponseText(response, LINK_PREVIEW_MAX_BYTES);
     const pickMeta = (prop) => {
       const re = new RegExp(
         `<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']{1,500})["']` +

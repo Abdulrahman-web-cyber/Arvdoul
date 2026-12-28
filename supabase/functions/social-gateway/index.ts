@@ -22,6 +22,7 @@ import {
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
+  parseTimestampMs,
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import { buildTurnCredentials } from '../_shared/turnCredentials.ts';
@@ -544,7 +545,7 @@ Deno.serve(async (req: Request) => {
       const TERMINAL = new Set(['ended', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed']);
       const matchesAttempt = (existing: Record<string, unknown> | null): boolean => {
         if (!existing || TERMINAL.has(String(existing.status || ''))) return false;
-        const expMs = Date.parse(String(existing.expiresAt || ''));
+        const expMs = parseTimestampMs(existing.expiresAt);
         if (!Number.isFinite(expMs) || expMs <= Date.now()) return false;
         const ep = Array.isArray(existing.participants) ? existing.participants.map(String) : [];
         if (ep.length !== participants.length || !participants.every((id) => ep.includes(id))) return false;
@@ -743,7 +744,7 @@ Deno.serve(async (req: Request) => {
       if (mapped === 'cancelled' && callDoc.callerId !== caller.uid) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the caller can cancel a ringing call.');
       }
-      const expMs = Date.parse(String(callDoc.expiresAt || ''));
+      const expMs = parseTimestampMs(callDoc.expiresAt);
       if (mapped === 'timed_out') {
         if (callDoc.callerId !== caller.uid) {
           throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the caller can time out this call.');
@@ -974,31 +975,36 @@ Deno.serve(async (req: Request) => {
         whoCanPin: normalizeGroupPolicy(rawSettings.whoCanPin, ['everyone', 'moderators', 'admins'], 'moderators'),
         approvalRequired: rawSettings.approvalRequired === true,
       };
-      if (getFirebaseAdminAvailability().configured) {
-        await firestoreCommitWrites([{
-          update: {
-            name: fullFirestoreDocResourceName(`conversations/${convId}`),
-            fields: encodeFirestoreFields({
-              id: convId,
-              type: 'group',
-              name,
-              description: String(body.description || '').slice(0, 300),
-              ownerId: caller.uid,
-              createdBy: caller.uid,
-              admins: [caller.uid],
-              participants,
-              participantCount: participants.length,
-              roles: Object.fromEntries(participants.map((id: string) => [id, id === caller.uid ? 'owner' : 'member'])),
-              settings,
-              joinRequests: {},
-              typingChannelId,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-              lastActivity: new Date(),
-            }),
-          },
-        }]);
+      if (!getFirebaseAdminAvailability().configured) {
+        throw new GatewayHttpError(
+          503,
+          'functions/unavailable',
+          'Group creation requires Firebase Admin credentials.',
+        );
       }
+      await firestoreCommitWrites([{
+        update: {
+          name: fullFirestoreDocResourceName(`conversations/${convId}`),
+          fields: encodeFirestoreFields({
+            id: convId,
+            type: 'group',
+            name,
+            description: String(body.description || '').slice(0, 300),
+            ownerId: caller.uid,
+            createdBy: caller.uid,
+            admins: [caller.uid],
+            participants,
+            participantCount: participants.length,
+            roles: Object.fromEntries(participants.map((id: string) => [id, id === caller.uid ? 'owner' : 'member'])),
+            settings,
+            joinRequests: {},
+            typingChannelId,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+            lastActivity: new Date(),
+          }),
+        },
+      }]);
       return jsonResponse({ success: true, conversationId: convId, typingChannelId, participants, skippedInvitees }, 200, req);
     }
 
@@ -1016,7 +1022,12 @@ Deno.serve(async (req: Request) => {
       const convId = String(invite.conversationId || '');
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv) throw new GatewayHttpError(404, 'functions/not-found', 'Conversation not found.');
-      const expiresAtMs = invite.expiresAt ? Date.parse(String(invite.expiresAt)) : NaN;
+      const rawExp = invite.expiresAt as { seconds?: unknown; _seconds?: unknown } | number | string | undefined;
+      const expiresAtMs = typeof rawExp === 'number'
+        ? rawExp
+        : (rawExp && typeof rawExp === 'object'
+          ? Number(rawExp.seconds ?? rawExp._seconds ?? NaN) * 1000
+          : (rawExp ? Date.parse(String(rawExp)) : NaN));
       if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
         throw new GatewayHttpError(410, 'functions/failed-precondition', 'This invite has expired.');
       }

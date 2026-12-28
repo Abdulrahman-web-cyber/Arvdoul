@@ -555,7 +555,7 @@ function hydratePost(post) {
   return hydrated;
 }
 
-function isPostVisibleForFeed(post, viewerUid, hiddenIds = null) {
+function isPostVisibleForFeed(post, viewerUid, hiddenIds = null, options = {}) {
   if (!post || typeof post !== 'object' || !post.id) return false;
   if (post.isDeleted === true) return false;
   if (isPostExpired(post)) return false;
@@ -564,8 +564,17 @@ function isPostVisibleForFeed(post, viewerUid, hiddenIds = null) {
   const authorId = post.authorId || post.userId;
   if (!authorId) return false;
   if (hiddenIds?.has?.(authorId)) return false;
-  if (post.authorIsPrivate === true && authorId !== viewerUid) return false;
+  const allowPrivateFollowed = Boolean(
+    options?.allowPrivateFollowed ||
+    post._source === 'following' ||
+    post._source === 'friends' ||
+    options?.followedAuthorIds?.has?.(authorId)
+  );
+  if (post.authorIsPrivate === true && authorId !== viewerUid && !allowPrivateFollowed) return false;
   if (post.visibility && !['public', 'followers', 'friends'].includes(post.visibility) && authorId !== viewerUid) {
+    return false;
+  }
+  if ((post.visibility === 'followers' || post.visibility === 'friends') && authorId !== viewerUid && !allowPrivateFollowed) {
     return false;
   }
   return isSafeFeedItem(post);
@@ -1529,7 +1538,8 @@ export default function HomeScreen() {
           newPosts = newPosts.map(p => hydratePost(p));
           newPosts = newPosts.filter((p) => {
             const aid = p.authorId || p.userId;
-            if (!aid || blockedIds.has(aid) || !isPostVisibleForFeed(p, effectiveUserId, blockedIds)) {
+            const allowPrivateFollowed = activeFeedTab === 'following' || activeFeedTab === 'friends' || p._source === 'following' || p._source === 'friends';
+            if (!aid || blockedIds.has(aid) || !isPostVisibleForFeed(p, effectiveUserId, blockedIds, { allowPrivateFollowed })) {
               return false;
             }
             if (!reset && feedRuntimeRef.current.seenIds.has(p.id)) {
@@ -1641,7 +1651,9 @@ export default function HomeScreen() {
             if (!isOnline) {
               const snapshot = effectiveUserId !== 'guest_user' ? await getFeedSnapshot(effectiveUserId) : null;
               const safeSnapshot = Array.isArray(snapshot)
-                ? snapshot.filter(p => isPostVisibleForFeed(p, effectiveUserId, blockedCacheRef.current.ids))
+                ? snapshot.filter(p => isPostVisibleForFeed(p, effectiveUserId, blockedCacheRef.current.ids, {
+                    allowPrivateFollowed: activeFeedTab === 'following' || activeFeedTab === 'friends' || p?._source === 'following' || p?._source === 'friends',
+                  }))
                 : [];
               if (safeSnapshot.length && feedRef.current.length === 0) {
                 const hydrated = safeSnapshot.map(p => hydratePost(p));
@@ -1746,7 +1758,7 @@ export default function HomeScreen() {
   // is short.
   useEffect(() => {
     if (!hasMore || status !== STATUS.SUCCESS || feed.length === 0) return undefined;
-    if (feed.length >= tuning.feedPageSize) return undefined;
+    if (feed.length >= Math.min(6, tuning.feedPageSize)) return undefined;
     if (isLoadingRef.current || preloadLockRef.current || tuning.saveData || tuning.networkQuality === 'poor') return undefined;
     const timer = setTimeout(() => {
       if (mountedRef.current) loadFeedRef.current?.(false, false, true);
@@ -2173,7 +2185,9 @@ export default function HomeScreen() {
       if (initialCacheUid) {
         const warmTabPosts = readWarmFeed(initialCacheUid, activeFeedTab);
         const visibleWarm = Array.isArray(warmTabPosts)
-          ? warmTabPosts.filter(p => isPostVisibleForFeed(p, initialCacheUid, blockedCacheRef.current.ids))
+          ? warmTabPosts.filter(p => isPostVisibleForFeed(p, initialCacheUid, blockedCacheRef.current.ids, {
+              allowPrivateFollowed: activeFeedTab === 'following' || activeFeedTab === 'friends' || p?._source === 'following' || p?._source === 'friends',
+            }))
           : [];
         if (visibleWarm.length > 0) {
           dispatchFeed({ type: 'SET_FEED', payload: visibleWarm.map(p => hydratePost(p)) });
@@ -2215,7 +2229,9 @@ export default function HomeScreen() {
       sessionIdRef.current = Date.now();
       const nextWarm = user?.uid ? readWarmFeed(user.uid, activeFeedTabRef.current) : null;
       const safeWarm = Array.isArray(nextWarm)
-        ? nextWarm.filter(p => isPostVisibleForFeed(p, user?.uid)).map(p => hydratePost(p))
+        ? nextWarm.filter(p => isPostVisibleForFeed(p, user?.uid, null, {
+            allowPrivateFollowed: activeFeedTabRef.current === 'following' || activeFeedTabRef.current === 'friends' || p?._source === 'following' || p?._source === 'friends',
+          })).map(p => hydratePost(p))
         : [];
       dispatchFeed(safeWarm.length > 0 ? { type: 'SET_FEED', payload: safeWarm } : { type: 'CLEAR' });
       setStatus(safeWarm.length > 0 ? STATUS.SUCCESS : STATUS.LOADING);

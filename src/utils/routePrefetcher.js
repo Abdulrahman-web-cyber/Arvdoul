@@ -185,7 +185,7 @@ export const initAppBackgroundPrefetch = () => {
     }
   };
 
-  // Wave 2: Primary navigation tabs (staggered to avoid cold dev-server contention)
+  // Wave 2: Primary navigation tabs only; secondary routes prefetch on hover/pointer/focus intent
   scheduleIdle(() => {
     if (isConstrainedEnvironment()) return;
     prefetchRoutesIdle([
@@ -194,22 +194,7 @@ export const initAppBackgroundPrefetch = () => {
       () => prefetchRoute('/notifications'),
       () => prefetchRoute('/profile'),
     ]);
-
-    // Wave 3: High-traffic discovery & detail subroutes in gentle sequential pairs
-    scheduleIdle(async () => {
-      if (isConstrainedEnvironment()) return;
-      const wave3Pairs = [
-        ['/search', '/explore'],
-        ['/post/warm', '/messages/new'],
-        ['/messages/warm', '/profile/warm'],
-        ['/saved', '/ai-studio'],
-      ];
-      for (const pair of wave3Pairs) {
-        if (isConstrainedEnvironment()) break;
-        await Promise.allSettled(pair.map((routePath) => prefetchRoute(routePath)));
-      }
-    }, 4500);
-  }, 2200);
+  }, 2400);
 };
 
 export default initAppBackgroundPrefetch;

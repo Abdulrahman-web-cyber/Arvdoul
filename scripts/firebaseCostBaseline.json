@@ -6,7 +6,6 @@
     "src/services/commentService.js": 1,
     "src/services/communityService.js": 3,
     "src/services/eventService.js": 1,
-    "src/services/featureFlagService.js": 1,
     "src/services/feedService.js": 1,
     "src/services/firestoreService.js": 1,
     "src/services/liveService.js": 4,

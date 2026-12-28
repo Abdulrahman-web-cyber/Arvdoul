@@ -16,6 +16,7 @@ import {
   firestoreGetDoc,
   firestorePatchDoc,
   getFirebaseAdminAvailability,
+  parseTimestampMs,
 } from '../_shared/firebaseAdminRest.ts';
 import {
   dispatchAuthoritativeNotification,
@@ -456,7 +457,7 @@ Deno.serve(async (req: Request) => {
         if (getFirebaseAdminAvailability().configured) {
           const callDoc = await firestoreGetDoc(`calls/${callId}`, { useAdmin: true, requireAuth: true });
           const status = String(callDoc?.status || '').toLowerCase();
-          const expiresAtMs = callDoc?.expiresAt ? Date.parse(String(callDoc.expiresAt)) : NaN;
+          const expiresAtMs = callDoc?.expiresAt ? parseTimestampMs(callDoc.expiresAt) : NaN;
           const expired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
           const stillRingable = callDoc != null
             && !callDoc.connectedAt

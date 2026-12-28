@@ -329,11 +329,24 @@ function validateUploadConstraints(bucket: string, objectKey: string, mimeType: 
 }
 
 function toMs(val: unknown): number | null {
-  if (!val) return null;
-  if (typeof val === 'number') return val;
+  if (val == null) return null;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (val instanceof Date) {
+    const t = val.getTime();
+    return Number.isFinite(t) ? t : null;
+  }
   if (typeof val === 'string') {
     const t = Date.parse(val);
     return Number.isFinite(t) ? t : null;
+  }
+  if (typeof val === 'object') {
+    const rec = val as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const t = rec.toMillis();
+      return Number.isFinite(t) ? t : null;
+    }
+    const sec = typeof rec.seconds === 'number' ? rec.seconds : (typeof rec._seconds === 'number' ? rec._seconds : null);
+    if (sec != null && Number.isFinite(sec)) return sec * 1000;
   }
   return null;
 }

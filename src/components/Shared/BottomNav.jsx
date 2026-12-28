@@ -14,6 +14,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import GoldCoinsIcon from '../UI/GoldCoinsIcon.jsx';
 import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetcher.js";
 import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
+import { logIgnored } from "../../utils/logIgnored.js";
 
 /* ==========================================================================
    ARVDOUL BOTTOM NAVIGATION
@@ -706,8 +707,8 @@ const NavigationHandle = memo(function NavigationHandle({
       state.longPressed = false;
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        /* pointer capture is best-effort; the press still works */
+      } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:709')(error);
       }
       longPressTimerRef.current = window.setTimeout(() => {
         const current = pointerRef.current;
@@ -744,8 +745,8 @@ const NavigationHandle = memo(function NavigationHandle({
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-      } catch {
-        /* release is best-effort */
+      } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:747')(error);
       }
       resetPointer();
       if (wasLongPressed) {
@@ -964,8 +965,8 @@ function BottomNav() {
   const openQuickAccess = useCallback(() => {
     setQuickAccessOpen(true);
     // Nav will hide automatically due to effect
-    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch {
-      /* telemetry is best-effort */
+    try { trackEvent?.("quick_access_open", { source: "bottom_navigation_handle", interaction: "long_press" }); } catch (error) {
+      logIgnored('src/components/Shared/BottomNav.jsx:967')(error);
     }
   }, [trackEvent]);
 
@@ -980,8 +981,8 @@ function BottomNav() {
       navigationLockRef.current = false;
     }, NAVIGATION_LOCK_MS);
 
-    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch {
-      /* telemetry is best-effort */
+    try { trackEvent?.("bottom_nav_create_open", { destination: NAVIGATION_PATHS.createPost, source: "bottom_navigation" }); } catch (error) {
+      logIgnored('src/components/Shared/BottomNav.jsx:983')(error);
     }
 
     closeQuickAccess();
@@ -996,8 +997,8 @@ function BottomNav() {
         navigationLockRef.current = false;
       }, NAVIGATION_LOCK_MS);
 
-      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch {
-        /* telemetry is best-effort */
+      try { trackEvent?.("bottom_nav_navigation", { destination, path, source: "bottom_navigation" }); } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:999')(error);
       }
 
       closeQuickAccess();
@@ -1013,8 +1014,8 @@ function BottomNav() {
 
   const navigateToWithLoading = useCallback(
     (path) => {
-      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch {
-        /* telemetry is best-effort */
+      try { trackEvent?.("Navigation_With_Loading", { path, source: "bottom_navigation_quick_access" }); } catch (error) {
+        logIgnored('src/components/Shared/BottomNav.jsx:1016')(error);
       }
 
       closeQuickAccess();

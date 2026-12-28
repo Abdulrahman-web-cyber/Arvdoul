@@ -20,6 +20,7 @@ import {
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
+  parseTimestampMs,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
 import { awardXpSafeInternal } from './progressionHandlers.ts';
@@ -131,8 +132,8 @@ async function applyMoneySideEffectsOnce(
 
 function toIsoOrNull(val: unknown): string | null {
   if (!val) return null;
-  const d = new Date(String(val));
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  const ms = parseTimestampMs(val);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
 function getDateKey(date = new Date()): string {
@@ -439,8 +440,8 @@ export async function handleCreateAdCampaign(
       if (auth.partnerId && String(auth.partnerId) !== caller.uid) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'This authorization code is scoped to another partner.');
       }
-      const expiresMs = Date.parse(String(auth.expiresAt || '')) || 0;
-      if (expiresMs && expiresMs <= Date.now()) {
+      const expiresMs = parseTimestampMs(auth.expiresAt);
+      if (Number.isFinite(expiresMs) && expiresMs > 0 && expiresMs <= Date.now()) {
         throw new GatewayHttpError(409, 'functions/failed-precondition', 'Ad authorization has expired.');
       }
       partnerCreatorId = postAuthor;

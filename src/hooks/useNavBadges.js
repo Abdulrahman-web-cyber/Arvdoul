@@ -19,7 +19,8 @@ import { logger } from '../utils/Logger.js';
 import { playNotificationSoundForType } from './useSound.js';
 
 const INITIAL = { messages: 0, notifications: 0, network: 0, home: 0, vibes: 0, profile: 0 };
-const BADGE_FOCUS_COOLDOWN_MS = 30000;
+const BADGE_FOCUS_COOLDOWN_MS = 45000;
+const SECONDARY_BADGE_COOLDOWN_MS = 120000;
 const SEEN_PROFILE_VIEWS_PREFIX = 'arvdoul_seen_profile_views_';
 
 let sharedState = { uid: null, counts: INITIAL, fetchedAt: 0 };
@@ -93,7 +94,7 @@ async function refreshSecondaryBadges(uid, followReqCountHint = null, force = fa
     return secondaryInFlight.promise;
   }
   const now = Date.now();
-  if (!force && secondaryFetchedAt > 0 && now - secondaryFetchedAt < BADGE_FOCUS_COOLDOWN_MS) {
+  if (!force && secondaryFetchedAt > 0 && now - secondaryFetchedAt < SECONDARY_BADGE_COOLDOWN_MS) {
     return null;
   }
 
@@ -112,11 +113,13 @@ async function refreshSecondaryBadges(uid, followReqCountHint = null, force = fa
 
       const [vibesRes, analyticsRes, followRequestsRes] = await Promise.allSettled([
         storySvc && typeof storySvc.getStoriesFeed === 'function'
-          ? storySvc.getStoriesFeed(uid, { cacheFirst: true, limit: 30 })
+          ? storySvc.getStoriesFeed(uid, { cacheFirst: true, limit: 12 })
           : Promise.resolve(null),
-        analyticsSvc && typeof analyticsSvc.getUserAnalytics === 'function'
-          ? analyticsSvc.getUserAnalytics(uid, '30d')
-          : Promise.resolve(null),
+        analyticsSvc && typeof analyticsSvc.getFastProfileViewsTotal === 'function'
+          ? analyticsSvc.getFastProfileViewsTotal(uid)
+          : (analyticsSvc && typeof analyticsSvc.getUserAnalytics === 'function'
+            ? analyticsSvc.getUserAnalytics(uid, '30d')
+            : Promise.resolve(null)),
         followReqCountHint === null && userSvc && typeof userSvc.getFollowRequests === 'function'
           ? userSvc.getFollowRequests(uid, { hydrateProfiles: false })
           : Promise.resolve(null),

@@ -61,7 +61,7 @@ const STORY_CONFIG = {
   FEED: {
     LIMIT: 50,
     AD_INTERVAL: 5,
-    CACHE_TTL: 30000, // reduced to 30s for freshness
+    CACHE_TTL: 90000, // 90s for freshness while avoiding repeated multi-leg scans
     PRELOAD_COUNT: 3,
     SCORE_WEIGHTS: {
       recency: 0.4,
@@ -1341,7 +1341,7 @@ class UltimateStoryService {
       } catch (err) {
         const code = String(err?.code || '').toLowerCase();
         if (code.includes('unavailable') || code.includes('not-found') || code.includes('unimplemented') || code.includes('deadline')) {
-          this._pullCallableCooldownUntil = Date.now() + 180_000;
+          this._pullCallableCooldownUntil = Date.now() + 15 * 60 * 1000;
         }
         logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
       }
@@ -1370,7 +1370,7 @@ class UltimateStoryService {
     if (!viewerId) return [];
     const cacheKey = `fpairs_${viewerId}`;
     const cached = this.feedCache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < 30000) {
+    if (cached && Date.now() - cached.timestamp < 120000) {
       return cached.data;
     }
     const inflight = this._inflightRequests.get(cacheKey);

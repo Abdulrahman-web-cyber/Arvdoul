@@ -252,6 +252,25 @@ export function encodeFirestoreValue(val: unknown): FirestoreValue {
   return { stringValue: String(val) };
 }
 
+export function parseTimestampMs(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') return Date.parse(value);
+  if (value && typeof value === 'object') {
+    const rec = value as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const ms = rec.toMillis();
+      return Number.isFinite(ms) ? ms : NaN;
+    }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (rawSec != null) {
+      const s = Number(rawSec);
+      return Number.isFinite(s) ? s * 1000 : NaN;
+    }
+  }
+  return NaN;
+}
+
 export function decodeFirestoreDoc(docJson: { name?: string; updateTime?: string; fields?: Record<string, FirestoreValue> } | null): Record<string, unknown> | null {
   if (!docJson || !docJson.fields) return null;
   const out: Record<string, unknown> = {};
@@ -427,29 +446,33 @@ export async function firestoreBatchGetDocs(
     : await resolveFirestoreAuthHeader(options.callerToken);
   if (!authHeader) return out;
   const url = `${firestoreDocBaseUrl()}:batchGet`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: authHeader,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      documents: cleanPaths.map((p) => fullFirestoreDocResourceName(p)),
-    }),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new FirestoreRestError(`Firestore batchGet failed (${res.status}): ${errText.slice(0, 200)}`, res.status, errText);
-  }
-  const rows = (await res.json()) as Array<{
-    found?: { name?: string; updateTime?: string; fields?: Record<string, FirestoreValue> };
-    missing?: string;
-  }>;
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (row?.found) {
-      const decoded = decodeFirestoreDoc(row.found);
-      if (decoded?.__path) {
-        out[String(decoded.__path)] = decoded;
+  const BATCH_GET_LIMIT = 100;
+  for (let i = 0; i < cleanPaths.length; i += BATCH_GET_LIMIT) {
+    const chunk = cleanPaths.slice(i, i + BATCH_GET_LIMIT);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        documents: chunk.map((p) => fullFirestoreDocResourceName(p)),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new FirestoreRestError(`Firestore batchGet failed (${res.status}): ${errText.slice(0, 200)}`, res.status, errText);
+    }
+    const rows = (await res.json()) as Array<{
+      found?: { name?: string; updateTime?: string; fields?: Record<string, FirestoreValue> };
+      missing?: string;
+    }>;
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (row?.found) {
+        const decoded = decodeFirestoreDoc(row.found);
+        if (decoded?.__path) {
+          out[String(decoded.__path)] = decoded;
+        }
       }
     }
   }

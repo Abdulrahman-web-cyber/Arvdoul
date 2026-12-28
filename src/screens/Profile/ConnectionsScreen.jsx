@@ -1241,10 +1241,13 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
       existingRow?.isFollower ||
       (isOwner && snap.followers.some((f) => (f.id || f.uid) === targetId))
     );
-    const optimisticMutual = Boolean(nextState && knownFollower);
+    const expectsRequest = Boolean(nextState && existingRow?.isPrivate === true);
+    const optimisticMutual = Boolean(nextState && !expectsRequest && knownFollower);
     const updater = (list) =>
       list.map((u) => (u.id === targetId || u.uid === targetId
-        ? { ...u, isFollowing: nextState, isMutualFriend: Boolean(nextState && (u.isFollower || knownFollower)), requestStatus: null }
+        ? (expectsRequest
+            ? { ...u, isFollowing: false, isMutualFriend: false, requestStatus: 'pending' }
+            : { ...u, isFollowing: nextState, isMutualFriend: Boolean(nextState && (u.isFollower || knownFollower)), requestStatus: null })
         : u));
     setFollowers(updater);
     setFollowing(updater);

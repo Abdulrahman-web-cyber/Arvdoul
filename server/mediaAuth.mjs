@@ -323,11 +323,19 @@ export function createFirestoreReader({
         .split('/')
         .map((s) => encodeURIComponent(s))
         .join('/')}`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${callerIdToken}` },
-    });
-    if (res.status === 404 || res.status === 403 || !res.ok) {
+    let res;
+    try {
+      res = await fetch(url, {
+        headers: { Authorization: `Bearer ${callerIdToken}` },
+      });
+    } catch {
+      throw makeHttpError(503, 'storage/unavailable', 'Firestore service unreachable.');
+    }
+    if (res.status === 404 || res.status === 403) {
       return null;
+    }
+    if (!res.ok) {
+      throw makeHttpError(503, 'storage/unavailable', `Firestore upstream unavailable (${res.status}).`);
     }
     const json = await res.json().catch(() => null);
     return decodeFirestoreRestDocument(json);
@@ -371,7 +379,7 @@ export function createFirestoreReader({
         }
       }
 
-      data = await readViaRest(clean).catch(() => null);
+      data = await readViaRest(clean);
       docCache.set(clean, data);
       return data;
     },

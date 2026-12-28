@@ -153,7 +153,7 @@ const ProfileFeedGrid = memo(({
   useEffect(() => {
     const liked = {};
     const baseline = {};
-    for (const post of [...(posts || []), ...(savedPosts || [])]) {
+    for (const post of [...(posts || []), ...(savedPosts || []), ...(taggedPosts || [])]) {
       if (!post || !post.id) continue;
       const serverLiked = serverLikedIds.has(post.id);
       baseline[post.id] = serverLiked;
@@ -182,7 +182,7 @@ const ProfileFeedGrid = memo(({
     // the viewer; every other post is explicitly unsaved so a bookmark removed
     // elsewhere cannot survive on screen.
     const saved = {};
-    for (const post of posts || []) {
+    for (const post of [...(posts || []), ...(taggedPosts || [])]) {
       if (post?.id && !touchedSavesRef.current.has(post.id)) saved[post.id] = serverSavedIds.has(post.id);
     }
     for (const post of savedPosts || []) {
@@ -907,7 +907,7 @@ const ProfileFeedGrid = memo(({
                     onClick={(e) => handleQuickBookmark(e, item)}
                     aria-label={savedMap[item.id] ? "Remove bookmark" : "Bookmark track"}
                     title={savedMap[item.id] ? "Remove bookmark" : "Bookmark track"}
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Bookmark className={cn("w-3.5 h-3.5", savedMap[item.id] && "fill-[var(--arv-info)] text-[var(--arv-info)]")} />
                   </button>
@@ -916,7 +916,7 @@ const ProfileFeedGrid = memo(({
                     onClick={(e) => handleQuickShare(e, item)}
                     aria-label="Share track"
                     title="Share track"
-                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-arv-ink-muted hover:text-[var(--arv-info)] hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                   </button>
@@ -1229,7 +1229,7 @@ const ProfileFeedGrid = memo(({
                       onClick={(e) => handleQuickBookmark(e, item)}
                       aria-label={savedMap[item.id] ? "Remove bookmark" : "Bookmark post"}
                       className={cn(
-                        "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                        "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                         savedMap[item.id] ? "text-[var(--arv-info)]" : "text-arv-ink-muted"
                       )}
                       title={savedMap[item.id] ? "Remove bookmark" : "Bookmark post"}
@@ -1241,7 +1241,7 @@ const ProfileFeedGrid = memo(({
                       type="button"
                       onClick={(e) => handleQuickShare(e, item)}
                       aria-label="Share post"
-                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       title="Share"
                     >
                       <Share2 className="w-3.5 h-3.5" />
@@ -1485,7 +1485,7 @@ const ProfileFeedGrid = memo(({
                   onClick={(e) => handleQuickBookmark(e, item)}
                   aria-label={savedMap[item.id] ? "Remove from saved" : "Bookmark post"}
                   className={cn(
-                    "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
+                    "min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     savedMap[item.id] ? "text-[var(--arv-info)]" : "text-arv-ink-muted"
                   )}
                   title={savedMap[item.id] ? "Remove from saved" : "Bookmark post"}
@@ -1497,7 +1497,7 @@ const ProfileFeedGrid = memo(({
                   type="button"
                   onClick={(e) => handleQuickShare(e, item)}
                   aria-label="Share post"
-                  className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg hover:bg-[var(--arv-surface-hover)]0/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  className="min-h-[36px] px-2 flex items-center gap-1 rounded-lg hover:bg-[var(--arv-surface-hover)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   title="Share post"
                 >
                   <Share2 className="w-4 h-4" />

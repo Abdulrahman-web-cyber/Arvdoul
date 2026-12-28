@@ -335,10 +335,16 @@ async function apiJsonRequest(endpoint, { method = 'POST', body = undefined, opt
     return { htmlFallback: false, res, data };
   };
 
-  let result = await execute(primaryBase);
+  let result;
+  try {
+    result = await execute(primaryBase);
+  } catch (networkErr) {
+    if (!canTryEdgeFallback) throw networkErr;
+    result = await execute(edgeFallbackBase);
+  }
   const shouldFallbackToEdge =
     canTryEdgeFallback &&
-    (result.htmlFallback || (result.res.status === 503 && result.data?.code === 'supabase_unconfigured'));
+    (result.htmlFallback || result.res.status === 404 || result.res.status >= 500);
 
   if (shouldFallbackToEdge) {
     result = await execute(edgeFallbackBase);
@@ -976,8 +982,15 @@ export async function getMediaMetadataFromSupabase(pathOrUrl) {
     }
     return { htmlFallback: false, res, data };
   };
-  let result = await execute(primaryBase);
-  if ((result.htmlFallback || (result.res.status === 503 && result.data?.code === 'supabase_unconfigured')) && edgeBase && !primaryBase.includes('/functions/v1/media-gateway')) {
+  const canEdgeMetaFallback = Boolean(edgeBase && !primaryBase.includes('/functions/v1/media-gateway'));
+  let result;
+  try {
+    result = await execute(primaryBase);
+  } catch (networkErr) {
+    if (!canEdgeMetaFallback) throw networkErr;
+    result = await execute(edgeBase);
+  }
+  if (canEdgeMetaFallback && (result.htmlFallback || result.res.status === 404 || result.res.status >= 500)) {
     result = await execute(edgeBase);
   }
   if (result.htmlFallback) {

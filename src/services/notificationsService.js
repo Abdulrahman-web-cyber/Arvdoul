@@ -341,6 +341,7 @@ class UltimateNotificationsService {
     // render. N231 stopped *new* writes; this hides already-delivered rows.
     this.hiddenSendersCache = new LRUCacheWithTTL(200, 60 * 1000);
     this.realtimeSubscriptions = new Map();
+    this._sharedNotifChannels = new Map();
     this._unreadAdjustment = new Map();
     this._unreadTotalCache = new Map();
     this._inflightUnreadTotal = new Map();
@@ -1347,177 +1348,238 @@ class UltimateNotificationsService {
     else return hour >= start || hour < end;
   }
 
-  // REAL‑TIME SUBSCRIPTIONS (using docChanges)
+  // REAL‑TIME SUBSCRIPTIONS (multiplexed per userId so MainLayout + NotificationsScreen share 1 listener)
   subscribeToUserNotifications(userId, callback) {
     const subscriptionId = `notif_${userId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-    let cancelled = false;
-    let firstEmission = true;
-    const setup = async () => {
-      try {
-        if (cancelled) return;
-        await this.ensureInitialized();
-        if (cancelled) return;
-        const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
-        const pageLimit = NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT;
-        const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageLimit));
+    if (!this._sharedNotifChannels) this._sharedNotifChannels = new Map();
 
-        let fallbackUsed = false;
-        const sortDescByCreatedAt = (list) => {
-          const toMs = (ts) => {
-            if (!ts) return 0;
-            if (typeof ts.toMillis === 'function') return ts.toMillis();
-            if (typeof ts.seconds === 'number') return ts.seconds * 1000;
-            if (typeof ts._seconds === 'number') return ts._seconds * 1000;
-            const d = new Date(ts).getTime();
-            return Number.isFinite(d) ? d : 0;
+    let channel = this._sharedNotifChannels.get(userId);
+    if (!channel) {
+      channel = {
+        cancelled: false,
+        firstEmission: true,
+        subscribers: new Map(),
+        cachedItems: new Map(),
+        lastMeta: null,
+        underlyingUnsub: null,
+      };
+      this._sharedNotifChannels.set(userId, channel);
+
+      const setup = async () => {
+        try {
+          if (channel.cancelled) return;
+          await this.ensureInitialized();
+          if (channel.cancelled) return;
+          const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+          const pageLimit = NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT;
+          const q = this.fs.query(notifsRef, this.fs.orderBy('createdAt', 'desc'), this.fs.limit(pageLimit));
+
+          let fallbackUsed = false;
+          const sortDescByCreatedAt = (list) => {
+            const toMs = (ts) => {
+              if (!ts) return 0;
+              if (typeof ts.toMillis === 'function') return ts.toMillis();
+              if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+              if (typeof ts._seconds === 'number') return ts._seconds * 1000;
+              const d = new Date(ts).getTime();
+              return Number.isFinite(d) ? d : 0;
+            };
+            return [...list].sort((a, b) => toMs(b?.createdAt) - toMs(a?.createdAt));
           };
-          return [...list].sort((a, b) => toMs(b?.createdAt) - toMs(a?.createdAt));
-        };
 
-        const handleSnapshot = async (snapshot) => {
-          if (cancelled) return;
-          const isFirstSnapshot = firstEmission;
-          firstEmission = false;
-          try {
-            const changes = snapshot.docChanges();
-            let added = [];
-            let modified = [];
-            const removedCandidates = [];
-            const snapshotIds = snapshot.docs.map((d) => d.id);
-            changes.forEach(change => {
-              if (change.type === 'removed') {
-                removedCandidates.push({ id: change.doc.id, ref: change.doc.ref });
+          const handleSnapshot = async (snapshot) => {
+            if (channel.cancelled) return;
+            const isFirstSnapshot = channel.firstEmission;
+            channel.firstEmission = false;
+            try {
+              const changes = snapshot.docChanges();
+              let added = [];
+              let modified = [];
+              const removedCandidates = [];
+              const snapshotIds = snapshot.docs.map((d) => d.id);
+              changes.forEach(change => {
+                if (change.type === 'removed') {
+                  removedCandidates.push({ id: change.doc.id, ref: change.doc.ref });
+                  return;
+                }
+                const data = change.doc.data();
+                const notification = { id: change.doc.id, ...data };
+                if (change.type === 'added') added.push(notification);
+                else if (change.type === 'modified') modified.push(notification);
+              });
+              // Confirm actual deletions vs limited-window evictions
+              let removed = [];
+              if (removedCandidates.length > 0 && this.fs?.getDoc) {
+                const checks = await Promise.all(removedCandidates.map(async ({ id, ref }) => {
+                  try {
+                    const fresh = await this.fs.getDoc(ref);
+                    return fresh?.exists?.() === false ? id : null;
+                  } catch (error) {
+                    logIgnored('src/services/notificationsService.js:refreshRemovedCandidate')(error);
+                    return null;
+                  }
+                }));
+                removed = checks.filter(Boolean);
+              }
+              const cachedHidden = this.hiddenSendersCache.get(userId);
+              const hidden = cachedHidden ?? (isFirstSnapshot
+                ? await this._getHiddenSenders(userId)
+                : await raceWithTimeout(this._getHiddenSenders(userId), 1500, { fallback: null }));
+              if (channel.cancelled) return;
+              const hiddenKnown = hidden instanceof Set;
+              if (!hiddenKnown && !isFirstSnapshot) {
+                logger.warn('[notifications] hidden-sender lookup timed out; suppressing live update', { userId });
                 return;
               }
-              const data = change.doc.data();
-              const notification = { id: change.doc.id, ...data };
-              if (change.type === 'added') added.push(notification);
-              else if (change.type === 'modified') modified.push(notification);
-            });
-            // A limited query reports a `removed` change whenever a new document
-            // pushes an old one out of the window; that document still exists.
-            // Confirm deletion with one point read so the inbox does not drop
-            // visible rows as it grows. A failed read keeps the row (fail closed).
-            let removed = [];
-            if (removedCandidates.length > 0 && this.fs?.getDoc) {
-              const checks = await Promise.all(removedCandidates.map(async ({ id, ref }) => {
-                try {
-                  const fresh = await this.fs.getDoc(ref);
-                  return fresh?.exists?.() === false ? id : null;
-                } catch (error) {
-                  logIgnored('src/services/notificationsService.js:refreshRemovedCandidate')(error);
-                  return null;
+              const effectiveHidden = hiddenKnown ? hidden : new Set();
+              if (fallbackUsed) {
+                added = sortDescByCreatedAt(added);
+                modified = sortDescByCreatedAt(modified);
+              }
+              const visibleAdded = this._filterHiddenSenders(added, effectiveHidden);
+              const visibleModified = this._filterHiddenSenders(modified, effectiveHidden);
+
+              for (const n of visibleAdded) {
+                if (n?.id) channel.cachedItems.set(n.id, n);
+              }
+              for (const n of visibleModified) {
+                if (n?.id) channel.cachedItems.set(n.id, n);
+              }
+              for (const rid of removed) {
+                channel.cachedItems.delete(rid);
+              }
+
+              if (!isFirstSnapshot && visibleAdded.some((n) => n && (n.read === false || n.read == null))) {
+                const curAdj = this._readUnreadAdjustment(userId);
+                if (curAdj && typeof curAdj.baselineTotal !== 'number') {
+                  this._writeUnreadAdjustment(userId, null);
                 }
-              }));
-              removed = checks.filter(Boolean);
-            }
-            // Never hold the batch behind the graph read: use the cached set when it is
-            // warm, and cap the cold read so a slow safety lookup cannot stall the inbox.
-            const cachedHidden = this.hiddenSendersCache.get(userId);
-            // The first snapshot is the inbox itself, not a background update:
-            // wait for the real hidden set and fail closed if it cannot resolve.
-            // A live update keeps the short cap so a slow safety read cannot
-            // stall the badge.
-            const hidden = cachedHidden ?? (isFirstSnapshot
-              ? await this._getHiddenSenders(userId)
-              : await raceWithTimeout(this._getHiddenSenders(userId), 1500, { fallback: null }));
-            if (cancelled) return;
-            const hiddenKnown = hidden instanceof Set;
-            if (!hiddenKnown && !isFirstSnapshot) {
-              // Fail closed for a live update: showing an unknown sender could
-              // leak a blocked/muted notification. The inbox's next open still
-              // resolves the full hidden set and filters it there.
-              logger.warn('[notifications] hidden-sender lookup timed out; suppressing live update', { userId });
-              return;
-            }
-            const effectiveHidden = hiddenKnown ? hidden : new Set();
-            if (fallbackUsed) {
-              added = sortDescByCreatedAt(added);
-              modified = sortDescByCreatedAt(modified);
-            }
-            const visibleAdded = this._filterHiddenSenders(added, effectiveHidden);
-            const visibleModified = this._filterHiddenSenders(modified, effectiveHidden);
-            // Toast/sound/badge must be driven by the visible set. A blocked or
-            // muted sender could otherwise still ring the device even though the
-            // row was filtered out of the callback.
-            if (!isFirstSnapshot && visibleAdded.some((n) => n && (n.read === false || n.read == null))) {
-              const curAdj = this._readUnreadAdjustment(userId);
-              if (curAdj && typeof curAdj.baselineTotal !== 'number') {
-                this._writeUnreadAdjustment(userId, null);
+                this._unreadTotalCache.delete(userId);
+                if (hasWindow && typeof window.dispatchEvent === 'function') {
+                  window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+                }
+                const firstUnread = visibleAdded.find((n) => n && n.read === false) || visibleAdded.find((n) => n && n.read !== true);
+                if (firstUnread) {
+                  this._emitForegroundNotification({
+                    id: firstUnread.id,
+                    type: firstUnread.type || 'general',
+                    title: firstUnread.title || 'New notification',
+                    message: firstUnread.message || '',
+                    actionUrl: firstUnread.actionUrl || '/notifications',
+                    conversationId: firstUnread.metadata?.conversationId || firstUnread.conversationId || null,
+                  });
+                }
+                playUiSound('notification');
               }
-              if (hasWindow && typeof window.dispatchEvent === 'function') {
-                window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming'));
+              const lastDoc = snapshot.docs[snapshot.docs.length - 1];
+              channel.lastMeta = {
+                snapshotIds,
+                nextCursor: lastDoc?.id || null,
+                hasMore: snapshot.size === NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT,
+              };
+              const payload = {
+                type: 'update',
+                added: visibleAdded,
+                modified: visibleModified,
+                removed,
+                snapshotIds,
+                isFirstSnapshot,
+                nextCursor: channel.lastMeta.nextCursor,
+                hasMore: channel.lastMeta.hasMore,
+              };
+              for (const [subId, subCb] of channel.subscribers.entries()) {
+                try {
+                  subCb({ ...payload, subscriptionId: subId });
+                } catch (cbErr) {
+                  logger.warn('[notifications] subscriber callback error', { subId, error: cbErr?.message });
+                }
               }
-              const firstUnread = visibleAdded.find((n) => n && n.read === false) || visibleAdded.find((n) => n && n.read !== true);
-              if (firstUnread) {
-                this._emitForegroundNotification({
-                  id: firstUnread.id,
-                  type: firstUnread.type || 'general',
-                  title: firstUnread.title || 'New notification',
-                  message: firstUnread.message || '',
-                  actionUrl: firstUnread.actionUrl || '/notifications',
-                  conversationId: firstUnread.metadata?.conversationId || firstUnread.conversationId || null,
-                });
+            } catch (snapErr) {
+              logger.warn('[notifications] snapshot processing failed', { userId, error: snapErr?.message });
+              if (isFirstSnapshot && !channel.cancelled) {
+                for (const [subId, subCb] of channel.subscribers.entries()) {
+                  subCb({
+                    type: 'error',
+                    error: snapErr?.message || 'Failed to process notifications',
+                    subscriptionId: subId,
+                  });
+                }
               }
-              playUiSound('notification');
             }
-            const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-            callback({
-              type: 'update',
-              added: visibleAdded,
-              modified: visibleModified,
-              removed,
-              snapshotIds,
-              isFirstSnapshot,
-              nextCursor: lastDoc?.id || null,
-              hasMore: snapshot.size === NOTIFICATIONS_CONFIG.PERFORMANCE.PAGE_LIMIT,
-              subscriptionId,
+          };
+
+          const attachQueryListener = (targetQuery) =>
+            this.fs.onSnapshot(targetQuery, handleSnapshot, (err) => {
+              const code = String(err?.code || '').toLowerCase();
+              const msg = String(err?.message || '').toLowerCase();
+              if (!fallbackUsed && !channel.cancelled && (code.includes('failed-precondition') || msg.includes('index'))) {
+                fallbackUsed = true;
+                try { channel.underlyingUnsub?.(); } catch (error) { logIgnored('src/services/notificationsService.js:1417')(error); /* noop */ }
+                const simpleQ = this.fs.query(notifsRef, this.fs.limit(pageLimit));
+                channel.underlyingUnsub = attachQueryListener(simpleQ);
+                return;
+              }
+              if (!channel.cancelled) {
+                for (const [subId, subCb] of channel.subscribers.entries()) {
+                  subCb({ type: 'error', error: err.message, subscriptionId: subId });
+                }
+              }
             });
-          } catch (snapErr) {
-            logger.warn('[notifications] snapshot processing failed', { userId, error: snapErr?.message });
-            if (isFirstSnapshot && !cancelled) {
-              callback({
-                type: 'error',
-                error: snapErr?.message || 'Failed to process notifications',
-                subscriptionId,
-              });
+
+          channel.underlyingUnsub = attachQueryListener(q);
+          if (channel.cancelled) {
+            try { channel.underlyingUnsub?.(); } catch (e) { logIgnored('src/services/notificationsService.js:cancel')(e); }
+            return;
+          }
+        } catch (setupErr) {
+          if (!channel.cancelled) {
+            for (const [subId, subCb] of channel.subscribers.entries()) {
+              subCb({ type: 'error', error: setupErr?.message || 'Failed to subscribe to notifications', subscriptionId: subId });
             }
           }
-        };
-        let unsubscribe = null;
-        const attachQueryListener = (targetQuery) =>
-          this.fs.onSnapshot(targetQuery, handleSnapshot, (err) => {
-            const code = String(err?.code || '').toLowerCase();
-            const msg = String(err?.message || '').toLowerCase();
-            if (!fallbackUsed && !cancelled && (code.includes('failed-precondition') || msg.includes('index'))) {
-              fallbackUsed = true;
-              try { unsubscribe?.(); } catch (error) { logIgnored('src/services/notificationsService.js:1417')(error); /* noop */ }
-              const simpleQ = this.fs.query(notifsRef, this.fs.limit(pageLimit));
-              unsubscribe = attachQueryListener(simpleQ);
-              this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
-              return;
-            }
-            if (!cancelled) callback({ type: 'error', error: err.message, subscriptionId });
-          });
-        unsubscribe = attachQueryListener(q);
-        if (cancelled) {
-          unsubscribe();
-          return;
         }
-        if (this.realtimeSubscriptions.size >= NOTIFICATIONS_CONFIG.PERFORMANCE.MAX_SUBSCRIPTIONS) {
-          const oldest = this.realtimeSubscriptions.keys().next().value;
-          this.unsubscribe(oldest);
+      };
+      setup();
+    } else if (channel.lastMeta) {
+      // Late subscriber (e.g. NotificationsScreen mounting while MainLayout holds the channel):
+      // replay the current snapshot immediately with zero extra Firestore reads.
+      const replayPayload = {
+        type: 'update',
+        added: [...channel.cachedItems.values()],
+        modified: [],
+        removed: [],
+        snapshotIds: channel.lastMeta.snapshotIds,
+        isFirstSnapshot: true,
+        nextCursor: channel.lastMeta.nextCursor,
+        hasMore: channel.lastMeta.hasMore,
+        subscriptionId,
+      };
+      queueMicrotask(() => {
+        if (channel.subscribers.has(subscriptionId)) {
+          try {
+            callback(replayPayload);
+          } catch (cbErr) {
+            logger.warn('[notifications] replay callback error', { subscriptionId, error: cbErr?.message });
+          }
         }
-        this.realtimeSubscriptions.set(subscriptionId, unsubscribe);
-      } catch (setupErr) {
-        if (!cancelled) callback({ type: 'error', error: setupErr?.message || 'Failed to subscribe to notifications', subscriptionId });
+      });
+    }
+
+    channel.subscribers.set(subscriptionId, callback);
+
+    const unsubscribeSub = () => {
+      this.realtimeSubscriptions.delete(subscriptionId);
+      const activeChannel = this._sharedNotifChannels?.get(userId);
+      if (!activeChannel) return;
+      activeChannel.subscribers.delete(subscriptionId);
+      if (activeChannel.subscribers.size === 0) {
+        activeChannel.cancelled = true;
+        try { activeChannel.underlyingUnsub?.(); } catch (e) { logIgnored('src/services/notificationsService.js:unsub')(e); }
+        this._sharedNotifChannels.delete(userId);
       }
     };
-    setup();
-    return () => {
-      cancelled = true;
-      this.unsubscribe(subscriptionId);
-    };
+    this.realtimeSubscriptions.set(subscriptionId, unsubscribeSub);
+    return unsubscribeSub;
   }
 
   // Authoritative unread total from the sharded counter. Deliberately a
@@ -1585,7 +1647,7 @@ class UltimateNotificationsService {
 
     if (!force) {
       const cached = this._unreadTotalCache.get(userId);
-      if (cached && Date.now() - cached.ts < 10000) {
+      if (cached && Date.now() - cached.ts < 30000) {
         return cached.value;
       }
       const inflight = this._inflightUnreadTotal.get(userId);
@@ -1818,6 +1880,7 @@ class UltimateNotificationsService {
       }
     }
     this.realtimeSubscriptions.clear();
+    if (this._sharedNotifChannels) this._sharedNotifChannels.clear();
     this.clearCache();
     this.initialized = false;
     this.initPromise = null;

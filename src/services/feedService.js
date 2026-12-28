@@ -2,7 +2,7 @@ import { logIgnored } from '../utils/logIgnored.js';
 // src/services/feedService.js
 
 import { cacheManager } from '../utils/CacheManager.js';
-import { LOCAL_POSTS_KEY } from '../utils/localContentCache.js';
+import { LOCAL_POSTS_KEY, readWarmProfile } from '../utils/localContentCache.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { logger } from '../utils/Logger.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -198,6 +198,7 @@ class UltimateFeedService {
     this._inflightPromises = new Map();
     this._activeScrollSeen = new Map();
     this.sessionStateCache = new Map();
+    this._sessionSyncMeta = new Map();
     this._emptyAdCheckAt = 0;
     this._sourceBuffers = new Map();
 
@@ -359,6 +360,13 @@ class UltimateFeedService {
       for (const uid of Array.from(this._pendingVectorFlushes)) {
         this._flushInterestVectorNow(uid).catch(logIgnored('src/services/feedService.js:339'));
       }
+      if (this._sessionSyncMeta) {
+        for (const [uid, meta] of Array.from(this._sessionSyncMeta.entries())) {
+          if (meta?.dirty) {
+            this._flushSessionStateNow(uid).catch(logIgnored('src/services/feedService.js:sessionPagehideFlush'));
+          }
+        }
+      }
     };
     window.addEventListener('pagehide', flushAll);
     document.addEventListener('visibilitychange', () => {
@@ -469,13 +477,29 @@ class UltimateFeedService {
     try {
       await this._ensureInitialized();
       const { doc, getDoc } = this.firestoreMethods;
+
+      // Reuse already-cached local profile interests when available instead of reading users/{uid} again.
+      let cachedProfileInterests = null;
+      try {
+        const warmProf = readWarmProfile(userId);
+        if (warmProf && (Array.isArray(warmProf.interests) || Array.isArray(warmProf.favoriteTopics))) {
+          cachedProfileInterests = {
+            interests: warmProf.interests,
+            favoriteTopics: warmProf.favoriteTopics,
+          };
+        }
+      } catch (err) { logIgnored('src/services/feedService.js:warmProfileRead')(err); }
+
       const [vecSnap, userSnap] = await Promise.all([
         getDoc(doc(this.firestore, 'user_interest_vectors', userId)).catch(() => null),
-        getDoc(doc(this.firestore, 'users', userId)).catch(() => null),
+        cachedProfileInterests
+          ? Promise.resolve(null)
+          : getDoc(doc(this.firestore, 'users', userId)).catch(() => null),
       ]);
       const baseVec = {};
-      if (userSnap?.exists?.()) {
-        const uData = userSnap.data() || {};
+      const interestSource = cachedProfileInterests || (userSnap?.exists?.() ? userSnap.data() : null);
+      if (interestSource) {
+        const uData = interestSource;
         [
           ...(Array.isArray(uData.interests) ? uData.interests : []),
           ...(Array.isArray(uData.favoriteTopics) ? uData.favoriteTopics : []),
@@ -550,11 +574,45 @@ class UltimateFeedService {
     return pruned;
   }
 
+  _readLocalSessionState(userId) {
+    if (!userId || typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+      const raw = window.localStorage.getItem(`arvdoul_feed_session_${userId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !parsed.state) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeLocalSessionState(userId, state) {
+    if (!userId || !state || typeof window === 'undefined' || !window.localStorage) return;
+    try {
+      const compactState = {
+        ...state,
+        seenPosts: Array.isArray(state.seenPosts) ? state.seenPosts.slice(0, 200) : [],
+      };
+      window.localStorage.setItem(
+        `arvdoul_feed_session_${userId}`,
+        JSON.stringify({ state: compactState, ts: Date.now() })
+      );
+    } catch (e) {
+      logger.debug('Local feed session persist skipped', { userId, error: e?.message });
+    }
+  }
+
   async _loadSessionState(userId) {
     if (this.offlineMode) return { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
     const cached = this.sessionStateCache.get(userId);
-    if (cached && (Date.now() - cached.ts) < 5 * 60 * 1000) {
+    if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
       return cached.state;
+    }
+    const local = this._readLocalSessionState(userId);
+    if (local?.state && Date.now() - (local.ts || 0) < 30 * 60 * 1000) {
+      this._setBoundedMap(this.sessionStateCache, userId, { state: local.state, ts: Date.now() }, 20);
+      return local.state;
     }
     return this._dedupePromise(`session_${userId}`, async () => {
       try {
@@ -572,35 +630,82 @@ class UltimateFeedService {
             topicStreaks: data.topicStreaks ?? {},
           };
           this._setBoundedMap(this.sessionStateCache, userId, { state, ts: Date.now() }, 20);
+          this._writeLocalSessionState(userId, state);
           return state;
         }
       } catch (e) {
         logger.warn('Feed session state read failed; starting a fresh session', { userId, error: e?.message });
       }
-      const fallback = { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
+      const fallback = local?.state || { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
       this._setBoundedMap(this.sessionStateCache, userId, { state: fallback, ts: Date.now() }, 20);
       return fallback;
     });
   }
 
+  async _flushSessionStateNow(userId) {
+    if (this.offlineMode || !userId || userId === 'guest_user' || !this._sessionSyncMeta) return;
+    const m = this._sessionSyncMeta.get(userId);
+    if (!m || !m.latestState) return;
+    if (m.timer) {
+      clearTimeout(m.timer);
+      m.timer = null;
+    }
+    const payload = {
+      ...m.latestState,
+      seenPosts: Array.isArray(m.latestState.seenPosts) ? m.latestState.seenPosts.slice(0, 200) : [],
+    };
+    m.dirty = false;
+    m.lastRemoteWriteAt = Date.now();
+    m.lastHiddenSig = `${(payload.hiddenPosts || []).length}:${(payload.notInterested || []).length}`;
+    try {
+      await this._ensureInitialized();
+      const { doc, setDoc, serverTimestamp } = this.firestoreMethods;
+      await setDoc(doc(this.firestore, FEED_CONFIG.SESSION.COLLECTION, userId), {
+        ...payload,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    } catch (e) {
+      m.dirty = true;
+      logger.warn('Feed session-state persist failed; seen/hidden posts not remembered', { userId, error: e?.message });
+    }
+  }
+
   async _saveSessionState(userId, state, immediate = false) {
     if (this.offlineMode) return;
-    if (!state) return;
+    if (!state || !userId || userId === 'guest_user') return;
     this._setBoundedMap(this.sessionStateCache, userId, { state, ts: Date.now() }, 20);
-    const save = async () => {
-      try {
-        await this._ensureInitialized();
-        const { doc, setDoc, serverTimestamp } = this.firestoreMethods;
-        await setDoc(doc(this.firestore, FEED_CONFIG.SESSION.COLLECTION, userId), {
-          ...state,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-      } catch (e) {
-        logger.warn('Feed session-state persist failed; seen/hidden posts not remembered', { userId, error: e?.message });
-      }
+    this._writeLocalSessionState(userId, state);
+
+    if (!this._sessionSyncMeta) this._sessionSyncMeta = new Map();
+    const meta = this._sessionSyncMeta.get(userId) || {
+      lastRemoteWriteAt: 0,
+      lastHiddenSig: '',
+      timer: null,
+      latestState: null,
+      dirty: false,
     };
-    if (immediate) await save();
-    else setTimeout(save, 2000);
+    const hiddenSig = `${(state.hiddenPosts || []).length}:${(state.notInterested || []).length}`;
+    const moderationChanged = meta.lastHiddenSig !== '' && meta.lastHiddenSig !== hiddenSig;
+    meta.latestState = state;
+    meta.dirty = true;
+    this._sessionSyncMeta.set(userId, meta);
+    this._bindVectorFlush();
+
+    if (immediate || moderationChanged) {
+      await this._flushSessionStateNow(userId);
+      return;
+    }
+
+    const SESSION_REMOTE_SYNC_INTERVAL_MS = 10 * 60 * 1000;
+    const elapsed = Date.now() - meta.lastRemoteWriteAt;
+    if (!meta.timer) {
+      const waitMs = elapsed >= SESSION_REMOTE_SYNC_INTERVAL_MS
+        ? 30000
+        : (SESSION_REMOTE_SYNC_INTERVAL_MS - elapsed);
+      meta.timer = setTimeout(() => {
+        this._flushSessionStateNow(userId).catch(logIgnored('src/services/feedService.js:sessionFlush'));
+      }, waitMs);
+    }
   }
 
   _mergeSeenPosts(userId, persisted) {
@@ -614,7 +719,7 @@ class UltimateFeedService {
   }
 
   async _getHiddenAuthorsCached(userId) {
-    if (this.offlineMode) return new Set();
+    if (this.offlineMode || !userId || userId === 'guest_user') return new Set();
     const key = `hidden_${userId}`;
     const cached = this.blockCache.get(key);
     if (cached && Date.now() - cached.ts < FEED_CONFIG.BLOCK_CACHE_TTL) return cached.data;
@@ -629,7 +734,7 @@ class UltimateFeedService {
         // surfacing their posts).
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const hidden = await getSocialGraphService().getHiddenAuthorIds(userId);
-        this.blockCache.set(key, { data: hidden, ts: Date.now() });
+        this._setBoundedMap(this.blockCache, key, { data: hidden, ts: Date.now() }, 50);
         return hidden;
       } catch (e) {
         logger.error('Hidden-author safety read failed; withholding feed', { error: e?.message });
@@ -664,6 +769,17 @@ class UltimateFeedService {
       where('status', '==', 'published'),
       where('isDeleted', '==', false),
       where('visibility', 'in', ['public', 'followers']),
+    ];
+  }
+
+  // Friends feed queries mutual connections (`following` intersected with
+  // `followers`), so `postListableShape()` permits `friends`-scoped posts too.
+  _friendsPostFilters() {
+    const { where } = this.firestoreMethods;
+    return [
+      where('status', '==', 'published'),
+      where('isDeleted', '==', false),
+      where('visibility', 'in', ['public', 'followers', 'friends']),
     ];
   }
 
@@ -750,19 +866,20 @@ class UltimateFeedService {
 
   async _getFollowingFeedEfficient(userId, options = {}) {
     if (this.offlineMode) return [];
-    const { limit = 20, lastDoc } = options || {};
+    const { limit = 20, lastDoc, throwOnError = false } = options || {};
     // The For You pool already has a public-post source; following only needs a
     // recent slice there. The Following tab keeps the full 300-id window.
     try {
       const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const graph = getSocialGraphService();
-      const followingRes = options.followingLimit
-        ? await graph.listFollowingIdsByRecency(userId, {
-            limit: Math.min(Math.max(1, Number(options.followingLimit) || 300), 300),
-          })
-        : await graph.listFollowingIdsByRecency(userId, { limit: 300 })
-        .catch(() => ({ ids: [] }));
+      const followingLimit = options.followingLimit
+        ? Math.min(Math.max(1, Number(options.followingLimit) || 300), 300)
+        : 300;
+      const followingPromise = graph.listFollowingIdsByRecency(userId, { limit: followingLimit });
+      const followingRes = throwOnError
+        ? await followingPromise
+        : await followingPromise.catch(() => ({ ids: [] }));
       const hiddenAuthors = await hiddenAuthorsPromise;
       const followedIds = (Array.isArray(followingRes?.ids) ? followingRes.ids : []).filter(
         (id) => id && !hiddenAuthors.has(id)
@@ -833,20 +950,25 @@ class UltimateFeedService {
       return paginated;
     } catch (error) {
       logger.warn('Following feed source failed', { userId, error: error?.message });
+      if (throwOnError) throw error;
       return [];
     }
   }
 
   async _getFriendsFeedEfficient(userId, options = {}) {
     if (this.offlineMode) return [];
-    const { limit = 20, lastDoc } = options || {};
+    const { limit = 20, lastDoc, throwOnError = false } = options || {};
     try {
       const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const { getSocialGraphService } = await import('./socialGraphService.js');
       const graph = getSocialGraphService();
       const [followingRes, followersRes] = await Promise.all([
-        graph.listEdges(userId, 'following', { limit: 120 }).catch(() => ({ ids: [] })),
-        graph.listEdges(userId, 'followers', { limit: 120 }).catch(() => ({ ids: [] })),
+        throwOnError
+          ? graph.listEdges(userId, 'following', { limit: 120 })
+          : graph.listEdges(userId, 'following', { limit: 120 }).catch(() => ({ ids: [] })),
+        throwOnError
+          ? graph.listEdges(userId, 'followers', { limit: 120 })
+          : graph.listEdges(userId, 'followers', { limit: 120 }).catch(() => ({ ids: [] })),
       ]);
       const followerSet = new Set(Array.isArray(followersRes?.ids) ? followersRes.ids : []);
       const hiddenAuthors = await hiddenAuthorsPromise;
@@ -874,7 +996,7 @@ class UltimateFeedService {
             this.firestoreMethods.query(
               this.firestoreMethods.collection(this.firestore, 'posts'),
               this.firestoreMethods.where('authorId', 'in', chunk),
-              ...this._followingPostFilters(),
+              ...this._friendsPostFilters(),
               ...(cursorTs ? [this.firestoreMethods.where('createdAt', '<=', cursorTs)] : []),
               this.firestoreMethods.orderBy('createdAt', 'desc'),
               this.firestoreMethods.limit(perChunkLimit)
@@ -917,6 +1039,7 @@ class UltimateFeedService {
       return paginated;
     } catch (error) {
       logger.warn('Friends feed source failed', { userId, error: error?.message });
+      if (throwOnError) throw error;
       return [];
     }
   }
@@ -1450,7 +1573,7 @@ class UltimateFeedService {
 
   async _getMediaFeedPaginated(userId, options) {
     if (this.offlineMode) return [];
-    const { limit = 20, lastDoc } = options;
+    const { limit = 20, lastDoc, throwOnError = false } = options || {};
     const bufferKey = `media:${userId}`;
     try {
       const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
@@ -1526,6 +1649,7 @@ class UltimateFeedService {
       });
     } catch (error) {
       logger.warn('Media feed source failed', { userId, error: error?.message });
+      if (throwOnError) throw error;
       return [];
     }
   }
@@ -1753,6 +1877,7 @@ class UltimateFeedService {
           duration: Date.now() - startTime
         };
       }
+      const isScopedTab = feedType === 'following' || feedType === 'friends' || feedType === 'media';
       if (lastDoc) {
         const decodedFallback = this._decodeCursor(lastDoc);
         const fallbackSourceCursor =
@@ -1761,7 +1886,7 @@ class UltimateFeedService {
           decodedFallback?.s?.trending ||
           decodedFallback?.s?.following ||
           (decodedFallback?.c || decodedFallback?.p ? { t: decodedFallback.c, i: decodedFallback.p } : null);
-        const fallback = fallbackSourceCursor
+        const fallback = (!isScopedTab && fallbackSourceCursor)
           ? await this._getFallbackSimpleFeed(userId, { limit, lastDoc: fallbackSourceCursor }, 'for_you')
           : [];
         const posts = fallback.slice(0, limit);
@@ -1788,6 +1913,20 @@ class UltimateFeedService {
           hasMore: true,
           error: error.message || 'Could not load more posts',
           metadata: { isFallback: true, resumedPagination: false, error: error.message },
+          operationId,
+          duration: Date.now() - startTime
+        };
+      }
+      // Scoped tabs (following, friends, media) must never be backfilled with
+      // arbitrary public posts on error — report the error cleanly so Retry renders.
+      if (isScopedTab) {
+        return {
+          success: false,
+          feed: [],
+          nextCursor: null,
+          hasMore: false,
+          error: error.message || 'Could not load feed',
+          metadata: { isFallback: false, error: error.message },
           operationId,
           duration: Date.now() - startTime
         };
@@ -1865,10 +2004,10 @@ class UltimateFeedService {
       const exhaustedSource = () => Object.assign([], { _hasMore: false, _rawHasMore: false });
       if (feedType === 'following') {
         const fc = cursorFor('following');
-        prefetchedSources.following = fc?.done ? Promise.resolve(exhaustedSource()) : this._getFollowingFeedEfficient(userId, { ...prefetchOpts, lastDoc: fc?.o || fc });
+        prefetchedSources.following = fc?.done ? Promise.resolve(exhaustedSource()) : this._getFollowingFeedEfficient(userId, { ...prefetchOpts, throwOnError: true, lastDoc: fc?.o || fc });
       } else if (feedType === 'friends') {
         const frc = cursorFor('friends');
-        prefetchedSources.friends = frc?.done ? Promise.resolve(exhaustedSource()) : this._getFriendsFeedEfficient(userId, { ...prefetchOpts, lastDoc: frc });
+        prefetchedSources.friends = frc?.done ? Promise.resolve(exhaustedSource()) : this._getFriendsFeedEfficient(userId, { ...prefetchOpts, throwOnError: true, lastDoc: frc });
       } else if (feedType === 'trending') {
         const tc = cursorFor('trending');
         prefetchedSources.trending = tc?.done ? Promise.resolve(exhaustedSource()) : this._getTrendingFeedPaginated(userId, { ...prefetchOpts, lastDoc: tc });
@@ -1878,7 +2017,7 @@ class UltimateFeedService {
       } else if (feedType === 'media') {
         const mc = cursorFor('media');
         const vc = cursorFor('videos');
-        prefetchedSources.media = mc?.done ? Promise.resolve(exhaustedSource()) : this._getMediaFeedPaginated(userId, { ...prefetchOpts, lastDoc: mc });
+        prefetchedSources.media = mc?.done ? Promise.resolve(exhaustedSource()) : this._getMediaFeedPaginated(userId, { ...prefetchOpts, throwOnError: true, lastDoc: mc });
         prefetchedSources.videos = vc?.done ? Promise.resolve(exhaustedSource()) : this._getVideoFeedPaginated(userId, { ...prefetchOpts, lastDoc: vc });
       } else if (feedType === 'videos' || feedType === 'sparks') {
         const vc = cursorFor('videos');
@@ -2154,6 +2293,7 @@ class UltimateFeedService {
 
   async _fetchOptimizedSources(userId, preferences, weights, options) {
     const sources = {};
+    const sourceErrors = {};
     const { limit, lastDoc, feedType, isFirstPage, _prefetched = {} } = options;
     const pageLimit = Math.min(limit || 20, FEED_CONFIG.ALGORITHM.MAX_POSTS_PER_SOURCE);
     const sourcePromises = [];
@@ -2164,8 +2304,11 @@ class UltimateFeedService {
 
     const addSource = (sourceName, promise) => {
       sourcePromises.push({
+        sourceName,
         secondary: SECONDARY_SOURCES.has(sourceName),
-        promise: Promise.resolve(promise).then((posts) => { sources[sourceName] = posts; }),
+        promise: Promise.resolve(promise)
+          .then((posts) => { sources[sourceName] = posts; })
+          .catch((err) => { sourceErrors[sourceName] = err || new Error(`${sourceName} failed`); }),
       });
     };
 
@@ -2183,15 +2326,15 @@ class UltimateFeedService {
     };
 
     if (feedType === 'following') {
-      addSourceIfActive('following', () => this._getFollowingFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
+      addSourceIfActive('following', () => this._getFollowingFeedEfficient(userId, { ...options, throwOnError: true, limit: pageLimit, lastDoc: cursorFor('following')?.o || cursorFor('following') }));
     } else if (feedType === 'friends') {
-      addSourceIfActive('friends', () => this._getFriendsFeedEfficient(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('friends') }));
+      addSourceIfActive('friends', () => this._getFriendsFeedEfficient(userId, { ...options, throwOnError: true, limit: pageLimit, lastDoc: cursorFor('friends') }));
     } else if (feedType === 'trending') {
       addSourceIfActive('trending', () => this._getTrendingFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('trending') }));
     } else if (feedType === 'discover') {
       addSourceIfActive('discover', () => this._getDiscoverFeedPaginated(userId, preferences, { ...options, limit: pageLimit, lastDoc: cursorFor('discover') }));
     } else if (feedType === 'media') {
-      addSourceIfActive('media', () => this._getMediaFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('media') }));
+      addSourceIfActive('media', () => this._getMediaFeedPaginated(userId, { ...options, throwOnError: true, limit: pageLimit, lastDoc: cursorFor('media') }));
       addSourceIfActive('videos', () => this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
     } else if (feedType === 'videos' || feedType === 'sparks') {
       addSourceIfActive('videos', () => this._getVideoFeedPaginated(userId, { ...options, limit: pageLimit, lastDoc: cursorFor('videos') }));
@@ -2245,6 +2388,16 @@ class UltimateFeedService {
       return raceWithTimeout(entry.promise, timeoutMs, { fallback: undefined });
     });
     await Promise.allSettled(timedPromises);
+
+    if (feedType === 'following' && sourceErrors.following && !Array.isArray(sources.following)) {
+      throw sourceErrors.following;
+    }
+    if (feedType === 'friends' && sourceErrors.friends && !Array.isArray(sources.friends)) {
+      throw sourceErrors.friends;
+    }
+    if (feedType === 'media' && sourceErrors.media && !Array.isArray(sources.media) && !Array.isArray(sources.videos)) {
+      throw sourceErrors.media;
+    }
 
     const hasPrimaryPosts = Object.entries(sources).some(
       ([k, list]) => k !== 'sponsored' && Array.isArray(list) && list.length > 0
@@ -3222,6 +3375,9 @@ class UltimateFeedService {
       if (key.startsWith(`ml_${userId}_`)) this.mlCache.delete(key);
     }
     this.interestVectorCache.delete(userId);
+    const syncMeta = this._sessionSyncMeta?.get(userId);
+    if (syncMeta?.timer) clearTimeout(syncMeta.timer);
+    this._sessionSyncMeta?.delete(userId);
   }
 
   clearCache() {
@@ -3229,6 +3385,12 @@ class UltimateFeedService {
     this._activeScrollSeen.clear();
     this._sourceBuffers.clear();
     this.sessionStateCache.clear();
+    if (this._sessionSyncMeta) {
+      for (const meta of this._sessionSyncMeta.values()) {
+        if (meta?.timer) clearTimeout(meta.timer);
+      }
+      this._sessionSyncMeta.clear();
+    }
     this._emptyAdCheckAt = 0;
     this.userPreferences.clear();
     this.userFeedState.clear();

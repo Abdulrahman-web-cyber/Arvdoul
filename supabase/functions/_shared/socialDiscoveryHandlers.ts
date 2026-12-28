@@ -56,12 +56,25 @@ function safeHttpUrl(raw: unknown): string | null {
 function toMs(val: unknown): number {
   if (!val) return 0;
   if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
   if (typeof val === 'string') {
     const ms = Date.parse(val);
     return Number.isFinite(ms) ? ms : 0;
   }
-  if (typeof val === 'object' && val !== null && 'seconds' in val) {
-    return Number((val as { seconds?: unknown }).seconds || 0) * 1000;
+  if (typeof val === 'object' && val !== null) {
+    const rec = val as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const ms = rec.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (rawSec != null) {
+      const s = Number(rawSec);
+      return Number.isFinite(s) ? s * 1000 : 0;
+    }
   }
   return 0;
 }
@@ -589,6 +602,16 @@ export async function handleDeleteUserData(
 
   const uid = caller.uid;
   const now = new Date();
+  const cleanupWarnings: string[] = [];
+
+  const existingProfile = await firestoreGetDoc(`users/${uid}`, { useAdmin: true }).catch((err) => {
+    cleanupWarnings.push(`profileRead:${err instanceof Error ? err.message : 'failed'}`);
+    return null;
+  });
+  const oldUsername = typeof existingProfile?.username === 'string'
+    ? existingProfile.username.toLowerCase().trim()
+    : '';
+
   const tombstone = {
     accountStatus: 'deleted',
     isDeleted: true,
@@ -596,6 +619,8 @@ export async function handleDeleteUserData(
     updatedAt: now,
     displayName: 'Deleted User',
     username: `deleted_${uid.slice(0, 8)}`,
+    usernameLower: `deleted_${uid.slice(0, 8)}`,
+    displayNameLower: 'deleted user',
     bio: '',
     photoURL: null,
     email: null,
@@ -603,63 +628,135 @@ export async function handleDeleteUserData(
     searchTokens: [],
   };
 
-  await firestorePatchDoc(`users/${uid}`, tombstone, { useAdmin: true }).catch(() => null);
-  await firestoreDeleteDoc(`users_private/${uid}`).catch(() => null);
-
-  // Soft-delete owned posts, stories, and active FCM tokens so pushes stop immediately.
-  const [userPosts, userStories, userTokens] = await Promise.all([
-    firestoreRunQuery('', {
-      from: [{ collectionId: 'posts' }],
-      where: { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: uid } } },
-      limit: 200,
-    }, { useAdmin: true }).catch(() => []),
-    firestoreRunQuery('', {
-      from: [{ collectionId: 'stories' }],
-      where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } },
-      limit: 100,
-    }, { useAdmin: true }).catch(() => []),
-    firestoreRunQuery(`users/${uid}`, {
-      from: [{ collectionId: 'fcm_tokens' }],
-      limit: 50,
-    }, { useAdmin: true }).catch(() => []),
+  await firestorePatchDoc(`users/${uid}`, tombstone, { useAdmin: true }).catch((err) => {
+    cleanupWarnings.push(`usersTombstone:${err instanceof Error ? err.message : 'failed'}`);
+    return null;
+  });
+  await Promise.all([
+    firestoreDeleteDoc(`users_private/${uid}`).catch((err) => {
+      cleanupWarnings.push(`usersPrivate:${err instanceof Error ? err.message : 'failed'}`);
+    }),
+    firestoreDeleteDoc(`user_settings/${uid}`).catch((err) => {
+      cleanupWarnings.push(`userSettings:${err instanceof Error ? err.message : 'failed'}`);
+    }),
+    firestoreDeleteDoc(`user_presence/${uid}`).catch((err) => {
+      cleanupWarnings.push(`userPresence:${err instanceof Error ? err.message : 'failed'}`);
+    }),
   ]);
 
-  const writes: Array<Record<string, unknown>> = [];
-  for (const p of userPosts) {
-    if (!p.__id) continue;
-    writes.push({
-      update: {
-        name: fullFirestoreDocResourceName(`posts/${String(p.__id)}`),
-        fields: encodeFirestoreFields({ isDeleted: true, status: 'deleted', deletedAt: now, updatedAt: now }),
-      },
-      updateMask: { fieldPaths: ['isDeleted', 'status', 'deletedAt', 'updatedAt'] },
-    });
-  }
-  for (const s of userStories) {
-    if (!s.__id) continue;
-    writes.push({
-      update: {
-        name: fullFirestoreDocResourceName(`stories/${String(s.__id)}`),
-        fields: encodeFirestoreFields({ isDeleted: true, status: 'deleted', deletedAt: now, updatedAt: now }),
-      },
-      updateMask: { fieldPaths: ['isDeleted', 'status', 'deletedAt', 'updatedAt'] },
-    });
-  }
-  for (const tok of userTokens) {
-    if (!tok.__id) continue;
-    writes.push({
-      delete: fullFirestoreDocResourceName(`users/${uid}/fcm_tokens/${String(tok.__id)}`),
-    });
-  }
-  for (let i = 0; i < writes.length; i += 200) {
-    await firestoreCommitWrites(writes.slice(i, i + 200)).catch(() => null);
+  if (oldUsername && !oldUsername.startsWith('deleted_')) {
+    const handleDoc = await firestoreGetDoc(`usernames/${oldUsername}`, { useAdmin: true }).catch(() => null);
+    if (handleDoc?.userId === uid) {
+      await firestoreDeleteDoc(`usernames/${oldUsername}`).catch((err) => {
+        cleanupWarnings.push(`usernameRelease:${err instanceof Error ? err.message : 'failed'}`);
+      });
+    }
   }
 
-  // Also purge Supabase push token registrations for this uid.
-  await supabase.from('push_devices').delete().eq('firebase_uid', uid);
+  // Soft-delete owned posts, stories (both ownerId & userId shapes), and active FCM tokens across bounded pages.
+  const collectActiveOwnedDocs = async (collectionId: string, fieldPath: string, limitPerPage: number, maxPages: number) => {
+    const allIds = new Set<string>();
+    for (let page = 0; page < maxPages; page += 1) {
+      const batch = await firestoreRunQuery('', {
+        from: [{ collectionId }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: { stringValue: uid } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+            ],
+          },
+        },
+        limit: limitPerPage,
+      }, { useAdmin: true }).catch(() => null);
+
+      const rows = batch ?? await firestoreRunQuery('', {
+        from: [{ collectionId }],
+        where: { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: { stringValue: uid } } },
+        limit: limitPerPage,
+      }, { useAdmin: true }).catch(() => []);
+
+      const newIds: string[] = [];
+      for (const row of rows) {
+        if (row.__id && row.isDeleted !== true && !allIds.has(String(row.__id))) {
+          allIds.add(String(row.__id));
+          newIds.push(String(row.__id));
+        }
+      }
+      if (newIds.length > 0) {
+        const pageWrites = newIds.map((docId) => ({
+          update: {
+            name: fullFirestoreDocResourceName(`${collectionId}/${docId}`),
+            fields: encodeFirestoreFields({ isDeleted: true, status: 'deleted', deletedAt: now, updatedAt: now }),
+          },
+          updateMask: { fieldPaths: ['isDeleted', 'status', 'deletedAt', 'updatedAt'] },
+        }));
+        for (let i = 0; i < pageWrites.length; i += 200) {
+          await firestoreCommitWrites(pageWrites.slice(i, i + 200)).catch((err) => {
+            cleanupWarnings.push(`${collectionId}Commit:${err instanceof Error ? err.message : 'failed'}`);
+          });
+        }
+      }
+      if (rows.length < limitPerPage || newIds.length === 0) break;
+    }
+  };
+
+  await Promise.all([
+    collectActiveOwnedDocs('posts', 'authorId', 200, 10),
+    collectActiveOwnedDocs('stories', 'ownerId', 100, 10),
+    collectActiveOwnedDocs('stories', 'userId', 100, 10),
+  ]);
+
+  const userTokens = await firestoreRunQuery(`users/${uid}`, {
+    from: [{ collectionId: 'fcm_tokens' }],
+    limit: 200,
+  }, { useAdmin: true }).catch(() => []);
+
+  const tokenDeletes = userTokens
+    .filter((tok) => Boolean(tok.__id))
+    .map((tok) => ({
+      delete: fullFirestoreDocResourceName(`users/${uid}/fcm_tokens/${String(tok.__id)}`),
+    }));
+  for (let i = 0; i < tokenDeletes.length; i += 200) {
+    await firestoreCommitWrites(tokenDeletes.slice(i, i + 200)).catch((err) => {
+      cleanupWarnings.push(`fcmTokensCommit:${err instanceof Error ? err.message : 'failed'}`);
+    });
+  }
+
+  // Deactivate/purge Supabase push tokens in the canonical `push_device_tokens` table.
+  const { error: tokenDelErr } = await supabase
+    .from('push_device_tokens')
+    .delete()
+    .eq('firebase_uid', uid);
+  if (tokenDelErr) {
+    cleanupWarnings.push(`pushDeviceTokens:${tokenDelErr.message}`);
+  }
+
+  // Enqueue durable async Supabase Storage & media_assets erasure via outbox-worker.
+  const lifecycleIdemKey = `account_delete:${uid}`;
+  const { error: lifecycleErr } = await supabase
+    .from('account_lifecycle_jobs')
+    .upsert(
+      {
+        idempotency_key: lifecycleIdemKey,
+        firebase_uid: uid,
+        job_type: 'delete',
+        status: 'queued',
+        firebase_cleaned: cleanupWarnings.length === 0,
+        supabase_media_cleaned: false,
+        last_error: cleanupWarnings.length ? cleanupWarnings.join('; ').slice(0, 500) : null,
+      },
+      { onConflict: 'idempotency_key' },
+    );
+  if (lifecycleErr) {
+    cleanupWarnings.push(`accountLifecycleJob:${lifecycleErr.message}`);
+  }
 
   // Revoke refresh tokens and delete the Firebase Auth account via Identity Toolkit.
-  await revokeFirebaseRefreshTokens(uid).catch(() => null);
+  await revokeFirebaseRefreshTokens(uid).catch((err) => {
+    cleanupWarnings.push(`revokeTokens:${err instanceof Error ? err.message : 'failed'}`);
+  });
   const projectId = getFirebaseProjectId();
   const idToken = await getGoogleAccessToken([FIREBASE_SCOPES.IDENTITY]);
   const delRes = await fetch(
@@ -675,7 +772,15 @@ export async function handleDeleteUserData(
     throw new GatewayHttpError(503, 'functions/unavailable', `Identity Toolkit delete failed (${delRes.status}): ${errText.slice(0, 120)}`);
   }
 
-  return { success: true, uid, deleted: true };
+  return {
+    success: true,
+    uid,
+    deleted: true,
+    authUserDeleted: true,
+    status: lifecycleErr ? 'completely_deleted' : 'partial_async_queued',
+    lifecycleJobQueued: !lifecycleErr,
+    cleanupWarnings,
+  };
 }
 
 // ---------------------------------------------------------------------------

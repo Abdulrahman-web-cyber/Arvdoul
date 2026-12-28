@@ -57,14 +57,45 @@ class MarketplaceService {
   }
 
   async getProductsPage(category = 'All', viewerId = null, options = {}) {
-    const { cursorId = null, pageSize = 30 } = options;
-    log.info('Fetching marketplace products from Firestore', { category, cursorId });
+    const { cursorId = null, pageSize = 30, creatorId = null } = options;
+    log.info('Fetching marketplace products from Firestore', { category, cursorId, creatorId });
     try {
       const firestore = await getFirestoreInstance();
       const { collection, getDocs, query, where, orderBy, limit, startAfter, doc, getDoc } = await import('firebase/firestore');
 
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
+      if (creatorId && hiddenAuthors.has(creatorId)) {
+        return { items: [], hasMore: false, nextCursor: null };
+      }
       const colRef = collection(firestore, 'marketplace_items');
+
+      if (creatorId) {
+        const creatorSnap = await getDocs(
+          query(colRef, where('creatorId', '==', creatorId), limit(Math.max(pageSize * 2, 60)))
+        );
+        const creatorItems = [];
+        creatorSnap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (hiddenAuthors.has(data.creatorId)) return;
+          if (data.isDeleted === true || data.status === 'removed') return;
+          if (category && category !== 'All' && data.category !== category) return;
+          creatorItems.push({ id: docSnap.id, ...data });
+        });
+        const toMillis = (ts) => {
+          if (!ts) return 0;
+          if (typeof ts.toMillis === 'function') return ts.toMillis();
+          if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+          const ms = new Date(ts).getTime();
+          return Number.isFinite(ms) ? ms : 0;
+        };
+        creatorItems.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        const sliced = creatorItems.slice(0, pageSize);
+        return {
+          items: sliced,
+          hasMore: creatorItems.length > pageSize,
+          nextCursor: null,
+        };
+      }
 
       let nextCursorId = cursorId || null;
       let items = [];
@@ -112,8 +143,8 @@ class MarketplaceService {
     }
   }
 
-  async getProducts(category = 'All', viewerId = null) {
-    const page = await this.getProductsPage(category, viewerId);
+  async getProducts(category = 'All', viewerId = null, options = {}) {
+    const page = await this.getProductsPage(category, viewerId, options);
     return page.items;
   }
 

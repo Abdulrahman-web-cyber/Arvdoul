@@ -14,6 +14,7 @@ import {
   firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
+  parseTimestampMs,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
 import {
@@ -339,7 +340,10 @@ export async function handleCreateCommunityPost(
     updatedAt: now,
     publishedAt: status === 'published' ? now : null,
     scheduledTime: Number.isFinite(scheduledMs) ? new Date(scheduledMs) : null,
-    expiresAt: post.expiresAt && Number.isFinite(Date.parse(String(post.expiresAt))) ? new Date(String(post.expiresAt)) : null,
+    expiresAt: (() => {
+      const expMs = parseTimestampMs(post.expiresAt);
+      return Number.isFinite(expMs) ? new Date(expMs) : null;
+    })(),
     status,
     isDeleted: false,
   };

@@ -139,11 +139,14 @@ class CallService {
    * `limit()` keeps each read bounded. The caller never matches (calleeId is
    * the peer, not self), so only the callee rings.
    */
-  async watchIncomingCalls(selfUid, onRing, { intervalMs = 4000, onClear = null } = {}) {
+  async watchIncomingCalls(selfUid, onRing, { intervalMs = 15000, onClear = null } = {}) {
     const db = await this._firestore();
     const { collection, query, where, limit, getDocs } = await this._fs();
     let stopped = false;
     let seen = new Set();
+    let inFlightTick = null;
+    let lastTickAt = 0;
+    let hiddenCache = { ids: null, ts: 0 };
 
     const toEpochMs = (val) => {
       if (!val) return null;
@@ -154,85 +157,129 @@ class CallService {
       return Number.isFinite(parsed) ? parsed : null;
     };
 
-    const tick = async () => {
+    const tick = async (force = false) => {
       if (stopped) return;
-      try {
-        // Query on `participants array-contains` so Firestore can prove the
-        // `uid() in resource.data.participants` read rule; a bare `calleeId`
-        // filter would be rejected as an unsafe list query ("rules are not
-        // filters"). calleeId is filtered here in code instead.
-        let snap;
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (inFlightTick) return inFlightTick;
+      const now = Date.now();
+      if (!force && lastTickAt > 0 && now - lastTickAt < 1200) return;
+
+      inFlightTick = (async () => {
+        lastTickAt = Date.now();
         try {
-          snap = await getDocs(query(
-            collection(db, 'calls'),
-            where('participants', 'array-contains', selfUid),
-            where('status', '==', CALL_STATUS.RINGING),
-            limit(5),
-          ));
-        } catch (indexErr) {
-          const code = String(indexErr?.code || '').toLowerCase();
-          const msg = String(indexErr?.message || '').toLowerCase();
-          if (!code.includes('failed-precondition') && !msg.includes('index')) {
-            throw indexErr;
+          // Query on `participants array-contains` so Firestore can prove the
+          // `uid() in resource.data.participants` read rule; a bare `calleeId`
+          // filter would be rejected as an unsafe list query ("rules are not
+          // filters"). calleeId is filtered here in code instead.
+          let snap;
+          try {
+            snap = await getDocs(query(
+              collection(db, 'calls'),
+              where('participants', 'array-contains', selfUid),
+              where('status', '==', CALL_STATUS.RINGING),
+              limit(5),
+            ));
+          } catch (indexErr) {
+            const code = String(indexErr?.code || '').toLowerCase();
+            const msg = String(indexErr?.message || '').toLowerCase();
+            if (!code.includes('failed-precondition') && !msg.includes('index')) {
+              throw indexErr;
+            }
+            const fallbackSnap = await getDocs(query(
+              collection(db, 'calls'),
+              where('participants', 'array-contains', selfUid),
+              limit(15),
+            ));
+            snap = {
+              docs: fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING),
+            };
           }
-          const fallbackSnap = await getDocs(query(
-            collection(db, 'calls'),
-            where('participants', 'array-contains', selfUid),
-            limit(15),
-          ));
-          snap = {
-            docs: fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING),
-          };
-        }
-        const live = new Set();
-        // A call created before a block must not keep ringing the blocked party.
-        let hiddenCallers = null;
-        try {
-          const { getSocialGraphService } = await import('./socialGraphService.js');
-          hiddenCallers = await getSocialGraphService().getHiddenAuthorIds(selfUid);
-        } catch (hiddenErr) {
-          logger.debug('[callService] incoming-call hidden-author check skipped', { error: hiddenErr?.message });
-        }
-        snap.docs.forEach((d) => {
-          const data = d.data();
-          if (hiddenCallers?.has?.(data.callerId)) return;
-          const callees = Array.isArray(data.calleeIds)
-            ? data.calleeIds
-            : (data.calleeId ? [data.calleeId] : []);
-          if (!callees.includes(selfUid)) return; // our own outgoing call
-          const expiresAtMs = toEpochMs(data.expiresAt);
-          // A call past its ring deadline is over even before the sweeper
-          // rewrites it; never ring a dead call.
-          if (expiresAtMs && expiresAtMs < Date.now()) return;
-          live.add(d.id);
-          if (seen.has(d.id)) return;
-          seen.add(d.id);
-          onRing({
-            callId: d.id,
-            conversationId: data.conversationId,
-            callerId: data.callerId,
-            callType: data.callType || 'audio',
-            participants: data.participants || [],
-            expiresAtMs,
+          const live = new Set();
+          // Skip extra social-graph lookups if no ringing docs arrived or local 60s cache is warm.
+          let hiddenCallers = hiddenCache.ids;
+          if (snap.docs.length > 0 && (!hiddenCallers || Date.now() - hiddenCache.ts > 60000)) {
+            try {
+              const { getSocialGraphService } = await import('./socialGraphService.js');
+              hiddenCallers = await getSocialGraphService().getHiddenAuthorIds(selfUid);
+              hiddenCache = { ids: hiddenCallers, ts: Date.now() };
+            } catch (hiddenErr) {
+              logger.debug('[callService] incoming-call hidden-author check skipped', { error: hiddenErr?.message });
+            }
+          }
+          snap.docs.forEach((d) => {
+            const data = d.data();
+            if (hiddenCallers?.has?.(data.callerId)) return;
+            const callees = Array.isArray(data.calleeIds)
+              ? data.calleeIds
+              : (data.calleeId ? [data.calleeId] : []);
+            if (!callees.includes(selfUid)) return; // our own outgoing call
+            const expiresAtMs = toEpochMs(data.expiresAt);
+            // A call past its ring deadline is over even before the sweeper
+            // rewrites it; never ring a dead call.
+            if (expiresAtMs && expiresAtMs < Date.now()) return;
+            live.add(d.id);
+            if (seen.has(d.id)) return;
+            seen.add(d.id);
+            onRing({
+              callId: d.id,
+              conversationId: data.conversationId,
+              callerId: data.callerId,
+              callType: data.callType || 'audio',
+              participants: data.participants || [],
+              expiresAtMs,
+            });
           });
-        });
-        // Dismiss calls that stopped ringing (caller hung up / expired / answered elsewhere)
-        if (typeof onClear === 'function') {
-          for (const prevId of seen) {
-            if (!live.has(prevId)) onClear(prevId);
+          // Dismiss calls that stopped ringing (caller hung up / expired / answered elsewhere)
+          if (typeof onClear === 'function') {
+            for (const prevId of seen) {
+              if (!live.has(prevId)) onClear(prevId);
+            }
           }
+          seen = new Set([...seen].filter((id) => live.has(id)));
+        } catch (e) {
+          logger.warn('[callService] incoming-call poll failed', { error: e?.message });
+        } finally {
+          inFlightTick = null;
         }
-        seen = new Set([...seen].filter((id) => live.has(id)));
-      } catch (e) {
-        logger.warn('[callService] incoming-call poll failed', { error: e?.message });
-      }
+      })();
+      return inFlightTick;
     };
 
-    await tick();
-    const timer = unrefTimer(setInterval(tick, intervalMs));
+    await tick(true);
+    const timer = unrefTimer(setInterval(() => tick(false), Math.max(8000, Number(intervalMs) || 15000)));
+    const handleWake = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        tick(false);
+      }
+    };
+    const handleForceWake = () => { tick(true); };
+    const handleSwMessage = (event) => {
+      if (event?.data?.type === 'PUSH_RECEIVED') {
+        const pushType = String(event.data?.pushType || '').toLowerCase();
+        if (pushType.includes('call')) tick(true);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleWake);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleWake);
+      window.addEventListener('arvdoul:incoming-call-check', handleForceWake);
+    }
+    const swContainer = typeof navigator !== 'undefined' ? navigator.serviceWorker : null;
+    swContainer?.addEventListener?.('message', handleSwMessage);
+
     return () => {
       stopped = true;
       clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleWake);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleWake);
+        window.removeEventListener('arvdoul:incoming-call-check', handleForceWake);
+      }
+      swContainer?.removeEventListener?.('message', handleSwMessage);
     };
   }
 

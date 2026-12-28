@@ -3105,8 +3105,29 @@ class ProfessionalUserService {
 
   async acceptFriendRequest(requestId, userId) {
     await this._ensureInitialized();
-    const { doc, runTransaction, serverTimestamp } = await import('firebase/firestore');
+    const { doc, getDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
     const requestRef = doc(this.firestore, 'friend_requests', requestId);
+    // Resolve legacy arbitrary-id edges before the transaction so retries never
+    // re-run collection queries inside runTransaction and duplicates are safely
+    // canonicalized without double-counting followers.
+    const preSnap = await getDoc(requestRef).catch(() => null);
+    let legacyForwardId = null;
+    let legacyReverseId = null;
+    if (preSnap?.exists?.()) {
+      const preReq = preSnap.data() || {};
+      if (preReq.toUserId === userId && preReq.status === 'pending' && preReq.fromUserId) {
+        const [legacyForward, legacyReverse] = await Promise.all([
+          this._findFollowEdge(preReq.fromUserId, preReq.toUserId),
+          this._findFollowEdge(preReq.toUserId, preReq.fromUserId),
+        ]);
+        if (legacyForward && legacyForward.id !== `${preReq.fromUserId}_${preReq.toUserId}`) {
+          legacyForwardId = legacyForward.id;
+        }
+        if (legacyReverse && legacyReverse.id !== `${preReq.toUserId}_${preReq.fromUserId}`) {
+          legacyReverseId = legacyReverse.id;
+        }
+      }
+    }
     let requesterId = null;
     const result = await runTransaction(this.firestore, async (transaction) => {
       const snap = await transaction.get(requestRef);
@@ -3126,33 +3147,58 @@ class ProfessionalUserService {
       // Read both directions before the first transaction write. A creator
       // follow may already exist when the reciprocal friend request is
       // accepted; only create missing edges and increment only their counters.
-      // Legacy edges can live at arbitrary ids, so resolve them too: a
-      // deterministic-id-only check would create a second edge and increment
-      // the follower counter twice for one logical follow.
       const f1 = doc(this.firestore, 'follows', `${req.fromUserId}_${req.toUserId}`);
       const f2 = doc(this.firestore, 'follows', `${req.toUserId}_${req.fromUserId}`);
-      const [f1Snap, f2Snap, legacyForward, legacyReverse] = await Promise.all([
+      const lfRef = legacyForwardId ? doc(this.firestore, 'follows', legacyForwardId) : null;
+      const lrRef = legacyReverseId ? doc(this.firestore, 'follows', legacyReverseId) : null;
+      const [f1Snap, f2Snap, lfSnap, lrSnap] = await Promise.all([
         transaction.get(f1),
         transaction.get(f2),
-        this._findFollowEdge(req.fromUserId, req.toUserId),
-        this._findFollowEdge(req.toUserId, req.fromUserId),
+        lfRef ? transaction.get(lfRef) : Promise.resolve(null),
+        lrRef ? transaction.get(lrRef) : Promise.resolve(null),
       ]);
-      const createForward = !f1Snap.exists() && !legacyForward;
-      const createReverse = !f2Snap.exists() && !legacyReverse;
+      const createForward = !f1Snap.exists();
+      const createReverse = !f2Snap.exists();
+      const hasLegacyForward = Boolean(lfSnap?.exists?.());
+      const hasLegacyReverse = Boolean(lrSnap?.exists?.());
 
       transaction.update(requestRef, { status: 'accepted', updatedAt: serverTimestamp() });
+      let forwardDelta = 0;
+      let reverseDelta = 0;
+
       if (createForward) {
         transaction.set(f1, { followerId: req.fromUserId, followingId: req.toUserId, createdAt: serverTimestamp() });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
-      }
-      if (createReverse) {
-        transaction.set(f2, { followerId: req.toUserId, followingId: req.fromUserId, createdAt: serverTimestamp() });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount' });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount' });
+        if (hasLegacyForward) {
+          transaction.delete(lfRef);
+        } else {
+          forwardDelta = 1;
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
+        }
+      } else if (hasLegacyForward) {
+        transaction.delete(lfRef);
+        forwardDelta = -1;
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount', amount: -1 });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount', amount: -1 });
       }
 
-      return { success: true, createdForward: createForward, createdReverse: createReverse };
+      if (createReverse) {
+        transaction.set(f2, { followerId: req.toUserId, followingId: req.fromUserId, createdAt: serverTimestamp() });
+        if (hasLegacyReverse) {
+          transaction.delete(lrRef);
+        } else {
+          reverseDelta = 1;
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount' });
+          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount' });
+        }
+      } else if (hasLegacyReverse) {
+        transaction.delete(lrRef);
+        reverseDelta = -1;
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount', amount: -1 });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount', amount: -1 });
+      }
+
+      return { success: true, createdForward: forwardDelta > 0, createdReverse: reverseDelta > 0 };
     });
 
     if (requesterId && result.success) {

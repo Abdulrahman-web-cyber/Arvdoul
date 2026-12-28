@@ -255,38 +255,68 @@ class FeatureFlagService {
   }
 
   /**
-   * Subscribes to the server-governed `feature_flags` collection so a kill
-   * switch flips for every signed-in user, not just the admin who set it.
-   * Reads are allowed for signed-in users by firestore.rules; a signed-out
-   * session simply keeps the defaults. Idempotent and never throws.
+   * Loads server-governed `feature_flags` overrides using a 30-minute localStorage
+   * cache plus a single bounded collection read instead of
+   * holding an always-on collection `onSnapshot` listener for every user.
    * @param {Object} firestore
-   * @returns {Promise<(() => void)|null>} unsubscribe, or null when unavailable
+   * @returns {Promise<(() => void)|null>} cleanup function, or null when unavailable
    */
-  async attachFirestoreOverrides(firestore) {
-    if (!firestore || this._governanceUnsub) return null;
-    try {
-      const { collection, onSnapshot } = await import('firebase/firestore');
-      this._governanceUnsub = onSnapshot(
-        collection(firestore, 'feature_flags'),
-        (snap) => {
-          const overrides = {};
-          snap.docs.forEach((d) => {
-            const record = d.data();
-            if (record && record.overridden === true && record.value !== undefined) {
-              overrides[d.id] = record.value;
+  async attachFirestoreOverrides(firestore, { forceRefresh = false } = {}) {
+    if (!firestore) return null;
+    const STORAGE_KEY = 'arvdoul_governed_flags_v1';
+    const CACHE_TTL_MS = 30 * 60 * 1000;
+
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.overrides === 'object') {
+            this.applyRemoteOverrides(parsed.overrides);
+            if (!forceRefresh && Date.now() - (parsed.ts || 0) < CACHE_TTL_MS) {
+              this._governanceUnsub = () => {};
+              return this._governanceUnsub;
             }
-          });
-          this.applyRemoteOverrides(overrides);
-        },
-        (err) => {
-          logger.warn('[FeatureFlags] Governance listener unavailable', { error: err.message });
+          }
         }
-      );
-      return this._governanceUnsub;
-    } catch (err) {
-      logger.warn('[FeatureFlags] Could not attach governance listener', { error: err.message });
-      return null;
+      } catch (err) {
+        logger.debug('[FeatureFlags] Cache read skipped', { error: err?.message });
+      }
     }
+
+    if (this._governanceInFlight && !forceRefresh) {
+      return this._governanceInFlight;
+    }
+
+    this._governanceInFlight = (async () => {
+      try {
+        const { collection, getDocs, limit, query } = await import('firebase/firestore');
+        const snap = await getDocs(query(collection(firestore, 'feature_flags'), limit(100)));
+        const overrides = {};
+        snap.docs.forEach((d) => {
+          const record = d.data();
+          if (record && record.overridden === true && record.value !== undefined) {
+            overrides[d.id] = record.value;
+          }
+        });
+        this.applyRemoteOverrides(overrides);
+        if (typeof localStorage !== 'undefined') {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ overrides, ts: Date.now() }));
+          } catch (err) {
+            logger.debug('[FeatureFlags] Cache write skipped', { error: err?.message });
+          }
+        }
+        this._governanceUnsub = () => {};
+        return this._governanceUnsub;
+      } catch (err) {
+        logger.warn('[FeatureFlags] Governance fetch unavailable', { error: err.message });
+        return null;
+      } finally {
+        this._governanceInFlight = null;
+      }
+    })();
+    return this._governanceInFlight;
   }
 
   /** Reads a local (device-scoped) override, or null when none is set. */

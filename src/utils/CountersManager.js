@@ -21,13 +21,15 @@ import cacheManager from './CacheManager.js';
 import { Logger, logger as fallbackLogger } from './Logger.js';
 
 const COUNTER_SHARDS_COLLECTION = 'counter_shards';
-const SUM_CACHE_TTL_MS = 120 * 1000; // 120s cache for summed counters (optimistic pending delta TTL protects live writes)
+const SUM_CACHE_TTL_MS = 10 * 60 * 1000; // 10m L1 cache for summed counters (optimistic pending delta TTL protects live writes)
 const PENDING_DELTA_TTL_MS = 12 * 1000; // Protect just-committed writes from read lag
 const L2_STORAGE_KEY = 'arvdoul_counter_swr_v1';
 const L2_TTL_MS = 10 * 60 * 1000;
+const L2_ZERO_TTL_MS = 60 * 60 * 1000; // Verified un-sharded zero counters (e.g. gifts/saves on cold posts) stay fresh for 60m unless mutated
 const L2_STALE_MAX_MS = 24 * 60 * 60 * 1000;
 const L2_MAX_ENTRIES = 2500;
 const APPLY_CHUNK_CONCURRENCY = 8;
+const MAX_CONCURRENT_BG_REFRESH = 3;
 
 function hashString(str) {
   let h = 5381;
@@ -56,6 +58,8 @@ class CountersManager {
     this._inflightApply = new Map();
     this._inflightGet = new Map();
     this._inflightBgRefresh = new Map();
+    this._bgRefreshQueue = [];
+    this._activeBgRefreshCount = 0;
     this._pendingDeltas = new Map();
     this._l2MemMap = null;
     this._l2FlushTimer = null;
@@ -114,7 +118,8 @@ class CountersManager {
     const entry = map[docKey];
     if (!entry || typeof entry.value !== 'number') return null;
     const ageMs = Date.now() - (entry.ts || 0);
-    if (ageMs <= L2_TTL_MS) return entry;
+    const freshTtl = (!entry.found && entry.value === 0) ? L2_ZERO_TTL_MS : L2_TTL_MS;
+    if (ageMs <= freshTtl) return entry;
     if (allowStale && ageMs <= L2_STALE_MAX_MS) {
       return { ...entry, stale: true };
     }
@@ -268,14 +273,32 @@ class CountersManager {
     }
   }
 
+  _drainBgRefreshQueue() {
+    while (this._activeBgRefreshCount < MAX_CONCURRENT_BG_REFRESH && this._bgRefreshQueue.length > 0) {
+      const next = this._bgRefreshQueue.shift();
+      if (!next) break;
+      this._activeBgRefreshCount += 1;
+      next();
+    }
+  }
+
   _refreshInBackground({ docPath, field, fallback = 0 }) {
     const docKey = this._docKey(docPath, field);
     if (this._inflightBgRefresh.has(docKey)) return this._inflightBgRefresh.get(docKey);
-    const task = this.get({ docPath, field, fallback, force: true })
-      .catch(() => fallback)
-      .finally(() => {
-        this._inflightBgRefresh.delete(docKey);
-      });
+    const task = new Promise((resolve) => {
+      const run = () => {
+        this.get({ docPath, field, fallback, force: true })
+          .catch(() => fallback)
+          .then(resolve)
+          .finally(() => {
+            this._activeBgRefreshCount = Math.max(0, this._activeBgRefreshCount - 1);
+            this._inflightBgRefresh.delete(docKey);
+            this._drainBgRefreshQueue();
+          });
+      };
+      this._bgRefreshQueue.push(run);
+      this._drainBgRefreshQueue();
+    });
     this._inflightBgRefresh.set(docKey, task);
     return task;
   }
@@ -330,7 +353,8 @@ class CountersManager {
       const effectiveL2 = !l2.found && fallback > l2.value ? Math.max(0, Number(fallback)) : l2.value;
       this._sumCache.set(docKey, { found: Boolean(l2.found), verified: true, value: effectiveL2, ts: l2.ts || Date.now() });
       cacheManager.set('counters', docKey, effectiveL2, SUM_CACHE_TTL_MS);
-      if (Date.now() - (l2.ts || 0) >= SUM_CACHE_TTL_MS) {
+      const freshTtl = (!l2.found && effectiveL2 === 0) ? L2_ZERO_TTL_MS : SUM_CACHE_TTL_MS;
+      if (Date.now() - (l2.ts || 0) >= freshTtl) {
         Promise.resolve().then(() => this._refreshInBackground({ docPath, field, fallback: effectiveL2 }));
       }
       return effectiveL2;
@@ -531,9 +555,10 @@ class CountersManager {
                 this._sumCache.set(docKey, entry);
                 cacheManager.set('counters', docKey, eff, SUM_CACHE_TTL_MS);
                 cachedHits.set(`${localIdx}\u0000${field}`, entry);
-                // Revalidate stale-while-revalidate entries quietly via existing deduped helper
+                // Revalidate stale-while-revalidate entries quietly via bounded deduped helper
+                const freshTtl = (!l2.found && eff === 0) ? L2_ZERO_TTL_MS : SUM_CACHE_TTL_MS;
                 if (
-                  (l2.stale || now - (l2.ts || 0) >= SUM_CACHE_TTL_MS) &&
+                  (l2.stale || now - (l2.ts || 0) >= freshTtl) &&
                   !this._inflightApply.has(docKey)
                 ) {
                   this._refreshInBackground({ docPath: `${collection}/${id}`, field, fallback: eff });
@@ -753,6 +778,8 @@ class CountersManager {
     this._inflightApply.clear();
     this._inflightGet.clear();
     this._inflightBgRefresh.clear();
+    this._bgRefreshQueue = [];
+    this._activeBgRefreshCount = 0;
     this._l2MemMap = {};
     if (this._l2FlushTimer) {
       clearTimeout(this._l2FlushTimer);

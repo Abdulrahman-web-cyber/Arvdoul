@@ -626,6 +626,8 @@ class UltimateMessagingService {
     this.lastTypingWriteAt = new Map();
     this.typingChannelCache = new Map();
     this.unreadCountCache = new Map();
+    this._totalUnreadCache = new Map();
+    this._inflightTotalUnread = new Map();
     this.lastDeliveredWriteAt = new Map();
     this.rtdbListeners = new Map();
     this.firestoreListeners = new Map();
@@ -742,6 +744,15 @@ class UltimateMessagingService {
   // The badge hook listens for this event; without it a read would only clear
   // on the next window focus.
   _notifyUnreadChanged(detail = null) {
+    if (this._totalUnreadCache) {
+      if (detail?.userId && typeof detail?.totalUnread === 'number' && Number.isFinite(detail.totalUnread)) {
+        this._totalUnreadCache.set(detail.userId, { value: Math.max(0, detail.totalUnread), ts: Date.now() });
+      } else if (detail?.userId) {
+        this._totalUnreadCache.delete(detail.userId);
+      } else {
+        this._totalUnreadCache.clear();
+      }
+    }
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('arvdoul:messages-read', detail ? { detail } : undefined));
       window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', detail ? { detail } : undefined));
@@ -4845,7 +4856,7 @@ class UltimateMessagingService {
     }
   }
 
-  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 30000 } = {}) {
+  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 45000 } = {}) {
     const map = new Map();
     if (!userId) return map;
     const ids = [...new Set((conversationIds || []).filter(Boolean))]
@@ -5456,33 +5467,58 @@ class UltimateMessagingService {
     });
   }
 
-  async getTotalUnreadCount(userId) {
+  async getTotalUnreadCount(userId, { force = false } = {}) {
     if (!userId) return 0;
-    await this.ensureInitialized();
-    const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
-    const promises = [];
-    for (let shard = 0; shard < shardCount; shard++) {
-      const totalCounterRef = this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString());
-      promises.push(this.fs.getDoc(totalCounterRef));
-    }
-    const results = await Promise.allSettled(promises);
-    const failed = results.filter((res) => res.status === 'rejected');
-    if (failed.length > 0) {
-      logger.warn('[messagesService] unread total shard read failed; badge may be low', {
-        userId,
-        failed: failed.length,
-        total: results.length,
-        error: failed[0].reason?.message,
-      });
-    }
-    let total = 0;
-    results.forEach((res) => {
-      if (res.status === 'fulfilled' && res.value.exists()) {
-        total += Number(res.value.data().count) || 0;
+    if (!this._totalUnreadCache) this._totalUnreadCache = new Map();
+    if (!this._inflightTotalUnread) this._inflightTotalUnread = new Map();
+
+    if (!force) {
+      const cached = this._totalUnreadCache.get(userId);
+      if (cached && Date.now() - cached.ts < 45000) {
+        return cached.value;
       }
-    });
-    // A negative sum is a corrupt projection, never a negative badge.
-    return Math.max(0, total);
+      const inflight = this._inflightTotalUnread.get(userId);
+      if (inflight) return inflight;
+    }
+
+    const promise = (async () => {
+      try {
+        await this.ensureInitialized();
+        const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
+        const promises = [];
+        for (let shard = 0; shard < shardCount; shard++) {
+          const totalCounterRef = this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString());
+          promises.push(this.fs.getDoc(totalCounterRef));
+        }
+        const results = await Promise.allSettled(promises);
+        const failed = results.filter((res) => res.status === 'rejected');
+        if (failed.length > 0) {
+          logger.warn('[messagesService] unread total shard read failed; badge may be low', {
+            userId,
+            failed: failed.length,
+            total: results.length,
+            error: failed[0].reason?.message,
+          });
+        }
+        let total = 0;
+        results.forEach((res) => {
+          if (res.status === 'fulfilled' && res.value.exists()) {
+            total += Number(res.value.data().count) || 0;
+          }
+        });
+        // A negative sum is a corrupt projection, never a negative badge.
+        const resolved = Math.max(0, total);
+        this._totalUnreadCache.set(userId, { value: resolved, ts: Date.now() });
+        return resolved;
+      } finally {
+        if (this._inflightTotalUnread.get(userId) === promise) {
+          this._inflightTotalUnread.delete(userId);
+        }
+      }
+    })();
+
+    this._inflightTotalUnread.set(userId, promise);
+    return promise;
   }
 
   /**
@@ -5896,6 +5932,9 @@ class UltimateMessagingService {
     this.lastDeliveredWriteAt?.clear();
     this.lastTypingWriteAt?.clear();
     this.typingChannelCache?.clear();
+    this.unreadCountCache?.clear();
+    this._totalUnreadCache?.clear();
+    this._inflightTotalUnread?.clear();
     this.unlockedPrivateKeys?.clear();
     this._inflightRequests?.clear();
   }

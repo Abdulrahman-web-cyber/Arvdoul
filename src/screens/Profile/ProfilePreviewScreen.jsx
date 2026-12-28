@@ -62,10 +62,14 @@ export default function ProfilePreviewScreen({
 
   const storeProfile = useProfileStore((state) => state.profile);
   const storePosts = useProfileStore((state) => state.posts);
+  const storePostsLoading = useProfileStore((state) => state.postsLoading);
   const storePostsCount = useProfileStore((state) => state.postsCount);
   const storePostsHasMore = useProfileStore((state) => state.postsHasMore);
+  const storeTaggedPosts = useProfileStore((state) => state.taggedPosts);
+  const storeTaggedLoading = useProfileStore((state) => state.taggedLoading);
   const storeHighlights = useProfileStore((state) => state.highlights);
   const storeStories = useProfileStore((state) => state.stories);
+  const storeStoriesLoading = useProfileStore((state) => state.storiesLoading);
   const storeFollowStatus = useProfileStore((state) => state.followStatus);
   const loadProfile = useProfileStore((state) => state.loadProfile);
 
@@ -103,6 +107,7 @@ export default function ProfilePreviewScreen({
   const loadPosts = useProfileStore((state) => state.loadPosts);
   const loadHighlights = useProfileStore((state) => state.loadHighlights);
   const loadStories = useProfileStore((state) => state.loadStories);
+  const loadTaggedPosts = useProfileStore((state) => state.loadTaggedPosts);
 
   useEffect(() => {
     if (!currentUserId) return;
@@ -128,7 +133,10 @@ export default function ProfilePreviewScreen({
     if (!matchesOwner || (!snap.stories?.length && !snap.storiesLoading)) {
       loadStories(currentUserId);
     }
-  }, [rawProfile, currentUserId, viewPerspective, loadProfile, loadPosts, loadHighlights, loadStories]);
+    if (!matchesOwner || (!snap.taggedPosts?.length && !snap.taggedLoading)) {
+      loadTaggedPosts(currentUserId);
+    }
+  }, [rawProfile, currentUserId, viewPerspective, loadProfile, loadPosts, loadHighlights, loadStories, loadTaggedPosts]);
 
   const effectiveProfile = useMemo(() => {
     if (!rawProfile && !currentUserId) return null;
@@ -212,6 +220,12 @@ export default function ProfilePreviewScreen({
     () => projectProfileForViewer(effectiveProfile, capabilities, { isOwner: isOwnerMode }),
     [effectiveProfile, capabilities, isOwnerMode]
   );
+
+  const canViewContent = isOwnerMode || capabilities?.canViewContent === true;
+  const visibleHighlights = canViewContent ? (storeHighlights || []) : [];
+  const visiblePosts = canViewContent ? (storePosts || []) : [];
+  const visibleTaggedPosts = canViewContent ? (storeTaggedPosts || []) : [];
+  const visibleStories = canViewContent ? (storeStories || []) : [];
 
   const handleBack = () => {
     if (onBack) {
@@ -401,7 +415,7 @@ export default function ProfilePreviewScreen({
 
           {/* 4. Story Highlights / Vibes Carousel */}
           <ProfileHighlightsSection
-            highlights={storeHighlights}
+            highlights={visibleHighlights}
             userId={currentUserId}
             isOwner={isOwnerMode}
             theme={theme}
@@ -416,7 +430,7 @@ export default function ProfilePreviewScreen({
             isOwner={isOwnerMode}
             theme={theme}
             counts={(() => {
-              const list = (storePosts || []).filter(
+              const list = visiblePosts.filter(
                 (p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
               );
               const typeOf = (p) => String(p.type || '').toLowerCase();
@@ -425,7 +439,7 @@ export default function ProfilePreviewScreen({
                 return t === 'story' || t === 'vibe' || p.isStory === true || p.isVibe === true;
               });
               const mergedVibeIds = new Set([
-                ...((storeStories || []).map((s) => s?.id).filter(Boolean)),
+                ...(visibleStories.map((s) => s?.id).filter(Boolean)),
                 ...vibePosts.map((p) => p?.id).filter(Boolean),
               ]);
               return {
@@ -446,25 +460,32 @@ export default function ProfilePreviewScreen({
                   const isVidOrAudio = t === 'video' || t === 'reel' || t === 'spark' || t === 'audio' || t === 'track' || Boolean(p.videoURL || p.videoUrl || p.audioURL || p.audioUrl);
                   return !isVidOrAudio && (t === 'image' || t === 'photo' || t === 'gallery' || Boolean(p.mediaURL || p.imageUrl || (Array.isArray(p.media) && p.media.length > 0)));
                 }).length,
-                stories: Math.max(mergedVibeIds.size, (storeStories || []).length),
+                stories: Math.max(mergedVibeIds.size, visibleStories.length),
                 audio: list.filter((p) => {
                   const t = typeOf(p);
                   return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl);
                 }).length,
                 saved: 0,
-                tagged: list.filter((p) => Array.isArray(p.taggedUsers) && p.taggedUsers.length > 0).length,
+                tagged: visibleTaggedPosts.filter((p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled').length,
               };
             })()}
           />
 
           {/* 6. Feed & Tab Content */}
           <ProfileFeedGrid
-            posts={storePosts || []}
+            posts={visiblePosts}
             savedPosts={[]}
-            stories={storeStories || []}
+            taggedPosts={visibleTaggedPosts}
+            stories={visibleStories}
             activeTab={activeTab}
             viewMode={viewMode}
-            loading={false}
+            loading={Boolean(
+              canViewContent && (
+                (activeTab === 'stories' && storeStoriesLoading) ||
+                (activeTab === 'tagged' && storeTaggedLoading) ||
+                (activeTab !== 'stories' && activeTab !== 'tagged' && storePostsLoading)
+              )
+            )}
             theme={theme}
             profile={projectedProfile}
             isOwner={isOwnerMode}

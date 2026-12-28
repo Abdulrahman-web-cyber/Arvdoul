@@ -193,18 +193,37 @@ function cleanText(raw: unknown, maxLen = 200): string {
   return raw.replace(/<[^>]*>/g, '').trim().slice(0, maxLen);
 }
 
-function toIsoSafe(val: unknown): string | null {
-  if (!val) return null;
-  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();
-  const parsed = Date.parse(String(val));
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
-}
-
 function toEpochMsSafe(val: unknown): number {
   if (val == null) return 0;
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
-  const parsed = Date.parse(String(val));
-  return Number.isFinite(parsed) ? parsed : 0;
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof val === 'object') {
+    const rec = val as { toMillis?: () => number; seconds?: unknown; _seconds?: unknown };
+    if (typeof rec.toMillis === 'function') {
+      const ms = rec.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const rawSec = rec.seconds ?? rec._seconds;
+    if (rawSec != null) {
+      const s = Number(rawSec);
+      return Number.isFinite(s) ? s * 1000 : 0;
+    }
+  }
+  return 0;
+}
+
+function toIsoSafe(val: unknown): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  const ms = toEpochMsSafe(val);
+  return ms > 0 ? new Date(ms).toISOString() : null;
 }
 
 function normalizeCountryCode(raw: unknown): string {

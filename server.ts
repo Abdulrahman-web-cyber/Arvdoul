@@ -416,6 +416,7 @@ function getRoomRoster(roomId: string) {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '15mb' }));
 
   const defaultAllowedOrigins = new Set([
@@ -748,8 +749,13 @@ async function startServer() {
     }
 
     const { audioBase64, mimeType = 'audio/webm', instruction } = req.body || {};
-    if (typeof audioBase64 !== 'string' || audioBase64.length < 16) {
+    if (typeof audioBase64 !== 'string' || audioBase64.length < 16 || audioBase64.length > 14 * 1024 * 1024) {
       res.status(400).json({ error: 'Valid base64 audio payload is required' });
+      return;
+    }
+    const cleanAudioMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    if (!/^audio\/[a-z0-9.+-]+$/i.test(cleanAudioMime)) {
+      res.status(400).json({ error: 'Unsupported audio MIME type' });
       return;
     }
 
@@ -1064,21 +1070,50 @@ async function startServer() {
   }
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
+  const wsAlive = new WeakMap<WebSocket, boolean>();
+  const wsHeartbeatInterval = setInterval(() => {
+    for (const client of wss.clients) {
+      if (wsAlive.get(client) === false) {
+        client.terminate();
+        continue;
+      }
+      wsAlive.set(client, false);
+      if (client.readyState === WebSocket.OPEN) {
+        client.ping();
+      }
+    }
+  }, 30_000);
+  wsHeartbeatInterval.unref?.();
+  wss.on('close', () => clearInterval(wsHeartbeatInterval));
 
   server.on('upgrade', (request, socket, head) => {
     const pathname = request.url ? request.url.split('?')[0] : '';
     if (pathname === '/ws') {
+      const origin = String(request.headers.origin || '').trim();
+      if (origin && !isAllowedOrigin(origin)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
+    } else {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
     }
   });
 
   wss.on('connection', (ws: WebSocket) => {
+    wsAlive.set(ws, true);
+    ws.on('pong', () => {
+      wsAlive.set(ws, true);
+    });
     let joinedRoomId: string | null = null;
     let joinedPeerId: string | null = null;
     let verifiedUid: string | null = null;
     let verifiedAuthToken: string | null = null;
+    let activeJoinSeq = 0;
     let controlWindowStart = Date.now();
     let controlCount = 0;
     let binaryWindowStart = Date.now();
@@ -1105,22 +1140,25 @@ async function startServer() {
     };
 
     const leaveCurrentRoom = () => {
-      if (!joinedRoomId || !joinedPeerId) return;
-      const room = rooms.get(joinedRoomId);
-      if (room) {
-        room.delete(joinedPeerId);
-        broadcastToRoom(joinedRoomId, {
-          type: 'peer-left',
-          roomId: joinedRoomId,
-          peerId: joinedPeerId,
-          roster: getRoomRoster(joinedRoomId),
-        });
-        if (room.size === 0) {
-          rooms.delete(joinedRoomId);
+      activeJoinSeq += 1;
+      if (joinedRoomId && joinedPeerId) {
+        const room = rooms.get(joinedRoomId);
+        if (room) {
+          room.delete(joinedPeerId);
+          broadcastToRoom(joinedRoomId, {
+            type: 'peer-left',
+            roomId: joinedRoomId,
+            peerId: joinedPeerId,
+            roster: getRoomRoster(joinedRoomId),
+          });
+          if (room.size === 0) {
+            rooms.delete(joinedRoomId);
+          }
         }
       }
       joinedRoomId = null;
       joinedPeerId = null;
+      verifiedUid = null;
       verifiedAuthToken = null;
     };
 
@@ -1163,6 +1201,7 @@ async function startServer() {
 
       if (type === 'join') {
         leaveCurrentRoom();
+        const joinSeq = activeJoinSeq;
         const roomId = String(msg.roomId || '').trim().slice(0, 140);
         const peerId =
           String(msg.peerId || '').trim().replace(/[^A-Za-z0-9:_-]/g, '').slice(0, 120) ||
@@ -1176,6 +1215,7 @@ async function startServer() {
 
         const authToken = typeof msg.authToken === 'string' ? msg.authToken.trim() : '';
         const uid = authToken ? await verifyFirebaseIdToken(authToken) : null;
+        if (joinSeq !== activeJoinSeq || ws.readyState !== WebSocket.OPEN) return;
         if (!uid) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'unauthenticated', message: 'Valid authToken is required to join a room.' }));
@@ -1190,11 +1230,12 @@ async function startServer() {
         try {
           authz = await resolveAuthorizedRoomJoin(roomId, verifiedUid, verifiedAuthToken);
         } catch {
-          if (ws.readyState === WebSocket.OPEN) {
+          if (joinSeq === activeJoinSeq && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'verification-failed', message: 'Could not verify room access.' }));
           }
           return;
         }
+        if (joinSeq !== activeJoinSeq || ws.readyState !== WebSocket.OPEN) return;
         if (!authz.ok) {
           const denied = authz as { ok: false; code: string; message: string; closeCode?: number };
           if (ws.readyState === WebSocket.OPEN) {
@@ -1215,11 +1256,21 @@ async function startServer() {
           rooms.set(roomId, new Map());
         }
         const room = rooms.get(roomId)!;
-        if (room.size >= MAX_ROOM_PEERS && !room.has(peerId)) {
+        const existingPeer = room.get(peerId);
+        if (existingPeer && existingPeer.userId !== verifiedUid) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', code: 'peer-id-in-use', message: 'Peer ID already active for another user.' }));
+          }
+          return;
+        }
+        if (room.size >= MAX_ROOM_PEERS && !existingPeer) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', code: 'room-full', message: 'Room is full.' }));
           }
           return;
+        }
+        if (existingPeer && existingPeer.ws !== ws && existingPeer.ws.readyState === WebSocket.OPEN) {
+          existingPeer.ws.close(4002, 'replaced');
         }
 
         const entry: PeerEntry = {
@@ -1329,7 +1380,11 @@ async function startServer() {
           }
           return;
         }
-        if (relayedCelebrationIds.size > 5000) relayedCelebrationIds.clear();
+        while (relayedCelebrationIds.size >= 5000) {
+          const oldest = relayedCelebrationIds.values().next().value;
+          if (oldest === undefined) break;
+          relayedCelebrationIds.delete(oldest);
+        }
         relayedCelebrationIds.add(dedupeKey);
         if (type === 'live-gift') {
           safePayload.coinValue = Number(rec.coinValue || rec.coinUnits || 0);

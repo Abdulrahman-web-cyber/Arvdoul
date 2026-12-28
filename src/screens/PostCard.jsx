@@ -1084,8 +1084,8 @@ function PostCardContent({
   const isDark = typeof ctxIsDark === 'boolean'
     ? ctxIsDark
     : (rawTheme === 'dark' || rawTheme === 'midnight' || (rawTheme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
-  const themeAttr = isDark ? 'dark' : 'light';
-  const tokens = useMemo(() => getDesignTokens(themeAttr), [themeAttr]);
+  const theme = isDark ? 'dark' : 'light';
+  const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const osReducedMotion = usePrefersReducedMotion();
   const { motionEnabled, isLiteMode } = useAdaptiveMaterial();
   const prefersReducedMotion = Boolean(osReducedMotion || !motionEnabled);
@@ -2596,7 +2596,7 @@ function PostCardContent({
 
   return (
     <motion.article
-      data-pc-theme={themeAttr}
+      data-pc-theme={theme}
       data-lite-mode={isLiteMode ? 'true' : undefined}
       className="pc-card"
       aria-label={`Post by ${authorName}`}
@@ -3108,7 +3108,7 @@ function PostCardContent({
           <DoubleTapHeart position={ui.tapPosition} onFinish={() => setUi((prev) => ({ ...prev, showHeartBurst: false }))} prefersReducedMotion={prefersReducedMotion} />
         )}
         {ui.showReactionsPicker && canReact && (
-          <CardReactionsPicker onSelect={handleReactionSelect} onClose={closeReactionsPicker} theme={themeAttr} targetRect={reactionsTargetRect} currentReaction={engagement.reaction} />
+          <CardReactionsPicker onSelect={handleReactionSelect} onClose={closeReactionsPicker} theme={theme} targetRect={reactionsTargetRect} currentReaction={engagement.reaction} />
         )}
         {ui.showShareSheet && canShare && (
           <CardShareSheet
@@ -3147,7 +3147,7 @@ function PostCardContent({
                 }));
               }
             }}
-            theme={themeAttr}
+            theme={theme}
             postId={postId}
             postData={post}
             isCreator={isCreator}
@@ -3163,7 +3163,7 @@ function PostCardContent({
         {ui.showGiftPicker && (
           <CardGiftPicker
             tokens={tokens}
-            theme={themeAttr}
+            theme={theme}
             balance={ui.giftBalance}
             sending={ui.giftLoading}
             onClose={closeGiftPicker}

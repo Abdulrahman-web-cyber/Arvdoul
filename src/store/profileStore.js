@@ -177,6 +177,7 @@ const initialState = {
   // Shop Items
   shopItems: [],
   shopLoading: false,
+  shopError: null,
   
   // UI state
   activeTab: 'posts',
@@ -1887,26 +1888,45 @@ export const useProfileStore = create(
      * Load creator shop items
      * @param {string} [userId] - Creator user ID
      */
-    loadShopItems: async (_userId) => {
+    loadShopItems: async (userId) => {
+      if (!userId) return [];
+      const inflightKey = `shop::${userId}`;
+      if (_secondaryInflight.has(inflightKey)) return _secondaryInflight.get(inflightKey);
       const __seq = get()._startLoad('shop');
       set((state) => {
         state.shopLoading = true;
+        state.shopError = null;
       });
-      try {
-        const { marketplaceService } = await import('../services/marketplaceService.js');
-        const items = await marketplaceService.getProducts();
-        if (!get()._isLoadCurrent('shop', __seq)) return;
-        set((state) => {
-          state.shopItems = items || [];
-          state.shopLoading = false;
-        });
-      } catch (error) {
-        __log.error('❌ Load shop items failed:', error);
-        if (!get()._isLoadCurrent('shop', __seq)) return;
-        set((state) => {
-          state.shopLoading = false;
-        });
-      }
+      const task = (async () => {
+        try {
+          const viewerUid = get().viewerUid || useAppStore.getState().currentUser?.uid || null;
+          const { marketplaceService } = await import('../services/marketplaceService.js');
+          const items = await withStoreTimeout(
+            marketplaceService.getProducts('All', viewerUid, { creatorId: userId }),
+            10000,
+            'Load shop items'
+          );
+          if (!get()._isLoadCurrent('shop', __seq)) return [];
+          const list = Array.isArray(items) ? items : [];
+          set((state) => {
+            state.shopItems = list;
+            state.shopLoading = false;
+          });
+          return list;
+        } catch (error) {
+          __log.error('❌ Load shop items failed:', error);
+          if (!get()._isLoadCurrent('shop', __seq)) return [];
+          set((state) => {
+            state.shopLoading = false;
+            state.shopError = error?.message || 'Failed to load shop items';
+          });
+          return [];
+        } finally {
+          if (_secondaryInflight.get(inflightKey) === task) _secondaryInflight.delete(inflightKey);
+        }
+      })();
+      _secondaryInflight.set(inflightKey, task);
+      return task;
     },
     
     /**
@@ -2150,6 +2170,8 @@ export const useProfileStore = create(
       const previousProfileFriendCount = isCurrentProfileTarget ? (get().profile?.friendCount ?? null) : null;
       const previousStoreFriendCount = isCurrentProfileTarget ? (get().friendCount ?? null) : null;
 
+      const expectPrivateRequest = Boolean(isCurrentProfileTarget && get().profile?.isPrivate === true);
+
       _inFlightFollowTargets.add(pairKey);
       set((state) => {
         state.followLoading = true;
@@ -2157,21 +2179,30 @@ export const useProfileStore = create(
           state.followStatusTargetId = followingId;
           const isFollower = Boolean(state.followStatus?.isFollower);
           const wasMutual = Boolean(state.followStatus?.isMutualFriend);
-          state.followStatus = {
-            ...state.followStatus,
-            isFollowing: true,
-            isMutualFriend: isFollower,
-            requestStatus: null,
-          };
-          if (state.profile && typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
-            state.profile.followerCount += 1;
-          }
-          if (isFollower && !wasMutual) {
-            if (state.profile && typeof state.profile.friendCount === 'number' && Number.isFinite(state.profile.friendCount)) {
-              state.profile.friendCount += 1;
+          if (expectPrivateRequest) {
+            state.followStatus = {
+              ...state.followStatus,
+              isFollowing: false,
+              isMutualFriend: false,
+              requestStatus: 'pending',
+            };
+          } else {
+            state.followStatus = {
+              ...state.followStatus,
+              isFollowing: true,
+              isMutualFriend: isFollower,
+              requestStatus: null,
+            };
+            if (state.profile && typeof state.profile.followerCount === 'number' && Number.isFinite(state.profile.followerCount)) {
+              state.profile.followerCount += 1;
             }
-            if (typeof state.friendCount === 'number' && Number.isFinite(state.friendCount)) {
-              state.friendCount += 1;
+            if (isFollower && !wasMutual) {
+              if (state.profile && typeof state.profile.friendCount === 'number' && Number.isFinite(state.profile.friendCount)) {
+                state.profile.friendCount += 1;
+              }
+              if (typeof state.friendCount === 'number' && Number.isFinite(state.friendCount)) {
+                state.friendCount += 1;
+              }
             }
           }
         }
@@ -2636,6 +2667,8 @@ export const useProfileStore = create(
       _activeSwrKey = null;
       _activeSwrAliasKey = null;
       _swrProfileCache.clear();
+      _trackedProfileViews.clear();
+      _secondaryInflight.clear();
       set((state) => {
         const nextSeq = (state.requestSeq || 0) + 1;
         const nextLoads = {};
@@ -2659,6 +2692,9 @@ export const useProfileStore = create(
       _activeSwrKey = null;
       _activeSwrAliasKey = null;
       _swrProfileCache.clear();
+      _trackedProfileViews.clear();
+      _secondaryInflight.clear();
+      _inFlightFollowTargets.clear();
       set(() => ({ ...initialState }));
     },
   }))

@@ -105,14 +105,48 @@ async function verifySocialSourceEvent(
   if (type === 'vibe_reaction' || type === 'vibe_reply' || type === 'vibe_share') {
     if (!storyId) return false;
     const story = await readSourceDoc(`stories/${storyId}`);
-    return Boolean(story && story.isDeleted !== true);
+    if (!story || story.isDeleted === true || story.status === 'expired' || story.status === 'removed') {
+      return false;
+    }
+    const rawExp = story.expiresAt as { seconds?: unknown; _seconds?: unknown } | number | string | undefined;
+    const expMs = typeof rawExp === 'number'
+      ? rawExp
+      : (rawExp && typeof rawExp === 'object'
+        ? Number(rawExp.seconds ?? rawExp._seconds ?? NaN) * 1000
+        : (rawExp ? Date.parse(String(rawExp)) : NaN));
+    if (Number.isFinite(expMs) && expMs <= Date.now()) return false;
+    return true;
   }
-  // Comments/mentions/replies/shares/invites require an existing referenced doc or non-empty target.
+  if (type === 'follow_accepted') {
+    const edge = await readSourceDoc(`follows/${recipientId}_${callerUid}`);
+    return Boolean(edge);
+  }
+  if (type === 'friend_accepted') {
+    const pairId = callerUid < recipientId ? `${callerUid}_${recipientId}` : `${recipientId}_${callerUid}`;
+    const [pairDoc, edgeA, edgeB] = await Promise.all([
+      readSourceDoc(`friend_pairs/${pairId}`),
+      readSourceDoc(`follows/${callerUid}_${recipientId}`),
+      readSourceDoc(`follows/${recipientId}_${callerUid}`),
+    ]);
+    return Boolean(pairDoc || (edgeA && edgeB));
+  }
+  if (type === 'event_invite' || type === 'event_rsvp') {
+    const eventId = typeof metadata.eventId === 'string' ? metadata.eventId : '';
+    if (!eventId) return false;
+    const eventDoc = await readSourceDoc(`events/${eventId}`);
+    return Boolean(eventDoc && eventDoc.isDeleted !== true);
+  }
+  // Comments/mentions/replies/shares require an existing referenced post or conversation.
   if (postId) {
     const post = await readSourceDoc(`posts/${postId}`);
     return Boolean(post && post.isDeleted !== true);
   }
-  return Boolean(metadata.targetId || convId || metadata.eventId);
+  if (convId) {
+    const conv = await readSourceDoc(`conversations/${convId}`);
+    const participants = Array.isArray(conv?.participants) ? conv.participants : [];
+    return participants.includes(callerUid) && participants.includes(recipientId);
+  }
+  return Boolean(metadata.targetId);
 }
 
 Deno.serve(async (req: Request) => {
@@ -498,6 +532,7 @@ Deno.serve(async (req: Request) => {
           { callerToken: caller.token, useAdmin: false },
         );
         if (unreadDocs.length === 0) break;
+        let pageUpdated = 0;
         if (getFirebaseAdminAvailability().configured) {
           const writes = unreadDocs.map((d) => ({
             update: {
@@ -507,17 +542,21 @@ Deno.serve(async (req: Request) => {
             updateMask: { fieldPaths: ['read', 'readAt'] },
           }));
           await firestoreCommitWrites(writes);
+          pageUpdated = unreadDocs.length;
         } else {
-          for (const d of unreadDocs) {
-            await firestorePatchDoc(
-              `users/${caller.uid}/notifications/${String(d.__id)}`,
-              { read: true, readAt: new Date() },
-              { callerToken: caller.token, useAdmin: false, fieldPaths: ['read', 'readAt'] },
-            ).catch(() => null);
-          }
+          const results = await Promise.all(
+            unreadDocs.map((d) =>
+              firestorePatchDoc(
+                `users/${caller.uid}/notifications/${String(d.__id)}`,
+                { read: true, readAt: new Date() },
+                { callerToken: caller.token, useAdmin: false, fieldPaths: ['read', 'readAt'] },
+              ).then(() => true).catch(() => false),
+            ),
+          );
+          pageUpdated = results.filter(Boolean).length;
         }
-        updated += unreadDocs.length;
-        if (unreadDocs.length < 200) break;
+        updated += pageUpdated;
+        if (pageUpdated === 0 || unreadDocs.length < 200) break;
         if (page === 19) hasMore = true;
       }
       if (updated > 0) {
