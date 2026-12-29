@@ -15,6 +15,7 @@
 import { buildCorsHeaders, jsonResponse } from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
+  firestoreBatchGetDocs,
   firestoreCommitWrites,
   firestoreGetDoc,
   firestorePatchDoc,
@@ -65,6 +66,13 @@ import {
   handleSearchGlobalUsers,
   handleSearchMessages,
 } from '../_shared/socialDiscoveryHandlers.ts';
+import {
+  handleGetVibeInsights,
+  handleReactToVibe,
+  handleRecordVibeEngagement,
+  handleReplyToVibe,
+  handleShareVibe,
+} from '../_shared/vibeEngagementHandlers.ts';
 import {
   handleAcceptCollaborationInvite,
   handleAddCollaborationTeamMember,
@@ -181,6 +189,46 @@ function readJoinRequests(conv: Record<string, unknown>): Record<string, unknown
 function normalizeGroupPolicy(value: unknown, allowed: string[], fallback: string): string {
   const mapped = value === 'all' ? 'everyone' : String(value || '').toLowerCase();
   return allowed.includes(mapped) ? mapped : fallback;
+}
+
+const GROUP_ROLE_RANK_EDGE: Record<string, number> = {
+  owner: 4,
+  admin: 3,
+  moderator: 2,
+  member: 1,
+};
+
+function resolveGroupRoleEdge(conv: Record<string, unknown>, uid: string): string | null {
+  if (!conv || !uid) return null;
+  const roles = (conv.roles && typeof conv.roles === 'object') ? conv.roles as Record<string, unknown> : {};
+  const explicitRole = typeof roles[uid] === 'string' ? String(roles[uid]).toLowerCase() : null;
+  const admins = Array.isArray(conv.admins) ? conv.admins.map(String) : [];
+  const moderators = Array.isArray(conv.moderators) ? conv.moderators.map(String) : [];
+  const participants = Array.isArray(conv.participants) ? conv.participants.map(String) : [];
+  if (conv.ownerId === uid || conv.createdBy === uid || conv.owner === uid || explicitRole === 'owner') {
+    return 'owner';
+  }
+  if (admins.includes(uid) || explicitRole === 'admin') {
+    return 'admin';
+  }
+  if (moderators.includes(uid) || explicitRole === 'moderator') {
+    return 'moderator';
+  }
+  if (participants.includes(uid) || explicitRole === 'member') {
+    return 'member';
+  }
+  return null;
+}
+
+function sanitizeGroupPhotoUrl(raw: unknown): string | null {
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 2048);
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) || /^supabase:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
 }
 
 async function followEdgeExists(fromUid: string, toUid: string): Promise<boolean> {
@@ -768,19 +816,45 @@ Deno.serve(async (req: Request) => {
           updatedAt: new Date(),
         };
         await firestorePatchDoc(`calls/${callId}`, timeoutPatch, { useAdmin: true, fieldPaths: Object.keys(timeoutPatch) });
+        await writeEdgeCallLog(callId, callDoc, 'timed_out', 0)
+          .catch((err) => console.warn('call log write failed', { callId, error: err instanceof Error ? err.message : String(err) }));
+        for (const calleeId of calleeIds) {
+          await dispatchAuthoritativeNotification(supabase, {
+            recipientId: calleeId,
+            type: 'missed_call',
+            title: 'Missed call',
+            message: `You missed a ${callDoc.callType === 'video' ? 'video' : 'voice'} call from ${String(callDoc.callerName || 'A member')}`,
+            senderId: typeof callDoc.callerId === 'string' ? callDoc.callerId : null,
+            senderName: String(callDoc.callerName || 'A member'),
+            actionUrl: `/messages/${String(callDoc.conversationId || callId)}`,
+            metadata: { callId, conversationId: String(callDoc.conversationId || callId), callType: String(callDoc.callType || 'audio') },
+            priority: 'high',
+            idempotencyKey: `missed_call_${callId}_${calleeId}`,
+          }).catch((err) => console.warn('missed_call notification failed', { callId, calleeId, error: err instanceof Error ? err.message : String(err) }));
+        }
         return jsonResponse({ success: false, expired: true, callId, status: 'timed_out', ...iceConfig }, 200, req);
       }
 
-      const patch: Record<string, unknown> = { status: mapped, updatedAt: new Date() };
+      const now = new Date();
+      let resolvedDurationSeconds = Math.max(0, Math.round(Number(body.durationSeconds || callDoc.durationSeconds || 0)));
+      if (mapped === 'ended' && resolvedDurationSeconds === 0 && callDoc.connectedAt) {
+        const connectedMs = parseTimestampMs(callDoc.connectedAt);
+        if (Number.isFinite(connectedMs) && connectedMs <= now.getTime()) {
+          resolvedDurationSeconds = Math.max(1, Math.round((now.getTime() - connectedMs) / 1000));
+        }
+      }
+
+      const patch: Record<string, unknown> = { status: mapped, updatedAt: now };
       if (mapped === 'accepted') {
         const prevAccepted = Array.isArray(callDoc.acceptedBy) ? callDoc.acceptedBy.map(String) : [];
-        patch.acceptedAt = new Date();
+        patch.acceptedAt = now;
         patch.acceptedBy = Array.from(new Set([...prevAccepted, caller.uid]));
       }
-      if (mapped === 'connected' && !callDoc.connectedAt) patch.connectedAt = new Date();
+      if (mapped === 'connected' && !callDoc.connectedAt) patch.connectedAt = now;
       if (['ended', 'rejected', 'missed', 'cancelled', 'timed_out', 'failed'].includes(mapped)) {
-        patch.endedAt = new Date();
+        patch.endedAt = now;
         patch.endedBy = caller.uid;
+        if (mapped === 'ended') patch.durationSeconds = resolvedDurationSeconds;
       }
       // The rules reserve `missed`/`timed_out` for server writers; the Edge
       // function has proved the caller's role above, so it uses the admin path
@@ -789,7 +863,7 @@ Deno.serve(async (req: Request) => {
         ? { useAdmin: true, fieldPaths: Object.keys(patch) }
         : { callerToken: caller.token, fieldPaths: Object.keys(patch) };
       await firestorePatchDoc(`calls/${callId}`, patch, patchOptions);
-      await writeEdgeCallLog(callId, callDoc, mapped, Number(body.durationSeconds || callDoc.durationSeconds || 0))
+      await writeEdgeCallLog(callId, callDoc, mapped, resolvedDurationSeconds)
         .catch((err) => console.warn('call log write failed', { callId, error: err instanceof Error ? err.message : String(err) }));
       if (['missed', 'timed_out'].includes(mapped)) {
         // The outbox only retries a notification for a call that is still
@@ -811,7 +885,7 @@ Deno.serve(async (req: Request) => {
           }).catch((err) => console.warn('missed_call notification failed', { callId, calleeId, error: err instanceof Error ? err.message : String(err) }));
         }
       }
-      return jsonResponse({ success: true, callId, status: mapped, ...iceConfig }, 200, req);
+      return jsonResponse({ success: true, callId, status: mapped, durationSeconds: resolvedDurationSeconds, ...iceConfig }, 200, req);
     }
 
     if (rpc === 'getCallHistory') {
@@ -839,110 +913,22 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------
-    // Vibes / Stories reactions, replies, shares, engagement
+    // Vibes / Stories reactions, replies, shares, engagement & insights
     // ------------------------------------------------------------------
-    if (rpc === 'reactToVibe' || rpc === 'replyToVibe' || rpc === 'shareVibe' || rpc === 'recordVibeEngagement') {
-      await enforceRateLimit(supabase, `vibe_eng:${caller.uid}`, 60, 60);
-      const storyId = String(body.storyId || body.vibeId || '').trim();
-      if (!storyId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'storyId is required.');
-      const story = await firestoreGetDoc(`stories/${storyId}`, { callerToken: caller.token });
-      if (!story || story.isDeleted === true || story.status === 'expired' || story.status === 'removed') {
-        throw new GatewayHttpError(404, 'functions/not-found', 'Vibe is unavailable.');
-      }
-      const ownerId = String(story.userId || story.authorId || '');
-      if (ownerId && ownerId !== caller.uid && await checkBlockedPairServer(caller.uid, ownerId, caller.token)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot interact with this Vibe.');
-      }
-      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
-
-      if (rpc === 'replyToVibe') {
-        const text = String(body.text || body.message || '').trim().slice(0, 500);
-        if (!text) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Reply text is required.');
-        const replyId = `vr_${crypto.randomUUID()}`;
-        await firestorePatchDoc(
-          `stories/${storyId}/replies/${replyId}`,
-          {
-            id: replyId,
-            storyId,
-            senderId: caller.uid,
-            senderName,
-            senderAvatar: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : null,
-            text,
-            createdAt: new Date(),
-          },
-          { callerToken: caller.token },
-        );
-        if (ownerId && ownerId !== caller.uid) {
-          await dispatchAuthoritativeNotification(supabase, {
-            recipientId: ownerId,
-            type: 'vibe_reply',
-            title: `${senderName} replied to your Vibe`,
-            message: text.slice(0, 140),
-            senderId: caller.uid,
-            senderName,
-            actionUrl: `/stories?vibeId=${storyId}`,
-            metadata: { storyId, replyId },
-            idempotencyKey: `vibe_reply_${replyId}`,
-          }).catch(() => null);
-        }
-        return jsonResponse({ success: true, replyId, storyId }, 200, req);
-      }
-
-      if (rpc === 'reactToVibe') {
-        const emoji = String(body.emoji || body.reaction || '❤️').slice(0, 16);
-        await firestorePatchDoc(
-          `stories/${storyId}/reactions/${caller.uid}`,
-          { userId: caller.uid, emoji, createdAt: new Date() },
-          { callerToken: caller.token },
-        );
-        if (ownerId && ownerId !== caller.uid) {
-          await dispatchAuthoritativeNotification(supabase, {
-            recipientId: ownerId,
-            type: 'vibe_reaction',
-            title: `${senderName} reacted to your Vibe`,
-            message: `Reacted ${emoji}`,
-            senderId: caller.uid,
-            senderName,
-            actionUrl: `/stories?vibeId=${storyId}`,
-            metadata: { storyId, emoji },
-            idempotencyKey: `vibe_react_${storyId}_${caller.uid}`,
-          }).catch(() => null);
-        }
-        return jsonResponse({ success: true, storyId, emoji }, 200, req);
-      }
-
-      if (rpc === 'shareVibe' || rpc === 'recordVibeEngagement') {
-        if (getFirebaseAdminAvailability().configured) {
-          const field = rpc === 'shareVibe' ? 'sharesCount' : 'viewsCount';
-          await firestoreCommitWrites([{
-            transform: {
-              document: fullFirestoreDocResourceName(`stories/${storyId}`),
-              fieldTransforms: [{ fieldPath: field, increment: { integerValue: '1' } }],
-            },
-          }]).catch(() => null);
-        }
-        return jsonResponse({ success: true, storyId, recorded: true }, 200, req);
-      }
+    if (rpc === 'reactToVibe') {
+      return jsonResponse(await handleReactToVibe(supabase, caller, callerDoc, body), 200, req);
     }
-
+    if (rpc === 'replyToVibe') {
+      return jsonResponse(await handleReplyToVibe(supabase, caller, callerDoc, body), 200, req);
+    }
+    if (rpc === 'shareVibe') {
+      return jsonResponse(await handleShareVibe(supabase, caller, callerDoc, body), 200, req);
+    }
+    if (rpc === 'recordVibeEngagement') {
+      return jsonResponse(await handleRecordVibeEngagement(supabase, caller, callerDoc, body), 200, req);
+    }
     if (rpc === 'getVibeInsights') {
-      const storyId = String(body.storyId || body.vibeId || '').trim();
-      if (!storyId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'storyId is required.');
-      const story = await firestoreGetDoc(`stories/${storyId}`, { callerToken: caller.token });
-      if (!story) throw new GatewayHttpError(404, 'functions/not-found', 'Vibe not found.');
-      if (story.userId !== caller.uid && !(await checkIsAdminCaller(caller))) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the Vibe owner can view insights.');
-      }
-      return jsonResponse({
-        success: true,
-        storyId,
-        insights: {
-          views: Number(story.viewsCount || story.viewCount || 0),
-          reactions: Number(story.reactionsCount || story.reactionCount || 0),
-          replies: Number(story.repliesCount || story.replyCount || 0),
-          shares: Number(story.sharesCount || story.shareCount || 0),
-        },
-      }, 200, req);
+      return jsonResponse(await handleGetVibeInsights(supabase, caller, body), 200, req);
     }
 
     // ------------------------------------------------------------------
@@ -951,7 +937,8 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'createGroupConversation') {
       await enforceRateLimit(supabase, `group_create:${caller.uid}`, 10, 60);
       const name = String(body.name || '').trim().slice(0, 80);
-      const rawMembers: unknown[] = Array.isArray(body.participantIds || body.members) ? (body.participantIds || body.members) as unknown[] : [];
+      const rawMembersInput = body.participantIds ?? body.members ?? body.memberIds;
+      const rawMembers: unknown[] = Array.isArray(rawMembersInput) ? rawMembersInput : [];
       const candidates: string[] = Array.from(new Set<string>(
         rawMembers.map((id: unknown) => String(id || '').trim()).filter((id: string) => Boolean(id) && id !== caller.uid),
       )).slice(0, GROUP_INVITE_BATCH_MAX);
@@ -975,6 +962,7 @@ Deno.serve(async (req: Request) => {
         whoCanPin: normalizeGroupPolicy(rawSettings.whoCanPin, ['everyone', 'moderators', 'admins'], 'moderators'),
         approvalRequired: rawSettings.approvalRequired === true,
       };
+      const photoURL = sanitizeGroupPhotoUrl(body.photoURL ?? body.avatar ?? null);
       if (!getFirebaseAdminAvailability().configured) {
         throw new GatewayHttpError(
           503,
@@ -982,30 +970,93 @@ Deno.serve(async (req: Request) => {
           'Group creation requires Firebase Admin credentials.',
         );
       }
-      await firestoreCommitWrites([{
-        update: {
-          name: fullFirestoreDocResourceName(`conversations/${convId}`),
-          fields: encodeFirestoreFields({
-            id: convId,
-            type: 'group',
-            name,
-            description: String(body.description || '').slice(0, 300),
-            ownerId: caller.uid,
-            createdBy: caller.uid,
-            admins: [caller.uid],
-            participants,
-            participantCount: participants.length,
-            roles: Object.fromEntries(participants.map((id: string) => [id, id === caller.uid ? 'owner' : 'member'])),
-            settings,
-            joinRequests: {},
-            typingChannelId,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-            lastActivity: new Date(),
-          }),
+      const now = new Date();
+      const sysMsgId = `sys_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+      await firestoreCommitWrites([
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}`),
+            fields: encodeFirestoreFields({
+              id: convId,
+              type: 'group',
+              name,
+              description: String(body.description || '').trim().slice(0, 500),
+              photoURL,
+              ownerId: caller.uid,
+              createdBy: caller.uid,
+              admins: [caller.uid],
+              moderators: [],
+              mutedMembers: [],
+              silencedBy: [],
+              mutedBy: [],
+              pinnedBy: [],
+              archivedBy: [],
+              pinnedMessages: [],
+              isActive: true,
+              participants,
+              participantCount: participants.length,
+              roles: Object.fromEntries(participants.map((id: string) => [id, id === caller.uid ? 'owner' : 'member'])),
+              settings,
+              joinRequests: {},
+              typingChannelId,
+              lastRead: { [caller.uid]: now },
+              lastMessage: {
+                id: sysMsgId,
+                messageId: sysMsgId,
+                senderId: 'system',
+                type: 'system',
+                text: `Group "${name}" created`,
+                content: `Group "${name}" created`,
+                timestamp: now,
+              },
+              createdAt: now,
+              updatedAt: now,
+              lastActivity: now,
+            }),
+          },
         },
-      }]);
-      return jsonResponse({ success: true, conversationId: convId, typingChannelId, participants, skippedInvitees }, 200, req);
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}/messages/${sysMsgId}`),
+            fields: encodeFirestoreFields({
+              id: sysMsgId,
+              conversationId: convId,
+              type: 'system',
+              senderId: 'system',
+              senderName: 'System',
+              content: `Group "${name}" created`,
+              eventType: 'group_created',
+              isSystem: true,
+              isDeleted: false,
+              deletedFor: [],
+              readBy: [],
+              deliveredTo: [],
+              createdAt: now,
+            }),
+          },
+        },
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`last_messages/${convId}`),
+            fields: encodeFirestoreFields({
+              messageId: sysMsgId,
+              senderId: 'system',
+              type: 'system',
+              text: `Group "${name}" created`,
+              timestamp: now,
+              updatedAt: now,
+            }),
+          },
+        },
+      ]);
+      return jsonResponse({
+        success: true,
+        conversationId: convId,
+        typingChannelId,
+        participants,
+        addedCount: participants.length,
+        skippedInvitees,
+      }, 200, req);
     }
 
     if (rpc === 'joinGroupViaInvite') {
@@ -1205,46 +1256,242 @@ Deno.serve(async (req: Request) => {
         throw new GatewayHttpError(503, 'functions/unavailable', 'Group management requires Firebase service account secret.');
       }
       const convId = String(body.conversationId || '').trim();
-      const targetUserId = String(body.targetUserId || body.userId || '').trim();
-      const action = String(body.action || '').trim().toLowerCase();
-      if (!convId || !targetUserId || !['add', 'remove', 'promote', 'demote'].includes(action)) {
-        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid conversationId, targetUserId, and action required.');
+      const rawAction = String(body.action || '').trim();
+      const normalizedAction = rawAction === 'leave'
+        ? 'leave'
+        : rawAction === 'assignRole' || rawAction === 'assignrole'
+          ? 'assignRole'
+          : rawAction === 'toggleMuteMember' || rawAction === 'togglemutemember' || rawAction === 'mute' || rawAction === 'unmute'
+            ? 'toggleMuteMember'
+            : rawAction.toLowerCase();
+      const validActions = ['add', 'remove', 'leave', 'assignRole', 'promote', 'demote', 'toggleMuteMember'];
+      if (!convId || !validActions.includes(normalizedAction)) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid conversationId and action required.');
       }
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
-      if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
-      const admins = new Set<string>(Array.isArray(conv.admins) ? conv.admins.map(String) : []);
-      const isOwner = conv.ownerId === caller.uid;
-      const isAdmin = isOwner || admins.has(caller.uid);
-      if (!isAdmin && !(action === 'remove' && targetUserId === caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can manage members.');
+      if (!conv || (conv.type !== 'group' && conv.type !== 'channel')) {
+        throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
       }
+
+      const effectiveAction = (normalizedAction === 'remove' && String(body.targetUserId || body.userId || '').trim() === caller.uid)
+        ? 'leave'
+        : normalizedAction;
+      const targetUid = effectiveAction === 'leave'
+        ? caller.uid
+        : String(body.targetUserId || body.userId || '').trim();
+      if (!targetUid) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'targetUserId is required.');
+      }
+
+      const actorRole = resolveGroupRoleEdge(conv, caller.uid);
+      if (!actorRole) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'You are not a member of this group.');
+      }
+      const actorRank = GROUP_ROLE_RANK_EDGE[actorRole] || 0;
+      const targetRole = resolveGroupRoleEdge(conv, targetUid);
+      const targetRank = GROUP_ROLE_RANK_EDGE[targetRole || ''] || 0;
+      const convSettings = readConversationSettings(conv);
+
       const participants = new Set<string>(Array.isArray(conv.participants) ? conv.participants.map(String) : []);
-      if (action === 'add') {
-        if (!participants.has(targetUserId)) {
-          if (participants.size >= GROUP_MAX_PARTICIPANTS) {
-            throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
-          }
-          if (!(await canAddTargetToGroupEdge(caller.uid, targetUserId, caller.token))) {
+      const admins = new Set<string>(Array.isArray(conv.admins) ? conv.admins.map(String) : []);
+      const moderators = new Set<string>(Array.isArray(conv.moderators) ? conv.moderators.map(String) : []);
+      const mutedMembers = new Set<string>(Array.isArray(conv.mutedMembers) ? conv.mutedMembers.map(String) : []);
+      const silencedBy = new Set<string>(Array.isArray(conv.silencedBy) ? conv.silencedBy.map(String) : []);
+      const hiddenFor = new Set<string>(Array.isArray(conv.hiddenFor) ? conv.hiddenFor.map(String) : []);
+      const roles: Record<string, string> = {};
+      if (conv.roles && typeof conv.roles === 'object') {
+        for (const [k, v] of Object.entries(conv.roles as Record<string, unknown>)) {
+          if (typeof v === 'string') roles[k] = v;
+        }
+      }
+      const joinRequests: Record<string, unknown> = { ...readJoinRequests(conv) };
+
+      const now = new Date();
+      let nextOwnerId = conv.ownerId ? String(conv.ownerId) : (conv.createdBy ? String(conv.createdBy) : null);
+      let nextIsActive = conv.isActive !== false;
+      let systemEvent: { eventType: string; content: string; eventData: Record<string, unknown> } | null = null;
+      let updateJoinRequests = false;
+
+      if (effectiveAction === 'add') {
+        if (participants.size >= GROUP_MAX_PARTICIPANTS && !participants.has(targetUid)) {
+          throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
+        }
+        const invitePolicy = normalizeGroupPolicy(convSettings.whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators');
+        const minRank = invitePolicy === 'everyone' ? 1 : invitePolicy === 'admins' ? 3 : 2;
+        if (actorRank < minRank) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'You do not have permission to invite members.');
+        }
+        if (!participants.has(targetUid)) {
+          if (!(await canAddTargetToGroupEdge(caller.uid, targetUid, caller.token))) {
             throw new GatewayHttpError(403, 'functions/permission-denied', 'Recipient privacy settings or a block prevent adding them.');
           }
-          participants.add(targetUserId);
+          participants.add(targetUid);
+          hiddenFor.delete(targetUid);
+          roles[targetUid] = 'member';
+          if (joinRequests[targetUid]) {
+            delete joinRequests[targetUid];
+            updateJoinRequests = true;
+          }
+          systemEvent = {
+            eventType: 'participants_added',
+            content: 'Member added to group',
+            eventData: { addedBy: caller.uid, addedUsers: [targetUid] },
+          };
+        }
+      } else if (effectiveAction === 'leave') {
+        const remaining = [...participants].filter((p) => p !== caller.uid);
+        if (actorRole === 'owner' && remaining.length > 0) {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Transfer ownership to another member before leaving.');
+        }
+        participants.delete(caller.uid);
+        admins.delete(caller.uid);
+        moderators.delete(caller.uid);
+        mutedMembers.delete(caller.uid);
+        silencedBy.delete(caller.uid);
+        hiddenFor.add(caller.uid);
+        delete roles[caller.uid];
+        if (remaining.length === 0) nextIsActive = false;
+        systemEvent = {
+          eventType: 'user_left',
+          content: 'A member left the group',
+          eventData: { userId: caller.uid },
+        };
+      } else if (effectiveAction === 'remove') {
+        const modPolicy = normalizeGroupPolicy(convSettings.whoCanModerate, ['moderators', 'admins'], 'moderators');
+        const minRemoveRank = modPolicy === 'admins' ? 3 : 2;
+        if (actorRank < minRemoveRank || targetUid === caller.uid || actorRank <= targetRank) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot remove a member of equal or higher rank.');
+        }
+        participants.delete(targetUid);
+        admins.delete(targetUid);
+        moderators.delete(targetUid);
+        mutedMembers.delete(targetUid);
+        silencedBy.delete(targetUid);
+        hiddenFor.add(targetUid);
+        delete roles[targetUid];
+        systemEvent = {
+          eventType: 'participants_removed',
+          content: 'Member removed from group',
+          eventData: { removedBy: caller.uid, removedUsers: [targetUid] },
+        };
+      } else if (effectiveAction === 'assignRole' || effectiveAction === 'promote' || effectiveAction === 'demote') {
+        const nextRole = effectiveAction === 'promote'
+          ? 'admin'
+          : effectiveAction === 'demote'
+            ? 'member'
+            : String(body.role || '').trim().toLowerCase();
+        if (!['owner', 'admin', 'moderator', 'member'].includes(nextRole)) {
+          throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid role required.');
+        }
+        if (!targetRole || !participants.has(targetUid)) {
+          throw new GatewayHttpError(404, 'functions/not-found', 'Target user is not in this group.');
+        }
+        if (actorRole !== 'owner' && (nextRole === 'owner' || nextRole === 'admin' || targetRank >= actorRank)) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the group owner can promote/demote admins or transfer ownership.');
+        }
+        roles[targetUid] = nextRole;
+        if (nextRole === 'owner') {
+          nextOwnerId = targetUid;
+          roles[caller.uid] = 'admin';
+          admins.add(targetUid);
+          admins.add(caller.uid);
+          moderators.delete(targetUid);
+        } else if (nextRole === 'admin') {
+          admins.add(targetUid);
+          moderators.delete(targetUid);
+        } else if (nextRole === 'moderator') {
+          admins.delete(targetUid);
+          moderators.add(targetUid);
+        } else {
+          admins.delete(targetUid);
+          moderators.delete(targetUid);
+        }
+        systemEvent = {
+          eventType: nextRole === 'owner' ? 'admin_transferred' : 'role_changed',
+          content: nextRole === 'owner' ? 'Group ownership transferred' : `Member role updated to ${nextRole}`,
+          eventData: nextRole === 'owner'
+            ? { from: caller.uid, to: targetUid }
+            : { changedBy: caller.uid, targetUser: targetUid, newRole: nextRole },
+        };
+      } else if (effectiveAction === 'toggleMuteMember') {
+        const modPolicy = normalizeGroupPolicy(convSettings.whoCanModerate, ['moderators', 'admins'], 'moderators');
+        const minModRank = modPolicy === 'admins' ? 3 : 2;
+        if (actorRank < minModRank || actorRank <= targetRank) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Insufficient rank to mute/unmute this member.');
+        }
+        const currentlyMuted = mutedMembers.has(targetUid) || silencedBy.has(targetUid);
+        const shouldMute = rawAction === 'mute'
+          ? true
+          : rawAction === 'unmute'
+            ? false
+            : (body.muted !== undefined && body.muted !== null ? Boolean(body.muted) : !currentlyMuted);
+        if (shouldMute) {
+          mutedMembers.add(targetUid);
+          silencedBy.add(targetUid);
+        } else {
+          mutedMembers.delete(targetUid);
+          silencedBy.delete(targetUid);
         }
       }
-      if (action === 'remove') {
-        if (targetUserId === conv.ownerId && !isOwner) {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot remove the group owner.');
-        }
-        participants.delete(targetUserId);
-        admins.delete(targetUserId);
+
+      const patch: Record<string, unknown> = {
+        participants: [...participants],
+        participantCount: participants.size,
+        admins: [...admins],
+        moderators: [...moderators],
+        mutedMembers: [...mutedMembers],
+        silencedBy: [...silencedBy],
+        hiddenFor: [...hiddenFor],
+        roles,
+        isActive: nextIsActive,
+        updatedAt: now,
+      };
+      if (nextOwnerId) patch.ownerId = nextOwnerId;
+      if (updateJoinRequests) patch.joinRequests = joinRequests;
+
+      const writes: Array<Record<string, unknown>> = [
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}`),
+            fields: encodeFirestoreFields(patch),
+          },
+          updateMask: { fieldPaths: Object.keys(patch) },
+        },
+      ];
+      if (systemEvent) {
+        const sysMsgId = `sys_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}/messages/${sysMsgId}`),
+            fields: encodeFirestoreFields({
+              id: sysMsgId,
+              conversationId: convId,
+              type: 'system',
+              senderId: 'system',
+              senderName: 'System',
+              content: systemEvent.content,
+              eventType: systemEvent.eventType,
+              eventData: systemEvent.eventData,
+              isSystem: true,
+              isDeleted: false,
+              deletedFor: [],
+              readBy: [],
+              deliveredTo: [],
+              createdAt: now,
+            }),
+          },
+        });
       }
-      if (action === 'promote' && participants.has(targetUserId)) admins.add(targetUserId);
-      if (action === 'demote' && isOwner && targetUserId !== conv.ownerId) admins.delete(targetUserId);
-      await firestorePatchDoc(
-        `conversations/${convId}`,
-        { participants: [...participants], participantCount: participants.size, admins: [...admins], updatedAt: new Date() },
-        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'admins', 'updatedAt'] },
-      );
-      return jsonResponse({ success: true, conversationId: convId, participants: [...participants], admins: [...admins] }, 200, req);
+      await firestoreCommitWrites(writes);
+      return jsonResponse({
+        success: true,
+        conversationId: convId,
+        action: effectiveAction,
+        targetUserId: targetUid,
+        participants: [...participants],
+        admins: [...admins],
+        moderators: [...moderators],
+      }, 200, req);
     }
 
     if (rpc === 'updateGroupSettings') {
@@ -1253,29 +1500,95 @@ Deno.serve(async (req: Request) => {
       }
       const convId = String(body.conversationId || '').trim();
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
-      if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
-      const admins = Array.isArray(conv.admins) ? conv.admins : [];
-      if (conv.ownerId !== caller.uid && !admins.includes(caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can update settings.');
+      if (!conv || (conv.type !== 'group' && conv.type !== 'channel')) {
+        throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
       }
-      const patch: Record<string, unknown> = { updatedAt: new Date() };
-      if (typeof body.name === 'string' && body.name.trim()) patch.name = body.name.trim().slice(0, 80);
-      if (typeof body.description === 'string') patch.description = body.description.trim().slice(0, 300);
-      if (typeof body.avatar === 'string' && (/^https?:\/\//i.test(body.avatar) || body.avatar === '')) patch.avatar = body.avatar;
+      const actorRole = resolveGroupRoleEdge(conv, caller.uid);
+      const actorRank = GROUP_ROLE_RANK_EDGE[actorRole || ''] || 0;
+      const convSettings = readConversationSettings(conv);
+      const editPolicy = normalizeGroupPolicy(convSettings.whoCanEditInfo, ['everyone', 'moderators', 'admins'], 'admins');
+      const minEditRank = editPolicy === 'everyone' ? 1 : editPolicy === 'moderators' ? 2 : 3;
+
+      const hasPhotoInput = body.photoURL !== undefined || body.avatar !== undefined;
+      const hasInfoChange = typeof body.name === 'string' || typeof body.description === 'string' || hasPhotoInput;
+      if (hasInfoChange && actorRank < minEditRank) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Insufficient permissions to edit group info.');
+      }
+
+      const now = new Date();
+      const patch: Record<string, unknown> = { updatedAt: now };
+      const changedFields: string[] = [];
+      if (typeof body.name === 'string' && body.name.trim()) {
+        patch.name = body.name.trim().slice(0, 80);
+        changedFields.push('name');
+      }
+      if (typeof body.description === 'string') {
+        patch.description = body.description.trim().slice(0, 500);
+        changedFields.push('description');
+      }
+      if (hasPhotoInput) {
+        const rawPhoto = body.photoURL !== undefined ? body.photoURL : body.avatar;
+        if (rawPhoto === '' || rawPhoto === null) {
+          patch.photoURL = null;
+          changedFields.push('photoURL');
+        } else {
+          const safePhoto = sanitizeGroupPhotoUrl(rawPhoto);
+          if (!safePhoto) {
+            throw new GatewayHttpError(400, 'functions/invalid-argument', 'Invalid group photo URL.');
+          }
+          patch.photoURL = safePhoto;
+          changedFields.push('photoURL');
+        }
+      }
       if (body.settings && typeof body.settings === 'object') {
-        const existing = (conv.settings && typeof conv.settings === 'object') ? conv.settings as Record<string, unknown> : {};
+        if (actorRank < 3) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group owners or admins can change group permissions.');
+        }
         const incoming = body.settings as Record<string, unknown>;
         patch.settings = {
-          whoCanSend: normalizeGroupPolicy(incoming.whoCanSend, ['everyone', 'moderators', 'admins'], String(existing.whoCanSend || 'everyone')),
-          whoCanInvite: normalizeGroupPolicy(incoming.whoCanInvite, ['everyone', 'moderators', 'admins'], String(existing.whoCanInvite || 'moderators')),
-          whoCanEditInfo: normalizeGroupPolicy(incoming.whoCanEditInfo, ['everyone', 'moderators', 'admins'], String(existing.whoCanEditInfo || 'admins')),
-          whoCanModerate: normalizeGroupPolicy(incoming.whoCanModerate, ['moderators', 'admins'], String(existing.whoCanModerate || 'moderators')),
-          whoCanPin: normalizeGroupPolicy(incoming.whoCanPin, ['everyone', 'moderators', 'admins'], String(existing.whoCanPin || 'moderators')),
-          approvalRequired: typeof incoming.approvalRequired === 'boolean' ? incoming.approvalRequired : Boolean(existing.approvalRequired),
+          whoCanSend: normalizeGroupPolicy(incoming.whoCanSend, ['everyone', 'moderators', 'admins'], String(convSettings.whoCanSend || 'everyone')),
+          whoCanInvite: normalizeGroupPolicy(incoming.whoCanInvite, ['everyone', 'moderators', 'admins'], String(convSettings.whoCanInvite || 'moderators')),
+          whoCanEditInfo: normalizeGroupPolicy(incoming.whoCanEditInfo, ['everyone', 'moderators', 'admins'], String(convSettings.whoCanEditInfo || 'admins')),
+          whoCanModerate: normalizeGroupPolicy(incoming.whoCanModerate, ['moderators', 'admins'], String(convSettings.whoCanModerate || 'moderators')),
+          whoCanPin: normalizeGroupPolicy(incoming.whoCanPin, ['everyone', 'moderators', 'admins'], String(convSettings.whoCanPin || 'moderators')),
+          approvalRequired: typeof incoming.approvalRequired === 'boolean' ? incoming.approvalRequired : Boolean(convSettings.approvalRequired),
         };
       }
-      await firestorePatchDoc(`conversations/${convId}`, patch, { useAdmin: true, fieldPaths: Object.keys(patch) });
-      return jsonResponse({ success: true, conversationId: convId }, 200, req);
+      const writes: Array<Record<string, unknown>> = [
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}`),
+            fields: encodeFirestoreFields(patch),
+          },
+          updateMask: { fieldPaths: Object.keys(patch) },
+        },
+      ];
+      if (changedFields.includes('name') || changedFields.includes('photoURL')) {
+        const sysMsgId = `sys_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+        writes.push({
+          update: {
+            name: fullFirestoreDocResourceName(`conversations/${convId}/messages/${sysMsgId}`),
+            fields: encodeFirestoreFields({
+              id: sysMsgId,
+              conversationId: convId,
+              type: 'system',
+              senderId: 'system',
+              senderName: 'System',
+              content: 'Group info updated',
+              eventType: 'group_info_updated',
+              eventData: { updatedBy: caller.uid, changes: changedFields },
+              isSystem: true,
+              isDeleted: false,
+              deletedFor: [],
+              readBy: [],
+              deliveredTo: [],
+              createdAt: now,
+            }),
+          },
+        });
+      }
+      await firestoreCommitWrites(writes);
+      return jsonResponse({ success: true, conversationId: convId, photoURL: patch.photoURL }, 200, req);
     }
 
     if (rpc === 'createGroupInvite') {
@@ -1284,11 +1597,19 @@ Deno.serve(async (req: Request) => {
       }
       const convId = String(body.conversationId || '').trim();
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
-      if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
-      const admins = Array.isArray(conv.admins) ? conv.admins : [];
-      if (conv.ownerId !== caller.uid && !admins.includes(caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can create invites.');
+      if (!conv || (conv.type !== 'group' && conv.type !== 'channel')) {
+        throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
       }
+      const actorRole = resolveGroupRoleEdge(conv, caller.uid);
+      const actorRank = GROUP_ROLE_RANK_EDGE[actorRole || ''] || 0;
+      const invitePolicy = normalizeGroupPolicy(readConversationSettings(conv).whoCanInvite, ['everyone', 'moderators', 'admins'], 'moderators');
+      const minRank = invitePolicy === 'everyone' ? 1 : invitePolicy === 'admins' ? 3 : 2;
+      if (actorRank < minRank) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'You do not have permission to generate group invite links.');
+      }
+      const clampedHours = Math.min(Math.max(1, Number(body.expiresInHours) || 168), 24 * 30);
+      const clampedUses = body.maxUses === null ? null : Math.min(Math.max(1, Number(body.maxUses) || 50), 5000);
+      const expiresAt = new Date(Date.now() + clampedHours * 3600 * 1000);
       const inviteId = `inv_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
       await firestorePatchDoc(
         `group_invites/${inviteId}`,
@@ -1298,13 +1619,20 @@ Deno.serve(async (req: Request) => {
           createdBy: caller.uid,
           revoked: false,
           uses: 0,
-          maxUses: 50,
-          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          maxUses: clampedUses,
+          expiresAt,
           createdAt: new Date(),
         },
         { useAdmin: true },
       );
-      return jsonResponse({ success: true, inviteId, code: inviteId, conversationId: convId }, 200, req);
+      return jsonResponse({
+        success: true,
+        inviteId,
+        code: inviteId,
+        conversationId: convId,
+        maxUses: clampedUses,
+        expiresAt: expiresAt.toISOString(),
+      }, 200, req);
     }
 
     if (rpc === 'revokeGroupInvite') {
@@ -1315,11 +1643,11 @@ Deno.serve(async (req: Request) => {
       const invite = await firestoreGetDoc(`group_invites/${inviteId}`, { useAdmin: true });
       if (!invite) throw new GatewayHttpError(404, 'functions/not-found', 'Invite not found.');
       const conv = await firestoreGetDoc(`conversations/${String(invite.conversationId || '')}`, { useAdmin: true });
-      const admins = Array.isArray(conv?.admins) ? conv.admins : [];
-      if (invite.createdBy !== caller.uid && conv?.ownerId !== caller.uid && !admins.includes(caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot revoke this invite.');
+      const actorRank = conv ? (GROUP_ROLE_RANK_EDGE[resolveGroupRoleEdge(conv, caller.uid) || ''] || 0) : 0;
+      if (invite.createdBy !== caller.uid && actorRank < 2) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the creator or a group moderator/admin can revoke this invite.');
       }
-      await firestorePatchDoc(`group_invites/${inviteId}`, { revoked: true, revokedAt: new Date() }, { useAdmin: true, fieldPaths: ['revoked', 'revokedAt'] });
+      await firestorePatchDoc(`group_invites/${inviteId}`, { revoked: true, revokedBy: caller.uid, revokedAt: new Date() }, { useAdmin: true, fieldPaths: ['revoked', 'revokedBy', 'revokedAt'] });
       return jsonResponse({ success: true, inviteId, revoked: true }, 200, req);
     }
 
@@ -1330,6 +1658,9 @@ Deno.serve(async (req: Request) => {
       const convId = String(body.conversationId || '').trim();
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
+      if (conv.isActive === false) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'This group is no longer active.');
+      }
       const participants = Array.isArray(conv.participants) ? conv.participants.map(String) : [];
       if (participants.includes(caller.uid)) {
         return jsonResponse({ success: true, conversationId: convId, joined: true, alreadyMember: true }, 200, req);
@@ -1357,10 +1688,19 @@ Deno.serve(async (req: Request) => {
         throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
       }
       participants.push(caller.uid);
+      const hiddenFor = new Set<string>(Array.isArray(conv.hiddenFor) ? conv.hiddenFor.map(String) : []);
+      hiddenFor.delete(caller.uid);
+      const roles: Record<string, string> = {};
+      if (conv.roles && typeof conv.roles === 'object') {
+        for (const [k, v] of Object.entries(conv.roles as Record<string, unknown>)) {
+          if (typeof v === 'string') roles[k] = v;
+        }
+      }
+      roles[caller.uid] = 'member';
       await firestorePatchDoc(
         `conversations/${convId}`,
-        { participants, participantCount: participants.length, updatedAt: new Date() },
-        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'updatedAt'] },
+        { participants, participantCount: participants.length, hiddenFor: [...hiddenFor], roles, updatedAt: new Date() },
+        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'hiddenFor', 'roles', 'updatedAt'] },
       );
       return jsonResponse({ success: true, conversationId: convId, joined: true, pendingApproval: false }, 200, req);
     }
@@ -1375,26 +1715,39 @@ Deno.serve(async (req: Request) => {
       const conv = await firestoreGetDoc(`conversations/${convId}`, { useAdmin: true });
       if (!conv || conv.type !== 'group') throw new GatewayHttpError(404, 'functions/not-found', 'Group not found.');
       if (!requesterId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'requesterId is required.');
-      const admins = Array.isArray(conv.admins) ? conv.admins : [];
-      if (conv.ownerId !== caller.uid && !admins.includes(caller.uid)) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only group admins can respond to join requests.');
+      const actorRank = GROUP_ROLE_RANK_EDGE[resolveGroupRoleEdge(conv, caller.uid) || ''] || 0;
+      const modPolicy = normalizeGroupPolicy(readConversationSettings(conv).whoCanModerate, ['moderators', 'admins'], 'moderators');
+      const minReviewRank = modPolicy === 'admins' ? 3 : 2;
+      if (actorRank < minReviewRank) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Moderator or admin permission required to review join requests.');
       }
       const pendingRequest = readJoinRequests(conv)[requesterId] as { status?: unknown } | undefined;
       if (!pendingRequest || pendingRequest.status !== 'pending') {
         throw new GatewayHttpError(409, 'functions/failed-precondition', 'No pending join request for this user.');
       }
       const participants = new Set<string>(Array.isArray(conv.participants) ? conv.participants.map(String) : []);
-      if (approve) {
+      const hiddenFor = new Set<string>(Array.isArray(conv.hiddenFor) ? conv.hiddenFor.map(String) : []);
+      const roles: Record<string, string> = {};
+      if (conv.roles && typeof conv.roles === 'object') {
+        for (const [k, v] of Object.entries(conv.roles as Record<string, unknown>)) {
+          if (typeof v === 'string') roles[k] = v;
+        }
+      }
+      if (approve && !participants.has(requesterId)) {
         if (participants.size >= GROUP_MAX_PARTICIPANTS) {
           throw new GatewayHttpError(409, 'functions/resource-exhausted', 'This group is full.');
         }
         participants.add(requesterId);
+        hiddenFor.delete(requesterId);
+        roles[requesterId] = 'member';
       }
       await firestorePatchDoc(
         `conversations/${convId}`,
         {
           participants: [...participants],
           participantCount: participants.size,
+          hiddenFor: [...hiddenFor],
+          roles,
           joinRequests: {
             [requesterId]: {
               userId: requesterId,
@@ -1405,9 +1758,23 @@ Deno.serve(async (req: Request) => {
           },
           updatedAt: new Date(),
         },
-        { useAdmin: true, fieldPaths: ['participants', 'participantCount', `joinRequests.${requesterId}`, 'updatedAt'] },
+        { useAdmin: true, fieldPaths: ['participants', 'participantCount', 'hiddenFor', 'roles', `joinRequests.${requesterId}`, 'updatedAt'] },
       );
-      return jsonResponse({ success: true, approved: approve }, 200, req);
+      const reviewerName = String(callerDoc?.displayName || callerDoc?.username || '');
+      await dispatchAuthoritativeNotification(supabase, {
+        recipientId: requesterId,
+        type: 'group_message',
+        title: approve ? 'Join request approved' : 'Join request declined',
+        message: approve
+          ? 'Your request to join the group has been approved.'
+          : 'Your request to join the group was declined.',
+        senderId: caller.uid,
+        senderName: reviewerName || null,
+        actionUrl: `/messages/${convId}`,
+        metadata: { conversationId: convId, event: approve ? 'join_approved' : 'join_declined' },
+        idempotencyKey: `join_resp_${convId}_${requesterId}_${approve ? 'ok' : 'no'}`,
+      }).catch(() => null);
+      return jsonResponse({ success: true, conversationId: convId, requesterId, decision: approve ? 'approve' : 'reject', approved: approve }, 200, req);
     }
 
     // ------------------------------------------------------------------
@@ -1432,12 +1799,31 @@ Deno.serve(async (req: Request) => {
       if (!getFirebaseAdminAvailability().configured) {
         throw new GatewayHttpError(503, 'functions/unavailable', 'Highlights reorder requires Firebase service account secret.');
       }
-      const orderedIds = Array.isArray(body.orderedIds) ? body.orderedIds.map((x: unknown) => String(x || '').trim()).filter(Boolean).slice(0, 50) : [];
-      await Promise.all(
-        orderedIds.map((hid: string, idx: number) =>
-          firestorePatchDoc(`users/${caller.uid}/highlights/${hid}`, { order: idx, updatedAt: new Date() }, { useAdmin: true, fieldPaths: ['order', 'updatedAt'] }).catch(() => null),
-        ),
-      );
+      const orderedIds = Array.isArray(body.orderedIds)
+        ? Array.from(new Set(body.orderedIds.map((x: unknown) => String(x || '').trim()).filter(Boolean))).slice(0, 50)
+        : [];
+      if (orderedIds.length === 0) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'orderedIds array is required.');
+      }
+      const docs = await firestoreBatchGetDocs(orderedIds.map((hid) => `highlights/${hid}`), { useAdmin: true });
+      const now = new Date();
+      const writes = orderedIds.map((hid, idx) => {
+        const doc = docs[`highlights/${hid}`];
+        if (!doc) {
+          throw new GatewayHttpError(404, 'functions/not-found', `Highlight ${hid} not found.`);
+        }
+        if (doc.userId !== caller.uid) {
+          throw new GatewayHttpError(403, 'functions/permission-denied', 'You can only reorder your own Highlights.');
+        }
+        return {
+          update: {
+            name: fullFirestoreDocResourceName(`highlights/${hid}`),
+            fields: encodeFirestoreFields({ sortOrder: idx, updatedAt: now }),
+          },
+          updateMask: { fieldPaths: ['sortOrder', 'updatedAt'] },
+        };
+      });
+      await firestoreCommitWrites(writes);
       return jsonResponse({ success: true, orderedIds }, 200, req);
     }
 
@@ -1604,8 +1990,8 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'toggleVideoSave') return jsonResponse(await handleToggleVideoSave(supabase, caller, body), 200, req);
     if (rpc === 'recordVideoView') return jsonResponse(await handleRecordVideoView(supabase, caller, body), 200, req);
     if (rpc === 'setVideoChapters') return jsonResponse(await handleSetVideoChapters(supabase, caller, body), 200, req);
-    if (rpc === 'createDuet') return jsonResponse(handleCreateDuet(supabase, caller, body), 200, req);
-    if (rpc === 'createStitch') return jsonResponse(handleCreateStitch(supabase, caller, body), 200, req);
+    if (rpc === 'createDuet') return jsonResponse(await handleCreateDuet(supabase, caller, body), 200, req);
+    if (rpc === 'createStitch') return jsonResponse(await handleCreateStitch(supabase, caller, body), 200, req);
     if (rpc === 'getVideoRecommendations') return jsonResponse(await handleGetVideoRecommendations(supabase, caller, body), 200, req);
     if (rpc === 'processVideoEvent') return jsonResponse(await handleProcessVideoEvent(supabase, caller, body), 200, req);
     if (rpc === 'watermarkVideo') return jsonResponse(await handleWatermarkVideo(supabase, caller, body), 200, req);

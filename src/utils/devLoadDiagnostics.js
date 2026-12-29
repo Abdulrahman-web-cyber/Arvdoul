@@ -1,0 +1,401 @@
+// src/utils/devLoadDiagnostics.js
+//
+// Development-only load & bottleneck diagnostics engine.
+// Completely tree-shaken / no-op in production builds and unit tests (`!IS_DEV`).
+// Surfaces exact real-time reasons why any boot step, chunk load, Firestore query,
+// Edge RPC, or screen hydration is taking time when running in development mode.
+
+import { useSyncExternalStore } from 'react';
+
+const IS_DEV =
+  typeof import.meta !== 'undefined' &&
+  Boolean(import.meta.env?.DEV) &&
+  !(typeof process !== 'undefined' && process.env?.NODE_ENV === 'test');
+
+const SLOW_SPAN_THRESHOLD_MS = 220;
+const CRITICAL_SPAN_THRESHOLD_MS = 900;
+const MAX_RECENT_SPANS = 90;
+const MAX_BOOT_TIMELINE = 24;
+
+const BOOT_T0 = typeof performance !== 'undefined' && typeof performance.now === 'function'
+  ? performance.now()
+  : Date.now();
+
+function nowMs() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? Math.round((performance.now() - BOOT_T0) * 10) / 10
+    : Date.now();
+}
+
+function absNowMs() {
+  return Date.now();
+}
+
+const BOTTLENECK_HINTS = {
+  boot: 'App shell startup or Firebase SDK initialization.',
+  auth: 'Restoring Firebase Auth persistence or syncing verified user session.',
+  chunk: 'Vite dev server compiling and transforming ESM module dependencies on demand.',
+  firestore: 'Network round-trip or local IndexedDB persistence read on Firestore.',
+  edge: 'Remote Supabase Edge Gateway RPC (cold function or auth token exchange).',
+  feed: 'Feed query, hidden-author graph resolution, or counter shard hydration.',
+  profile: 'Profile document + capability projection + social graph edge check.',
+  messages: 'Conversation list, unread counters, or encrypted thread hydration.',
+  notifications: 'Notification feed RPC or sender safety filtering.',
+  vibes: 'Stories fan-out + peer audience pull + media URL resolution.',
+  sparks: 'Short video feed query, counter shard overlay, or viewer like/save lookup.',
+  network: 'Waiting on remote network resource or third-party asset.',
+};
+
+const EMPTY_SNAPSHOT = Object.freeze({
+  enabled: false,
+  bootElapsedMs: 0,
+  activeSpans: [],
+  slowActiveSpans: [],
+  recentSpans: [],
+  milestones: [],
+  primaryWaitReason: null,
+  stats: {
+    totalCompleted: 0,
+    slowCount: 0,
+    cacheHits: 0,
+    networkMisses: 0,
+    coalescedCount: 0,
+  },
+});
+
+// Internal mutable store (only populated when IS_DEV === true)
+const activeMap = new Map();
+const recentSpans = [];
+const milestones = [];
+const listeners = new Set();
+
+let nextId = 1;
+let tickInterval = null;
+let inspectorOpenCount = 0;
+let totalCompleted = 0;
+let slowCount = 0;
+let cacheHits = 0;
+let networkMisses = 0;
+let coalescedCount = 0;
+
+let cachedSnapshot = EMPTY_SNAPSHOT;
+let snapshotDirty = true;
+
+function classifyBottleneckHint(category, reason, durationMs, cacheStatus) {
+  if (cacheStatus === 'hit' || cacheStatus === 'coalesced') return null;
+  if (reason && /index/i.test(reason)) {
+    return 'Spark missing-index unordered fallback scan active.';
+  }
+  if (category === 'chunk' && durationMs > 400) {
+    return 'Vite dev compiling heavy unbundled ESM imports for this route for the first time.';
+  }
+  if (category === 'edge' && durationMs > 800) {
+    return 'Supabase Edge cold start or network RTT (subsequent calls share warm worker).';
+  }
+  if (category === 'auth' && durationMs > 300) {
+    return 'Firebase Auth IndexedDB persistence lock or token refresh in progress.';
+  }
+  return BOTTLENECK_HINTS[category] || 'Waiting on asynchronous operation to settle.';
+}
+
+function buildPrimaryWaitReason(activeList) {
+  if (!activeList.length) return null;
+  // Pick the longest-running active operation so developers see the actual blocker.
+  let top = activeList[0];
+  for (let i = 1; i < activeList.length; i++) {
+    if (activeList[i].elapsedMs > top.elapsedMs) top = activeList[i];
+  }
+  if (!top) return null;
+  const elapsedLabel = `${Math.max(0, Math.round(top.elapsedMs))}ms`;
+  const detail = top.reason || top.bottleneckHint || '';
+  return {
+    id: top.id,
+    category: top.category,
+    label: top.label,
+    elapsedMs: top.elapsedMs,
+    text: detail
+      ? `${top.label} (${elapsedLabel}) — ${detail}`
+      : `${top.label} (${elapsedLabel})`,
+    shortText: `${top.label} · ${elapsedLabel}`,
+    isSlow: top.elapsedMs >= SLOW_SPAN_THRESHOLD_MS,
+    isCritical: top.elapsedMs >= CRITICAL_SPAN_THRESHOLD_MS,
+    activeCount: activeList.length,
+  };
+}
+
+function emitChange() {
+  if (!IS_DEV) return;
+  snapshotDirty = true;
+  if (listeners.size === 0) return;
+  const snap = getDevLoadSnapshot();
+  listeners.forEach((cb) => {
+    try {
+      cb(snap);
+    } catch {
+      // Listener errors must never disrupt runtime operations
+    }
+  });
+}
+
+function syncTickLoop() {
+  if (!IS_DEV || typeof window === 'undefined') return;
+  const needsTick = activeMap.size > 0 || inspectorOpenCount > 0;
+  if (needsTick && !tickInterval) {
+    tickInterval = window.setInterval(() => {
+      if (activeMap.size === 0 && inspectorOpenCount === 0) {
+        window.clearInterval(tickInterval);
+        tickInterval = null;
+        return;
+      }
+      if (activeMap.size > 0) {
+        emitChange();
+      }
+    }, 120);
+  } else if (!needsTick && tickInterval) {
+    window.clearInterval(tickInterval);
+    tickInterval = null;
+  }
+}
+
+export function isDevDiagnosticsEnabled() {
+  return IS_DEV;
+}
+
+export function getDevLoadSnapshot() {
+  if (!IS_DEV) return EMPTY_SNAPSHOT;
+  if (!snapshotDirty) return cachedSnapshot;
+
+  const currentAbs = absNowMs();
+  const activeSpans = Array.from(activeMap.values())
+    .map((entry) => {
+      const elapsedMs = Math.max(0, currentAbs - entry.startedAtAbs);
+      return {
+        ...entry,
+        elapsedMs,
+        status: elapsedMs >= CRITICAL_SPAN_THRESHOLD_MS
+          ? 'critical'
+          : elapsedMs >= SLOW_SPAN_THRESHOLD_MS
+            ? 'slow'
+            : 'active',
+        bottleneckHint: entry.bottleneckHint || classifyBottleneckHint(entry.category, entry.reason, elapsedMs, entry.cacheStatus),
+      };
+    })
+    .sort((a, b) => b.elapsedMs - a.elapsedMs);
+
+  const slowActiveSpans = activeSpans.filter((s) => s.elapsedMs >= SLOW_SPAN_THRESHOLD_MS);
+  const primaryWaitReason = buildPrimaryWaitReason(activeSpans);
+
+  cachedSnapshot = {
+    enabled: true,
+    bootElapsedMs: Math.max(0, Math.round(nowMs())),
+    activeSpans,
+    slowActiveSpans,
+    recentSpans: [...recentSpans],
+    milestones: [...milestones],
+    primaryWaitReason,
+    stats: {
+      totalCompleted,
+      slowCount,
+      cacheHits,
+      networkMisses,
+      coalescedCount,
+    },
+  };
+  snapshotDirty = false;
+  return cachedSnapshot;
+}
+
+export function subscribeDevLoadDiagnostics(listener) {
+  if (!IS_DEV || typeof listener !== 'function') return () => {};
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function registerInspectorVisibility(isOpen) {
+  if (!IS_DEV) return () => {};
+  if (isOpen) {
+    inspectorOpenCount += 1;
+    syncTickLoop();
+    emitChange();
+  }
+  return () => {
+    if (isOpen) {
+      inspectorOpenCount = Math.max(0, inspectorOpenCount - 1);
+      syncTickLoop();
+    }
+  };
+}
+
+export function markAppMilestone(name, detail = '') {
+  if (!IS_DEV || !name) return;
+  const elapsed = Math.max(0, Math.round(nowMs()));
+  const existingIdx = milestones.findIndex((m) => m.name === name);
+  const entry = {
+    name,
+    elapsedMs: elapsed,
+    detail: String(detail || ''),
+    atAbs: absNowMs(),
+  };
+  if (existingIdx >= 0) {
+    milestones[existingIdx] = entry;
+  } else {
+    milestones.push(entry);
+    if (milestones.length > MAX_BOOT_TIMELINE) {
+      milestones.shift();
+    }
+  }
+  emitChange();
+}
+
+export function startLoadSpan({
+  category = 'network',
+  label = 'Loading',
+  reason = '',
+  target = '',
+  cacheStatus = 'network',
+} = {}) {
+  if (!IS_DEV) {
+    return () => {};
+  }
+
+  const id = nextId++;
+  const startedAtRel = nowMs();
+  const startedAtAbs = absNowMs();
+  let ended = false;
+
+  const spanRecord = {
+    id,
+    category,
+    label: String(label || 'Operation'),
+    reason: String(reason || ''),
+    target: String(target || ''),
+    cacheStatus,
+    startedAtRel,
+    startedAtAbs,
+    bottleneckHint: classifyBottleneckHint(category, reason, 0, cacheStatus),
+  };
+
+  activeMap.set(id, spanRecord);
+  syncTickLoop();
+  emitChange();
+
+  return function finishSpan(finishMeta = {}) {
+    if (ended) return;
+    ended = true;
+    activeMap.delete(id);
+
+    const endRel = nowMs();
+    const durationMs = Math.max(0, Math.round((endRel - startedAtRel) * 10) / 10);
+    const resolvedCacheStatus = finishMeta.cacheStatus || spanRecord.cacheStatus || 'network';
+    const resolvedReason = finishMeta.reason || spanRecord.reason;
+    const errorMsg = finishMeta.error
+      ? (typeof finishMeta.error === 'string' ? finishMeta.error : finishMeta.error?.message || 'failed')
+      : null;
+
+    totalCompleted += 1;
+    if (resolvedCacheStatus === 'hit') cacheHits += 1;
+    else if (resolvedCacheStatus === 'coalesced') coalescedCount += 1;
+    else if (resolvedCacheStatus === 'network') networkMisses += 1;
+
+    const isSlow = durationMs >= SLOW_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit';
+    if (isSlow) slowCount += 1;
+
+    recentSpans.unshift({
+      id,
+      category: spanRecord.category,
+      label: finishMeta.label || spanRecord.label,
+      reason: resolvedReason,
+      target: finishMeta.target || spanRecord.target,
+      cacheStatus: resolvedCacheStatus,
+      startedAtRel,
+      durationMs,
+      status: errorMsg
+        ? 'error'
+        : durationMs >= CRITICAL_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit'
+          ? 'critical'
+          : isSlow
+            ? 'slow'
+            : 'done',
+      bottleneckHint: classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus),
+      error: errorMsg,
+      finishedAtAbs: absNowMs(),
+    });
+    if (recentSpans.length > MAX_RECENT_SPANS) {
+      recentSpans.length = MAX_RECENT_SPANS;
+    }
+
+    syncTickLoop();
+    emitChange();
+  };
+}
+
+export async function trackLoadSpan(meta, asyncFn) {
+  if (!IS_DEV) {
+    return asyncFn({
+      markCacheHit: () => {},
+      markCoalesced: () => {},
+      setReason: () => {},
+    });
+  }
+
+  let cacheStatusOverride = meta?.cacheStatus;
+  let reasonOverride = meta?.reason;
+  let targetOverride = meta?.target;
+  const finish = startLoadSpan(meta);
+
+  const tracker = {
+    markCacheHit: (detail) => {
+      cacheStatusOverride = 'hit';
+      if (detail) reasonOverride = detail;
+    },
+    markCoalesced: (detail) => {
+      cacheStatusOverride = 'coalesced';
+      if (detail) reasonOverride = detail;
+    },
+    setReason: (detail) => {
+      if (detail) reasonOverride = detail;
+    },
+    setTarget: (target) => {
+      if (target) targetOverride = target;
+    },
+  };
+
+  try {
+    const result = await asyncFn(tracker);
+    finish({
+      cacheStatus: cacheStatusOverride,
+      reason: reasonOverride,
+      target: targetOverride,
+    });
+    return result;
+  } catch (err) {
+    finish({
+      cacheStatus: cacheStatusOverride,
+      reason: reasonOverride,
+      target: targetOverride,
+      error: err,
+    });
+    throw err;
+  }
+}
+
+export function clearDevLoadDiagnostics() {
+  if (!IS_DEV) return;
+  recentSpans.length = 0;
+  totalCompleted = 0;
+  slowCount = 0;
+  cacheHits = 0;
+  networkMisses = 0;
+  coalescedCount = 0;
+  emitChange();
+}
+
+export function useDevLoadStatus() {
+  return useSyncExternalStore(
+    subscribeDevLoadDiagnostics,
+    getDevLoadSnapshot,
+    () => EMPTY_SNAPSHOT
+  );
+}

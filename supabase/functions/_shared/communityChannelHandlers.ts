@@ -883,7 +883,7 @@ export async function handleModerateChannelMessage(
 // ---------------------------------------------------------------------------
 // Event Ticket Refunds & Cancellations
 // ---------------------------------------------------------------------------
-async function executeTicketRefund(
+export async function executeTicketRefund(
   supabase: SupabaseClient,
   {
     ticketId,
@@ -993,6 +993,7 @@ async function executeTicketRefund(
   await firestoreCommitWrites(writes);
 
   const eventId = ticket.eventId ? String(ticket.eventId) : '';
+  let wasSeat = false;
   if (eventId && buyerId) {
     const eventDoc = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true }).catch(() => null);
     if (eventDoc) {
@@ -1000,21 +1001,52 @@ async function executeTicketRefund(
         ? { ...(eventDoc.attendees as Record<string, Record<string, unknown>>) }
         : {};
       const attendee = attendees[buyerId];
-      const wasSeat = attendee?.status === 'registered' || attendee?.status === 'checked_in';
+      wasSeat = attendee?.status === 'registered' || attendee?.status === 'checked_in';
       delete attendees[buyerId];
       const patch: Record<string, unknown> = { attendees, updatedAt: now };
+      const maskFields = ['attendees', 'updatedAt'];
       const transforms: Array<Record<string, unknown>> = [];
       if (wasSeat) {
         transforms.push({ fieldPath: 'stats.attendeeCount', increment: { integerValue: '-1' } });
+        const ticketsObj = (eventDoc.tickets && typeof eventDoc.tickets === 'object')
+          ? (eventDoc.tickets as Record<string, unknown>)
+          : null;
+        if (ticketsObj && Array.isArray(ticketsObj.tiers) && ticket.tierName) {
+          const targetLower = String(ticket.tierName).trim().toLowerCase();
+          let updatedOne = false;
+          const nextTiers = (ticketsObj.tiers as Array<Record<string, unknown>>).map((t) => {
+            if (!updatedOne && String(t?.name || '').trim().toLowerCase() === targetLower) {
+              updatedOne = true;
+              return { ...t, soldCount: Math.max(0, Number(t?.soldCount || 0) - 1) };
+            }
+            return t;
+          });
+          if (updatedOne) {
+            patch.tickets = { ...ticketsObj, tiers: nextTiers };
+            maskFields.push('tickets');
+          }
+        }
       }
-      await firestoreCommitWrites([{
-        update: {
-          name: fullFirestoreDocResourceName(`events/${eventId}`),
-          fields: encodeFirestoreFields(patch),
+      await firestoreCommitWrites([
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`events/${eventId}`),
+            fields: encodeFirestoreFields(patch),
+          },
+          updateMask: { fieldPaths: maskFields },
+          ...(transforms.length > 0 ? { updateTransforms: transforms } : {}),
         },
-        updateMask: { fieldPaths: ['attendees', 'updatedAt'] },
-        ...(transforms.length > 0 ? { updateTransforms: transforms } : {}),
-      }]).catch(() => null);
+        {
+          update: {
+            name: fullFirestoreDocResourceName(`users/${buyerId}`),
+            fields: encodeFirestoreFields({ updatedAt: now }),
+          },
+          updateMask: { fieldPaths: ['updatedAt'] },
+          updateTransforms: [
+            { fieldPath: 'attendingEvents', removeAllFromArray: { values: [{ stringValue: eventId }] } },
+          ],
+        },
+      ]).catch(() => null);
     }
   }
 
@@ -1025,6 +1057,7 @@ async function executeTicketRefund(
     eventId,
     userId: buyerId,
     coinsRefunded: coinsPaid,
+    wasSeat,
   };
 }
 

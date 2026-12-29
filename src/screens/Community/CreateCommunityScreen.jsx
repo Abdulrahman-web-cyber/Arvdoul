@@ -233,6 +233,11 @@ const CreateCommunityScreen = () => {
     setLoading(true);
 
     try {
+      const rawUuid = globalThis.crypto?.randomUUID?.()
+        ? globalThis.crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+      const draftCommunityId = `comm_${rawUuid.slice(0, 20)}`;
+
       // Upload images if selected
       let avatarUrl = '';
       let coverUrl = '';
@@ -240,9 +245,11 @@ const CreateCommunityScreen = () => {
       if (formData.avatar) {
         const normalizedAvatar = normalizeImageFile(formData.avatar);
         const ext = getFileExtensionForMime(normalizedAvatar.type, 'jpg');
-        const avatarPath = `communities/${user.uid}/avatar_${Date.now()}.${ext}`;
+        const avatarPath = `communities/${user.uid}/${draftCommunityId}/avatar_${Date.now()}.${ext}`;
         const avatarRes = await storageService.uploadFile(normalizedAvatar, avatarPath, {
           userId: user.uid,
+          communityId: draftCommunityId,
+          entityId: draftCommunityId,
           allowedTypes: 'IMAGES',
           maxSize: 10 * 1024 * 1024,
         });
@@ -252,9 +259,11 @@ const CreateCommunityScreen = () => {
       if (formData.cover) {
         const normalizedCover = normalizeImageFile(formData.cover);
         const ext = getFileExtensionForMime(normalizedCover.type, 'jpg');
-        const coverPath = `communities/${user.uid}/cover_${Date.now()}.${ext}`;
+        const coverPath = `communities/${user.uid}/${draftCommunityId}/cover_${Date.now()}.${ext}`;
         const coverRes = await storageService.uploadFile(normalizedCover, coverPath, {
           userId: user.uid,
+          communityId: draftCommunityId,
+          entityId: draftCommunityId,
           allowedTypes: 'IMAGES',
           maxSize: 10 * 1024 * 1024,
         });
@@ -263,6 +272,7 @@ const CreateCommunityScreen = () => {
 
       // Create community
       const community = await communityService.createCommunity(user.uid, {
+        id: draftCommunityId,
         name: formData.name.trim(),
         description: formData.description.trim(),
         rules: formData.rules.trim(),

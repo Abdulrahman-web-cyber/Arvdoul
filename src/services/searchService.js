@@ -10,6 +10,7 @@ import { isPostExpired } from '../utils/postLifecycle.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS, pickDisplayName } from './profileReadModel.js';
 import { removeWarmSearch } from '../utils/localContentCache.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { collection, doc, getDoc, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
@@ -720,6 +721,13 @@ class UltimateSearchService {
 
     const isStale = () => !isBackground && this.currentRequestId !== requestId;
 
+    return trackLoadSpan(
+      {
+        category: 'firestore',
+        label: query ? `Search "${String(query).slice(0, 24)}"` : 'Browse discovery',
+        detail: indices.join(','),
+      },
+      async (span) => {
     if (cache) {
       let cached = null;
       if (this.ttlCache) {
@@ -731,6 +739,7 @@ class UltimateSearchService {
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
         const filteredItems = this._filterCachedItems(cached.items, blocked, viewerId);
+        span?.markCache?.('hit');
         return { ...cached, items: filteredItems, cached: true };
       }
     }
@@ -763,6 +772,10 @@ class UltimateSearchService {
       // hide real accounts (and their content) outside the indexed region.
       const resolvedViewerId = this._resolveViewerId(options);
       this._activeViewerId = resolvedViewerId;
+      const blockedIdsPromise = this._getBlockedUserIds(resolvedViewerId).then(
+        (ids) => ({ ok: true, ids }),
+        (err) => ({ ok: false, err })
+      );
       const supportsSponsoredPost = indices.includes('posts') || indices.includes('all');
       const sponsoredFlagActive = featureFlagService.isEnabled('search.sponsored_ads') && featureFlagService.isEnabled('ads.campaign_delivery');
       const shouldFetchSponsored = Boolean(
@@ -842,7 +855,14 @@ class UltimateSearchService {
       // surface in results. Applied before fusion so ranking sees the real set.
       const viewerId = this._resolveViewerId(options);
       this._activeViewerId = viewerId;
-      const blockedIds = await this._getBlockedUserIds(viewerId);
+      let blockedIds;
+      if (viewerId === resolvedViewerId) {
+        const blockedOutcome = await blockedIdsPromise;
+        if (!blockedOutcome.ok) throw blockedOutcome.err;
+        blockedIds = blockedOutcome.ids;
+      } else {
+        blockedIds = await this._getBlockedUserIds(viewerId);
+      }
       resultsByType = this._filterBlockedHits(resultsByType, blockedIds);
       resultsByType = this._filterPrivateAuthors(resultsByType);
 
@@ -962,6 +982,8 @@ class UltimateSearchService {
     } catch (err) {
       throw enhanceError(err, 'Search failed');
     }
+      }
+    );
   }
 
   // ALGOLIA SEARCH

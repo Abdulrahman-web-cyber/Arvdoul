@@ -107,10 +107,12 @@ export async function shouldDeliverNotification(
   if (!prefs) return { deliver: true };
   if (channel === 'push' && prefs.push === false) return { deliver: false, reason: 'push_disabled' };
   if (channel === 'inApp' && prefs.inApp === false) return { deliver: false, reason: 'in_app_disabled' };
-  if (!prefKey) return { deliver: true };
-  if (prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
+  const typeMap = prefs.types && typeof prefs.types === 'object' ? (prefs.types as Record<string, unknown>) : null;
+  if (typeMap && typeMap[type] === false) return { deliver: false, reason: `type_${type}_disabled` };
+  if (prefKey && prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
   const dnd = prefs.doNotDisturb as Record<string, unknown> | undefined;
-  if (dnd?.enabled && isDndActive(dnd)) return { deliver: false, reason: 'dnd_active' };
+  const bypassDnd = type === 'security_alert' || type === 'system_alert';
+  if (!bypassDnd && dnd?.enabled && isDndActive(dnd)) return { deliver: false, reason: 'dnd_active' };
   return { deliver: true };
 }
 
@@ -323,6 +325,7 @@ export async function dispatchAuthoritativeNotification(
   }
 
   let pushQueued = false;
+  let pushDispatchedNow = false;
   let pushQueueReason = pushGate.reason;
   if (pushGate.deliver) {
     const collapseKey = deriveCollapseKey({
@@ -378,7 +381,12 @@ export async function dispatchAuthoritativeNotification(
       });
     } else {
       pushQueued = true;
-      if (queuedRow?.id && queuedRow.status === 'queued' && getFirebaseAdminAvailability().configured) {
+      if (
+        input.immediateDrain !== false &&
+        queuedRow?.id &&
+        queuedRow.status === 'queued' &&
+        getFirebaseAdminAvailability().configured
+      ) {
         const deliverImmediate = async () => {
           try {
             const { data: claimed } = await supabase
@@ -388,39 +396,32 @@ export async function dispatchAuthoritativeNotification(
               .eq('status', 'queued')
               .select('id, recipient_uid, event_type, payload, attempts, max_attempts')
               .maybeSingle();
-            if (!claimed) return;
-            await deliverClaimedPushRow(supabase, claimed);
+            if (!claimed) return false;
+            const delivery = await deliverClaimedPushRow(supabase, claimed);
+            if (delivery.outcome === 'sent') {
+              pushDispatchedNow = true;
+              return true;
+            }
+            pushQueueReason = delivery.outcome;
+            return false;
           } catch (immErr) {
             logStructured('WARN', 'notification-pipeline', 'immediate_push_dispatch_deferred', {
               queueId: queuedRow.id,
               error: immErr instanceof Error ? immErr.message : String(immErr),
             });
+            return false;
           }
         };
+        const immediateAttempt = deliverImmediate();
         const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
         if (typeof edgeRuntime?.waitUntil === 'function') {
-          edgeRuntime.waitUntil(deliverImmediate());
-        } else {
-          await Promise.race([
-            deliverImmediate(),
-            new Promise((resolve) => setTimeout(resolve, 2500)),
-          ]);
+          edgeRuntime.waitUntil(immediateAttempt);
         }
+        await Promise.race([
+          immediateAttempt,
+          new Promise((resolve) => setTimeout(resolve, 3500)),
+        ]);
       }
-    }
-  }
-
-  let pushDispatchedNow = false;
-  if (pushQueued && input.immediateDrain !== false && getFirebaseAdminAvailability().configured) {
-    try {
-      const drainStats = await drainNotificationPushQueue(supabase, 5);
-      pushDispatchedNow = drainStats.sent > 0;
-    } catch (drainErr) {
-      logStructured('WARN', 'notification-pipeline', 'immediate_drain_failed', {
-        recipientId,
-        type,
-        error: drainErr instanceof Error ? drainErr.message : String(drainErr),
-      });
     }
   }
 

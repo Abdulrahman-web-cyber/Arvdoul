@@ -142,7 +142,7 @@ import {
   CreatorErrorBoundary,
   PostErrorBoundary,
 } from "../components/ErrorBoundary/SectionErrorBoundary.jsx";
-import { RouteProgressBar, TopAppLoadingBanner } from "../components/Navigation/RouteProgressBar.jsx";
+import { TopAppLoadingBanner } from "../components/Navigation/RouteProgressBar.jsx";
 import { RouteSkeletonFallback } from "../components/UI/Skeleton.jsx";
 import FeatureGate from "../components/Shared/FeatureGate.jsx";
 import { readWarmAdminStatus, writeWarmAdminStatus } from "../utils/localContentCache.js";
@@ -169,7 +169,7 @@ const RouteLoadingFallback = () => {
       aria-busy="true"
       aria-label="Loading page"
     >
-      <RouteProgressBar isAnimating={true} />
+      <TopAppLoadingBanner isAnimating={true} />
       <RouteSkeletonFallback pathname={location.pathname} isDark={isDark} />
     </div>
   );
@@ -185,7 +185,7 @@ const PublicRouteFallback = () => {
       className="arv-page min-h-[100dvh] w-full transition-colors"
       aria-busy={showBar ? "true" : undefined}
     >
-      {showBar && <RouteProgressBar isAnimating={true} />}
+      {showBar && <TopAppLoadingBanner isAnimating={true} />}
     </div>
   );
 };

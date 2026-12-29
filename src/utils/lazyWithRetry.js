@@ -1,6 +1,7 @@
 import { logIgnored } from './logIgnored.js';
 import { Component, lazy } from 'react';
 import { logger } from './Logger.js';
+import { trackLoadSpan } from './devLoadDiagnostics.js';
 
 const CHUNK_RELOAD_WINDOW_MS = 20_000;
 const RETRY_DELAYS_MS = [150, 450, 1000];
@@ -49,57 +50,72 @@ function isViteDevRuntime() {
  */
 export function lazyWithRetry(loader, chunkKey, devModulePath = null) {
   return lazy(async () => {
-    let lastErr;
-    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
-      try {
-        return await loader();
-      } catch (err) {
-        lastErr = err;
-        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-        if (offline || !isDynamicImportError(err) || attempt === RETRY_DELAYS_MS.length) break;
-        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
-        // Chromium negatively caches failed bare ESM URLs in Vite dev; retry with a cache-buster.
-        if (
-          isViteDevRuntime() &&
-          typeof window !== 'undefined' &&
-          typeof devModulePath === 'string' &&
-          devModulePath.startsWith('/src/')
-        ) {
-          try {
-            return await import(/* @vite-ignore */ `${devModulePath}?retry=${Date.now()}`);
-          } catch (retryErr) {
-            lastErr = retryErr;
+    try {
+      return await trackLoadSpan(
+        {
+          category: 'chunk',
+          label: `Module: ${chunkKey || 'route'}`,
+          reason: isViteDevRuntime()
+            ? 'Vite dev server compiling & transforming route ESM graph'
+            : 'Loading route chunk',
+          target: devModulePath || chunkKey || 'route',
+        },
+        async () => {
+          let lastErr;
+          for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+            try {
+              return await loader();
+            } catch (err) {
+              lastErr = err;
+              const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+              if (offline || !isDynamicImportError(err) || attempt === RETRY_DELAYS_MS.length) break;
+              await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+              // Chromium negatively caches failed bare ESM URLs in Vite dev; retry with a cache-buster.
+              if (
+                isViteDevRuntime() &&
+                typeof window !== 'undefined' &&
+                typeof devModulePath === 'string' &&
+                devModulePath.startsWith('/src/')
+              ) {
+                try {
+                  return await import(/* @vite-ignore */ `${devModulePath}?retry=${Date.now()}`);
+                } catch (retryErr) {
+                  lastErr = retryErr;
+                }
+              }
+            }
           }
+          throw lastErr;
+        }
+      );
+    } catch (lastErr) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (!offline && typeof window !== 'undefined' && isDynamicImportError(lastErr)) {
+        try {
+          const reloadKey = `arvdoul_chunk_reload:${chunkKey || 'route'}`;
+          const purgeKey = `arvdoul_chunk_purge:${chunkKey || 'route'}`;
+          const prev = Number(window.sessionStorage.getItem(reloadKey) || '0');
+          const purged = Number(window.sessionStorage.getItem(purgeKey) || '0');
+          if (!prev || Date.now() - prev > CHUNK_RELOAD_WINDOW_MS) {
+            window.sessionStorage.setItem(reloadKey, String(Date.now()));
+            window.location.reload();
+            return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
+          }
+          // A reload did not fix it, so a stale service worker is serving the old
+          // index or cache. Purge once before giving up; the optional boundary
+          // keeps the rest of the app usable if the network is still down.
+          if (!purged || Date.now() - purged > CHUNK_RELOAD_WINDOW_MS) {
+            window.sessionStorage.setItem(purgeKey, String(Date.now()));
+            await purgeServiceWorkerState();
+            window.location.reload();
+            return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
+          }
+        } catch (error) { logIgnored('src/utils/lazyWithRetry.js:97')(error);
+          // sessionStorage may be restricted in hardened webviews
         }
       }
+      throw lastErr;
     }
-
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (!offline && typeof window !== 'undefined' && isDynamicImportError(lastErr)) {
-      try {
-        const reloadKey = `arvdoul_chunk_reload:${chunkKey || 'route'}`;
-        const purgeKey = `arvdoul_chunk_purge:${chunkKey || 'route'}`;
-        const prev = Number(window.sessionStorage.getItem(reloadKey) || '0');
-        const purged = Number(window.sessionStorage.getItem(purgeKey) || '0');
-        if (!prev || Date.now() - prev > CHUNK_RELOAD_WINDOW_MS) {
-          window.sessionStorage.setItem(reloadKey, String(Date.now()));
-          window.location.reload();
-          return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
-        }
-        // A reload did not fix it, so a stale service worker is serving the old
-        // index or cache. Purge once before giving up; the optional boundary
-        // keeps the rest of the app usable if the network is still down.
-        if (!purged || Date.now() - purged > CHUNK_RELOAD_WINDOW_MS) {
-          window.sessionStorage.setItem(purgeKey, String(Date.now()));
-          await purgeServiceWorkerState();
-          window.location.reload();
-          return await new Promise((_, reject) => setTimeout(() => reject(lastErr), 4000));
-        }
-      } catch (error) { logIgnored('src/utils/lazyWithRetry.js:97')(error);
-        // sessionStorage may be restricted in hardened webviews
-      }
-    }
-    throw lastErr;
   });
 }
 

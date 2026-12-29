@@ -12,6 +12,7 @@ import { playUiSound } from '../hooks/useSound.js';
 import { syncPushDeviceToSupabase } from './supabaseEdgeClient.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { unrefTimer } from '../utils/timerHandle.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 
 // SAFE BROWSER GLOBALS
 const hasWindow = typeof window !== 'undefined';
@@ -372,122 +373,155 @@ class UltimateNotificationsService {
     if (this.initialized) return;
     if (this.initPromise) return this.initPromise;
 
-    this.initPromise = (async () => {
-      try {
-        const firebase = await import('firebase/firestore');
-        const authMod = await import('firebase/auth');
-        const messagingMod = await import('firebase/messaging');
-
-        this.firestore = await getFirestoreInstance();
-        this.auth = await getAuthInstance();
-        // FCM is a best-effort capability, NOT a prerequisite for notifications.
-        // `getMessagingInstance()` throws `messaging/unsupported-browser` on any
-        // browser (or jsdom) without the required APIs; awaiting it here aborted
-        // the whole init, so notification reads/stats/mark-read were all broken
-        // in unsupported browsers, and the rejected init promise surfaced as an
-        // unhandled rejection. Resolve it lazily per push action instead.
+    this.initPromise = trackLoadSpan(
+      { category: 'notifications', label: 'Notifications init', detail: 'Firestore + callable setup' },
+      async () => {
         try {
-          this.messaging = await getMessagingInstance();
-        } catch (messagingError) {
+          const [firebase, authMod, callableMod, firestoreInstance, authInstance] = await Promise.all([
+            import('firebase/firestore'),
+            import('firebase/auth'),
+            import('./callableService.js'),
+            getFirestoreInstance(),
+            getAuthInstance(),
+          ]);
+
+          this.firestore = firestoreInstance;
+          this.auth = authInstance;
           this.messaging = null;
-          logger.warn('[Notifications] Push messaging unavailable', messagingError?.message || messagingError);
+          this.messagingMethods = null;
+          this.fs = {
+            collection: firebase.collection,
+            doc: firebase.doc,
+            getDoc: firebase.getDoc,
+            getDocs: firebase.getDocs,
+            setDoc: firebase.setDoc,
+            updateDoc: firebase.updateDoc,
+            deleteDoc: firebase.deleteDoc,
+            query: firebase.query,
+            where: firebase.where,
+            orderBy: firebase.orderBy,
+            limit: firebase.limit,
+            startAfter: firebase.startAfter,
+            serverTimestamp: firebase.serverTimestamp,
+            increment: firebase.increment,
+            arrayUnion: firebase.arrayUnion,
+            arrayRemove: firebase.arrayRemove,
+            writeBatch: firebase.writeBatch,
+            onSnapshot: firebase.onSnapshot,
+            getCountFromServer: firebase.getCountFromServer,
+            runTransaction: firebase.runTransaction,
+            Timestamp: firebase.Timestamp
+          };
+
+          this.authMethods = {
+            getCurrentUser: () => this.auth.currentUser,
+            onAuthStateChanged: authMod.onAuthStateChanged
+          };
+
+          const { makeCallable, FUNCTIONS, isCallableUnavailableError } = callableMod;
+          const cf = makeCallable;
+          this._isCallableUnavailableError = isCallableUnavailableError;
+          this.cfSendNotification = cf(FUNCTIONS.SEND_NOTIFICATION);
+          this.cfMarkRead = cf(FUNCTIONS.MARK_NOTIFICATION_READ);
+          this.cfMarkAllRead = cf(FUNCTIONS.MARK_ALL_NOTIFICATIONS_READ);
+          this.cfDeleteNotification = cf(FUNCTIONS.DELETE_NOTIFICATION);
+          this.cfGetNotifications = cf(FUNCTIONS.GET_USER_NOTIFICATIONS);
+          this.cfGetNotificationStats = cf(FUNCTIONS.GET_NOTIFICATION_STATS);
+          this.cfCreateBulkJob = cf(FUNCTIONS.CREATE_BULK_NOTIFICATION_JOB);
+
+          this.offlineQueue = new OfflineNotificationQueue(this);
+
+          const schedulePushSync = (uid) => {
+            if (!uid || !hasWindow || !hasNotification || Notification.permission !== 'granted') return;
+            const run = () => {
+              if (!this.initialized) return;
+              this.ensurePushRegistration(uid).catch((err) => {
+                logger.debug('[Notifications] Push session sync skipped', { error: err?.message });
+              });
+            };
+            if (typeof window.requestIdleCallback === 'function') {
+              window.requestIdleCallback(run, { timeout: 1500 });
+            } else {
+              unrefTimer(setTimeout(run, 1000));
+            }
+          };
+
+          const syncPushSession = (user) => {
+            if (user && hasWindow) {
+              schedulePushSync(user.uid);
+            } else {
+              if (this.tokenRefreshInterval) {
+                clearInterval(this.tokenRefreshInterval);
+                this.tokenRefreshInterval = null;
+              }
+              if (typeof this._pushMessageUnsub === 'function') {
+                try { this._pushMessageUnsub(); } catch (unsubErr) { logger.warn('Push listener cleanup failed', { error: unsubErr?.message }); }
+                this._pushMessageUnsub = null;
+              }
+              if (this._swPushMessageHandler && hasServiceWorker) {
+                try { navigator.serviceWorker.removeEventListener?.('message', this._swPushMessageHandler); } catch (unsubErr) { logger.warn('SW push listener cleanup failed', { error: unsubErr?.message }); }
+                this._swPushMessageHandler = null;
+              }
+            }
+          };
+          this.authMethods.onAuthStateChanged(this.auth, syncPushSession);
+
+          this.dedupeCleanupInterval = unrefTimer(setInterval(() => {
+            const now = Date.now();
+            for (const [key, ts] of this.dedupeCache.entries()) {
+              if (now - ts > 60000) this.dedupeCache.delete(key);
+            }
+          }, 60000));
+
+          this.offlineQueue.processAll();
+          this.initialized = true;
+          const existingAuthUser = this.authMethods.getCurrentUser?.();
+          if (existingAuthUser?.uid) {
+            schedulePushSync(existingAuthUser.uid);
+          }
+        } catch (err) {
+          logger.error('[Notifications] ❌ Init failed', err);
+          this.initPromise = null;
+          throw enhanceError(err, 'Failed to initialize notifications service');
         }
-        this.fs = {
-          collection: firebase.collection,
-          doc: firebase.doc,
-          getDoc: firebase.getDoc,
-          getDocs: firebase.getDocs,
-          setDoc: firebase.setDoc,
-          updateDoc: firebase.updateDoc,
-          deleteDoc: firebase.deleteDoc,
-          query: firebase.query,
-          where: firebase.where,
-          orderBy: firebase.orderBy,
-          limit: firebase.limit,
-          startAfter: firebase.startAfter,
-          serverTimestamp: firebase.serverTimestamp,
-          increment: firebase.increment,
-          arrayUnion: firebase.arrayUnion,
-          arrayRemove: firebase.arrayRemove,
-          writeBatch: firebase.writeBatch,
-          onSnapshot: firebase.onSnapshot,
-          getCountFromServer: firebase.getCountFromServer,
-          runTransaction: firebase.runTransaction,
-          Timestamp: firebase.Timestamp
-        };
+      }
+    );
 
-        this.authMethods = {
-          getCurrentUser: () => this.auth.currentUser,
-          onAuthStateChanged: authMod.onAuthStateChanged
-        };
+    return this.initPromise;
+  }
 
+  async _ensureMessagingMod() {
+    if (this.messaging && this.messagingMethods) {
+      return { messaging: this.messaging, messagingMethods: this.messagingMethods };
+    }
+    if (this._messagingInitPromise) return this._messagingInitPromise;
+
+    this._messagingInitPromise = (async () => {
+      try {
+        const [messagingMod, messaging] = await Promise.all([
+          import('firebase/messaging'),
+          getMessagingInstance().catch((messagingError) => {
+            logger.warn('[Notifications] Push messaging unavailable', messagingError?.message || messagingError);
+            return null;
+          }),
+        ]);
         this.messagingMethods = {
           getToken: messagingMod.getToken,
           onMessage: messagingMod.onMessage,
           deleteToken: messagingMod.deleteToken,
-          isSupported: messagingMod.isSupported
+          isSupported: messagingMod.isSupported,
         };
-
-        // Cloud Functions — all through the canonical callableService. `cf`
-        // re-wraps the data-returning helper in the `{ data }` envelope the
-        // call sites below destructure.
-        const { makeCallable, FUNCTIONS, isCallableUnavailableError } = await import('./callableService.js');
-        const cf = makeCallable;
-        this._isCallableUnavailableError = isCallableUnavailableError;
-        this.cfSendNotification = cf(FUNCTIONS.SEND_NOTIFICATION);
-        this.cfMarkRead = cf(FUNCTIONS.MARK_NOTIFICATION_READ);
-        this.cfMarkAllRead = cf(FUNCTIONS.MARK_ALL_NOTIFICATIONS_READ);
-        this.cfDeleteNotification = cf(FUNCTIONS.DELETE_NOTIFICATION);
-        this.cfGetNotifications = cf(FUNCTIONS.GET_USER_NOTIFICATIONS);
-        this.cfGetNotificationStats = cf(FUNCTIONS.GET_NOTIFICATION_STATS);
-        this.cfCreateBulkJob = cf(FUNCTIONS.CREATE_BULK_NOTIFICATION_JOB);
-
-        this.offlineQueue = new OfflineNotificationQueue(this);
-
-        // Auth listener
-        const syncPushSession = async (user) => {
-          if (user && hasWindow) {
-            if (!this.initialized) return;
-            if (hasNotification && Notification.permission === 'granted') {
-              await this.ensurePushRegistration(user.uid).catch((err) => {
-                logger.debug('[Notifications] Push session sync skipped', { error: err?.message });
-              });
-            }
-          } else {
-            if (this.tokenRefreshInterval) {
-              clearInterval(this.tokenRefreshInterval);
-              this.tokenRefreshInterval = null;
-            }
-            if (typeof this._pushMessageUnsub === 'function') {
-              try { this._pushMessageUnsub(); } catch (unsubErr) { logger.warn('Push listener cleanup failed', { error: unsubErr?.message }); }
-              this._pushMessageUnsub = null;
-            }
-          }
-        };
-        this.authMethods.onAuthStateChanged(this.auth, syncPushSession);
-
-        // Dedupe cache cleanup
-        this.dedupeCleanupInterval = unrefTimer(setInterval(() => {
-          const now = Date.now();
-          for (const [key, ts] of this.dedupeCache.entries()) {
-            if (now - ts > 60000) this.dedupeCache.delete(key);
-          }
-        }, 60000));
-
-        this.offlineQueue.processAll();
-        this.initialized = true;
-        const existingAuthUser = this.authMethods.getCurrentUser?.();
-        if (existingAuthUser?.uid) {
-          void syncPushSession(existingAuthUser);
-        }
+        this.messaging = messaging;
+        return { messaging: this.messaging, messagingMethods: this.messagingMethods };
       } catch (err) {
-        logger.error('[Notifications] ❌ Init failed', err);
-        this.initPromise = null;
-        throw enhanceError(err, 'Failed to initialize notifications service');
+        logIgnored('src/services/notificationsService.js:ensureMessagingMod')(err);
+        return { messaging: null, messagingMethods: null };
+      } finally {
+        this._messagingInitPromise = null;
       }
     })();
 
-    return this.initPromise;
+    return this._messagingInitPromise;
   }
 
   async _ensureInitialized() {
@@ -560,74 +594,87 @@ class UltimateNotificationsService {
   }
 
   async getUserNotifications(userId, options = {}) {
-    await this.ensureInitialized();
-    const cacheKey = `notifications_${userId}_${options.limit || 20}_${options.cursor || ''}`;
-    const cached = this.notificationsCache.get(cacheKey);
-    if (cached && options.cacheFirst !== false) {
-      this.metrics.cacheHits++;
-      return { ...cached, cached: true };
-    }
-    this.metrics.cacheMisses++;
+    return trackLoadSpan(
+      {
+        category: 'notifications',
+        label: 'Load notifications',
+        detail: options.cursor ? 'next page' : 'inbox page',
+      },
+      async (span) => {
+        await this.ensureInitialized();
+        const cacheKey = `notifications_${userId}_${options.limit || 20}_${options.cursor || ''}`;
+        const cached = this.notificationsCache.get(cacheKey);
+        if (cached && options.cacheFirst !== false) {
+          this.metrics.cacheHits++;
+          span.setOutcome('hit');
+          return { ...cached, cached: true };
+        }
+        this.metrics.cacheMisses++;
 
-    try {
-      const result = await this.cfGetNotifications({ userId, options });
-      const data = result.data;
-      const hidden = await this._getHiddenSenders(userId);
-      const filtered = { ...data, notifications: this._filterHiddenSenders(data.notifications || [], hidden) };
-      this.notificationsCache.set(cacheKey, filtered);
-      return filtered;
-    } catch (err) {
-      if (this._isCallableUnavailableError?.(err)) {
         try {
-          const pageSize = Math.min(Math.max(1, Number(options.limit) || 20), 50);
-          const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
-          let cursorDoc = null;
-          if (options.cursor) {
-            cursorDoc = await this.fs.getDoc(this.fs.doc(notifsRef, options.cursor)).catch(() => null);
-            if (!cursorDoc?.exists?.()) {
-              return { success: true, notifications: [], nextCursor: null, hasMore: false, cursorExpired: true };
-            }
-          }
-          let snap;
-          try {
-            snap = await this.fs.getDocs(this.fs.query(
-              notifsRef,
-              this.fs.orderBy('createdAt', 'desc'),
-              ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
-              this.fs.limit(pageSize)
-            ));
-          } catch (orderErr) {
-            logger.warn('[Notifications] ordered inbox fallback failed; reading unsorted page', {
-              error: orderErr?.message,
-            });
-            snap = await this.fs.getDocs(this.fs.query(
-              notifsRef,
-              ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
-              this.fs.limit(pageSize)
-            ));
-          }
-          const hidden = await this._getHiddenSenders(userId);
-          const rawList = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => {
-              const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
-              const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
-              return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-            });
-          const filtered = {
-            success: true,
-            notifications: this._filterHiddenSenders(rawList, hidden),
-            nextCursor: snap.docs[snap.docs.length - 1]?.id || null,
-            hasMore: snap.docs.length === pageSize,
-          };
+          const [result, hidden] = await Promise.all([
+            this.cfGetNotifications({ userId, options }),
+            this._getHiddenSenders(userId),
+          ]);
+          const data = result.data;
+          const filtered = { ...data, notifications: this._filterHiddenSenders(data.notifications || [], hidden) };
           this.notificationsCache.set(cacheKey, filtered);
           return filtered;
-        } catch (fallbackErr) {
-          throw enhanceError(fallbackErr, 'Failed to fetch notifications');
+        } catch (err) {
+          if (this._isCallableUnavailableError?.(err)) {
+            try {
+              const pageSize = Math.min(Math.max(1, Number(options.limit) || 20), 50);
+              const notifsRef = this.fs.collection(this.firestore, 'users', userId, 'notifications');
+              let cursorDoc = null;
+              if (options.cursor) {
+                cursorDoc = await this.fs.getDoc(this.fs.doc(notifsRef, options.cursor)).catch(() => null);
+                if (!cursorDoc?.exists?.()) {
+                  return { success: true, notifications: [], nextCursor: null, hasMore: false, cursorExpired: true };
+                }
+              }
+              const hiddenPromise = this._getHiddenSenders(userId);
+              let snap;
+              try {
+                snap = await this.fs.getDocs(this.fs.query(
+                  notifsRef,
+                  this.fs.orderBy('createdAt', 'desc'),
+                  ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
+                  this.fs.limit(pageSize)
+                ));
+              } catch (orderErr) {
+                logger.warn('[Notifications] ordered inbox fallback failed; reading unsorted page', {
+                  error: orderErr?.message,
+                });
+                snap = await this.fs.getDocs(this.fs.query(
+                  notifsRef,
+                  ...(cursorDoc ? [this.fs.startAfter(cursorDoc)] : []),
+                  this.fs.limit(pageSize)
+                ));
+              }
+              const hidden = await hiddenPromise;
+              const rawList = snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => {
+                  const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+                  const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+                  return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+                });
+              const filtered = {
+                success: true,
+                notifications: this._filterHiddenSenders(rawList, hidden),
+                nextCursor: snap.docs[snap.docs.length - 1]?.id || null,
+                hasMore: snap.docs.length === pageSize,
+              };
+              this.notificationsCache.set(cacheKey, filtered);
+              return filtered;
+            } catch (fallbackErr) {
+              throw enhanceError(fallbackErr, 'Failed to fetch notifications');
+            }
+          }
+          throw enhanceError(err, 'Failed to fetch notifications');
         }
       }
-      throw enhanceError(err, 'Failed to fetch notifications');
-    }
+    );
   }
 
   async markNotificationAsRead(notificationId, userId) {
@@ -809,52 +856,58 @@ class UltimateNotificationsService {
   }
 
   async getNotificationStats(userId, options = {}) {
-    await this.ensureInitialized();
-    if (!userId) {
-      return { success: true, stats: { total: 0, read: 0, unread: 0, openRate: null } };
-    }
-    const force = Boolean(options?.force);
-    const cached = !force ? this._statsCache.get(userId) : null;
-    if (cached && Date.now() - cached.ts < 10000) {
-      return cached.value;
-    }
-    const inflight = !force ? this._inflightStats.get(userId) : null;
-    if (inflight) return inflight;
-
-    const promise = (async () => {
-      try {
-        const result = await this.cfGetNotificationStats({ userId });
-        let data = result.data;
-        // A local mark-read fallback has not reached the shard yet. The
-        // callable reads the raw shard sum, so overlay the same adjustment the
-        // badge uses or the inbox header shows the pre-read count.
-        if (data?.stats && this._readUnreadAdjustment(userId)) {
-          const unread = await this._getTotalUnreadCount(userId, { force });
-          const total = Number(data.stats.total);
-          data = {
-            ...data,
-            stats: {
-              ...data.stats,
-              unread,
-              read: Number.isFinite(total) ? Math.max(0, total - unread) : data.stats.read,
-              openRate: Number.isFinite(total) && total > 0 ? Math.max(0, total - unread) / total : data.stats.openRate,
-            },
-          };
+    return trackLoadSpan(
+      { category: 'notifications', label: 'Notification stats', detail: 'unread & totals' },
+      async (span) => {
+        await this.ensureInitialized();
+        if (!userId) {
+          return { success: true, stats: { total: 0, read: 0, unread: 0, openRate: null } };
         }
-        this._statsCache.set(userId, { value: data, ts: Date.now() });
-        return data;
-      } catch (err) {
-        if (this._isStatsAuthError(err)) throw err;
-        const fallback = await this._readNotificationStatsFromShards(userId, { force });
-        this._statsCache.set(userId, { value: fallback, ts: Date.now() });
-        return fallback;
-      } finally {
-        this._inflightStats.delete(userId);
-      }
-    })();
+        const force = Boolean(options?.force);
+        const cached = !force ? this._statsCache.get(userId) : null;
+        if (cached && Date.now() - cached.ts < 10000) {
+          span.setOutcome('hit');
+          return cached.value;
+        }
+        const inflight = !force ? this._inflightStats.get(userId) : null;
+        if (inflight) {
+          span.setOutcome('coalesced');
+          return inflight;
+        }
 
-    this._inflightStats.set(userId, promise);
-    return promise;
+        const promise = (async () => {
+          try {
+            const result = await this.cfGetNotificationStats({ userId });
+            let data = result.data;
+            if (data?.stats && this._readUnreadAdjustment(userId)) {
+              const unread = await this._getTotalUnreadCount(userId, { force });
+              const total = Number(data.stats.total);
+              data = {
+                ...data,
+                stats: {
+                  ...data.stats,
+                  unread,
+                  read: Number.isFinite(total) ? Math.max(0, total - unread) : data.stats.read,
+                  openRate: Number.isFinite(total) && total > 0 ? Math.max(0, total - unread) / total : data.stats.openRate,
+                },
+              };
+            }
+            this._statsCache.set(userId, { value: data, ts: Date.now() });
+            return data;
+          } catch (err) {
+            if (this._isStatsAuthError(err)) throw err;
+            const fallback = await this._readNotificationStatsFromShards(userId, { force });
+            this._statsCache.set(userId, { value: fallback, ts: Date.now() });
+            return fallback;
+          } finally {
+            this._inflightStats.delete(userId);
+          }
+        })();
+
+        this._inflightStats.set(userId, promise);
+        return promise;
+      }
+    );
   }
 
   async createBulkNotificationJob(jobData) {
@@ -867,14 +920,7 @@ class UltimateNotificationsService {
   async requestPushPermission(userId) {
     await this.ensureInitialized();
     if (!hasNotification) throw new Error('Notifications not supported on this browser');
-    if (!this.messaging) {
-      try {
-        this.messaging = await getMessagingInstance();
-      } catch (error) {
-        logIgnored('src/services/notificationsService.js:getMessagingInstance')(error);
-        this.messaging = null;
-      }
-    }
+    await this._ensureMessagingMod();
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') {
       return { success: false, permission };
@@ -921,14 +967,7 @@ class UltimateNotificationsService {
     if (Notification.permission !== 'granted') {
       return { success: false, permission: Notification.permission, reason: 'permission-not-granted' };
     }
-    if (!this.messaging) {
-      try {
-        this.messaging = await getMessagingInstance();
-      } catch (error) {
-        logIgnored('src/services/notificationsService.js:getMessagingInstance')(error);
-        this.messaging = null;
-      }
-    }
+    await this._ensureMessagingMod();
     if (!this.messaging || !this.messagingMethods) {
       return { success: false, reason: 'messaging-unavailable' };
     }
@@ -1169,14 +1208,19 @@ class UltimateNotificationsService {
       updatedAt: this.fs.serverTimestamp(),
       lastUsed: this.fs.serverTimestamp(),
     }, { merge: true });
-    // Best-effort sync to Supabase `push_device_tokens` for FCM HTTP v1 worker drain.
-    // In-app Firestore notifications remain fully independent if push/edge sync is offline.
-    syncPushDeviceToSupabase({
-      deviceId,
-      token,
-      platform: this._getPlatform(),
-      action: 'register',
-    }).catch(logIgnored('src/services/notificationsService.js:syncPushDeviceToSupabase'));
+    // Await Supabase `push_device_tokens` sync (best-effort wrapped so Firestore
+    // remains independent if Edge is offline, while ensuring immediate callers
+    // like `sendTestPush` right after registration see the active device row).
+    try {
+      await syncPushDeviceToSupabase({
+        deviceId,
+        token,
+        platform: this._getPlatform(),
+        action: 'register',
+      });
+    } catch (syncErr) {
+      logIgnored('src/services/notificationsService.js:syncPushDeviceToSupabase')(syncErr);
+    }
   }
 
   async _cleanupOldTokens(userId) {
@@ -1200,21 +1244,21 @@ class UltimateNotificationsService {
     await this.ensureInitialized();
     const deviceId = safeLocalStorageGet('device_id');
     if (!deviceId) return { success: false, reason: 'No device ID' };
-    await syncPushDeviceToSupabase({
-      deviceId,
-      action: 'unregister',
-    }).catch(logIgnored('src/services/notificationsService.js:unregisterPushDeviceFromSupabase'));
-    const tokenRef = this.fs.doc(this.firestore, 'push_tokens', userId, 'devices', deviceId);
-    await this.fs.deleteDoc(tokenRef).catch((err) => {
-      logger.warn('Firestore push token delete failed', { userId, error: err?.message });
-    });
+    await Promise.all([
+      syncPushDeviceToSupabase({
+        deviceId,
+        action: 'unregister',
+      }).catch(logIgnored('src/services/notificationsService.js:unregisterPushDeviceFromSupabase')),
+      this.fs.deleteDoc(this.fs.doc(this.firestore, 'push_tokens', userId, 'devices', deviceId)).catch((err) => {
+        logger.warn('Firestore push token delete failed', { userId, error: err?.message });
+      }),
+    ]);
     try {
+      await this._ensureMessagingMod();
       if (this.messaging && this.messagingMethods?.deleteToken) {
         await this.messagingMethods.deleteToken(this.messaging);
       }
     } catch (err) {
-      // The server token doc is already removed; a stale FCM registration can
-      // still deliver. Log so a leaked registration is diagnosable.
       logger.warn('FCM token deletion failed', { userId, error: err?.message });
     }
     safeLocalStorageRemove('device_id');
@@ -1229,23 +1273,22 @@ class UltimateNotificationsService {
     window.dispatchEvent(new CustomEvent('arvdoul:foreground-notification', { detail }));
   }
 
-  _setupPushMessageListener() {
-    if (!this.messaging || !this.messagingMethods?.onMessage) return;
-    if (typeof this._pushMessageUnsub === 'function') return;
-    this._pushMessageUnsub = this.messagingMethods.onMessage(this.messaging, (payload) => {
-      const title = payload?.notification?.title || payload?.data?.title;
-      const body = payload?.notification?.body || payload?.data?.body || payload?.data?.message || '';
-      const notifId = payload?.data?.notificationId || payload?.data?.pushId || Date.now().toString();
-      const actionUrl = this._validateActionUrl(
-        payload?.data?.clickAction ||
-        payload?.data?.click_action ||
-        payload?.data?.url ||
-        payload?.fcmOptions?.link
-      );
-      const pushType = payload?.data?.type || 'general';
-      const convId = payload?.data?.conversationId || null;
-      if (title || body || payload?.data?.notificationId) {
-        if (title || body) {
+  _handleIncomingPushPayload(payload) {
+    if (!payload) return;
+    const title = payload?.notification?.title || payload?.data?.title || payload?.title;
+    const body = payload?.notification?.body || payload?.data?.body || payload?.data?.message || payload?.body || '';
+    const notifId = payload?.data?.notificationId || payload?.data?.pushId || Date.now().toString();
+    const actionUrl = this._validateActionUrl(
+      payload?.data?.clickAction ||
+      payload?.data?.click_action ||
+      payload?.data?.url ||
+      payload?.fcmOptions?.link
+    );
+    const pushType = payload?.data?.type || payload?.pushType || payload?.type || 'general';
+    const convId = payload?.data?.conversationId || payload?.conversationId || null;
+    if (title || body || payload?.data?.notificationId) {
+      if (title || body) {
+        if (payload?._alreadyShownBySw !== true) {
           this._showNativeNotification({
             id: notifId,
             type: pushType,
@@ -1254,33 +1297,55 @@ class UltimateNotificationsService {
             actionUrl,
             actions: this._safeParseActions(payload.data?.actions),
           });
-          this._emitForegroundNotification({
-            id: notifId,
-            type: pushType,
-            title: title || 'New notification',
-            message: body,
-            actionUrl,
-            conversationId: convId,
-          });
         }
-        const currentUid = this.authMethods?.getCurrentUser?.()?.uid;
-        if (currentUid) {
-          this._invalidateUserCache(currentUid);
-        }
-        // The inbox is not mounted on most screens, so its snapshot listener
-        // cannot announce a new unread. Refresh the nav badge here too.
-        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming', {
-            detail: { delta: 1, type: pushType, conversationId: convId },
-          }));
-          if (['message', 'group_message', 'message_request', 'missed_call'].includes(pushType)) {
-            window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', {
-              detail: { type: pushType, conversationId: convId, source: 'push' },
-            }));
-          }
-        }
-        playUiSound('notification');
+        this._emitForegroundNotification({
+          id: notifId,
+          type: pushType,
+          title: title || 'New notification',
+          message: body,
+          actionUrl,
+          conversationId: convId,
+        });
       }
+      const currentUid = this.authMethods?.getCurrentUser?.()?.uid;
+      if (currentUid) {
+        this._invalidateUserCache(currentUid);
+      }
+      // The inbox is not mounted on most screens, so its snapshot listener
+      // cannot announce a new unread. Refresh the nav badge here too.
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('arvdoul:notification-incoming', {
+          detail: { delta: 1, type: pushType, conversationId: convId },
+        }));
+        if (['message', 'group_message', 'message_request', 'missed_call'].includes(pushType)) {
+          window.dispatchEvent(new CustomEvent('arvdoul:unread-messages-changed', {
+            detail: { type: pushType, conversationId: convId, source: 'push' },
+          }));
+        }
+      }
+      playUiSound('notification');
+    }
+  }
+
+  _setupPushMessageListener() {
+    if (hasServiceWorker && !this._swPushMessageHandler) {
+      this._swPushMessageHandler = (event) => {
+        if (event?.data?.type !== 'PUSH_RECEIVED') return;
+        this._handleIncomingPushPayload({
+          _alreadyShownBySw: true,
+          title: event.data.title,
+          body: event.data.body,
+          pushType: event.data.pushType,
+          conversationId: event.data.conversationId,
+          data: event.data.data || {},
+        });
+      };
+      navigator.serviceWorker.addEventListener?.('message', this._swPushMessageHandler);
+    }
+    if (!this.messaging || !this.messagingMethods?.onMessage) return;
+    if (typeof this._pushMessageUnsub === 'function') return;
+    this._pushMessageUnsub = this.messagingMethods.onMessage(this.messaging, (payload) => {
+      this._handleIncomingPushPayload(payload);
     });
   }
 
@@ -1372,13 +1437,14 @@ class UltimateNotificationsService {
       const { invokeSupabaseEdgeRpc } = await import('./supabaseEdgeClient.js');
       const edgeRes = await invokeSupabaseEdgeRpc('sendTestPush', {});
       const activeCount = Number(edgeRes?.activeDeviceCount || (registration?.token ? 1 : 0));
-      if (hasNotification && Notification.permission === 'granted') {
+      const dispatchedViaFcm = Boolean(edgeRes?.pushDispatchedNow);
+      if (hasNotification && Notification.permission === 'granted' && !dispatchedViaFcm) {
         this._showNativeNotification({
           id: `test_${Date.now()}`,
           type: 'system_alert',
           title: 'Arvdoul Push Test',
           message: activeCount > 0
-            ? 'Device push notifications are active on this device.'
+            ? 'Test push queued. Check your browser push settings if OS alert did not arrive.'
             : 'In-app test triggered. Finish background token setup to receive alerts when closed.',
           actionUrl: '/notifications',
         });
@@ -1389,7 +1455,8 @@ class UltimateNotificationsService {
         via: 'edge',
         activeDeviceCount: activeCount,
         pushQueued: Boolean(edgeRes?.pushQueued),
-        pushDispatchedNow: Boolean(edgeRes?.pushDispatchedNow),
+        pushDispatchedNow: dispatchedViaFcm,
+        pushQueueReason: edgeRes?.pushQueueReason || null,
         fcmConfigured: edgeRes?.fcmConfigured !== false,
         registrationReason: registration?.reason || this._lastPushErrorReason || null,
       };
@@ -1863,16 +1930,23 @@ class UltimateNotificationsService {
     });
   }
 
-  async createCommentNotification(postId, commenterId, ownerId, commentId) {
+  async createCommentNotification(postId, commenterId, ownerId, commentId, targetTypeOrKind = 'post') {
     if (commenterId === ownerId) return;
+    const isReply = targetTypeOrKind === 'reply';
+    const targetType = isReply ? 'post' : (targetTypeOrKind || 'post');
+    const actionUrl = !postId
+      ? null
+      : (targetType === 'video' || targetType === 'legacy_video' || targetType === 'spark'
+        ? `/sparks/${postId}`
+        : `/post/${postId}`);
     return this.sendNotification({
-      type: NOTIFICATIONS_CONFIG.TYPES.COMMENT,
+      type: isReply ? NOTIFICATIONS_CONFIG.TYPES.REPLY : NOTIFICATIONS_CONFIG.TYPES.COMMENT,
       recipientId: ownerId,
       senderId: commenterId,
-      title: 'New comment',
+      title: isReply ? 'New reply on your post' : 'New comment',
       message: '',
-      actionUrl: postId ? `/post/${postId}` : null,
-      metadata: { postId, commentId },
+      actionUrl,
+      metadata: { postId, commentId, targetType },
       priority: 'normal',
     });
   }
@@ -2021,6 +2095,12 @@ class UltimateNotificationsService {
     this.realtimeSubscriptions.clear();
     if (this._sharedNotifChannels) this._sharedNotifChannels.clear();
     this.clearCache();
+    if (this._swPushMessageHandler && hasServiceWorker) {
+      try { navigator.serviceWorker.removeEventListener?.('message', this._swPushMessageHandler); } catch (e) {
+        logger.warn('SW push listener cleanup failed', { error: e?.message });
+      }
+      this._swPushMessageHandler = null;
+    }
     this.initialized = false;
     this.initPromise = null;
   }
@@ -2055,7 +2135,8 @@ const notificationsService = {
   muteNotifications: (uid, mins) => getNotificationsService().muteNotifications(uid, mins),
   unmuteNotifications: (uid) => getNotificationsService().unmuteNotifications(uid),
   createLikeNotification: (pid, liker, owner) => getNotificationsService().createLikeNotification(pid, liker, owner),
-  createCommentNotification: (pid, commenter, owner, cid) => getNotificationsService().createCommentNotification(pid, commenter, owner, cid),
+  createCommentNotification: (pid, commenter, owner, cid, kindOrTarget) =>
+    getNotificationsService().createCommentNotification(pid, commenter, owner, cid, kindOrTarget),
   createFollowNotification: (follower, following) => getNotificationsService().createFollowNotification(follower, following),
   createFriendRequestNotification: (from, to, name) => getNotificationsService().createFriendRequestNotification(from, to, name),
   getService: getNotificationsService,

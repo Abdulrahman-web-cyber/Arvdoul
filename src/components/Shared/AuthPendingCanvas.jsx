@@ -4,6 +4,7 @@
 
 import { tokens } from '../../design-system/tokens.js';
 import { RouteProgressBar } from '../Navigation/RouteProgressBar.jsx';
+import { useDevLoadStatus } from '../../utils/devLoadDiagnostics.js';
 
 function resolvePendingDark(isDarkProp) {
   if (typeof isDarkProp === 'boolean') return isDarkProp;
@@ -23,10 +24,15 @@ export default function AuthPendingCanvas({
 }) {
   const isDark = resolvePendingDark(isDarkProp);
   const bg = isDark ? tokens.color.bg.dark : tokens.color.bg.light;
+  const devStatus = useDevLoadStatus();
+  const devReason =
+    import.meta.env.DEV && devStatus.enabled && devStatus.primaryWaitReason
+      ? devStatus.primaryWaitReason.text
+      : null;
 
   return (
     <div
-      className="fixed inset-0 z-[9990] w-full min-h-[100dvh] overflow-hidden"
+      className="fixed inset-0 z-[9990] w-full min-h-[100dvh] overflow-hidden flex items-center justify-center"
       style={{ backgroundColor: bg }}
       role="status"
       aria-live="polite"
@@ -34,6 +40,14 @@ export default function AuthPendingCanvas({
       aria-label={label}
     >
       {showProgress && <RouteProgressBar isAnimating={true} />}
+      {import.meta.env.DEV && devReason && (
+        <div className="mx-4 max-w-md arv-glass-c px-3.5 py-2 rounded-xl text-xs text-arv-ink shadow-md">
+          <div className="font-semibold text-[11px] uppercase tracking-wide text-arv-ink-muted mb-0.5">
+            Waiting in dev
+          </div>
+          <div className="leading-snug">{devReason}</div>
+        </div>
+      )}
       <span className="sr-only">{label}</span>
     </div>
   );

@@ -55,6 +55,7 @@ import {
 import { getStorage as _fbGetStorage, connectStorageEmulator as _fbConnectStorageEmulator } from 'firebase/storage';
 import { getDatabase as _fbGetDatabase, connectDatabaseEmulator as _fbConnectDatabaseEmulator } from 'firebase/database';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+import { markAppMilestone, trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 
 const _fbApp = _fbGetApps().length ? _fbGetApp() : _fbInitializeApp(FIREBASE_CONFIG);
 
@@ -142,24 +143,35 @@ export async function getAppCheckInstance() {
 // AuthService awaits this promise before consuming OAuth redirect results or
 // installing AuthContext listeners. If local storage is unavailable, session
 // persistence is the supported fallback; never silently race either operation.
-export const authPersistenceReady = (async () => {
-  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return 'test';
-  try {
-    await _fbSetPersistence(auth, _fbBrowserLocalPersistence);
-    return 'local';
-  } catch (localError) {
+let authPersistenceSettled = false;
+export const authPersistenceReady = trackLoadSpan(
+  {
+    category: 'boot',
+    label: 'Firebase Auth persistence',
+    reason: 'Configuring IndexedDB / session persistence for Firebase Auth',
+  },
+  async () => {
+    if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') return 'test';
     try {
-      await _fbSetPersistence(auth, _fbBrowserSessionPersistence);
-      return 'session';
-    } catch (sessionError) {
-      __log.warn('[FirebaseAuth] persistence unavailable', {
-        local: localError?.code || localError?.message,
-        session: sessionError?.code || sessionError?.message,
-      });
-      return 'none';
+      await _fbSetPersistence(auth, _fbBrowserLocalPersistence);
+      return 'local';
+    } catch (localError) {
+      try {
+        await _fbSetPersistence(auth, _fbBrowserSessionPersistence);
+        return 'session';
+      } catch (sessionError) {
+        __log.warn('[FirebaseAuth] persistence unavailable', {
+          local: localError?.code || localError?.message,
+          session: sessionError?.code || sessionError?.message,
+        });
+        return 'none';
+      }
     }
   }
-})();
+).finally(() => {
+  authPersistenceSettled = true;
+  markAppMilestone('authPersistenceReady', 'Firebase Auth persistence configured');
+});
 
 try {
   if (!auth.settings) auth.settings = {};
@@ -283,13 +295,14 @@ class UltimateFirebaseManager {
 
   async getAuth() {
     if (!this._initialized) await this.initialize();
-    if (this._auth) {
+    if (!authPersistenceSettled) {
       await authPersistenceReady;
+    }
+    if (this._auth) {
       return this._auth;
     }
 
     try {
-      await authPersistenceReady;
       this._auth = auth;
       return this._auth;
     } catch (error) {

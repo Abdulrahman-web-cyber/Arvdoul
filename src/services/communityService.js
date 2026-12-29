@@ -74,6 +74,7 @@ class CommunityService {
     // Creation writes the members map (privilege data) and the derived
     // counters, so it is server-authoritative.
     const community = await callFunction(FUNCTIONS.CREATE_COMMUNITY, {
+      id: data?.id,
       name: data?.name,
       description: data?.description,
       rules: data?.rules,
@@ -392,8 +393,10 @@ class CommunityService {
     return result;
   }
 
-  async searchCommunities(searchQuery, limitNum = 10) {
+  async searchCommunities(searchQuery, limitNum = 10, viewerId = null) {
     await this.initialize();
+    const resolvedViewerId = viewerId || this.auth?.currentUser?.uid || null;
+    const hiddenAuthors = resolvedViewerId ? await this._getHiddenAuthors(resolvedViewerId) : new Set();
     const fetchCap = Math.min(MAX_COMMUNITY_READ, Math.max(limitNum * 3, 40));
     let snapshot;
     if (hasSparkIndexHint('comm_search_pop')) {
@@ -430,6 +433,10 @@ class CommunityService {
 
     return snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter((c) => {
+        const ownerId = c.createdBy || c.ownerId;
+        return !ownerId || ownerId === resolvedViewerId || !hiddenAuthors.has(ownerId);
+      })
       .sort((a, b) => (Number(b.stats?.memberCount) || 0) - (Number(a.stats?.memberCount) || 0))
       .filter(c =>
         String(c.name || '').toLowerCase().includes(lowerQuery) ||

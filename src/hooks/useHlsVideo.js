@@ -144,7 +144,12 @@ export function useHlsVideo({
     setError(null);
     setErrorCode(null);
 
-    if (!forceRefresh && videoSignedUrl && (!isMuxStreamUrl(videoSignedUrl) || videoSignedUrl.includes('token='))) {
+    if (
+      !forceRefresh &&
+      videoSignedUrl &&
+      (!isMuxStreamUrl(videoSignedUrl) || videoSignedUrl.includes('token=')) &&
+      !(isSupabaseStorageUrl(videoSignedUrl) && isSignedUrlExpiringSoon(videoSignedUrl))
+    ) {
       setSrc(videoSignedUrl);
       if (videoThumbnailUrl) setThumbnailUrl(videoThumbnailUrl);
       if (videoStoryboardUrl) setStoryboardUrl(videoStoryboardUrl);
@@ -153,7 +158,7 @@ export function useHlsVideo({
 
     if (!forceRefresh && cacheId) {
       const cached = useVideoStore.getState().getSignedUrl?.(cacheId, SIGNED_URL_CACHE_MAX_AGE_MS);
-      if (cached?.url) {
+      if (cached?.url && !(isSupabaseStorageUrl(cached.url) && isSignedUrlExpiringSoon(cached.url))) {
         setSrc(cached.url);
         if (cached.thumbnailUrl) setThumbnailUrl(cached.thumbnailUrl);
         if (cached.storyboardUrl) setStoryboardUrl(cached.storyboardUrl);

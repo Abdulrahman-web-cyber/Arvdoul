@@ -514,6 +514,7 @@ class CallService {
       };
       await setDoc(messageRef, payload);
 
+      const convUpdateTs = serverTimestamp();
       await updateDoc(doc(db, 'conversations', resolvedConvId), {
         lastMessage: {
           id: `call_${callId}`,
@@ -521,10 +522,11 @@ class CallService {
           text: summary,
           type: 'call',
           senderId: resolvedActorUid,
-          createdAt: serverTimestamp(),
+          timestamp: convUpdateTs,
+          createdAt: convUpdateTs,
         },
-        lastActivity: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+        lastActivity: convUpdateTs,
+        updatedAt: convUpdateTs,
       }).catch((err) => {
         logger.debug('[callService] conversation lastMessage update skipped', {
           callId,

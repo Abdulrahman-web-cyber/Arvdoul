@@ -395,8 +395,59 @@ export async function handleCreateMuxUpload(
   await enforceRateLimit(supabase, `mux_upload:${caller.uid}`, 15, 60);
 
   const userDoc = (await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true }).catch(() => null)) || {};
-  const tier = String(userDoc.subscriptionTier || userDoc.tier || '').toLowerCase();
-  const dailyLimit = userDoc.isVerified || userDoc.isCreator || tier === 'pro' || tier === 'elite' ? 50 : 15;
+  const DAILY_LIMITS: Record<string, number> = {
+    standard: 15,
+    creator: 30,
+    advanced: 50,
+    professional: 75,
+    elite: 100,
+    partner: 150,
+    verified: 100,
+  };
+  const SUBSCRIPTION_LIMITS: Record<string, number> = {
+    basic: DAILY_LIMITS.creator,
+    pro: DAILY_LIMITS.advanced,
+    premium: DAILY_LIMITS.professional,
+  };
+  const readMs = (v: unknown): number => {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (v && typeof v === 'object') {
+      const rec = v as { _seconds?: number; seconds?: number };
+      if (typeof rec._seconds === 'number') return rec._seconds * 1000;
+      if (typeof rec.seconds === 'number') return rec.seconds * 1000;
+    }
+    const parsed = v ? Date.parse(String(v)) : NaN;
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const subObj = (userDoc.subscription && typeof userDoc.subscription === 'object')
+    ? (userDoc.subscription as Record<string, unknown>)
+    : null;
+  const rawSubTier = String(subObj?.tier || userDoc.subscriptionTier || '').toLowerCase();
+  const subStatus = String(subObj?.status || userDoc.subscriptionStatus || '').toLowerCase();
+  const nowMs = Date.now();
+  const subActive = Boolean(rawSubTier) && (
+    !subStatus ||
+    ((subStatus === 'active' || subStatus === 'trialing') && (
+      !readMs(subObj?.currentPeriodEnd || userDoc.subscriptionCurrentPeriodEnd) ||
+      readMs(subObj?.currentPeriodEnd || userDoc.subscriptionCurrentPeriodEnd) > nowMs
+    )) ||
+    (subStatus === 'past_due' && (
+      readMs(subObj?.gracePeriodEndsAt) ||
+      (readMs(subObj?.lastPaymentFailedAt) ? readMs(subObj?.lastPaymentFailedAt) + 72 * 3600 * 1000 : 0)
+    ) > nowMs)
+  );
+  const subscriptionLimit = subActive ? (SUBSCRIPTION_LIMITS[rawSubTier] || 0) : 0;
+  const rawCreatorTier = String(userDoc.creatorTier || '').toLowerCase();
+  let dailyLimit = subscriptionLimit || DAILY_LIMITS.standard;
+  if (userDoc.role === 'admin' || userDoc.isAdmin) {
+    dailyLimit = DAILY_LIMITS.partner;
+  } else if (rawCreatorTier && DAILY_LIMITS[rawCreatorTier]) {
+    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS[rawCreatorTier]);
+  } else if (userDoc.isVerified || userDoc.verified) {
+    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS.verified);
+  } else if (userDoc.isCreator || userDoc.creatorStatus === 'approved') {
+    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS.creator);
+  }
   const today = new Date().toISOString().slice(0, 10);
   const quotaPath = `daily_upload_counters/${caller.uid}_${today}`;
   const quotaDoc = await firestoreGetDoc(quotaPath, { useAdmin: true }).catch(() => null);

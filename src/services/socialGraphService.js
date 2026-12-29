@@ -19,6 +19,7 @@
 import { logIgnored } from '../utils/logIgnored.js';
 import { unrefTimer } from '../utils/timerHandle.js';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { countersManager } from '../utils/CountersManager.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
 import { resolveCapabilities, canReadPresence } from './profileCapabilityEngine.js';
@@ -1913,70 +1914,79 @@ class SocialGraphService {
    */
   async getHiddenAuthorIds(userId) {
     if (!userId) return new Set();
-    const cacheKey = `hidden_${userId}`;
-    const currentAuthUid = this.auth?.currentUser?.uid || null;
+    return trackLoadSpan(
+      { category: 'firestore', label: 'Safety graph check', detail: 'blocks + mutes' },
+      async (span) => {
+        const cacheKey = `hidden_${userId}`;
+        const currentAuthUid = this.auth?.currentUser?.uid
+          || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
+          || null;
 
-    // The authenticated viewer's last verified safety graph is safe to serve
-    // immediately while the bounded Firestore refresh runs elsewhere. This
-    // prevents a cold screen from briefly rendering content from blocked or
-    // muted authors, and avoids redundant reads during navigation.
-    if (currentAuthUid === userId) {
-      const warmSafety = readWarmSafetyGraph(userId);
-      if (warmSafety) {
-        const warmSet = new Set([
-          ...(Array.isArray(warmSafety.blockedIds) ? warmSafety.blockedIds : []),
-          ...(Array.isArray(warmSafety.blockedByIds) ? warmSafety.blockedByIds : []),
-          ...(Array.isArray(warmSafety.mutedIds) ? warmSafety.mutedIds : []),
-        ]);
-        this._writeCache(this.listCache, cacheKey, [...warmSet]);
-        return warmSet;
-      }
-    }
-
-    const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
-    if (cached) return new Set(cached);
-
-    const existingInflight = this.inflight.get(cacheKey);
-    if (existingInflight) return existingInflight;
-
-    const req = (async () => {
-      try {
-        const [blocked, blockedBy, muted] = await Promise.all([
-          this._collectEdgesBounded(userId, 'blocked', 5000),
-          this._collectEdgesBounded(userId, 'blocked_by', 5000),
-          this._collectEdgesBounded(userId, 'muted', 5000),
-        ]);
-        if (!blocked.complete || !blockedBy.complete || !muted.complete) {
-          throw new Error('Safety relationship list exceeded the bounded scan limit; results withheld');
+        if (currentAuthUid === userId) {
+          const warmSafety = readWarmSafetyGraph(userId);
+          if (warmSafety) {
+            const warmSet = new Set([
+              ...(Array.isArray(warmSafety.blockedIds) ? warmSafety.blockedIds : []),
+              ...(Array.isArray(warmSafety.blockedByIds) ? warmSafety.blockedByIds : []),
+              ...(Array.isArray(warmSafety.mutedIds) ? warmSafety.mutedIds : []),
+            ]);
+            this._writeCache(this.listCache, cacheKey, [...warmSet]);
+            span.setOutcome('hit');
+            return warmSet;
+          }
         }
-        this._writeCache(this.actorEdgeSetCache, `blocks:blockerId:${userId}:`, new Set(blocked.ids), 250);
-        this._writeCache(this.actorEdgeSetCache, `blocks:blockedId:${userId}:`, new Set(blockedBy.ids), 250);
-        this._writeCache(this.actorEdgeSetCache, `mutes:muterId:${userId}:`, new Set(muted.ids), 250);
-        const currentAuthUid = this.auth?.currentUser?.uid || null;
-        if (!currentAuthUid || currentAuthUid === userId) {
-          writeWarmSafetyGraph(userId, {
-            blockedIds: blocked.ids,
-            blockedByIds: blockedBy.ids,
-            mutedIds: muted.ids,
-          });
-        }
-        const hiddenSet = new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]);
-        this._writeCache(this.listCache, cacheKey, [...hiddenSet]);
-        return hiddenSet;
-      } catch (err) {
-        // A safety filter must not silently become "nobody is hidden". Mark the
-        // failure and rethrow the original error so every content surface can
-        // fail closed (withhold content) while callers keep the real cause.
-        err.hiddenAuthorsUnavailable = true;
-        logger.error('[SocialGraph] hidden-author read failed; withholding content', { error: err?.message });
-        throw err;
-      } finally {
-        this.inflight.delete(cacheKey);
-      }
-    })();
 
-    this.inflight.set(cacheKey, req);
-    return req;
+        const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
+        if (cached) {
+          span.setOutcome('hit');
+          return new Set(cached);
+        }
+
+        const existingInflight = this.inflight.get(cacheKey);
+        if (existingInflight) {
+          span.setOutcome('coalesced');
+          return existingInflight;
+        }
+
+        const req = (async () => {
+          try {
+            const [blocked, blockedBy, muted] = await Promise.all([
+              this._collectEdgesBounded(userId, 'blocked', 5000),
+              this._collectEdgesBounded(userId, 'blocked_by', 5000),
+              this._collectEdgesBounded(userId, 'muted', 5000),
+            ]);
+            if (!blocked.complete || !blockedBy.complete || !muted.complete) {
+              throw new Error('Safety relationship list exceeded the bounded scan limit; results withheld');
+            }
+            this._writeCache(this.actorEdgeSetCache, `blocks:blockerId:${userId}:`, new Set(blocked.ids), 250);
+            this._writeCache(this.actorEdgeSetCache, `blocks:blockedId:${userId}:`, new Set(blockedBy.ids), 250);
+            this._writeCache(this.actorEdgeSetCache, `mutes:muterId:${userId}:`, new Set(muted.ids), 250);
+            const resolvedAuthUid = this.auth?.currentUser?.uid
+              || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
+              || null;
+            if (!resolvedAuthUid || resolvedAuthUid === userId) {
+              writeWarmSafetyGraph(userId, {
+                blockedIds: blocked.ids,
+                blockedByIds: blockedBy.ids,
+                mutedIds: muted.ids,
+              });
+            }
+            const hiddenSet = new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]);
+            this._writeCache(this.listCache, cacheKey, [...hiddenSet]);
+            return hiddenSet;
+          } catch (err) {
+            err.hiddenAuthorsUnavailable = true;
+            logger.error('[SocialGraph] hidden-author read failed; withholding content', { error: err?.message });
+            throw err;
+          } finally {
+            this.inflight.delete(cacheKey);
+          }
+        })();
+
+        this.inflight.set(cacheKey, req);
+        return req;
+      }
+    );
   }
 
   /**

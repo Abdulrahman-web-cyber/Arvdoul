@@ -2,7 +2,7 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
@@ -19,11 +19,36 @@ import { syncQueue } from '../offline/syncEngine.js';
 import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js';
 import { ConsentProvider } from '../context/ConsentContext.jsx';
 import { featureFlagService } from '../services/featureFlagService.js';
+import { markAppMilestone } from '../utils/devLoadDiagnostics.js';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
 const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
 const SWUpdateBanner = lazyWithRetry(() => import('../components/common/SWUpdateBanner.jsx'), 'SWUpdateBanner');
 const ConsentBanner = lazyWithRetry(() => import('../components/Consent/ConsentBanner.jsx'), 'ConsentBanner');
+const DevLoadInspector = import.meta.env.DEV
+  ? lazy(() => import('./DevLoadInspector.jsx'))
+  : null;
+
+function warmSupabaseOrigin() {
+  if (typeof document === 'undefined') return;
+  try {
+    const raw = String(
+      import.meta.env?.VITE_SUPABASE_FUNCTIONS_BASE_URL ||
+      import.meta.env?.VITE_SUPABASE_URL ||
+      ''
+    ).trim();
+    if (!raw) return;
+    const origin = new URL(raw).origin;
+    if (!origin || document.head?.querySelector?.(`link[rel="preconnect"][href="${origin}"]`)) return;
+    const link = document.createElement('link');
+    link.rel = 'preconnect';
+    link.href = origin;
+    link.crossOrigin = 'anonymous';
+    document.head?.appendChild?.(link);
+  } catch {
+    // Ignore malformed optional env URL
+  }
+}
 
 const AUTH_ROUTE_TITLES = [
   ['/login', 'Sign in'],
@@ -64,6 +89,7 @@ const IncomingCallBannerGate = () => {
 const SystemInitializer = ({ onReady = () => {} }) => {
   useEffect(() => {
     syncAdaptiveDocumentAttributes();
+    warmSupabaseOrigin();
     let idleHandle = null;
     let idleTimer = null;
     const initialize = async () => {
@@ -223,6 +249,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         }
 
         __log.info('✅ System initialization complete');
+        markAppMilestone('systemInit', 'Core services warmed');
         onReady();
         return () => {
           if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
@@ -345,6 +372,13 @@ export default function AppBootstrap() {
 
                 {/* Frosted glassmorphic, theme-adaptive toast notifications */}
                 <ThemedToaster />
+
+                {/* Development-only load bottleneck inspector (tree-shaken in production) */}
+                {import.meta.env.DEV && DevLoadInspector && (
+                  <Suspense fallback={null}>
+                    <DevLoadInspector />
+                  </Suspense>
+                )}
               </ConfirmProvider>
             </ConsentProvider>
           </AuthProvider>

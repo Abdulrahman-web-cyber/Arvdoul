@@ -6,6 +6,35 @@
 
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useDevLoadStatus } from '../../utils/devLoadDiagnostics.js';
+
+function DevWaitBanner({ fallbackLabel }) {
+  const devStatus = useDevLoadStatus();
+  if (!import.meta.env.DEV || !devStatus.enabled) return null;
+  const reason = devStatus.primaryWaitReason;
+  const label = reason?.text || fallbackLabel;
+  if (!label) return null;
+
+  return (
+    <div
+      className="mb-3 arv-glass-c rounded-xl px-3.5 py-2 text-xs text-arv-ink flex items-center justify-between gap-2.5 shadow-sm"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="min-w-0 flex-1">
+        <span className="font-semibold uppercase tracking-wide text-[10px] text-arv-ink-muted mr-2">
+          Dev wait
+        </span>
+        <span className="leading-snug break-words">{label}</span>
+      </div>
+      {reason?.activeCount > 1 && (
+        <span className="text-[10px] font-mono text-arv-ink-muted shrink-0">
+          +{reason.activeCount - 1} active
+        </span>
+      )}
+    </div>
+  );
+}
 
 function resolveIsDark(isDark) {
   if (typeof isDark === 'boolean') return isDark;
@@ -44,37 +73,40 @@ export function ConnectionsSkeleton({ isDark, count = 6, includeHeader = false }
   const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
-    <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading connections">
-      {includeHeader && (
-        <>
-          <div className={cn('p-1 rounded-2xl border flex gap-1.5', surface)}>
-            {[1, 2, 3].map((i) => (
-              <div key={i} className={cn('h-10 flex-1 rounded-xl', blockSoft)} />
-            ))}
-          </div>
-          <div className={cn('h-11 rounded-2xl border', surface)} />
-          <div className={cn('h-11 rounded-2xl border', surface)} />
-        </>
-      )}
-      <div className="space-y-2.5">
-        {Array.from({ length: count }).map((_, idx) => (
-          <div key={idx} className={cn('flex items-center justify-between gap-3 p-3.5 rounded-2xl border', surface)}>
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div className={cn('w-12 h-12 rounded-xl shrink-0', block)} />
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-center gap-2">
-                  <div className={cn('h-3.5 w-32 rounded-md', block)} />
-                  <div className={cn('h-4 w-12 rounded-full', blockSoft)} />
+    <div className="space-y-3" aria-busy="true" aria-label="Loading connections">
+      {includeHeader && <DevWaitBanner fallbackLabel="Fetching connections and relationship state..." />}
+      <div className="space-y-3 motion-safe:animate-pulse">
+        {includeHeader && (
+          <>
+            <div className={cn('p-1 rounded-2xl border flex gap-1.5', surface)}>
+              {[1, 2, 3].map((i) => (
+                <div key={i} className={cn('h-10 flex-1 rounded-xl', blockSoft)} />
+              ))}
+            </div>
+            <div className={cn('h-11 rounded-2xl border', surface)} />
+            <div className={cn('h-11 rounded-2xl border', surface)} />
+          </>
+        )}
+        <div className="space-y-2.5">
+          {Array.from({ length: count }).map((_, idx) => (
+            <div key={idx} className={cn('flex items-center justify-between gap-3 p-3.5 rounded-2xl border', surface)}>
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className={cn('w-12 h-12 rounded-xl shrink-0', block)} />
+                <div className="flex-1 min-w-0 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className={cn('h-3.5 w-32 rounded-md', block)} />
+                    <div className={cn('h-4 w-12 rounded-full', blockSoft)} />
+                  </div>
+                  <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
                 </div>
-                <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className={cn('w-11 h-11 rounded-xl', blockSoft)} />
+                <div className={cn('h-9 w-24 rounded-xl', block)} />
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <div className={cn('w-11 h-11 rounded-xl', blockSoft)} />
-              <div className={cn('h-9 w-24 rounded-xl', block)} />
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -90,44 +122,47 @@ export function FeedSkeleton({ isDark, count = 3 }) {
 
   return (
     <div
-      className="w-full max-w-2xl mx-auto px-4 pt-3 pb-20 space-y-4 animate-pulse"
+      className="w-full max-w-2xl mx-auto px-4 pt-3 pb-20 space-y-4"
       aria-busy="true"
       aria-label="Loading feed"
     >
-      {/* Quick vibe/post bar placeholder */}
-      <div className={cn('rounded-2xl border p-3.5 flex items-center gap-3', surface)}>
-        <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
-        <div className={cn('h-9 flex-1 rounded-full', blockSoft)} />
-        <div className={cn('h-9 w-20 rounded-full shrink-0', block)} />
-      </div>
-
-      {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className={cn('rounded-3xl border p-4 space-y-3.5', surface)}>
-          <div className="flex items-center gap-3">
-            <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
-            <div className="flex-1 space-y-2">
-              <div className={cn('h-3.5 w-36 rounded-md', block)} />
-              <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
-            </div>
-            <div className={cn('w-8 h-8 rounded-full', blockSoft)} />
-          </div>
-          <div className="space-y-2">
-            <div className={cn('h-3.5 w-full rounded-md', block)} />
-            <div className={cn('h-3.5 w-4/5 rounded-md', blockSoft)} />
-          </div>
-          {idx % 2 === 0 && (
-            <div className={cn('w-full h-56 rounded-2xl', blockSoft)} />
-          )}
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-3">
-              <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
-              <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
-              <div className={cn('h-8 w-14 rounded-full', blockSoft)} />
-            </div>
-            <div className={cn('h-8 w-10 rounded-full', blockSoft)} />
-          </div>
+      <DevWaitBanner fallbackLabel="Loading feed stream and safety graph..." />
+      <div className="space-y-4 motion-safe:animate-pulse">
+        {/* Quick vibe/post bar placeholder */}
+        <div className={cn('rounded-2xl border p-3.5 flex items-center gap-3', surface)}>
+          <div className={cn('w-10 h-10 rounded-full shrink-0', block)} />
+          <div className={cn('h-9 flex-1 rounded-full', blockSoft)} />
+          <div className={cn('h-9 w-20 rounded-full shrink-0', block)} />
         </div>
-      ))}
+
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className={cn('rounded-3xl border p-4 space-y-3.5', surface)}>
+            <div className="flex items-center gap-3">
+              <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
+              <div className="flex-1 space-y-2">
+                <div className={cn('h-3.5 w-36 rounded-md', block)} />
+                <div className={cn('h-3 w-24 rounded-md', blockSoft)} />
+              </div>
+              <div className={cn('w-8 h-8 rounded-full', blockSoft)} />
+            </div>
+            <div className="space-y-2">
+              <div className={cn('h-3.5 w-full rounded-md', block)} />
+              <div className={cn('h-3.5 w-4/5 rounded-md', blockSoft)} />
+            </div>
+            {idx % 2 === 0 && (
+              <div className={cn('w-full h-56 rounded-2xl', blockSoft)} />
+            )}
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-3">
+                <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
+                <div className={cn('h-8 w-16 rounded-full', blockSoft)} />
+                <div className={cn('h-8 w-14 rounded-full', blockSoft)} />
+              </div>
+              <div className={cn('h-8 w-10 rounded-full', blockSoft)} />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -233,12 +268,14 @@ export function ProfileSkeleton({ isDark }) {
   return (
     <div
       className={cn(
-        'w-full min-h-[100dvh] max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 pb-20 space-y-4 sm:space-y-5 lg:space-y-6 animate-pulse',
+        'w-full min-h-[100dvh] max-w-[1040px] mx-auto px-3 sm:px-5 lg:px-7 pt-2 pb-20 space-y-4 sm:space-y-5 lg:space-y-6',
         'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading profile"
     >
+      <DevWaitBanner fallbackLabel="Resolving profile identity, privacy projection, and metrics..." />
+      <div className="space-y-4 sm:space-y-5 lg:space-y-6 motion-safe:animate-pulse">
       {/* Centered Portrait Hero matching ProfileHeroSection 1:1 */}
       <div className="w-full max-w-[520px] mx-auto pt-1 pb-1 flex flex-col items-center text-center">
         <div className={cn('w-24 h-24 sm:w-28 sm:h-28 rounded-full', block)} />
@@ -316,6 +353,7 @@ export function ProfileSkeleton({ isDark }) {
 
       {/* Content Grid */}
       <ProfileContentSkeleton isDark={dark} viewMode="grid" activeTab="posts" />
+      </div>
     </div>
   );
 }
@@ -356,7 +394,8 @@ export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
       aria-busy="true"
       aria-label="Loading vibes"
     >
-      <div className={cn('h-11 rounded-2xl border animate-pulse', surface)} />
+      <DevWaitBanner fallbackLabel="Loading Vibes stories and media URLs..." />
+      <div className={cn('h-11 rounded-2xl border motion-safe:animate-pulse', surface)} />
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
         {cards}
       </div>
@@ -373,17 +412,20 @@ export function NotificationsSkeleton({ isDark, count = 6 }) {
   const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
-    <div className="space-y-2.5 animate-pulse" aria-busy="true" aria-label="Loading notifications">
-      {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className={cn('flex items-center gap-3.5 p-3.5 rounded-2xl border', surface)}>
-          <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
-            <div className={cn('h-3 w-1/3 rounded-md', blockSoft)} />
+    <div className="space-y-2.5" aria-busy="true" aria-label="Loading notifications">
+      <DevWaitBanner fallbackLabel="Fetching notifications inbox..." />
+      <div className="space-y-2.5 motion-safe:animate-pulse">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className={cn('flex items-center gap-3.5 p-3.5 rounded-2xl border', surface)}>
+            <div className={cn('w-11 h-11 rounded-full shrink-0', block)} />
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
+              <div className={cn('h-3 w-1/3 rounded-md', blockSoft)} />
+            </div>
+            <div className={cn('w-2.5 h-2.5 rounded-full shrink-0', block)} />
           </div>
-          <div className={cn('w-2.5 h-2.5 rounded-full shrink-0', block)} />
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -397,19 +439,22 @@ export function ConversationsSkeleton({ isDark, count = 7 }) {
   const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
 
   return (
-    <div className="space-y-2 animate-pulse" aria-busy="true" aria-label="Loading conversations">
-      {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className={cn('flex items-center gap-3 p-3 rounded-2xl border', surface)}>
-          <div className={cn('w-12 h-12 rounded-full shrink-0', block)} />
-          <div className="flex-1 min-w-0 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className={cn('h-3.5 w-32 rounded-md', block)} />
-              <div className={cn('h-3 w-10 rounded-md', blockSoft)} />
+    <div className="space-y-2" aria-busy="true" aria-label="Loading conversations">
+      <DevWaitBanner fallbackLabel="Hydrating conversations, presence, and unread counts..." />
+      <div className="space-y-2 motion-safe:animate-pulse">
+        {Array.from({ length: count }).map((_, idx) => (
+          <div key={idx} className={cn('flex items-center gap-3 p-3 rounded-2xl border', surface)}>
+            <div className={cn('w-12 h-12 rounded-full shrink-0', block)} />
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className={cn('h-3.5 w-32 rounded-md', block)} />
+                <div className={cn('h-3 w-10 rounded-md', blockSoft)} />
+              </div>
+              <div className={cn('h-3 w-48 rounded-md', blockSoft)} />
             </div>
-            <div className={cn('h-3 w-48 rounded-md', blockSoft)} />
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -429,13 +474,13 @@ export function ChatSkeleton({ isDark }) {
   return (
     <div
       className={cn(
-        'flex flex-col flex-1 min-h-[70dvh] w-full animate-pulse',
+        'flex flex-col flex-1 min-h-[70dvh] w-full',
         'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading conversation"
     >
-      <div className={cn('px-4 py-3 border-b flex items-center gap-3', surface)}>
+      <div className={cn('px-4 py-3 border-b flex items-center gap-3 motion-safe:animate-pulse', surface)}>
         <div
           className="w-10 h-10 rounded-full shrink-0 p-[2px] opacity-60"
           style={{ background: BRAND_GRADIENT }}
@@ -449,14 +494,17 @@ export function ChatSkeleton({ isDark }) {
       </div>
 
       <div className="flex-1 max-w-4xl w-full mx-auto px-4 py-5 space-y-3.5">
-        <div className={cn('h-12 w-56 rounded-2xl rounded-bl-sm', bubbleLeft)} />
-        <div className={cn('h-14 w-64 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
-        <div className={cn('h-16 w-72 rounded-2xl rounded-bl-sm', bubbleLeft)} />
-        <div className={cn('h-11 w-48 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
-        <div className={cn('h-14 w-60 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+        <DevWaitBanner fallbackLabel="Loading thread history and participant keys..." />
+        <div className="space-y-3.5 motion-safe:animate-pulse">
+          <div className={cn('h-12 w-56 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+          <div className={cn('h-14 w-64 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
+          <div className={cn('h-16 w-72 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+          <div className={cn('h-11 w-48 rounded-2xl rounded-br-sm ml-auto', bubbleRight)} />
+          <div className={cn('h-14 w-60 rounded-2xl rounded-bl-sm', bubbleLeft)} />
+        </div>
       </div>
 
-      <div className={cn('p-3 border-t flex items-center gap-2', surface)}>
+      <div className={cn('p-3 border-t flex items-center gap-2 motion-safe:animate-pulse', surface)}>
         <div className={cn('h-11 flex-1 rounded-full', block)} />
         <div className={cn('h-11 w-11 rounded-full shrink-0', block)} />
       </div>
@@ -475,13 +523,16 @@ export function SparksSkeleton({ isDark }) {
   return (
     <div
       className={cn(
-        'h-full w-full flex items-center justify-center p-4 animate-pulse',
+        'h-full w-full flex flex-col items-center justify-center p-4',
         'arv-page'
       )}
       aria-busy="true"
       aria-label="Loading sparks"
     >
-      <div className={cn('relative w-full max-w-[420px] h-[78dvh] max-h-[760px] rounded-3xl border overflow-hidden p-4 flex flex-col justify-between', frame)}>
+      <div className="w-full max-w-[420px]">
+        <DevWaitBanner fallbackLabel="Loading Sparks video feed..." />
+      </div>
+      <div className={cn('relative w-full max-w-[420px] h-[78dvh] max-h-[760px] rounded-3xl border overflow-hidden p-4 flex flex-col justify-between motion-safe:animate-pulse', frame)}>
         <div className="flex items-center justify-between">
           <div className={cn('h-8 w-36 rounded-full', blockSoft)} />
           <div className={cn('h-9 w-9 rounded-full', block)} />
@@ -580,26 +631,29 @@ export function DiscoverySkeleton({ isDark }) {
 
   return (
     <div
-      className="max-w-5xl mx-auto px-4 pt-4 pb-24 space-y-4 motion-safe:animate-pulse"
+      className="max-w-5xl mx-auto px-4 pt-4 pb-24 space-y-4"
       aria-busy="true"
       aria-label="Loading discovery"
     >
-      <div className={cn('h-12 rounded-2xl border p-2.5 flex items-center gap-3', surface)}>
-        <div className={cn('w-5 h-5 rounded-full shrink-0', block)} />
-        <div className={cn('h-4 flex-1 rounded-md', blockSoft)} />
-      </div>
-      <div className="flex gap-2 overflow-hidden">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className={cn('h-9 w-24 rounded-xl border shrink-0', surface)} />
-        ))}
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-          <div key={i} className={cn('aspect-[4/5] rounded-2xl border p-3 flex flex-col justify-end gap-2', surface)}>
-            <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
-            <div className={cn('h-3 w-1/2 rounded-md', blockSoft)} />
-          </div>
-        ))}
+      <DevWaitBanner fallbackLabel="Querying search and discovery results..." />
+      <div className="space-y-4 motion-safe:animate-pulse">
+        <div className={cn('h-12 rounded-2xl border p-2.5 flex items-center gap-3', surface)}>
+          <div className={cn('w-5 h-5 rounded-full shrink-0', block)} />
+          <div className={cn('h-4 flex-1 rounded-md', blockSoft)} />
+        </div>
+        <div className="flex gap-2 overflow-hidden">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className={cn('h-9 w-24 rounded-xl border shrink-0', surface)} />
+          ))}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <div key={i} className={cn('aspect-[4/5] rounded-2xl border p-3 flex flex-col justify-end gap-2', surface)}>
+              <div className={cn('h-3.5 w-3/4 rounded-md', block)} />
+              <div className={cn('h-3 w-1/2 rounded-md', blockSoft)} />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -33,9 +33,16 @@ import { purgeQueueForOwner } from "../offline/syncEngine.js";
 import { countersManager } from "../utils/CountersManager.js";
 import { settingsService } from "../services/settingsService.js";
 import { purgeMessageDraftsForOwner } from "../config/messagingContracts.js";
+import { markAppMilestone, startLoadSpan } from "../utils/devLoadDiagnostics.js";
 
 const _attemptedDailyLogin = new Set();
 const _attemptedDeviceReg = new Set();
+
+// Kick off core auth & user service imports as soon as AuthContext evaluates
+// rather than stalling behind post-mount React effect waterfalls.
+const _eagerAuthModulePromise = import('../services/authService.js');
+const _eagerUserModulePromise = import('../services/userService.js');
+const _eagerFirebaseAuthPromise = import('firebase/auth');
 
 function hydrateAndPreserveProfileCounts(incomingProfile, uid, storeSnapshot = null) {
   if (!incomingProfile || typeof incomingProfile !== 'object') return incomingProfile;
@@ -666,23 +673,38 @@ export function AuthProvider({ children }) {
     
     const initServices = async () => {
       if (!mounted || abortController.signal.aborted) return;
+      const finishInitSpan = startLoadSpan({
+        category: 'auth',
+        label: 'Load auth & user services',
+        reason: 'Importing authService and userService modules',
+      });
       try {
         logger.debug('initializing auth services');
-        const authModule = await import('../services/authService.js');
-        const userModule = await import('../services/userService.js');
-        if (!mounted || abortController.signal.aborted) return;
-        
+        const [authModule, userModule] = await Promise.all([
+          _eagerAuthModulePromise,
+          _eagerUserModulePromise,
+        ]);
+        if (!mounted || abortController.signal.aborted) {
+          finishInitSpan();
+          return;
+        }
+
         const resolvedAuthService = authModule.getAuthService
           ? authModule.getAuthService()
           : (typeof authModule.default === 'function' ? authModule.default() : authModule.default);
-          
+
         const resolvedUserService = userModule.getUserService
           ? userModule.getUserService()
           : (typeof userModule.default === 'function' ? userModule.default() : userModule.default);
-          
+
+        // Start Firebase auth persistence check immediately instead of waiting for next render effect
+        resolvedAuthService?.initialize?.().catch(() => {});
+
         setAuthService(resolvedAuthService);
         setUserService(resolvedUserService);
         setSecurityChecks(prev => ({ ...prev, servicesLoaded: true }));
+        finishInitSpan();
+        markAppMilestone('authServicesReady', 'Auth & User services loaded');
         logger.debug('auth services initialized');
       } catch (error) {
         if (!mounted || abortController.signal.aborted) return;
@@ -740,6 +762,12 @@ export function AuthProvider({ children }) {
     }, 2500);
 
     try {
+      const finishProfileSubSpan = startLoadSpan({
+        category: 'profile',
+        label: 'Attach realtime profile snapshot',
+        reason: 'Initializing Firestore and awaiting initial users/{uid} document',
+        target: `users/${uid}`,
+      });
       // Ensure Firestore is initialized (bounded so IndexedDB locks cannot stall boot)
       await Promise.race([
         userService.initialize(),
@@ -754,13 +782,23 @@ export function AuthProvider({ children }) {
       // A newer setup started while we were awaiting - abandon this one.
       if (generation !== profileListenerGenerationRef.current) {
         clearTimeout(fallbackTimer);
+        finishProfileSubSpan({ cacheStatus: 'coalesced' });
         return;
       }
 
       const userDocRef = doc(firestore, 'users', uid);
-      
+
+      let firstSnapRecorded = false;
       const unsubscribe = onSnapshot(userDocRef,
         (snap) => {
+          if (!firstSnapRecorded) {
+            firstSnapRecorded = true;
+            finishProfileSubSpan({
+              cacheStatus: snap?.metadata?.fromCache ? 'hit' : 'network',
+              reason: snap?.metadata?.fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
+            });
+            markAppMilestone('realtimeProfileAttached', snap?.metadata?.fromCache ? 'From cache' : 'From server');
+          }
           // Ignore snapshots from a superseded listener (account switch).
           if (!isMounted.current || generation !== profileListenerGenerationRef.current) return;
           
@@ -1284,10 +1322,22 @@ export function AuthProvider({ children }) {
       setAuthState((prev) => (prev === AuthState.BOOTING ? AuthState.UNAUTHENTICATED : prev));
     }, pendingOAuthRedirect ? 15000 : (storedSession ? 4500 : 2500));
     
+    const finishInitialAuthSpan = startLoadSpan({
+      category: 'auth',
+      label: 'Resolve Firebase Auth session',
+      reason: 'Awaiting authService.initialize() and initial onAuthStateChanged callback',
+    });
+
     const setupAuthListener = async () => {
       try {
-        await authService.initialize();
-        if (!isMounted.current || abortController.signal.aborted) return;
+        const [, firebaseAuth] = await Promise.all([
+          authService.initialize(),
+          _eagerFirebaseAuthPromise,
+        ]);
+        if (!isMounted.current || abortController.signal.aborted) {
+          finishInitialAuthSpan();
+          return;
+        }
         if (authService.googleRedirectError) {
           const redirectMessage = authService.googleRedirectError.message || 'Google sign-in could not be completed.';
           setAuthError(`Google sign-in could not be completed: ${redirectMessage}`);
@@ -1296,7 +1346,6 @@ export function AuthProvider({ children }) {
           setAuthError(`Apple sign-in could not be completed: ${appleRedirectMessage}`);
         }
 
-        const firebaseAuth = await import('firebase/auth');
         const { onAuthStateChanged, onIdTokenChanged } = firebaseAuth;
         let auth = authService.auth;
         if (!auth) {
@@ -1304,9 +1353,13 @@ export function AuthProvider({ children }) {
           auth = await getAuthInstance();
         }
         if (!auth) throw new Error('Failed to get Firebase auth instance');
-        
+
         unsubscribeAuthRef.current = onAuthStateChanged(auth, async (firebaseUser) => {
           clearTimeout(authReadyTimer);
+          finishInitialAuthSpan({
+            reason: firebaseUser ? 'Signed-in user restored' : 'Anonymous / signed-out state confirmed',
+          });
+          markAppMilestone('authStateResolved', firebaseUser ? 'authenticated' : 'guest');
           if (!isMounted.current) return;
           
           logger.debug('auth state changed', { signedIn: Boolean(firebaseUser) });
@@ -1363,19 +1416,8 @@ export function AuthProvider({ children }) {
               __log.warn('Session marker write failed', e?.message);
             }
 
-            // A user who just verified their email can still hold an ID token
-            // minted before verification, and rules read `email_verified` from
-            // that token. Refresh once so the first Firestore read after
-            // verification is authorized.
-            try {
-              const tokenResult = await firebaseUser.getIdTokenResult();
-              if (firebaseUser.emailVerified && tokenResult?.claims?.email_verified !== true) {
-                await firebaseUser.getIdToken(true);
-              }
-            } catch (err) {
-              __log.warn('Email-verification token refresh failed', { error: err?.message });
-            }
-
+            // Instant frame-1 hydration from uid-scoped warm cache for returning completed accounts
+            // BEFORE awaiting any getIdTokenResult() network refresh, so returning users render immediately.
             const userData = {
               uid: firebaseUser.uid,
               email: firebaseUser.email,
@@ -1391,11 +1433,6 @@ export function AuthProvider({ children }) {
               isNewUser: false
             };
 
-            setUser(userData);
-            setAuthInitialized(true);
-
-            // Instant frame-1 hydration from uid-scoped warm cache for returning completed accounts
-            // so AppStateGuard renders the destination shell immediately while Firestore attaches live.
             const warmProfile = !initialProfileLoaded.current
               ? readWarmProfile(firebaseUser.uid)
               : null;
@@ -1409,6 +1446,9 @@ export function AuthProvider({ children }) {
                 !hasPendingOnboarding
             );
 
+            setUser(userData);
+            setAuthInitialized(true);
+
             if (canWarmBoot) {
               prevProfileRef.current = warmProfile;
               setUserProfile(warmProfile);
@@ -1417,12 +1457,36 @@ export function AuthProvider({ children }) {
               setLoading(false);
               setProfileResolved(true);
               initialProfileLoaded.current = true;
+              markAppMilestone('warmProfileApplied', 'Instant frame-1 warm profile');
             } else {
               if (!initialProfileLoaded.current) {
                 setLoading(true);
                 setProfileResolved(false);
               }
               setAuthState(AuthState.BOOTING);
+            }
+
+            // A user who just verified their email can still hold an ID token minted before
+            // verification, and Firestore rules read `email_verified` from that token.
+            // Sync it in background for warm boots; only await upfront when freshly cold-signing-in via email.
+            const syncVerificationClaim = async () => {
+              try {
+                const tokenResult = await firebaseUser.getIdTokenResult();
+                if (firebaseUser.emailVerified && tokenResult?.claims?.email_verified !== true) {
+                  await firebaseUser.getIdToken(true);
+                }
+              } catch (err) {
+                __log.warn('Email-verification token refresh failed', { error: err?.message });
+              }
+            };
+            const needsBlockingClaimSync =
+              !canWarmBoot &&
+              firebaseUser.emailVerified &&
+              (userData.authProvider === 'password' || userData.authProvider === 'unknown');
+            if (needsBlockingClaimSync) {
+              await syncVerificationClaim();
+            } else if (firebaseUser.emailVerified) {
+              void syncVerificationClaim();
             }
 
             await setupRealtimeProfile(firebaseUser.uid, firebaseUser);

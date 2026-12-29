@@ -52,6 +52,8 @@ export async function creditCreatorCashEarnings(
   const balancePath = `creator_balances/${creatorUid}`;
   const now = new Date();
 
+  const grossMinor = Math.max(0, Math.round(Number(params.grossMinor) || 0));
+  const platformMinor = Math.max(0, Math.round(Number(params.platformEarningsMinor) || 0));
   const { error: revenueError } = await supabase.from('platform_revenue_entries').upsert({
     idempotency_key: ledgerId,
     entry_type: 'creator_earning',
@@ -60,16 +62,14 @@ export async function creditCreatorCashEarnings(
     reference_type: params.sourceType,
     reference_id: params.sourceId,
     currency,
-    gross_minor: Math.max(0, Math.round(Number(params.grossMinor) || 0)),
+    gross_minor: grossMinor,
     stripe_fee_minor: 0,
     reserve_minor: 0,
     coin_liability_minor: 0,
     creator_share_minor: creatorShare,
-    net_revenue_minor: Math.max(0, Math.round(Number(params.grossMinor) || 0)),
-    net_profit_minor: Math.max(0, Math.round(Number(params.platformEarningsMinor) || 0)),
-    margin_bps: Math.max(0, Math.round(Number(params.grossMinor) || 0) > 0
-      ? (Math.max(0, Math.round(Number(params.platformEarningsMinor) || 0)) * 10000) / Math.max(1, Math.round(Number(params.grossMinor) || 0))
-      : 0),
+    net_revenue_minor: grossMinor,
+    net_profit_minor: platformMinor,
+    margin_bps: grossMinor > 0 ? Math.max(0, Math.round((platformMinor * 10000) / grossMinor)) : 0,
     metadata: { ...(params.metadata || {}), sourceId: params.sourceId },
   }, { onConflict: 'idempotency_key', ignoreDuplicates: true });
   if (revenueError) throw new Error(`platform revenue record failed: ${revenueError.message}`);

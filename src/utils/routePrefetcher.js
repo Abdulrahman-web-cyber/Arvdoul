@@ -144,10 +144,23 @@ export const getPrefetchStats = () => ({
 });
 
 /**
- * Prefetch an array of dynamic import loaders in parallel batches without blocking startup.
+ * Prefetch an array of dynamic import loaders without saturating Vite dev transforms.
  */
 export const prefetchRoutesIdle = (importFns = []) => {
   if (typeof window === 'undefined') return;
+  const isDev = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV);
+  if (isDev) {
+    // Stagger route prefetches in dev mode so on-demand user navigations always win the transform queue.
+    let chain = Promise.resolve();
+    importFns.forEach((fn, index) => {
+      chain = chain
+        .then(() => Promise.resolve(fn()))
+        .then(() => { prefetchedModules.add(index); })
+        .catch(logIgnored('src/utils/routePrefetcher.js:stagger'))
+        .then(() => new Promise((r) => setTimeout(r, 380)));
+    });
+    return;
+  }
   Promise.allSettled(
     importFns.map((fn, index) =>
       Promise.resolve()
@@ -163,18 +176,28 @@ export const prefetchRoutesIdle = (importFns = []) => {
 let backgroundPrefetchStarted = false;
 
 /**
- * Initiates adaptive background prefetching of the primary app shell and
- * high-frequency secondary destinations without competing with boot IO.
+ * Initiates adaptive, route- and auth-aware background prefetching of high-frequency
+ * destinations without competing with boot IO or compiling unauthenticated app shells.
  */
 export const initAppBackgroundPrefetch = () => {
   if (typeof window === 'undefined' || backgroundPrefetchStarted) return;
   backgroundPrefetchStarted = true;
 
-  // Immediate startup: warm only the active Home screen chunk cleanly via deduplicated prefetchRoute.
-  prefetchRoute('/home');
-
   if (isConstrainedEnvironment()) {
     return;
+  }
+
+  let currentPath = '/';
+  let hasSession = false;
+  try {
+    currentPath = String(window.location?.pathname || '/').toLowerCase();
+    hasSession = Boolean(
+      window.localStorage?.getItem('arvdoul_has_session') === 'true' ||
+      window.localStorage?.getItem('arvdoul_uid') ||
+      window._arvdoul_auth?.currentUser?.uid
+    );
+  } catch {
+    hasSession = false;
   }
 
   const scheduleIdle = (fn, timeoutMs) => {
@@ -185,15 +208,32 @@ export const initAppBackgroundPrefetch = () => {
     }
   };
 
-  // Wave 2: Primary navigation tabs only; secondary routes prefetch on hover/pointer/focus intent
+  if (!hasSession) {
+    // Guest flow: warm only login/signup instead of authenticated tabs
+    if (currentPath === '/intro') {
+      scheduleIdle(() => {
+        if (!isConstrainedEnvironment()) {
+          prefetchRoute('/login');
+          prefetchRoute('/signup');
+        }
+      }, 1400);
+    }
+    return;
+  }
+
+  // Signed-in session: warm /home immediately if not already on /home
+  if (currentPath !== '/home' && currentPath !== '/') {
+    prefetchRoute('/home');
+  }
+
+  // Wave 2: Primary navigation tabs; secondary routes prefetch on hover/pointer/focus intent
+  const currentTab = currentPath.split('/')[1] || '';
+  const candidates = ['/sparks', '/messages', '/notifications', '/profile'].filter(
+    (route) => !route.startsWith(`/${currentTab}`)
+  );
   scheduleIdle(() => {
     if (isConstrainedEnvironment()) return;
-    prefetchRoutesIdle([
-      () => prefetchRoute('/sparks'),
-      () => prefetchRoute('/messages'),
-      () => prefetchRoute('/notifications'),
-      () => prefetchRoute('/profile'),
-    ]);
+    prefetchRoutesIdle(candidates.map((route) => () => prefetchRoute(route)));
   }, 2400);
 };
 

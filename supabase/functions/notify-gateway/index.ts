@@ -85,8 +85,25 @@ async function verifySocialSourceEvent(
     const doc = await readSourceDoc(edgePath);
     return Boolean(doc);
   }
+  if (type === 'friend_request') {
+    const reqId = typeof metadata.requestId === 'string' && metadata.requestId
+      ? metadata.requestId
+      : `${callerUid}_${recipientId}`;
+    const reqDoc = await readSourceDoc(`friend_requests/${reqId}`);
+    return Boolean(
+      reqDoc &&
+      reqDoc.fromUserId === callerUid &&
+      reqDoc.toUserId === recipientId &&
+      reqDoc.status === 'pending',
+    );
+  }
   if (type === 'like' || type === 'post_like') {
     if (!postId) return false;
+    const targetType = String(metadata.targetType || '').toLowerCase();
+    if (targetType === 'video' || targetType === 'legacy_video') {
+      const vLike = await readSourceDoc(`videos/${postId}/likes/${callerUid}`);
+      if (vLike) return true;
+    }
     const like = await readSourceDoc(`posts/${postId}/likes/${callerUid}`);
     return Boolean(like);
   }
@@ -136,8 +153,17 @@ async function verifySocialSourceEvent(
     const eventDoc = await readSourceDoc(`events/${eventId}`);
     return Boolean(eventDoc && eventDoc.isDeleted !== true);
   }
-  // Comments/mentions/replies/shares require an existing referenced post or conversation.
+  // Comments/mentions/replies/shares require an existing referenced post, video, story, or conversation.
   if (postId) {
+    const targetType = String(metadata.targetType || '').toLowerCase();
+    if (targetType === 'video' || targetType === 'legacy_video') {
+      const video = await readSourceDoc(`videos/${postId}`);
+      if (video && video.isDeleted !== true) return true;
+    }
+    if (targetType === 'story') {
+      const story = await readSourceDoc(`stories/${postId}`);
+      if (story && story.isDeleted !== true) return true;
+    }
     const post = await readSourceDoc(`posts/${postId}`);
     return Boolean(post && post.isDeleted !== true);
   }

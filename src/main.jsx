@@ -8,7 +8,10 @@ import { initI18n } from './i18n/index.js';
 import { backgroundSyncService } from './services/BackgroundSyncService.js';
 import { syncAdaptiveDocumentAttributes } from './utils/deviceCapabilities.js';
 import { tokens } from './design-system/tokens.js';
+import { markAppMilestone } from './utils/devLoadDiagnostics.js';
 import './styles/tailwind.css';
+
+markAppMilestone('mainEntry', 'Entry bundle evaluated');
 
 // CRITICAL POLYFILL: window.matchMedia
 // Framer Motion's useReducedMotion, ThemeProvider and useMediaQuery call
@@ -74,29 +77,32 @@ function setupServiceWorker() {
       );
     });
   } else if (import.meta.env.DEV) {
-    // Dev server: stale service workers must never cache dev modules (/src/**),
-    // but keep active /sw.js intact when web push permission is already granted.
-    const pushGranted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      return Promise.all(
-        registrations
-          .filter((reg) => {
-            const scriptUrl = reg?.active?.scriptURL || reg?.installing?.scriptURL || reg?.waiting?.scriptURL || '';
-            return !(pushGranted && scriptUrl.endsWith('/sw.js'));
-          })
-          .map((reg) => reg.unregister())
-      );
-    }).then(() => {
-      if (window.caches && typeof window.caches.keys === 'function') {
-        return window.caches.keys().then((keys) =>
-          Promise.all(keys.map((k) => window.caches.delete(k)))
-        );
-      }
-    }).then(() => {
-      __log.info('🧹 Dev mode: stale service worker caches cleared');
-    }).catch((e) => {
-      __log.warn('Dev SW cleanup failed', e?.message);
-    });
+    // Dev server: defer stale SW/cache cleanup off frame-1 startup so React & auth initialize unobstructed.
+    const runDevSwCleanup = () => {
+      const pushGranted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+      navigator.serviceWorker.getRegistrations().then((registrations) => {
+        const targets = registrations.filter((reg) => {
+          const scriptUrl = reg?.active?.scriptURL || reg?.installing?.scriptURL || reg?.waiting?.scriptURL || '';
+          return !(pushGranted && scriptUrl.endsWith('/sw.js'));
+        });
+        if (targets.length === 0) return null;
+        return Promise.all(targets.map((reg) => reg.unregister()));
+      }).then(() => {
+        if (window.caches && typeof window.caches.keys === 'function') {
+          return window.caches.keys().then((keys) => (
+            keys.length > 0 ? Promise.all(keys.map((k) => window.caches.delete(k))) : null
+          ));
+        }
+        return null;
+      }).catch((e) => {
+        __log.warn('Dev SW cleanup failed', e?.message);
+      });
+    };
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      window.requestIdleCallback(runDevSwCleanup, { timeout: 1500 });
+    } else {
+      setTimeout(runDevSwCleanup, 600);
+    }
   }
 }
 setupServiceWorker();
@@ -134,6 +140,7 @@ const removeStaleBootNodes = () => {
 try {
 
   // Render app
+  markAppMilestone('reactMount', 'React root mounted');
   root.render(
     <React.StrictMode>
       <AppBootstrap />

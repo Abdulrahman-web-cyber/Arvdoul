@@ -20,6 +20,7 @@
 import { buildCorsHeaders, jsonResponse } from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
+  firestoreBatchGetDocs,
   firestoreCommitWrites,
   firestoreGetDoc,
   firestorePatchDoc,
@@ -30,6 +31,7 @@ import {
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification, drainNotificationPushQueue } from '../_shared/notificationPipeline.ts';
 import {
+  executeTicketRefund,
   handleAddCommunitySpace,
   handleCancelEventAndRefundTickets,
   handleCreateCommunityChannel,
@@ -90,10 +92,47 @@ function cleanHttpUrl(raw: unknown): string {
   if (!trimmed) return '';
   try {
     const u = new URL(trimmed);
-    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href.slice(0, 500) : '';
+    return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href.slice(0, 2048) : '';
   } catch {
     return '';
   }
+}
+
+function extractCommunityObjectKey(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  if (rawUrl.startsWith('supabase://communities/')) {
+    return rawUrl.slice('supabase://communities/'.length).replace(/^\/+/, '') || null;
+  }
+  const match = rawUrl.match(/\/storage\/v1\/object\/(?:sign|public)\/communities\/([^?]+)/i);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]).replace(/^\/+/, '') || null;
+  } catch {
+    return match[1].replace(/^\/+/, '') || null;
+  }
+}
+
+async function attachCommunityMediaAssets(
+  supabase: ReturnType<typeof createServiceSupabaseClient>['supabase'],
+  ownerUid: string,
+  communityId: string,
+  urls: Array<string | undefined>,
+): Promise<void> {
+  const keys = Array.from(
+    new Set(urls.map((u) => (u ? extractCommunityObjectKey(u) : null)).filter((k): k is string => Boolean(k))),
+  );
+  if (keys.length === 0) return;
+  await Promise.all(
+    keys.map((objectKey) =>
+      supabase
+        .from('media_assets')
+        .update({ entity_id: communityId, entity_type: 'community' })
+        .eq('bucket_id', 'communities')
+        .eq('object_key', objectKey)
+        .eq('firebase_uid', ownerUid)
+        .then(() => null, () => null)
+    ),
+  );
 }
 
 function toMillis(val: unknown): number {
@@ -152,6 +191,120 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
     }
   }
   throw lastErr instanceof Error ? lastErr : new GatewayHttpError(409, 'functions/aborted', 'Concurrent update conflict.');
+}
+
+function isPlaceholderIdentity(raw: unknown): boolean {
+  if (typeof raw !== 'string') return true;
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return /^user_[A-Za-z0-9]{4,}$/i.test(trimmed) || /^creator$/i.test(trimmed) || trimmed.toLowerCase() === 'unknown';
+}
+
+async function getHiddenUserIdsServer(uid: string): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  if (!uid) return hidden;
+  const [blockedOut, blockedIn, mutedOut] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'EQUAL', value: { stringValue: uid } } },
+      limit: 500,
+    }, { useAdmin: true }).catch(() => []),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'EQUAL', value: { stringValue: uid } } },
+      limit: 500,
+    }, { useAdmin: true }).catch(() => []),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'mutes' }],
+      where: { fieldFilter: { field: { fieldPath: 'muterId' }, op: 'EQUAL', value: { stringValue: uid } } },
+      limit: 500,
+    }, { useAdmin: true }).catch(() => []),
+  ]);
+  for (const d of blockedOut) if (typeof d.blockedId === 'string') hidden.add(d.blockedId);
+  for (const d of blockedIn) if (typeof d.blockerId === 'string') hidden.add(d.blockerId);
+  for (const d of mutedOut) if (typeof d.mutedId === 'string') hidden.add(d.mutedId);
+  return hidden;
+}
+
+async function isHiddenPairServer(uid: string, otherUid: string, callerToken?: string): Promise<boolean> {
+  if (!uid || !otherUid || uid === otherUid) return false;
+  if (await checkBlockedPairServer(uid, otherUid, callerToken)) return true;
+  const muted = await firestoreRunQuery('', {
+    from: [{ collectionId: 'mutes' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'muterId' }, op: 'EQUAL', value: { stringValue: uid } } },
+          { fieldFilter: { field: { fieldPath: 'mutedId' }, op: 'EQUAL', value: { stringValue: otherUid } } },
+        ],
+      },
+    },
+    limit: 1,
+  }, { useAdmin: true }).catch(() => []);
+  return muted.length > 0;
+}
+
+async function promoteNextWaitlistedEdge(
+  supabase: ReturnType<typeof createServiceSupabaseClient>['supabase'],
+  eventId: string,
+  senderId: string,
+  senderName: string,
+): Promise<string | null> {
+  const promotedUid = await withRetry(async () => {
+    const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
+    if (!event) return null;
+    const attendees = (event.attendees && typeof event.attendees === 'object')
+      ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
+      : {};
+    const candidates = Object.entries(attendees)
+      .filter(([, a]) => a?.status === 'waitlisted')
+      .sort((a, b) => toMillis(a[1]?.registeredAt) - toMillis(b[1]?.registeredAt));
+    if (candidates.length === 0) return null;
+    const [targetUid, info] = candidates[0];
+    attendees[targetUid] = { ...info, status: 'registered', promotedAt: new Date().toISOString() };
+    const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
+    stats.waitlistCount = Math.max(0, (Number(stats.waitlistCount) || 0) - 1);
+    stats.attendeeCount = Math.max(0, Number(stats.attendeeCount) || 0) + 1;
+    const now = new Date();
+    const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
+    await firestoreCommitWrites([
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`events/${eventId}`),
+          fields: encodeFirestoreFields({ attendees, stats, updatedAt: now }),
+        },
+        updateMask: { fieldPaths: ['attendees', 'stats', 'updatedAt'] },
+        ...(updateTime ? { currentDocument: { updateTime } } : {}),
+      },
+      {
+        update: {
+          name: fullFirestoreDocResourceName(`users/${targetUid}`),
+          fields: encodeFirestoreFields({ updatedAt: now }),
+        },
+        updateMask: { fieldPaths: ['updatedAt'] },
+        updateTransforms: [
+          { fieldPath: 'attendingEvents', appendMissingElements: { values: [{ stringValue: eventId }] } },
+        ],
+      },
+    ]);
+    return targetUid;
+  });
+
+  if (promotedUid) {
+    await dispatchAuthoritativeNotification(supabase, {
+      recipientId: promotedUid,
+      type: 'event_waitlist_promoted',
+      title: 'You are in!',
+      message: 'A spot opened up and your waitlist registration is now confirmed.',
+      senderId,
+      senderName,
+      actionUrl: `/event/${encodeURIComponent(eventId)}`,
+      metadata: { eventId },
+      idempotencyKey: `evt_promote_${eventId}_${promotedUid}`,
+    }).catch(() => null);
+  }
+  return promotedUid;
 }
 
 Deno.serve(async (req: Request) => {
@@ -241,6 +394,7 @@ Deno.serve(async (req: Request) => {
       requireAdminCreds();
       await enforceRateLimit(supabase, `evt_reg:${caller.uid}`, 30, 60);
       const eventId = cleanText(body.eventId, 120);
+      const isInterestedRequest = body.status === 'interested';
       const ticketTier = cleanText(body.ticketTier || 'General', 80) || 'General';
       if (!eventId || eventId.includes('/')) {
         throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid eventId is required.');
@@ -250,11 +404,11 @@ Deno.serve(async (req: Request) => {
         const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
         if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
         const organizerId = String(event.organizerId || '');
-        if (organizerId && organizerId !== caller.uid && await checkBlockedPairServer(caller.uid, organizerId, caller.token)) {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot register for this event.');
+        if (organizerId && organizerId !== caller.uid && await isHiddenPairServer(caller.uid, organizerId, caller.token)) {
+          throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
         }
         const status = String(event.status || 'published');
-        if (['draft', 'cancelled', 'archived'].includes(status)) {
+        if (['draft', 'cancelled', 'archived', 'ended'].includes(status)) {
           throw new GatewayHttpError(409, 'functions/failed-precondition', 'This event is not open for registration.');
         }
         const endMs = toMillis(event.endDate);
@@ -262,58 +416,101 @@ Deno.serve(async (req: Request) => {
           throw new GatewayHttpError(409, 'functions/failed-precondition', 'This event has ended.');
         }
 
-        // Refuse paid tiers cleanly here so tickets cannot be bypassed for free.
-        const tickets = (event.tickets && typeof event.tickets === 'object') ? (event.tickets as Record<string, unknown>) : {};
-        const tiers = Array.isArray(tickets.tiers) ? (tickets.tiers as Array<Record<string, unknown>>) : [];
-        const matched = tiers.find((t) => String(t?.name || '').toLowerCase() === ticketTier.toLowerCase());
-        const requiresPayment = tickets.isFree !== true && matched && (Number(matched.priceCoins || 0) > 0 || Number(matched.price || 0) > 0);
-        if (requiresPayment && organizerId !== caller.uid) {
-          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Paid ticket checkout requires payment gateway activation.');
-        }
-
         const attendees = (event.attendees && typeof event.attendees === 'object')
           ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
           : {};
         const existing = attendees[caller.uid];
-        if (existing && ['registered', 'waitlisted', 'checked_in'].includes(String(existing.status || ''))) {
-          return { status: String(existing.status), alreadyRegistered: true, organizerId, eventTitle: String(event.title || 'Event') };
+        const existingStatus = String(existing?.status || '');
+        const holdsSeat = ['registered', 'waitlisted', 'checked_in'].includes(existingStatus);
+
+        if (isInterestedRequest && holdsSeat) {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Cancel your registration before changing it to interested.');
+        }
+        if (isInterestedRequest && existingStatus === 'interested') {
+          return { status: 'interested', alreadyRegistered: true, duplicate: true, organizerId, eventTitle: String(event.title || 'Event') };
+        }
+        if (!isInterestedRequest && holdsSeat) {
+          return { status: existingStatus, alreadyRegistered: true, duplicate: true, organizerId, eventTitle: String(event.title || 'Event') };
         }
 
         const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
-        const capacity = Number(event.capacity) || 0;
-        // Count the real attendee map: a drifted stats.attendeeCount would
-        // oversell a full event.
         const currentRegistered = Object.values(attendees)
           .filter((a) => ['registered', 'checked_in'].includes(String(a?.status || ''))).length;
         const currentWaitlist = Object.values(attendees)
           .filter((a) => String(a?.status || '') === 'waitlisted').length;
-        const nextStatus = capacity > 0 && currentRegistered >= capacity ? 'waitlisted' : 'registered';
+        const currentInterested = Object.values(attendees)
+          .filter((a) => String(a?.status || '') === 'interested').length;
 
+        let nextStatus: string;
+        if (isInterestedRequest) {
+          nextStatus = 'interested';
+        } else {
+          // Validate tier & refuse paid tiers cleanly here so paid tickets cannot be bypassed for free.
+          const tickets = (event.tickets && typeof event.tickets === 'object') ? (event.tickets as Record<string, unknown>) : {};
+          const tiers = Array.isArray(tickets.tiers) ? (tickets.tiers as Array<Record<string, unknown>>) : [];
+          const matched = tiers.find((t) => String(t?.name || '').trim().toLowerCase() === ticketTier.toLowerCase());
+          if (tickets.isFree !== true && tiers.length > 0 && !matched) {
+            throw new GatewayHttpError(400, 'functions/invalid-argument', 'Select a valid ticket tier for this event.');
+          }
+          const capacity = Number(event.capacity) || 0;
+          nextStatus = capacity > 0 && currentRegistered >= capacity ? 'waitlisted' : 'registered';
+          if (
+            nextStatus === 'registered' &&
+            matched &&
+            Number(matched.quantity) > 0 &&
+            Number(matched.soldCount || 0) >= Number(matched.quantity)
+          ) {
+            throw new GatewayHttpError(409, 'functions/failed-precondition', `The "${String(matched.name || ticketTier)}" ticket tier is sold out.`);
+          }
+          const requiresPayment = tickets.isFree !== true && matched && (Number(matched.priceCoins || 0) > 0 || Number(matched.price || 0) > 0);
+          if (nextStatus === 'registered' && requiresPayment && organizerId !== caller.uid) {
+            throw new GatewayHttpError(409, 'functions/failed-precondition', 'Paid ticket checkout requires payment gateway activation.');
+          }
+        }
+
+        const wasInterested = existingStatus === 'interested';
+        const now = new Date();
         attendees[caller.uid] = {
           status: nextStatus,
-          ticketTier,
-          registeredAt: new Date().toISOString(),
+          ticketTier: isInterestedRequest ? 'General' : ticketTier,
+          registeredAt: now.toISOString(),
           displayName: senderName,
           photoURL: typeof callerDoc?.photoURL === 'string' ? callerDoc.photoURL : '',
         };
         stats.attendeeCount = nextStatus === 'registered' ? currentRegistered + 1 : currentRegistered;
         stats.waitlistCount = nextStatus === 'waitlisted' ? currentWaitlist + 1 : currentWaitlist;
+        stats.interestedCount = isInterestedRequest
+          ? currentInterested + (wasInterested ? 0 : 1)
+          : Math.max(0, currentInterested - (wasInterested ? 1 : 0));
 
         const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
-        await firestoreCommitWrites([
+        const writes: Array<Record<string, unknown>> = [
           {
             update: {
               name: fullFirestoreDocResourceName(`events/${eventId}`),
-              fields: encodeFirestoreFields({ attendees, stats, updatedAt: new Date() }),
+              fields: encodeFirestoreFields({ attendees, stats, updatedAt: now }),
             },
             updateMask: { fieldPaths: ['attendees', 'stats', 'updatedAt'] },
             ...(updateTime ? { currentDocument: { updateTime } } : {}),
           },
-        ]);
-        return { status: nextStatus, alreadyRegistered: false, organizerId, eventTitle: String(event.title || 'Event') };
+        ];
+        if (!isInterestedRequest) {
+          writes.push({
+            update: {
+              name: fullFirestoreDocResourceName(`users/${caller.uid}`),
+              fields: encodeFirestoreFields({ updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['updatedAt'] },
+            updateTransforms: [
+              { fieldPath: 'attendingEvents', appendMissingElements: { values: [{ stringValue: eventId }] } },
+            ],
+          });
+        }
+        await firestoreCommitWrites(writes);
+        return { status: nextStatus, alreadyRegistered: false, duplicate: false, organizerId, eventTitle: String(event.title || 'Event') };
       });
 
-      if (!outcome.alreadyRegistered && outcome.organizerId && outcome.organizerId !== caller.uid) {
+      if (!outcome.alreadyRegistered && !isInterestedRequest && outcome.organizerId && outcome.organizerId !== caller.uid) {
         await dispatchAuthoritativeNotification(supabase, {
           recipientId: outcome.organizerId,
           type: 'event_rsvp',
@@ -326,7 +523,13 @@ Deno.serve(async (req: Request) => {
           idempotencyKey: `evt_rsvp_${eventId}_${caller.uid}`,
         }).catch(() => null);
       }
-      return jsonResponse({ success: true, eventId, status: outcome.status, alreadyRegistered: outcome.alreadyRegistered }, 200, req);
+      return jsonResponse({
+        success: true,
+        eventId,
+        status: outcome.status,
+        alreadyRegistered: outcome.alreadyRegistered,
+        duplicate: outcome.duplicate,
+      }, 200, req);
     }
 
     if (rpc === 'cancelEventRegistration') {
@@ -336,34 +539,67 @@ Deno.serve(async (req: Request) => {
       if (!eventId || eventId.includes('/')) {
         throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid eventId is required.');
       }
-      await withRetry(async () => {
+
+      const activeTicket = await firestoreGetDoc(`event_tickets/${eventId}_${caller.uid}`, { useAdmin: true }).catch(() => null);
+      if (activeTicket && activeTicket.status === 'active') {
+        const refundRes = await executeTicketRefund(supabase, {
+          ticketId: `${eventId}_${caller.uid}`,
+          callerUid: caller.uid,
+          callerIsAdmin: false,
+          reason: 'registration_cancelled',
+        });
+        if (!refundRes.alreadyRefunded && refundRes.wasSeat) {
+          await promoteNextWaitlistedEdge(supabase, eventId, caller.uid, senderName).catch(() => null);
+        }
+        return jsonResponse({ success: true, eventId, cancelled: true, refunded: true }, 200, req);
+      }
+
+      const wasSeat = await withRetry(async () => {
         const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
         if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
         const attendees = (event.attendees && typeof event.attendees === 'object')
           ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
           : {};
         const existing = attendees[caller.uid];
-        if (!existing) return;
+        if (!existing) return false;
         const prevStatus = String(existing.status || '');
+        const heldSeat = prevStatus === 'registered' || prevStatus === 'checked_in';
         delete attendees[caller.uid];
         const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
-        if (prevStatus === 'registered' || prevStatus === 'checked_in') {
+        if (heldSeat) {
           stats.attendeeCount = Math.max(0, (Number(stats.attendeeCount) || 0) - 1);
         } else if (prevStatus === 'waitlisted') {
           stats.waitlistCount = Math.max(0, (Number(stats.waitlistCount) || 0) - 1);
+        } else if (prevStatus === 'interested') {
+          stats.interestedCount = Math.max(0, (Number(stats.interestedCount) || 0) - 1);
         }
+        const now = new Date();
         const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
         await firestoreCommitWrites([
           {
             update: {
               name: fullFirestoreDocResourceName(`events/${eventId}`),
-              fields: encodeFirestoreFields({ attendees, stats, updatedAt: new Date() }),
+              fields: encodeFirestoreFields({ attendees, stats, updatedAt: now }),
             },
             updateMask: { fieldPaths: ['attendees', 'stats', 'updatedAt'] },
             ...(updateTime ? { currentDocument: { updateTime } } : {}),
           },
+          {
+            update: {
+              name: fullFirestoreDocResourceName(`users/${caller.uid}`),
+              fields: encodeFirestoreFields({ updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['updatedAt'] },
+            updateTransforms: [
+              { fieldPath: 'attendingEvents', removeAllFromArray: { values: [{ stringValue: eventId }] } },
+            ],
+          },
         ]);
+        return heldSeat;
       });
+      if (wasSeat) {
+        await promoteNextWaitlistedEdge(supabase, eventId, caller.uid, senderName).catch(() => null);
+      }
       return jsonResponse({ success: true, eventId, cancelled: true }, 200, req);
     }
 
@@ -371,126 +607,244 @@ Deno.serve(async (req: Request) => {
       requireAdminCreds();
       await enforceRateLimit(supabase, `evt_fb:${caller.uid}`, 15, 60);
       const eventId = cleanText(body.eventId, 120);
-      const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating || 0))));
+      const numericRating = Number(body.rating);
       const comment = cleanText(body.comment, 1000);
-      if (!eventId || !Number.isFinite(rating) || rating < 1) {
+      if (!eventId || eventId.includes('/') || !Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5) {
         throw new GatewayHttpError(400, 'functions/invalid-argument', 'eventId and rating (1-5) are required.');
       }
-      const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
-      if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
-      const feedbackId = `${eventId}_${caller.uid}`;
-      await firestorePatchDoc(
-        `event_feedback/${feedbackId}`,
-        {
-          id: feedbackId,
-          eventId,
-          userId: caller.uid,
-          rating,
-          comment,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        { useAdmin: true },
-      );
-      return jsonResponse({ success: true, feedbackId, rating }, 200, req);
-    }
-
-    if (rpc === 'getEventAttendees') {
-      requireAdminCreds();
-      const eventId = cleanText(body.eventId, 120);
-      const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
-      if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
-      const isOrg = event.organizerId === caller.uid;
-      const isAdm = isOrg ? false : await checkIsAdminCaller(caller);
-      if (!isOrg && !isAdm) {
-        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the organizer can view attendee details.');
-      }
-      const attendeesMap = (event.attendees && typeof event.attendees === 'object')
-        ? (event.attendees as Record<string, Record<string, unknown>>)
-        : {};
-      const attendees = Object.entries(attendeesMap).map(([uid, info]) => ({ userId: uid, ...info }));
-      return jsonResponse({ success: true, attendees }, 200, req);
-    }
-
-    if (rpc === 'checkInEventAttendee') {
-      requireAdminCreds();
-      const eventId = cleanText(body.eventId, 120);
-      const attendeeId = cleanText(body.userId || body.attendeeId, 120);
-      if (!eventId || !attendeeId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'eventId and userId are required.');
-      await withRetry(async () => {
-        const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
+      const feedbackId = `event_${eventId}_${caller.uid}`;
+      const feedbackScore = await withRetry(async () => {
+        const [event, existingFeedback] = await Promise.all([
+          firestoreGetDoc(`events/${eventId}`, { useAdmin: true }),
+          firestoreGetDoc(`event_feedback/${feedbackId}`, { useAdmin: true }),
+        ]);
         if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
-        if (event.organizerId !== caller.uid && !(await checkIsAdminCaller(caller))) {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the organizer can check in attendees.');
-        }
         const attendees = (event.attendees && typeof event.attendees === 'object')
-          ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
+          ? (event.attendees as Record<string, Record<string, unknown>>)
           : {};
-        if (!attendees[attendeeId]) throw new GatewayHttpError(404, 'functions/not-found', 'Attendee not found.');
-        attendees[attendeeId] = { ...attendees[attendeeId], status: 'checked_in', checkedInAt: new Date().toISOString() };
+        const attendeeStatus = String(attendees[caller.uid]?.status || '');
+        if (attendeeStatus !== 'registered' && attendeeStatus !== 'checked_in') {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'You must be registered to submit feedback.');
+        }
+
+        const previous = existingFeedback ? Number(existingFeedback.rating) || 0 : 0;
+        const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
+        const previousCount = Number(stats.feedbackCount) || 0;
+        const previousSum = Number(stats.feedbackSum) || 0;
+        const nextCount = previousCount + (existingFeedback ? 0 : 1);
+        const nextSum = previousSum - previous + numericRating;
+        const nextScore = nextCount > 0 ? nextSum / nextCount : 0;
+        stats.feedbackCount = nextCount;
+        stats.feedbackSum = nextSum;
+        stats.feedbackScore = nextScore;
+
+        const now = new Date();
+        const createdAtVal = existingFeedback?.createdAt ? new Date(toMillis(existingFeedback.createdAt) || Date.now()) : now;
         const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
         await firestoreCommitWrites([
           {
             update: {
+              name: fullFirestoreDocResourceName(`event_feedback/${feedbackId}`),
+              fields: encodeFirestoreFields({
+                id: feedbackId,
+                eventId,
+                userId: caller.uid,
+                rating: numericRating,
+                comment,
+                createdAt: createdAtVal,
+                updatedAt: now,
+              }),
+            },
+            updateMask: { fieldPaths: ['id', 'eventId', 'userId', 'rating', 'comment', 'createdAt', 'updatedAt'] },
+          },
+          {
+            update: {
               name: fullFirestoreDocResourceName(`events/${eventId}`),
-              fields: encodeFirestoreFields({ attendees, updatedAt: new Date() }),
+              fields: encodeFirestoreFields({ stats, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['stats', 'updatedAt'] },
+            ...(updateTime ? { currentDocument: { updateTime } } : {}),
+          },
+        ]);
+        return nextScore;
+      });
+      return jsonResponse({ success: true, feedbackId, rating: numericRating, feedbackScore }, 200, req);
+    }
+
+    if (rpc === 'getEventAttendees') {
+      requireAdminCreds();
+      await enforceRateLimit(supabase, `evt_roster:${caller.uid}`, 60, 60);
+      const eventId = cleanText(body.eventId, 120);
+      const includeWaitlist = body.includeWaitlist === true;
+      if (!eventId || eventId.includes('/')) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid eventId is required.');
+      }
+      const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
+      if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
+      const attendeesMap = (event.attendees && typeof event.attendees === 'object')
+        ? (event.attendees as Record<string, Record<string, unknown>>)
+        : {};
+      const isOrg = event.organizerId === caller.uid;
+      const isAttendee = Boolean(attendeesMap[caller.uid]);
+      const isAdm = (isOrg || isAttendee) ? false : await checkIsAdminCaller(caller);
+      if (!isOrg && !isAttendee && !isAdm) {
+        return jsonResponse({ success: true, attendees: [], totalCount: 0, truncated: false }, 200, req);
+      }
+
+      const hiddenIds = await getHiddenUserIdsServer(caller.uid);
+      if (event.organizerId && event.organizerId !== caller.uid && !isAdm && hiddenIds.has(String(event.organizerId))) {
+        return jsonResponse({ success: true, attendees: [], totalCount: 0, truncated: false, hidden: true }, 200, req);
+      }
+
+      const eligibleEntries = Object.entries(attendeesMap)
+        .filter(([uid, info]) =>
+          uid !== caller.uid &&
+          !hiddenIds.has(uid) &&
+          info &&
+          info.status !== 'interested' &&
+          (includeWaitlist || info.status !== 'waitlisted')
+        );
+      const totalCount = eligibleEntries.length;
+      const entries = eligibleEntries.slice(0, 200);
+      const profiles: Record<string, Record<string, unknown> | null> = await firestoreBatchGetDocs(
+        entries.map(([uid]) => `users/${uid}`),
+        { useAdmin: true },
+      ).catch(() => ({} as Record<string, Record<string, unknown> | null>));
+      const attendees = entries.map(([uid, info]) => {
+        const profile = (profiles[`users/${uid}`] || {}) as Record<string, unknown>;
+        const rawDisplay = typeof profile.displayName === 'string' && profile.displayName.trim()
+          ? profile.displayName.trim()
+          : (typeof profile.name === 'string' ? profile.name.trim() : '');
+        const rawUsername = typeof profile.username === 'string' ? profile.username.trim() : '';
+        return {
+          id: uid,
+          userId: uid,
+          status: info?.status || null,
+          ticketTier: info?.ticketTier || null,
+          checkedInAt: info?.checkedInAt || null,
+          displayName: isPlaceholderIdentity(rawDisplay) ? null : rawDisplay,
+          username: isPlaceholderIdentity(rawUsername) ? null : rawUsername,
+          photoURL: typeof profile.photoURL === 'string' ? profile.photoURL.trim() : '',
+          isVerified: profile.isVerified === true,
+        };
+      });
+      return jsonResponse({ success: true, attendees, totalCount, truncated: totalCount > entries.length }, 200, req);
+    }
+
+    if (rpc === 'checkInEventAttendee') {
+      requireAdminCreds();
+      await enforceRateLimit(supabase, `evt_checkin:${caller.uid}`, 120, 60);
+      const eventId = cleanText(body.eventId, 120);
+      let targetAttendeeId = cleanText(body.attendeeId || body.userId, 120);
+      const ticketCode = cleanText(body.ticketCode, 64).toUpperCase();
+      if (!eventId || eventId.includes('/')) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid eventId is required.');
+      }
+
+      const preEvent = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
+      if (!preEvent) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
+      if (preEvent.organizerId !== caller.uid && !(await checkIsAdminCaller(caller))) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the organizer can check in attendees.');
+      }
+
+      let matchedTicketId: string | null = null;
+      if (!targetAttendeeId && ticketCode) {
+        const ticketDocs = await firestoreRunQuery('', {
+          from: [{ collectionId: 'event_tickets' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'eventId' }, op: 'EQUAL', value: { stringValue: eventId } } },
+                { fieldFilter: { field: { fieldPath: 'ticketCode' }, op: 'EQUAL', value: { stringValue: ticketCode } } },
+              ],
+            },
+          },
+          limit: 1,
+        }, { useAdmin: true });
+        if (ticketDocs.length === 0) {
+          throw new GatewayHttpError(404, 'functions/not-found', 'No ticket matching that ticket code was found for this event.');
+        }
+        const tDoc = ticketDocs[0];
+        if (tDoc.status !== 'active') {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', `Ticket status is "${String(tDoc.status || 'unknown')}" and cannot be checked in.`);
+        }
+        targetAttendeeId = String(tDoc.userId || '').trim();
+        matchedTicketId = tDoc.__id ? String(tDoc.__id) : null;
+      }
+
+      if (!targetAttendeeId) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'attendeeId or ticketCode is required.');
+      }
+
+      const ticketDocId = matchedTicketId || `${eventId}_${targetAttendeeId}`;
+      const outcome = await withRetry(async () => {
+        const [event, ticket] = await Promise.all([
+          firestoreGetDoc(`events/${eventId}`, { useAdmin: true }),
+          firestoreGetDoc(`event_tickets/${ticketDocId}`, { useAdmin: true }),
+        ]);
+        if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
+        const attendees = (event.attendees && typeof event.attendees === 'object')
+          ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
+          : {};
+        const attendee = attendees[targetAttendeeId];
+        if (!attendee) throw new GatewayHttpError(404, 'functions/not-found', 'That user is not registered for this event.');
+        if (attendee.status === 'checked_in') {
+          return { alreadyCheckedIn: true };
+        }
+        if (attendee.status !== 'registered') {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'Only a registered attendee can be checked in.');
+        }
+        if (ticket && ticket.status !== 'active') {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'This ticket is no longer active.');
+        }
+        const now = new Date();
+        attendees[targetAttendeeId] = { ...attendee, status: 'checked_in', checkedInAt: now.toISOString() };
+        const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
+        const writes: Array<Record<string, unknown>> = [
+          {
+            update: {
+              name: fullFirestoreDocResourceName(`events/${eventId}`),
+              fields: encodeFirestoreFields({ attendees, updatedAt: now }),
             },
             updateMask: { fieldPaths: ['attendees', 'updatedAt'] },
             ...(updateTime ? { currentDocument: { updateTime } } : {}),
           },
-        ]);
+        ];
+        if (ticket) {
+          writes.push({
+            update: {
+              name: fullFirestoreDocResourceName(`event_tickets/${ticketDocId}`),
+              fields: encodeFirestoreFields({ checkedInAt: now, checkedInBy: caller.uid, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['checkedInAt', 'checkedInBy', 'updatedAt'] },
+          });
+        }
+        await firestoreCommitWrites(writes);
+        return { alreadyCheckedIn: false };
       });
-      return jsonResponse({ success: true, eventId, userId: attendeeId, status: 'checked_in' }, 200, req);
+      return jsonResponse({
+        success: true,
+        eventId,
+        userId: targetAttendeeId,
+        attendeeId: targetAttendeeId,
+        alreadyCheckedIn: outcome.alreadyCheckedIn,
+        status: 'checked_in',
+      }, 200, req);
     }
 
     if (rpc === 'promoteEventWaitlist') {
       requireAdminCreds();
       const eventId = cleanText(body.eventId, 120);
-      if (!eventId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'eventId is required.');
-      const promotedUid = await withRetry(async () => {
-        const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
-        if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
-        if (event.organizerId !== caller.uid && !(await checkIsAdminCaller(caller))) {
-          throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the organizer can promote waitlisted attendees.');
-        }
-        const attendees = (event.attendees && typeof event.attendees === 'object')
-          ? { ...(event.attendees as Record<string, Record<string, unknown>>) }
-          : {};
-        const candidates = Object.entries(attendees)
-          .filter(([, a]) => a?.status === 'waitlisted')
-          .sort((a, b) => toMillis(a[1]?.registeredAt) - toMillis(b[1]?.registeredAt));
-        if (candidates.length === 0) return null;
-        const [targetUid, info] = candidates[0];
-        attendees[targetUid] = { ...info, status: 'registered', promotedAt: new Date().toISOString() };
-        const stats = (event.stats && typeof event.stats === 'object') ? { ...(event.stats as Record<string, number>) } : {};
-        stats.waitlistCount = Math.max(0, (Number(stats.waitlistCount) || 0) - 1);
-        stats.attendeeCount = Math.max(0, Number(stats.attendeeCount) || 0) + 1;
-        const updateTime = typeof event.__updateTime === 'string' ? event.__updateTime : undefined;
-        await firestoreCommitWrites([
-          {
-            update: {
-              name: fullFirestoreDocResourceName(`events/${eventId}`),
-              fields: encodeFirestoreFields({ attendees, stats, updatedAt: new Date() }),
-            },
-            updateMask: { fieldPaths: ['attendees', 'stats', 'updatedAt'] },
-            ...(updateTime ? { currentDocument: { updateTime } } : {}),
-          },
-        ]);
-        return targetUid;
-      });
-      if (promotedUid) {
-        await dispatchAuthoritativeNotification(supabase, {
-          recipientId: promotedUid,
-          type: 'event_waitlist_promoted',
-          title: 'You are in!',
-          message: 'A spot opened up and your waitlist registration is now confirmed.',
-          senderId: caller.uid,
-          senderName,
-          actionUrl: `/event/${encodeURIComponent(eventId)}`,
-          metadata: { eventId },
-          idempotencyKey: `evt_promote_${eventId}_${promotedUid}`,
-        }).catch(() => null);
+      if (!eventId || eventId.includes('/')) {
+        throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid eventId is required.');
       }
+      const event = await firestoreGetDoc(`events/${eventId}`, { useAdmin: true });
+      if (!event) throw new GatewayHttpError(404, 'functions/not-found', 'Event not found.');
+      if (event.organizerId !== caller.uid && !(await checkIsAdminCaller(caller))) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'Only the organizer can promote waitlisted attendees.');
+      }
+      const promotedUid = await promoteNextWaitlistedEdge(supabase, eventId, caller.uid, senderName);
       return jsonResponse({ success: true, promotedUserId: promotedUid }, 200, req);
     }
 
@@ -509,10 +863,11 @@ Deno.serve(async (req: Request) => {
       const attendeesMap = (event.attendees && typeof event.attendees === 'object')
         ? (event.attendees as Record<string, Record<string, unknown>>)
         : {};
-      const recipients = Object.entries(attendeesMap)
+      const eligibleRecipients = Object.entries(attendeesMap)
         .filter(([uid, info]) => uid !== caller.uid && ['registered', 'checked_in'].includes(String(info?.status || '')))
-        .map(([uid]) => uid)
-        .slice(0, 200);
+        .map(([uid]) => uid);
+      const capped = eligibleRecipients.length > 200;
+      const recipients = eligibleRecipients.slice(0, 200);
       const batchTs = Date.now();
       const CONCURRENCY = 10;
       let sent = 0;
@@ -541,7 +896,7 @@ Deno.serve(async (req: Request) => {
           await drainNotificationPushQueue(supabase, Math.min(100, recipients.length - d)).catch(() => null);
         }
       }
-      return jsonResponse({ success: true, notifiedCount: sent }, 200, req);
+      return jsonResponse({ success: true, notified: sent, notifiedCount: sent, capped }, 200, req);
     }
 
     // ==================================================================
@@ -559,15 +914,23 @@ Deno.serve(async (req: Request) => {
         inviteOnly: body.inviteOnly === true,
         discoveryEnabled: body.discoveryEnabled !== false,
       };
-      const communityId = `comm_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+      const requestedId = typeof body.id === 'string' ? body.id.trim() : '';
+      const hasValidDraftId = /^comm_[A-Za-z0-9_-]{8,40}$/.test(requestedId);
+      let communityId = `comm_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+      if (hasValidDraftId) {
+        const existing = await firestoreGetDoc(`communities/${requestedId}`, { useAdmin: true }).catch(() => null);
+        if (!existing) communityId = requestedId;
+      }
       const nowIso = new Date().toISOString();
+      const avatarUrl = cleanHttpUrl(body.avatar);
+      const coverUrl = cleanHttpUrl(body.cover);
       const doc = {
         id: communityId,
         name,
         description: cleanText(body.description, 1000),
         rules: cleanText(body.rules, 4000),
-        avatar: cleanHttpUrl(body.avatar),
-        cover: cleanHttpUrl(body.cover),
+        avatar: avatarUrl,
+        cover: coverUrl,
         privacy,
         members: { [caller.uid]: { role: 'owner', joinedAt: nowIso, permissions: ['all'] } },
         spaces: [
@@ -585,6 +948,7 @@ Deno.serve(async (req: Request) => {
         isDeleted: false,
       };
       await firestorePatchDoc(`communities/${communityId}`, doc, { useAdmin: true });
+      await attachCommunityMediaAssets(supabase, caller.uid, communityId, [avatarUrl, coverUrl]).catch(() => null);
       return jsonResponse({ ...doc, createdAt: nowIso, updatedAt: nowIso }, 200, req);
     }
 
@@ -615,6 +979,10 @@ Deno.serve(async (req: Request) => {
         patch.settings = nextSettings;
       }
       await firestorePatchDoc(`communities/${communityId}`, patch, { useAdmin: true, fieldPaths: Object.keys(patch) });
+      await attachCommunityMediaAssets(supabase, caller.uid, communityId, [
+        typeof patch.avatar === 'string' ? patch.avatar : undefined,
+        typeof patch.cover === 'string' ? patch.cover : undefined,
+      ]).catch(() => null);
       return jsonResponse({ success: true }, 200, req);
     }
 
@@ -816,7 +1184,7 @@ Deno.serve(async (req: Request) => {
       await withRetry(async () => {
         const community = await firestoreGetDoc(`communities/${communityId}`, { useAdmin: true });
         if (!community || community.isDeleted === true) throw new GatewayHttpError(404, 'functions/not-found', 'Community not found.');
-        assertCommunityRole(community, caller.uid, [...allowedRoles]);
+        const callerRole = assertCommunityRole(community, caller.uid, [...allowedRoles]);
         const mod = (community.moderation && typeof community.moderation === 'object')
           ? { ...(community.moderation as Record<string, unknown>) }
           : {};
@@ -824,10 +1192,27 @@ Deno.serve(async (req: Request) => {
         const members = (community.members && typeof community.members === 'object')
           ? { ...(community.members as Record<string, Record<string, unknown>>) }
           : {};
+        const pending = (community.pendingRequests && typeof community.pendingRequests === 'object')
+          ? { ...(community.pendingRequests as Record<string, Record<string, unknown>>) }
+          : {};
+        const stats = (community.stats && typeof community.stats === 'object')
+          ? { ...(community.stats as Record<string, number>) }
+          : {};
         const targetUid = cleanText(body.targetUserId, 120);
         if (action === 'ban' && targetUid) {
+          const targetRole = String(members[targetUid]?.role || '');
+          if (targetUid === community.createdBy || targetRole === 'owner') {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'The community owner cannot be banned.');
+          }
+          if (callerRole === 'moderator' && targetRole === 'admin') {
+            throw new GatewayHttpError(403, 'functions/permission-denied', 'Moderators cannot ban administrators.');
+          }
           banned.add(targetUid);
-          delete members[targetUid];
+          if (members[targetUid]) {
+            delete members[targetUid];
+            stats.memberCount = Math.max(0, (Number(stats.memberCount) || 1) - 1);
+          }
+          delete pending[targetUid];
         } else if (action === 'unban' && targetUid) {
           banned.delete(targetUid);
         } else if (action === 'slow_mode') {
@@ -846,9 +1231,9 @@ Deno.serve(async (req: Request) => {
         await firestoreCommitWrites([{
           update: {
             name: fullFirestoreDocResourceName(`communities/${communityId}`),
-            fields: encodeFirestoreFields({ moderation: mod, members, updatedAt: new Date() }),
+            fields: encodeFirestoreFields({ moderation: mod, members, pendingRequests: pending, stats, updatedAt: new Date() }),
           },
-          updateMask: { fieldPaths: ['moderation', 'members', 'updatedAt'] },
+          updateMask: { fieldPaths: ['moderation', 'members', 'pendingRequests', 'stats', 'updatedAt'] },
           ...(updateTime ? { currentDocument: { updateTime } } : {}),
         }]);
       });

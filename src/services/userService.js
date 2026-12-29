@@ -8,6 +8,7 @@ import { countersManager } from '../utils/CountersManager.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { NEW_USER_DEFAULTS } from '../shared/levelConfig.cjs';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
@@ -712,18 +713,21 @@ class ProfessionalUserService {
   }
 
   async _loadUserProfileInternal(userId, requesterId, options, _cacheKey) {
-    const viewAs = options.viewAs || null;
+    return trackLoadSpan(
+      { category: 'profile', label: 'Load profile', detail: String(userId || '').slice(0, 14) },
+      async () => {
+        const viewAs = options.viewAs || null;
 
-    // L2 LocalStorage cache intentionally removed. It was keyed by target only
-    // (`arvdoul_prof_${userId}`) and ignored the requester, so an owner's own
-    // unmasked projection (coins, links, presence) could be served to a
-    // different viewer on the same browser. Viewer-scoped projections must not
-    // be persisted to a shared store.
+        // L2 LocalStorage cache intentionally removed. It was keyed by target only
+        // (`arvdoul_prof_${userId}`) and ignored the requester, so an owner's own
+        // unmasked projection (coins, links, presence) could be served to a
+        // different viewer on the same browser. Viewer-scoped projections must not
+        // be persisted to a shared store.
 
-    const [{ doc, getDoc }, firebaseMod] = await Promise.all([
-      import('firebase/firestore'),
-      import('../firebase/firebase.js'),
-    ]);
+        const [{ doc, getDoc }, firebaseMod] = await Promise.all([
+          import('firebase/firestore'),
+          import('../firebase/firebase.js'),
+        ]);
     let snap = null;
     let readFailed = null;
     let resolvedUserId = userId;
@@ -785,11 +789,13 @@ class ProfessionalUserService {
         : Promise.resolve(null),
     });
 
-    const parallelAuthPromise = this._raceTimeout(
-      firebaseMod.getAuthInstance().catch(() => null),
-      2000,
-      null
-    );
+    const parallelAuthPromise = firebaseMod.auth
+      ? Promise.resolve(firebaseMod.auth)
+      : this._raceTimeout(
+          firebaseMod.getAuthInstance().catch(() => null),
+          2000,
+          null
+        );
 
     const speculativeReads = looksLikeUid
       ? buildParallelReads(userId, speculativeIsSelf, speculativeIsOwner)
@@ -867,7 +873,21 @@ class ProfessionalUserService {
       full
     );
 
-    const [privateSnap, , relationEdge, auth, profileInfoSnap, creatorInfoSnap, ownerPresenceSnap] = await Promise.all([
+    const publicPresencePromise = (requesterId && isOwner)
+      ? Promise.resolve(null)
+      : this._raceTimeout(
+          Promise.resolve(sideReads.relationPromise).then((rel) => {
+            if (!canReadPresence(full, targetUid, requesterId, rel)) return null;
+            return getDoc(doc(this.firestore, 'user_presence', snap.id)).catch((e) => {
+              logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
+              return null;
+            });
+          }),
+          3000,
+          null
+        );
+
+    const [privateSnap, , relationEdge, auth, profileInfoSnap, creatorInfoSnap, ownerPresenceSnap, publicPresenceSnap] = await Promise.all([
       sideReads.privatePromise,
       countersPromise,
       sideReads.relationPromise,
@@ -875,24 +895,10 @@ class ProfessionalUserService {
       sideReads.profileInfoPromise,
       sideReads.creatorInfoPromise,
       sideReads.ownerPresencePromise,
+      publicPresencePromise,
     ]);
 
-    const presenceAllowed = Boolean(
-      (requesterId && isOwner) ||
-      canReadPresence(full, targetUid, requesterId, relationEdge)
-    );
-    const presenceSnap = (requesterId && isOwner)
-      ? ownerPresenceSnap
-      : presenceAllowed
-        ? await this._raceTimeout(
-            getDoc(doc(this.firestore, 'user_presence', snap.id)).catch((e) => {
-              logger.debug('presence read skipped (scope denied or offline)', { userId: snap.id, error: e?.message });
-              return null;
-            }),
-            2500,
-            null
-          )
-        : null;
+    const presenceSnap = (requesterId && isOwner) ? ownerPresenceSnap : publicPresenceSnap;
 
     if (privateSnap && privateSnap.exists()) {
       const privateData = privateSnap.data();
@@ -1012,6 +1018,8 @@ class ProfessionalUserService {
       this.cache.set(resolvedCacheKey, { data: projectedProfile, timestamp: Date.now() });
     }
     return projectedProfile;
+      }
+    );
   }
 
   /**

@@ -340,7 +340,7 @@ class UltimateCommentService {
       // have their own _notifyReply) + award comment_created XP to the author.
       // Both are best-effort and never break the comment write.
       if (!options.parentId && options.targetType !== 'story') {
-        this._notifyPostAuthor(postId, userId, commentId).catch((e) =>
+        this._notifyPostAuthor(postId, userId, commentId, options.targetType).catch((e) =>
           logger.warn('Comment author notification failed', { commentId, error: e?.message }));
       }
       this._awardCommentXp(userId, commentId).catch((e) =>
@@ -2177,18 +2177,34 @@ class UltimateCommentService {
     }
   }
 
-  /** Notifies the post author when a top-level comment is created. */
-  async _notifyPostAuthor(postId, userId, commentId) {
+  /** Notifies the post/video author when a top-level comment is created. */
+  async _notifyPostAuthor(postId, userId, commentId, targetType = 'post') {
     try {
       await this._ensureInitialized();
       const postSnap = await this.firestoreMethods.getDoc(
         this.firestoreMethods.doc(this.firestore, 'posts', postId)
       );
-      const authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
+      let authorId = postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null;
+      let resolvedTargetType = targetType || 'post';
+      if (!authorId && (resolvedTargetType === 'video' || resolvedTargetType === 'legacy_video')) {
+        const videoSnap = await this.firestoreMethods.getDoc(
+          this.firestoreMethods.doc(this.firestore, 'videos', postId)
+        );
+        authorId = videoSnap.exists() ? (videoSnap.data().authorId || videoSnap.data().userId) : null;
+        if (videoSnap.exists() && videoSnap.data().canonicalPostId) {
+          resolvedTargetType = 'post';
+        }
+      }
       if (!authorId || authorId === userId) return;
 
       const { getNotificationsService } = await import('./notificationsService.js');
-      await getNotificationsService().createCommentNotification(postId, userId, authorId, commentId);
+      await getNotificationsService().createCommentNotification(
+        postId,
+        userId,
+        authorId,
+        commentId,
+        resolvedTargetType
+      );
     } catch (err) {
       logger.warn('Post-author comment notification failed', { error: err.message });
     }

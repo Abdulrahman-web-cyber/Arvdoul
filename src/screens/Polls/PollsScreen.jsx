@@ -146,12 +146,22 @@ export default function PollsScreen() {
       });
       toast.success('Your vote has been recorded!');
     } catch (err) {
-      if (String(err?.message || '').toLowerCase().includes('already voted')) {
-        setPolls((prev) => {
-          const next = prev.map((p) => (p.id === poll.id && !p.hasVoted ? { ...p, hasVoted: optionId } : p));
-          writeWarmPolls(selectedCategory, user?.uid, next);
-          return next;
-        });
+      if (err?.alreadyVoted || String(err?.message || '').toLowerCase().includes('already voted')) {
+        const confirmedOptionId = err?.votedOptionId || pollService.getCachedVote(user?.uid, poll.id);
+        if (confirmedOptionId) {
+          setPolls((prev) => {
+            const next = prev.map((p) => (p.id === poll.id && !p.hasVoted ? { ...p, hasVoted: confirmedOptionId } : p));
+            writeWarmPolls(selectedCategory, user?.uid, next);
+            return next;
+          });
+        }
+        pollService
+          .getPolls(selectedCategory, user?.uid)
+          .then((data) => {
+            setPolls(data);
+            writeWarmPolls(selectedCategory, user?.uid, data);
+          })
+          .catch(() => {});
       }
       toast.error(err?.message || 'Could not submit your vote');
     } finally {

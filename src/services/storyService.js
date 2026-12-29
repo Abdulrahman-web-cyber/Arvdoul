@@ -5,6 +5,7 @@ import { unrefTimer } from '../utils/timerHandle.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { settingsService } from './settingsService.js';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
@@ -1154,55 +1155,62 @@ class UltimateStoryService {
   }
 
   async getStoriesFeed(userId, options = {}) {
-    await this.ensureInitialized();
-    const {
-      limit: feedLimit = STORY_CONFIG.FEED.LIMIT,
-      lastDocId = null,
-      publicCursor = null,
-      cacheFirst = true,
-    } = options;
-    const authUid = this._getSessionUid();
-    const effectiveUid = userId || authUid || null;
-    // Do not require the service's cached auth object to have caught up with
-    // the session: `AuthContext` can render the signed-in user before this
-    // singleton observes `currentUser`, and the old check returned an empty
-    // feed (no friends' Vibes) instead of letting Firestore rules authorize the
-    // read. A caller still cannot request another account's feed.
-    if (!effectiveUid || (authUid && effectiveUid !== authUid)) {
-      return {
-        success: true,
-        groups: [],
-        hasMore: false,
-        lastDocId: null,
-        count: 0,
-      };
-    }
-
-    const isFirstPage = !lastDocId && !publicCursor;
-    const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
-    const canonicalFirstKey = isFirstPage ? `feed_${effectiveUid}_first` : null;
-    if (cacheFirst) {
-      const now = Date.now();
-      const cached = this.feedCache.get(cacheKey);
-      if (cached && now - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
-        this.metrics.cacheHits++;
-        return { ...cached.data, cached: true };
-      }
-      if (canonicalFirstKey) {
-        const canonicalCached = this.feedCache.get(canonicalFirstKey);
-        if (
-          canonicalCached &&
-          now - canonicalCached.timestamp < STORY_CONFIG.FEED.CACHE_TTL &&
-          ((canonicalCached.limit || 0) >= feedLimit || !canonicalCached.data?.hasMore)
-        ) {
-          this.metrics.cacheHits++;
-          return { ...canonicalCached.data, cached: true };
+    return trackLoadSpan(
+      {
+        category: 'vibes',
+        label: 'Load Vibes strip',
+        detail: options?.lastDocId || options?.publicCursor ? 'next page' : 'feed',
+      },
+      async (span) => {
+        await this.ensureInitialized();
+        const {
+          limit: feedLimit = STORY_CONFIG.FEED.LIMIT,
+          lastDocId = null,
+          publicCursor = null,
+          cacheFirst = true,
+        } = options;
+        const authUid = this._getSessionUid();
+        const effectiveUid = userId || authUid || null;
+        if (!effectiveUid || (authUid && effectiveUid !== authUid)) {
+          return {
+            success: true,
+            groups: [],
+            hasMore: false,
+            lastDocId: null,
+            count: 0,
+          };
         }
-      }
-      const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
-      if (inflight) return inflight;
-    }
-    this.metrics.cacheMisses++;
+
+        const isFirstPage = !lastDocId && !publicCursor;
+        const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
+        const canonicalFirstKey = isFirstPage ? `feed_${effectiveUid}_first` : null;
+        if (cacheFirst) {
+          const now = Date.now();
+          const cached = this.feedCache.get(cacheKey);
+          if (cached && now - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+            this.metrics.cacheHits++;
+            span.setOutcome('hit');
+            return { ...cached.data, cached: true };
+          }
+          if (canonicalFirstKey) {
+            const canonicalCached = this.feedCache.get(canonicalFirstKey);
+            if (
+              canonicalCached &&
+              now - canonicalCached.timestamp < STORY_CONFIG.FEED.CACHE_TTL &&
+              ((canonicalCached.limit || 0) >= feedLimit || !canonicalCached.data?.hasMore)
+            ) {
+              this.metrics.cacheHits++;
+              span.setOutcome('hit');
+              return { ...canonicalCached.data, cached: true };
+            }
+          }
+          const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
+          if (inflight) {
+            span.setOutcome('coalesced');
+            return inflight;
+          }
+        }
+        this.metrics.cacheMisses++;
 
     const runFeedFetch = async () => {
       const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
@@ -1259,19 +1267,28 @@ class UltimateStoryService {
         ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => [])
         : Promise.resolve([]);
 
-      const [hiddenAuthors, feedSnap, ownStories, pulled, peerVibes, publicPage] = await Promise.all([
-        this._getHiddenAuthors(effectiveUid),
-        loadFeedPage(),
+      const hiddenAuthorsPromise = this._getHiddenAuthors(effectiveUid);
+      const feedSnapPromise = loadFeedPage();
+      const batchedStoriesPromise = Promise.all([hiddenAuthorsPromise, feedSnapPromise]).then(
+        ([hiddenSet, fSnap]) => {
+          const entries = fSnap.docs
+            .map(d => ({ id: d.id, ...d.data() }))
+            .filter(e => !hiddenSet.has(e.ownerId));
+          const ids = entries.map(e => e.storyId).filter(Boolean);
+          return ids.length > 0 ? this._fetchStoriesBatch(ids, effectiveUid) : [];
+        }
+      );
+
+      const [hiddenAuthors, feedSnap, batchedStories, ownStories, pulled, peerVibes, publicPage] = await Promise.all([
+        hiddenAuthorsPromise,
+        feedSnapPromise,
+        batchedStoriesPromise,
         isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
         isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, feedLimit, { publicPage: publicPagePromise, peerPage: peerVibesPromise }) : Promise.resolve([]),
         peerVibesPromise,
         publicPagePromise,
       ]);
-      const feedEntries = feedSnap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter(e => !hiddenAuthors.has(e.ownerId));
 
-      const storyIds = feedEntries.map(e => e.storyId).filter(s => s);
       const stories = [];
       const seenStoryIds = new Set();
 
@@ -1282,7 +1299,6 @@ class UltimateStoryService {
         }
       });
 
-      const batchedStories = await this._fetchStoriesBatch(storyIds, effectiveUid);
       for (const s of batchedStories) {
         if (s?.id && !seenStoryIds.has(s.id)) {
           seenStoryIds.add(s.id);
@@ -1340,13 +1356,15 @@ class UltimateStoryService {
         this._inflightRequests.delete(canonicalFirstKey);
       }
     });
-    if (cacheFirst) {
-      this._inflightRequests.set(cacheKey, feedPromise);
-      if (canonicalFirstKey && !this._inflightRequests.has(canonicalFirstKey)) {
-        this._inflightRequests.set(canonicalFirstKey, feedPromise);
+        if (cacheFirst) {
+          this._inflightRequests.set(cacheKey, feedPromise);
+          if (canonicalFirstKey && !this._inflightRequests.has(canonicalFirstKey)) {
+            this._inflightRequests.set(canonicalFirstKey, feedPromise);
+          }
+        }
+        return feedPromise;
       }
-    }
-    return feedPromise;
+    );
   }
 
   /**

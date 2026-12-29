@@ -57,6 +57,7 @@ import { tokens } from "../design-system/tokens.js";
 import { LOGO, WORDMARK } from "../components/Shared/ArvdoulBrandAssets.js";
 import { resolveSplashDestination } from "../utils/profileCompletion.js";
 import { getAdaptiveTuning } from "../utils/deviceCapabilities.js";
+import { useDevLoadStatus } from "../utils/devLoadDiagnostics.js";
 
 /* ───────────────────────── Constants ───────────────────────── */
 
@@ -100,13 +101,13 @@ const PALETTE = Object.freeze({
 /* WORDMARK vectors are imported from ArvdoulBrandAssets.js */
 
 // Reveal length in seconds. "quick" is a repeat launch in the same session.
-const REVEAL_S = Object.freeze({ full: 0.42, quick: 0.14, reduced: 0 });
+const REVEAL_S = Object.freeze({ full: 0.36, quick: 0.1, reduced: 0 });
 // Minimum time to smoothly complete the reveal when startup resolves early.
-const SNAP_S = 0.12;
+const SNAP_S = 0.09;
 // Minimum visible presence once mounted so the orbit + Arvdoul wordmark reveal
 // is always experienced instead of aborting in a single frame.
-const SETTLE_MS = Object.freeze({ full: 400, quick: 150, reduced: 40 });
-const EXIT_MS = Object.freeze({ full: 140, quick: 80, reduced: 40 });
+const SETTLE_MS = Object.freeze({ full: 320, quick: 85, reduced: 25 });
+const EXIT_MS = Object.freeze({ full: 110, quick: 50, reduced: 25 });
 // One lap of the "still working" light around the orbit.
 const WAIT_LOOP_S = 2.2;
 
@@ -1010,6 +1011,7 @@ export default function SplashScreen({
   const prefersReduced = useReducedMotion();
   const online = useOnlineHint();
   const tier = usePerformanceTier(Boolean(prefersReduced));
+  const devStatus = useDevLoadStatus();
 
   const fallbackStartup = useDefaultStartup(getDestination);
   const startup = startupProp || fallbackStartup;
@@ -1215,10 +1217,11 @@ export default function SplashScreen({
     if (phase !== "exiting") return undefined;
     let cancelled = false;
     const minExit = new Promise((resolve) => setTimeout(resolve, EXIT_MS[mode]));
-    const preloadCap = preloadPromiseRef.current
+    // Never trap returning sessions behind a long 850ms preload barrier; warm preload finishes in background.
+    const preloadCap = mode === "full" && preloadPromiseRef.current
       ? Promise.race([
           preloadPromiseRef.current.catch(logIgnored('src/screens/SplashScreen.jsx:1208')),
-          new Promise((resolve) => setTimeout(resolve, 850)),
+          new Promise((resolve) => setTimeout(resolve, 320)),
         ])
       : Promise.resolve();
 
@@ -1263,7 +1266,18 @@ export default function SplashScreen({
 
   /* ───────────── Render ───────────── */
 
-  const status = resolveStatus({ state, stage, online, exiting, canRetry });
+  const baseStatus = resolveStatus({ state, stage, online, exiting, canRetry });
+  const devWaitDetail =
+    import.meta.env.DEV &&
+    pending &&
+    !exiting &&
+    devStatus.enabled &&
+    devStatus.primaryWaitReason?.isSlow
+      ? `Dev wait: ${devStatus.primaryWaitReason.text}`
+      : null;
+  const status = devWaitDetail && !baseStatus.isError
+    ? { ...baseStatus, message: baseStatus.message ? `${baseStatus.message} (${devStatus.primaryWaitReason.shortText})` : devWaitDetail }
+    : baseStatus;
 
   return (
     <SplashBoundary onError={onRenderError} fallback={<StaticLockup colors={colors} />}>

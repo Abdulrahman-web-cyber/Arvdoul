@@ -55,6 +55,9 @@ self.addEventListener('push', (event) => {
     || '/notifications'
   );
   const title = data.notification?.title || data.title || 'Arvdoul';
+  const resolvedTag = data.tag
+    ? String(data.tag)
+    : (data.data?.notificationId ? `arvdoul-${String(data.data.notificationId)}` : undefined);
   const options = {
     body: data.notification?.body || data.body || 'You have a new notification',
     icon: data.notification?.icon || '/icons/icon.png',
@@ -65,7 +68,7 @@ self.addEventListener('push', (event) => {
       ...(data.data || {}),
       url: rawUrl || '/notifications',
     },
-    ...(data.tag ? { tag: String(data.tag) } : {}),
+    ...(resolvedTag ? { tag: resolvedTag } : {}),
     renotify: !!data.renotify,
   };
 
@@ -77,6 +80,8 @@ self.addEventListener('push', (event) => {
           try {
             client.postMessage({
               type: 'PUSH_RECEIVED',
+              title,
+              body: options.body,
               pushType: data.data?.type || data.type || 'notification',
               conversationId: data.data?.conversationId || null,
               data: data.data || {},

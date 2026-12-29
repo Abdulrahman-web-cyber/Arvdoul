@@ -16,7 +16,6 @@ import { logIgnored } from "../utils/logIgnored.js";
 import { toast } from "sonner";
 import { useAuth } from "../context/AuthContextValue.js";
 import { unlockAudioContext } from "../hooks/useSound.js";
-import notificationsService from "../services/notificationsService.js";
 
 /** Accept only same-origin, in-app paths from an event payload. */
 function safeInternalPath(url) {
@@ -148,8 +147,32 @@ function MainLayoutShell({ children }) {
 
   useEffect(() => {
     if (!user?.uid) return undefined;
-    const unsubscribe = notificationsService.subscribeToUserNotifications(user.uid, () => {});
+    let cancelled = false;
+    let unsubscribe = null;
+    let idleId = null;
+    let timerId = null;
+
+    const attach = () => {
+      import("../services/notificationsService.js")
+        .then(({ default: notificationsSvc }) => {
+          if (cancelled || !notificationsSvc?.subscribeToUserNotifications) return;
+          unsubscribe = notificationsSvc.subscribeToUserNotifications(user.uid, () => {});
+        })
+        .catch(logIgnored('src/layouts/MainLayout.jsx:notifSub'));
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      idleId = window.requestIdleCallback(attach, { timeout: 280 });
+    } else {
+      timerId = setTimeout(attach, 140);
+    }
+
     return () => {
+      cancelled = true;
+      if (idleId !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
       try { unsubscribe?.(); } catch (error) { logIgnored('src/layouts/MainLayout.jsx:150')(error); }
     };
   }, [user?.uid]);

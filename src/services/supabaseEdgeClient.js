@@ -14,6 +14,7 @@
 
 import { logIgnored } from '../utils/logIgnored.js';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 
 export const SUPABASE_EDGE_ROUTES = Object.freeze({
   // Notifications & FCM device lifecycle (`notify-gateway`)
@@ -461,6 +462,39 @@ const MUTATION_TIMEOUT_RPCS = new Set([
   'scrapeLink',
 ]);
 
+const READ_ONLY_EDGE_RPCS = new Set([
+  'getAdminStatus',
+  'getUserNotifications',
+  'getNotificationStats',
+  'getEconomySummary',
+  'getSubscriptionStatus',
+  'getCreatorCashBalance',
+  'getPayoutSettings',
+  'getFeatureFlagOverrides',
+  'getCallHistory',
+  'getUserEventRegistrations',
+  'getMyCommunities',
+  'getMyPollVotes',
+  'listAdmins',
+  'listDeviceSessions',
+  'listAdCampaigns',
+  'getEligibleFeedAds',
+  'adminReportSummary',
+  'getMutualFriends',
+  'searchGlobalUsers',
+  'getFeedAdInsights',
+  'getVibeInsights',
+]);
+
+const _inflightReadRpcs = new Map();
+
+function stableRpcKey(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableRpcKey).join(',')}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableRpcKey(value[k])}`).join(',')}}`;
+}
+
 function resolveEdgeTimeoutMs(functionName, explicitTimeoutMs) {
   const explicit = Number(explicitTimeoutMs);
   if (Number.isFinite(explicit) && explicit > 0) {
@@ -491,83 +525,124 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     throw err;
   }
 
-  const endpoint = `${baseUrl}/${route.fn}${route.path}`;
-  const token = options.token || await getCallerFirebaseIdToken(false);
-  if (!token) {
-    const err = new Error('Please sign in again to continue.');
-    err.code = 'functions/unauthenticated';
-    err.viaSupabaseEdge = true;
-    throw err;
-  }
+  const canCoalesce = READ_ONLY_EDGE_RPCS.has(functionName) && !options.skipDedupe && !options.token;
+  const dedupeKey = canCoalesce ? `${functionName}:${stableRpcKey(data || {})}` : null;
 
-  let appCheckToken = await getCallerFirebaseAppCheckToken(false);
-  const timeoutMs = resolveEdgeTimeoutMs(functionName, options.timeoutMs);
-  const perform = async (bearer, attestation = appCheckToken) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const headers = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${bearer}`,
-      };
-      if (attestation) headers['X-Firebase-AppCheck'] = attestation;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(data || {}),
-        signal: controller.signal,
-      });
-      const ct = String(res.headers.get('content-type') || '').toLowerCase();
-      const payload = ct.includes('application/json')
-        ? await res.json().catch(() => null)
-        : null;
-      return { res, payload };
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  let res;
-  let payload;
-  try {
-    ({ res, payload } = await perform(token));
-    if (res.status === 401 && !options.token) {
-      const refreshed = await getCallerFirebaseIdToken(true);
-      const refreshedAppCheck = await getCallerFirebaseAppCheckToken(true);
-      if (refreshed) {
-        appCheckToken = refreshedAppCheck;
-        ({ res, payload } = await perform(refreshed, refreshedAppCheck));
+  if (dedupeKey && _inflightReadRpcs.has(dedupeKey)) {
+    return trackLoadSpan(
+      {
+        category: 'edge',
+        label: `Edge: ${functionName}`,
+        detail: `${route.fn}${route.path} (coalesced)`,
+      },
+      (span) => {
+        span.setOutcome('coalesced');
+        return _inflightReadRpcs.get(dedupeKey);
       }
-    }
-  } catch (netErr) {
-    const isAbortTimeout = netErr?.name === 'AbortError' || netErr?.name === 'TimeoutError';
-    // Do not blacklist an entire multi-endpoint Edge gateway (e.g. commerce-gateway)
-    // when a single long-running operation such as Stripe confirmation or export
-    // hits the client timeout budget.
-    if (!isAbortTimeout && !LONG_TIMEOUT_RPCS.has(functionName)) {
-      recordTransientFailure(route.fn, 503);
-    }
-    const err = new Error(
-      isAbortTimeout
-        ? `Request for ${functionName} timed out after ${Math.round(timeoutMs / 1000)}s.`
-        : (netErr?.message || `Edge gateway ${route.fn} unreachable`)
     );
-    err.code = isAbortTimeout ? 'functions/deadline-exceeded' : 'functions/unavailable';
-    err.status = isAbortTimeout ? 504 : 503;
-    err.viaSupabaseEdge = true;
-    throw err;
   }
 
-  if (!res.ok) {
-    if (res.status === 502 || res.status === 503 || res.status === 504) {
-      recordTransientFailure(route.fn, res.status);
-    } else {
-      clearGatewayCircuit(route.fn);
-    }
-    throw buildEdgeError(res.status, payload, functionName);
+  const executeRpc = () =>
+    trackLoadSpan(
+      {
+        category: 'edge',
+        label: `Edge: ${functionName}`,
+        detail: `${route.fn}${route.path}`,
+      },
+      async () => {
+        const endpoint = `${baseUrl}/${route.fn}${route.path}`;
+        const [token, initialAppCheck] = await Promise.all([
+          options.token ? Promise.resolve(options.token) : getCallerFirebaseIdToken(false),
+          getCallerFirebaseAppCheckToken(false),
+        ]);
+        if (!token) {
+          const err = new Error('Please sign in again to continue.');
+          err.code = 'functions/unauthenticated';
+          err.viaSupabaseEdge = true;
+          throw err;
+        }
+
+        let appCheckToken = initialAppCheck;
+        const timeoutMs = resolveEdgeTimeoutMs(functionName, options.timeoutMs);
+        const perform = async (bearer, attestation = appCheckToken) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            const headers = {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${bearer}`,
+            };
+            if (attestation) headers['X-Firebase-AppCheck'] = attestation;
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(data || {}),
+              signal: controller.signal,
+            });
+            const ct = String(res.headers.get('content-type') || '').toLowerCase();
+            const payload = ct.includes('application/json')
+              ? await res.json().catch(() => null)
+              : null;
+            return { res, payload };
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+
+        let res;
+        let payload;
+        try {
+          ({ res, payload } = await perform(token));
+          if (res.status === 401 && !options.token) {
+            const [refreshed, refreshedAppCheck] = await Promise.all([
+              getCallerFirebaseIdToken(true),
+              getCallerFirebaseAppCheckToken(true),
+            ]);
+            if (refreshed) {
+              appCheckToken = refreshedAppCheck;
+              ({ res, payload } = await perform(refreshed, refreshedAppCheck));
+            }
+          }
+        } catch (netErr) {
+          const isAbortTimeout = netErr?.name === 'AbortError' || netErr?.name === 'TimeoutError';
+          if (!isAbortTimeout && !LONG_TIMEOUT_RPCS.has(functionName)) {
+            recordTransientFailure(route.fn, 503);
+          }
+          const err = new Error(
+            isAbortTimeout
+              ? `Request for ${functionName} timed out after ${Math.round(timeoutMs / 1000)}s.`
+              : (netErr?.message || `Edge gateway ${route.fn} unreachable`)
+          );
+          err.code = isAbortTimeout ? 'functions/deadline-exceeded' : 'functions/unavailable';
+          err.status = isAbortTimeout ? 504 : 503;
+          err.viaSupabaseEdge = true;
+          throw err;
+        }
+
+        if (!res.ok) {
+          if (res.status === 502 || res.status === 503 || res.status === 504) {
+            recordTransientFailure(route.fn, res.status);
+          } else {
+            clearGatewayCircuit(route.fn);
+          }
+          throw buildEdgeError(res.status, payload, functionName);
+        }
+        clearGatewayCircuit(route.fn);
+        return payload;
+      }
+    );
+
+  if (!dedupeKey) {
+    return executeRpc();
   }
-  clearGatewayCircuit(route.fn);
-  return payload;
+
+  const rpcPromise = executeRpc().finally(() => {
+    if (_inflightReadRpcs.get(dedupeKey) === rpcPromise) {
+      _inflightReadRpcs.delete(dedupeKey);
+    }
+  });
+  _inflightReadRpcs.set(dedupeKey, rpcPromise);
+  return rpcPromise;
 }
 
 export async function syncPushDeviceToSupabase({ deviceId, token, platform = 'web', action = 'register' }) {

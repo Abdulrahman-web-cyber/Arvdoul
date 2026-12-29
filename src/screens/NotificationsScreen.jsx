@@ -255,8 +255,19 @@ export default function NotificationsScreen() {
   }, [user?.uid]);
 
   useEffect(() => {
+    let cancelled = false;
+    let idleHandle = null;
+    let timerHandle = null;
+
     if (initialMainTabRef.current !== 'network') {
-      loadPendingRequestsOnly();
+      const runDeferredBadgeCheck = () => {
+        if (!cancelled) loadPendingRequestsOnly();
+      };
+      if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+        idleHandle = window.requestIdleCallback(runDeferredBadgeCheck, { timeout: 1200 });
+      } else {
+        timerHandle = setTimeout(runDeferredBadgeCheck, 400);
+      }
     } else {
       initialMainTabRef.current = null;
     }
@@ -328,6 +339,13 @@ export default function NotificationsScreen() {
     window.addEventListener('arvdoul:author_hidden', onAuthorHidden);
     window.addEventListener('arvdoul:follow-changed', onFollowChanged);
     return () => {
+      cancelled = true;
+      if (idleHandle !== null && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleHandle);
+      }
+      if (timerHandle !== null) {
+        clearTimeout(timerHandle);
+      }
       window.removeEventListener('arvdoul:friend-request-changed', onReqChange);
       window.removeEventListener('arvdoul:follow-request-changed', onReqChange);
       window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);

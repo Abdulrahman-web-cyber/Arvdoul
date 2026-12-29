@@ -719,9 +719,23 @@ export async function sendFcmV1Message(message: {
           silent: false,
           requireInteraction: message.priority === 'high',
         },
-        ...(message.link && message.link.startsWith('/') && !message.link.startsWith('//')
-          ? { fcm_options: { link: message.link } }
-          : {}),
+        ...( (() => {
+          if (!message.link) return {};
+          try {
+            const rawOrigin = String(
+              Deno.env.get('APP_PUBLIC_URL') ||
+                Deno.env.get('PUBLIC_APP_URL') ||
+                Deno.env.get('SITE_URL') ||
+                'https://arvdoul.com',
+            ).trim().replace(/\/+$/, '');
+            const resolved = message.link.startsWith('/') && !message.link.startsWith('//')
+              ? new URL(message.link, rawOrigin).href
+              : new URL(message.link).href;
+            return resolved.startsWith('https://') ? { fcm_options: { link: resolved } } : {};
+          } catch {
+            return {};
+          }
+        })() ),
       },
     },
   };

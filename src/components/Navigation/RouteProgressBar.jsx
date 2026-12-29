@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
+import { useDevLoadStatus } from '../../utils/devLoadDiagnostics.js';
 
 /**
  * RouteProgressBar - an indeterminate activity line. Route lazy-loading has no
@@ -31,7 +32,16 @@ export const RouteProgressBar = ({ isAnimating = true }) => {
  * label. It never reports a fabricated completion percentage.
  */
 export const TopAppLoadingBanner = ({ isAnimating = true, label = null }) => {
+  const devStatus = useDevLoadStatus();
   if (!isAnimating) return null;
+
+  const devWaitText =
+    import.meta.env.DEV && devStatus.enabled && devStatus.primaryWaitReason?.isSlow
+      ? devStatus.primaryWaitReason.text
+      : null;
+  const displayLabel = devWaitText
+    ? (label ? `${label} · ${devWaitText}` : devWaitText)
+    : label;
 
   return (
     <div
@@ -39,7 +49,7 @@ export const TopAppLoadingBanner = ({ isAnimating = true, label = null }) => {
       style={{ zIndex: 'var(--arv-z-progress)' }}
       role="status"
       aria-live="polite"
-      aria-label={label || "Loading"}
+      aria-label={displayLabel || "Loading"}
     >
       <div className="w-full h-[3px] bg-black/5 dark:bg-white/5 overflow-hidden">
         <div
@@ -48,10 +58,10 @@ export const TopAppLoadingBanner = ({ isAnimating = true, label = null }) => {
         />
       </div>
 
-      {label && (
-        <div className="mt-2 px-3 py-1 rounded-full arv-surface-overlay text-arv-ink shadow-sm text-xs font-medium flex items-center gap-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--arv-brand-violet)] motion-safe:animate-pulse" />
-          <span>{label}</span>
+      {displayLabel && (
+        <div className="mt-2 px-3 py-1 rounded-xl arv-glass-c text-arv-ink shadow-sm text-xs font-medium flex items-center gap-2 max-w-[90vw]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--arv-brand-violet)] motion-safe:animate-pulse shrink-0" />
+          <span className="truncate">{displayLabel}</span>
         </div>
       )}
     </div>

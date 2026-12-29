@@ -123,6 +123,34 @@ async function readFollowingSet(uid: string): Promise<Set<string>> {
   return out;
 }
 
+const ALLOWED_VIBE_TYPES = new Set(['image', 'video', 'text', 'audio', 'event']);
+const ALLOWED_VIBE_AUDIENCES = new Set(['public', 'followers', 'connections', 'close_circle', 'selected', 'private']);
+const ALLOWED_VIBE_POLICIES = new Set(['everyone', 'followers', 'connections', 'close_circle', 'nobody']);
+
+function normalizeVibeAudience(raw: unknown): string {
+  const s = String(raw || 'public').toLowerCase().trim();
+  if (s === 'friends') return 'connections';
+  if (s === 'close_friends') return 'close_circle';
+  if (s === 'only_me') return 'private';
+  return ALLOWED_VIBE_AUDIENCES.has(s) ? s : 'public';
+}
+
+function normalizeVibePolicy(raw: unknown, fallback: unknown, legacyFlag: unknown): string {
+  if (legacyFlag === false) return 'nobody';
+  if (typeof raw === 'string' && ALLOWED_VIBE_POLICIES.has(raw.toLowerCase())) {
+    return raw.toLowerCase();
+  }
+  if (typeof fallback === 'string' && ALLOWED_VIBE_POLICIES.has(fallback.toLowerCase())) {
+    return fallback.toLowerCase();
+  }
+  return 'everyone';
+}
+
+function randomFirestoreLikeId(prefix = ''): string {
+  const raw = crypto.randomUUID().replace(/-/g, '');
+  return prefix ? `${prefix}${raw.slice(0, 16)}` : raw.slice(0, 20);
+}
+
 // ---------------------------------------------------------------------------
 // 1. publishVibe
 // ---------------------------------------------------------------------------
@@ -134,61 +162,407 @@ export async function handlePublishVibe(
   requireAdminCreds();
   await enforceRateLimit(supabase, `publishVibe:${caller.uid}`, 15, 60);
 
-  const mediaUrl = safeHttpUrl(body.mediaUrl);
-  const type = cleanText(body.type || 'image', 24).toLowerCase();
-  const caption = cleanText(body.caption || body.text || '', 500);
-  const privacy = ['public', 'followers', 'friends', 'close_friends', 'private'].includes(String(body.privacy || ''))
-    ? String(body.privacy)
-    : 'public';
+  const typeRaw = cleanText(body.type || 'image', 24).toLowerCase();
+  if (!ALLOWED_VIBE_TYPES.has(typeRaw)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Unsupported Vibe type.');
+  }
 
-  if (!mediaUrl && !caption && type !== 'text') {
-    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Vibe requires mediaUrl or caption.');
+  let visibility = normalizeVibeAudience(body.visibility ?? body.privacy ?? 'public');
+  const selectedUserIds = Array.isArray(body.selectedUserIds)
+    ? Array.from(new Set(body.selectedUserIds.map((id) => String(id || '').trim()).filter((id) => id && id !== caller.uid))).slice(0, 100)
+    : [];
+  if (visibility === 'selected' && selectedUserIds.length === 0) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Select at least one recipient.');
+  }
+
+  const content = cleanText(body.content ?? body.caption ?? body.text ?? '', 500);
+  if (typeRaw === 'text' && !content) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Text Vibe requires content.');
+  }
+
+  // Normalize media payload (supports canonical `body.media` object and legacy `body.mediaUrl`)
+  let media: Record<string, unknown> | null = null;
+  const rawMedia = body.media && typeof body.media === 'object' ? (body.media as Record<string, unknown>) : null;
+  const legacyMediaUrl = safeHttpUrl(body.mediaUrl);
+  if (['image', 'video', 'audio'].includes(typeRaw)) {
+    const mediaUrl = safeHttpUrl(rawMedia?.url ?? legacyMediaUrl);
+    const mediaPath = typeof rawMedia?.path === 'string' ? rawMedia.path.trim() : '';
+    if (!mediaUrl) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'Uploaded media reference is required.');
+    }
+    if (mediaPath && !mediaPath.startsWith(`stories/${caller.uid}/`)) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'Media path does not belong to creator.');
+    }
+    const coverUrl = safeHttpUrl(rawMedia?.coverUrl ?? body.thumbnailUrl);
+    const dur = Number(rawMedia?.duration);
+    media = {
+      url: mediaUrl,
+      path: mediaPath,
+      size: Number(rawMedia?.size) || 0,
+      type: String(rawMedia?.type || ''),
+      name: String(rawMedia?.name || '').slice(0, 180),
+      ...(coverUrl ? { coverUrl, coverPath: String(rawMedia?.coverPath || '') } : {}),
+      ...(Number.isFinite(dur) && dur > 0 ? { duration: Math.min(60, Math.max(1, dur)) } : {}),
+    };
+  } else if (typeRaw === 'event' && rawMedia && safeHttpUrl(rawMedia.url)) {
+    const mediaPath = typeof rawMedia.path === 'string' ? rawMedia.path.trim() : '';
+    if (mediaPath && !mediaPath.startsWith(`stories/${caller.uid}/`)) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'Media path does not belong to creator.');
+    }
+    media = {
+      url: safeHttpUrl(rawMedia.url),
+      path: mediaPath,
+      size: Number(rawMedia.size) || 0,
+      type: String(rawMedia.type || 'image/jpeg'),
+      name: String(rawMedia.name || '').slice(0, 180),
+    };
+  }
+
+  let eventData: Record<string, unknown> | null = null;
+  if (typeRaw === 'event') {
+    const rawEv = body.eventData && typeof body.eventData === 'object' ? (body.eventData as Record<string, unknown>) : {};
+    const title = cleanText(rawEv.title || content || '', 120);
+    if (!title) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'Event Vibe requires a title.');
+    }
+    const rawCtaUrl = typeof rawEv.ctaUrl === 'string' ? rawEv.ctaUrl.trim() : '';
+    const safeCtaUrl = rawCtaUrl ? (rawCtaUrl.startsWith('/') ? rawCtaUrl.slice(0, 500) : safeHttpUrl(rawCtaUrl)) : null;
+    if (rawCtaUrl && !safeCtaUrl) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'Event CTA URL must use http, https, or /.');
+    }
+    eventData = {
+      title,
+      startsAt: typeof rawEv.startsAt === 'string' ? rawEv.startsAt.trim().slice(0, 64) : null,
+      location: typeof rawEv.location === 'string' ? rawEv.location.trim().slice(0, 140) : null,
+      ctaText: typeof rawEv.ctaText === 'string' && rawEv.ctaText.trim() ? rawEv.ctaText.trim().slice(0, 40) : 'RSVP / Details',
+      ctaUrl: safeCtaUrl,
+      description: typeof rawEv.description === 'string' ? rawEv.description.trim().slice(0, 300) : null,
+    };
+  }
+
+  const idempotencyKey = typeof body.idempotencyKey === 'string'
+    ? body.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120)
+    : '';
+  const requestedStoryId = typeof body.storyId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(body.storyId)
+    ? body.storyId
+    : `vibe_${caller.uid.slice(0, 8)}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+
+  if (typeof body.storyId === 'string') {
+    const existingStory = await firestoreGetDoc(`stories/${requestedStoryId}`, { useAdmin: true }).catch(() => null);
+    if (existingStory && existingStory.userId && existingStory.userId !== caller.uid) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'That story id belongs to another account.');
+    }
+  }
+
+  if (idempotencyKey) {
+    const existingIdem = await firestoreGetDoc(`vibe_idempotency/${caller.uid}_${idempotencyKey}`, { useAdmin: true }).catch(() => null);
+    const existingId = typeof existingIdem?.storyId === 'string' ? existingIdem.storyId : '';
+    if (existingId) {
+      const existingStory = await firestoreGetDoc(`stories/${existingId}`, { useAdmin: true }).catch(() => null);
+      if (existingStory) {
+        const expMs = toMs(existingStory.expiresAt) || (Date.now() + 24 * 3600000);
+        return {
+          success: true,
+          deduped: true,
+          storyId: existingId,
+          id: existingId,
+          expiresAtMs: expMs,
+          expiresAt: new Date(expMs).toISOString(),
+          stickersMaterialized: true,
+        };
+      }
+    }
   }
 
   const userDoc = await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true }).catch(() => null);
-  const now = new Date();
-  const durationHours = Math.max(1, Math.min(72, Number(body.durationHours || 24)));
-  const expiresAt = new Date(now.getTime() + durationHours * 3600 * 1000);
-  const storyId = `vibe_${caller.uid.slice(0, 8)}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+  const userSettings = (userDoc?.settings && typeof userDoc.settings === 'object')
+    ? (userDoc.settings as Record<string, unknown>)
+    : {};
+  const userVibeSettings = (userSettings.vibes && typeof userSettings.vibes === 'object')
+    ? (userSettings.vibes as Record<string, unknown>)
+    : {};
+  const shouldAutoArchive = userVibeSettings.autoArchive !== false;
+  const authorIsPrivate = userDoc?.isPrivate === true;
 
-  const payload: Record<string, unknown> = {
-    id: storyId,
-    ownerId: caller.uid,
+  if (authorIsPrivate && visibility === 'public') visibility = 'followers';
+
+  if (shouldAutoArchive && typeof body.storyId === 'string') {
+    const existingArchive = await firestoreGetDoc(`archived_stories/${requestedStoryId}`, { useAdmin: true }).catch(() => null);
+    if (existingArchive && existingArchive.userId && existingArchive.userId !== caller.uid) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'That archived story id belongs to another account.');
+    }
+  }
+
+  const whoCanReact = normalizeVibePolicy(body.whoCanReact, userVibeSettings.whoCanReact, body.allowReactions);
+  const whoCanReply = normalizeVibePolicy(body.whoCanReply, userVibeSettings.whoCanReply, body.allowReplies);
+  const whoCanShare = normalizeVibePolicy(body.whoCanShare, userVibeSettings.whoCanShare || 'followers', body.allowSharing);
+  const whoCanSendGifts = normalizeVibePolicy(body.whoCanSendGifts, userVibeSettings.whoCanSendGifts, body.allowGifts);
+
+  const nowMs = Date.now();
+  const durationHours = Math.max(1, Math.min(72, Number(body.durationHours || 24)));
+  const expiresAtMs = nowMs + durationHours * 3600 * 1000;
+  const now = new Date(nowMs);
+  const expiresAt = new Date(expiresAtMs);
+
+  const textOverlays = Array.isArray(body.textOverlays) ? body.textOverlays.slice(0, 10) : [];
+  const overlayText = textOverlays
+    .map((ov) => (ov && typeof ov === 'object' && typeof (ov as { text?: unknown }).text === 'string' ? (ov as { text: string }).text : ''))
+    .join(' ');
+  const combinedEntityText = `${content} ${overlayText}`.trim();
+  const explicitHashtags = Array.isArray(body.hashtags) ? body.hashtags : [];
+  const extractedTagMatches = combinedEntityText.match(/#([a-zA-Z0-9_]{1,50})/g) || [];
+  const hashtags = Array.from(new Set(
+    [...explicitHashtags, ...extractedTagMatches]
+      .map((t) => String(t || '').trim().replace(/^#+/, '').toLowerCase().replace(/[^a-z0-9_]/g, ''))
+      .filter((t) => t.length > 0 && t.length <= 50),
+  )).slice(0, 30).map((t) => `#${t}`);
+
+  const explicitMentions = Array.isArray(body.mentions) ? body.mentions : [];
+  const extractedMentionMatches =
+    combinedEntityText.match(/(?:^|[\s([{"'.,!?;:\n\r])@([a-zA-Z0-9_][a-zA-Z0-9_.]*)/g) || [];
+  const mentions = Array.from(new Set(
+    [...explicitMentions, ...extractedMentionMatches.map((m) => m.replace(/^.*@/, ''))]
+      .map((m) => String(m || '').trim().replace(/^@+/, '').replace(/\.+$/, '').toLowerCase())
+      .filter((m) => m.length >= 2 && m.length <= 30 && /^[a-z0-9_.]+$/.test(m)),
+  )).slice(0, 20);
+
+  const durationNum = Number(body.duration);
+  const duration = Number.isFinite(durationNum) && durationNum > 0
+    ? Math.min(60, Math.max(1, durationNum))
+    : (typeRaw === 'video' || typeRaw === 'audio' ? 15 : typeRaw === 'event' ? 7 : 5);
+
+  const rawLinkUrl = typeof body.linkUrl === 'string' && body.linkUrl.trim()
+    ? (body.linkUrl.trim().startsWith('/') ? body.linkUrl.trim().slice(0, 500) : safeHttpUrl(body.linkUrl))
+    : (typeof eventData?.ctaUrl === 'string' ? eventData.ctaUrl : null);
+  const rawCtaUrl = typeof body.ctaUrl === 'string' && body.ctaUrl.trim()
+    ? (body.ctaUrl.trim().startsWith('/') ? body.ctaUrl.trim().slice(0, 500) : safeHttpUrl(body.ctaUrl))
+    : rawLinkUrl;
+
+  const storyDoc: Record<string, unknown> = {
+    id: requestedStoryId,
     userId: caller.uid,
+    ownerId: caller.uid,
     authorId: caller.uid,
     authorName: cleanText(userDoc?.displayName || userDoc?.username || '', 120) || null,
     authorUsername: cleanText(userDoc?.username || '', 60) || null,
     authorPhoto: safeHttpUrl(userDoc?.photoURL) || null,
-    authorIsPrivate: userDoc?.isPrivate === true,
-    type: ['image', 'video', 'text', 'audio'].includes(type) ? type : 'image',
-    mediaUrl: mediaUrl || null,
-    thumbnailUrl: safeHttpUrl(body.thumbnailUrl) || mediaUrl || null,
-    caption,
-    text: caption,
-    privacy,
-    background: body.background && typeof body.background === 'object' ? body.background : null,
-    music: body.music && typeof body.music === 'object' ? body.music : null,
-    stickers: Array.isArray(body.stickers) ? body.stickers.slice(0, 20) : [],
-    mentions: Array.isArray(body.mentions) ? body.mentions.slice(0, 20).map(String) : [],
-    allowReplies: body.allowReplies !== false,
-    allowSharing: body.allowSharing !== false,
-    viewCount: 0,
-    reactionCount: 0,
-    replyCount: 0,
-    shareCount: 0,
+    authorIsPrivate,
     status: 'published',
-    isDeleted: false,
+    processingState: 'done',
+    type: typeRaw,
+    content,
+    hashtags,
+    mentions,
+    media,
+    mediaEdits: body.mediaEdits && typeof body.mediaEdits === 'object' ? body.mediaEdits : null,
+    textOverlays,
+    drawingPaths: Array.isArray(body.drawingPaths) ? body.drawingPaths.slice(0, 120) : [],
+    textStyle: body.textStyle && typeof body.textStyle === 'object' ? body.textStyle : null,
+    duration,
+    visibility,
+    selectedUserIds,
+    whoCanReact,
+    whoCanReply,
+    whoCanShare,
+    whoCanSendGifts,
+    allowReactions: whoCanReact !== 'nobody',
+    allowReplies: whoCanReply !== 'nobody',
+    allowGifts: whoCanSendGifts !== 'nobody',
+    allowComments: body.allowComments !== false,
+    music: body.music && typeof body.music === 'object' ? body.music : null,
+    location: body.location ?? eventData?.location ?? null,
+    taggedUsers: Array.isArray(body.taggedUsers) ? body.taggedUsers.slice(0, 20) : [],
+    backgroundColor: typeof body.backgroundColor === 'string' ? body.backgroundColor : '#000000',
+    textColor: typeof body.textColor === 'string' ? body.textColor : '#FFFFFF',
+    font: typeof body.font === 'string' ? body.font : 'display',
+    isSponsored: false,
+    moderationStatus: 'pending',
+    stickers: Array.isArray(body.stickers) ? body.stickers.slice(0, 10) : null,
+    collaborators: Array.isArray(body.collaborators) ? body.collaborators.slice(0, 10) : [],
+    linkUrl: rawLinkUrl,
+    ctaText: typeof body.ctaText === 'string' ? body.ctaText.slice(0, 40) : (typeof eventData?.ctaText === 'string' ? eventData.ctaText : null),
+    ctaUrl: rawCtaUrl,
+    eventData,
+    templateId: typeof body.templateId === 'string' ? body.templateId : null,
+    stats: {
+      views: 0,
+      uniqueViewers: 0,
+      completions: 0,
+      replays: 0,
+      comments: 0,
+      shares: 0,
+      replies: 0,
+      gifts: 0,
+      giftCoins: 0,
+      totalReactions: 0,
+      reactionBreakdown: {},
+      reactions: {},
+    },
     createdAt: now,
+    publishedAt: now,
     updatedAt: now,
     expiresAt,
+    isDeleted: false,
   };
 
-  await firestorePatchDoc(`stories/${storyId}`, payload, { useAdmin: true });
+  const writes: Array<Record<string, unknown>> = [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(`stories/${requestedStoryId}`),
+        fields: encodeFirestoreFields(storyDoc),
+      },
+    },
+  ];
+
+  const rawPoll = body.pollData && typeof body.pollData === 'object' ? (body.pollData as Record<string, unknown>) : null;
+  if (rawPoll && typeof rawPoll.question === 'string' && rawPoll.question.trim() && Array.isArray(rawPoll.options)) {
+    const cleanOpts = rawPoll.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+    if (cleanOpts.length >= 2) {
+      const pollId = typeof rawPoll.pollId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawPoll.pollId)
+        ? rawPoll.pollId
+        : randomFirestoreLikeId('vp_');
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`stories/${requestedStoryId}/polls/${pollId}`),
+          fields: encodeFirestoreFields({
+            question: rawPoll.question.trim().slice(0, 140),
+            options: cleanOpts,
+            votes: cleanOpts.map(() => 0),
+            userVotes: [],
+            userChoices: {},
+            createdAt: now,
+          }),
+        },
+      });
+    }
+  }
+
+  const rawQuiz = body.quizData && typeof body.quizData === 'object' ? (body.quizData as Record<string, unknown>) : null;
+  if (rawQuiz && typeof rawQuiz.question === 'string' && rawQuiz.question.trim() && Array.isArray(rawQuiz.options)) {
+    const cleanOpts = rawQuiz.options.map((o) => String(o || '').trim().slice(0, 80)).filter(Boolean).slice(0, 4);
+    if (cleanOpts.length >= 2) {
+      const quizId = typeof rawQuiz.quizId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawQuiz.quizId)
+        ? rawQuiz.quizId
+        : randomFirestoreLikeId('vq_');
+      const correctOption = Math.max(0, Math.min(cleanOpts.length - 1, Math.trunc(Number(rawQuiz.correctOption) || 0)));
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`stories/${requestedStoryId}/quizzes/${quizId}`),
+          fields: encodeFirestoreFields({
+            question: rawQuiz.question.trim().slice(0, 140),
+            options: cleanOpts,
+            correctOption,
+            answers: {},
+            userAnswers: {},
+            coinReward: 0,
+            createdAt: now,
+          }),
+        },
+      });
+    }
+  }
+
+  const rawSlider = body.emojiSliderData && typeof body.emojiSliderData === 'object' ? (body.emojiSliderData as Record<string, unknown>) : null;
+  if (rawSlider && typeof rawSlider.prompt === 'string' && rawSlider.prompt.trim()) {
+    const sliderId = typeof rawSlider.sliderId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawSlider.sliderId)
+      ? rawSlider.sliderId
+      : randomFirestoreLikeId('vs_');
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`stories/${requestedStoryId}/emoji_sliders/${sliderId}`),
+        fields: encodeFirestoreFields({
+          prompt: rawSlider.prompt.trim().slice(0, 120),
+          emoji: typeof rawSlider.emoji === 'string' && rawSlider.emoji.trim() ? rawSlider.emoji.trim().slice(0, 8) : '🔥',
+          sum: 0,
+          count: 0,
+          average: 0,
+          userVotes: [],
+          createdAt: now,
+        }),
+      },
+    });
+  }
+
+  const rawCountdown = body.countdownData && typeof body.countdownData === 'object' ? (body.countdownData as Record<string, unknown>) : null;
+  if (rawCountdown && Number(rawCountdown.seconds) > 0) {
+    const countdownId = typeof rawCountdown.countdownId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawCountdown.countdownId)
+      ? rawCountdown.countdownId
+      : randomFirestoreLikeId('vc_');
+    const secs = Math.max(1, Math.min(86400, Math.round(Number(rawCountdown.seconds))));
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`stories/${requestedStoryId}/countdowns/${countdownId}`),
+        fields: encodeFirestoreFields({
+          title: typeof rawCountdown.title === 'string' && rawCountdown.title.trim() ? rawCountdown.title.trim().slice(0, 80) : 'Countdown',
+          seconds: secs,
+          endsAt: Number.isFinite(Number(rawCountdown.endsAt)) ? Number(rawCountdown.endsAt) : nowMs + secs * 1000,
+          createdAt: now,
+        }),
+      },
+    });
+  }
+
+  if (idempotencyKey) {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`vibe_idempotency/${caller.uid}_${idempotencyKey}`),
+        fields: encodeFirestoreFields({
+          userId: caller.uid,
+          storyId: requestedStoryId,
+          createdAt: now,
+          expireAt: new Date(nowMs + 7 * 24 * 3600000),
+        }),
+      },
+    });
+  }
+
+  if (shouldAutoArchive) {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`archived_stories/${requestedStoryId}`),
+        fields: encodeFirestoreFields({
+          ...storyDoc,
+          originalStoryId: requestedStoryId,
+          archivedAt: now,
+          userId: caller.uid,
+        }),
+      },
+    });
+  }
+
+  if (visibility !== 'private') {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`fanout_tasks/story_${requestedStoryId}`),
+        fields: encodeFirestoreFields({
+          storyId: requestedStoryId,
+          ownerId: caller.uid,
+          snapshot: {
+            id: requestedStoryId,
+            userId: caller.uid,
+            type: typeRaw,
+            visibility,
+            createdAt: now,
+            expiresAt,
+          },
+          status: 'pending',
+          retries: 0,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+    });
+  }
+
+  await firestoreCommitWrites(writes);
+
   return {
     success: true,
-    storyId,
-    id: storyId,
+    storyId: requestedStoryId,
+    id: requestedStoryId,
+    expiresAtMs,
     expiresAt: expiresAt.toISOString(),
+    stickersMaterialized: true,
   };
 }
 
@@ -204,9 +578,14 @@ export async function handlePersonalizeFeed(
   await enforceRateLimit(supabase, `personalizeFeed:${caller.uid}`, 60, 60);
 
   const limitCount = Math.max(1, Math.min(80, Number(body.limit || 40)));
-  const [hiddenAuthors, followingSet, stories] = await Promise.all([
+  const [hiddenAuthors, followingSet, followerRows, stories] = await Promise.all([
     resolveHiddenAuthorSet(caller.uid),
     readFollowingSet(caller.uid),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'follows' }],
+      where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+      limit: 500,
+    }, { useAdmin: true }).catch(() => []),
     firestoreRunQuery('', {
       from: [{ collectionId: 'stories' }],
       where: { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
@@ -215,18 +594,44 @@ export async function handlePersonalizeFeed(
     }, { useAdmin: true }),
   ]);
 
+  const followersOfCallerSet = new Set<string>();
+  for (const row of followerRows) {
+    if (row.followerId) followersOfCallerSet.add(String(row.followerId));
+  }
+
+  const closeCircleOwners = Array.from(new Set(
+    stories
+      .filter((s) => String(s.visibility || s.privacy || '').toLowerCase() === 'close_circle')
+      .map((s) => String(s.userId || s.ownerId || s.authorId || ''))
+      .filter((ownerId) => ownerId && ownerId !== caller.uid),
+  ));
+  const closeCircleDocs = closeCircleOwners.length > 0
+    ? await firestoreBatchGetDocs(
+      closeCircleOwners.map((ownerId) => `users/${ownerId}/close_circle/${caller.uid}`),
+      { useAdmin: true },
+    ).catch(() => ({} as Record<string, Record<string, unknown> | null>))
+    : {};
+
   const nowMs = Date.now();
   const ranked = stories
     .filter((s) => {
-      const ownerId = String(s.ownerId || s.userId || s.authorId || '');
+      const ownerId = String(s.userId || s.ownerId || s.authorId || '');
       if (!ownerId) return false;
+      if (s.status === 'removed' || s.status === 'expired' || s.moderationStatus === 'rejected') return false;
       if (ownerId !== caller.uid && hiddenAuthors.has(ownerId)) return false;
       const exp = toMs(s.expiresAt);
-      if (exp > 0 && exp <= nowMs) return false;
-      const privacy = String(s.privacy || 'public').toLowerCase();
+      if (ownerId !== caller.uid && exp > 0 && exp <= nowMs) return false;
+      const visibility = normalizeVibeAudience(s.visibility ?? s.privacy ?? 'public');
       if (ownerId !== caller.uid) {
-        if (privacy === 'private') return false;
-        if ((privacy === 'followers' || privacy === 'friends' || privacy === 'close_friends') && !followingSet.has(ownerId)) {
+        if (visibility === 'private') return false;
+        if (visibility === 'selected') {
+          const selected = Array.isArray(s.selectedUserIds) ? s.selectedUserIds.map(String) : [];
+          if (!selected.includes(caller.uid)) return false;
+        } else if (visibility === 'close_circle') {
+          if (!closeCircleDocs[`users/${ownerId}/close_circle/${caller.uid}`]) return false;
+        } else if (visibility === 'connections') {
+          if (!followingSet.has(ownerId) || !followersOfCallerSet.has(ownerId)) return false;
+        } else if (visibility === 'followers' && !followingSet.has(ownerId)) {
           return false;
         }
         if (s.authorIsPrivate === true && !followingSet.has(ownerId)) return false;
@@ -234,10 +639,14 @@ export async function handlePersonalizeFeed(
       return true;
     })
     .map((s) => {
-      const ownerId = String(s.ownerId || s.userId || s.authorId || '');
+      const ownerId = String(s.userId || s.ownerId || s.authorId || '');
+      const stats = (s.stats && typeof s.stats === 'object') ? (s.stats as Record<string, unknown>) : {};
+      const views = Number(stats.views ?? s.viewCount ?? s.viewsCount ?? 0);
+      const reactions = Number(stats.totalReactions ?? s.reactionCount ?? s.reactionsCount ?? 0);
+      const replies = Number(stats.replies ?? s.replyCount ?? s.repliesCount ?? 0);
       const ageHours = Math.max(0.1, (nowMs - toMs(s.createdAt)) / 3_600_000);
       const isFollowing = followingSet.has(ownerId);
-      const engagement = Number(s.viewCount || 0) * 0.1 + Number(s.reactionCount || 0) * 2 + Number(s.replyCount || 0) * 3;
+      const engagement = views * 0.1 + reactions * 2 + replies * 3;
       const score = (isFollowing ? 100 : 20) + engagement - ageHours * 2.5;
       return { id: s.__id, ...s, _score: score };
     })

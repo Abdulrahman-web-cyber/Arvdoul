@@ -9,6 +9,7 @@ import { filterLiveMessages, isMessageExpired } from '../utils/messageExpiry.js'
 
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { pickDisplayName, resolveActorName } from './profileReadModel.js';
 import { extractMentions, resolveHandleToUser } from '../utils/entityParser.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -741,7 +742,7 @@ class UltimateMessagingService {
 
         this.activeUserId = this.auth?.currentUser?.uid || null;
         this._watchUserSettings();
-        await this.offlineQueue.sync();
+        void this.offlineQueue.sync().catch(logIgnored('messagesService:offlineQueueSync'));
 
         this.initialized = true;
       } catch (err) {
@@ -1520,181 +1521,185 @@ class UltimateMessagingService {
   }
 
   async getUserConversations(userId, options = {}) {
-    await this.ensureInitialized();
-    const cacheKey = `user_convs_${userId}_${options.limit || 50}_${options.startAfter || ''}`;
-    const cached = this.messagesCache.get(cacheKey);
-    if (cached && options.cacheFirst !== false) {
-      this.metrics.cacheHits++;
-      return { ...cached, cached: true };
-    }
-    this.metrics.cacheMisses++;
+    return trackLoadSpan(
+      {
+        category: 'messages',
+        label: 'Load conversations',
+        detail: options.startAfter ? 'next page' : 'inbox',
+      },
+      async (span) => {
+        await this.ensureInitialized();
+        const cacheKey = `user_convs_${userId}_${options.limit || 50}_${options.startAfter || ''}`;
+        const cached = this.messagesCache.get(cacheKey);
+        if (cached && options.cacheFirst !== false) {
+          this.metrics.cacheHits++;
+          span.setOutcome('hit');
+          return { ...cached, cached: true };
+        }
+        this.metrics.cacheMisses++;
 
-    const dedupeKey = `user_convs:${userId}:${options.limit || 50}:${options.startAfter || ''}`;
-    return this._runDeduped(dedupeKey, async () => {
-      const convsRef = this.fs.collection(this.firestore, 'conversations');
-      const pageSize = options.limit || 50;
-      let snap;
-      let usedFallback = Boolean(this._useSimpleInboxQuery);
-      if (usedFallback) {
-        const fallbackQ = this.fs.query(
-          convsRef,
-          this.fs.where('participants', 'array-contains', userId),
-          this.fs.limit(Math.min(pageSize * 4, 200))
-        );
-        snap = await this.fs.getDocs(fallbackQ);
-      } else {
-        try {
-          let q = this.fs.query(
-            convsRef,
-            this.fs.where('participants', 'array-contains', userId),
-            this.fs.where('isActive', '==', true),
-            this.fs.orderBy('lastActivity', 'desc'),
-            this.fs.limit(pageSize * 2)
-          );
-          if (options.startAfter) {
-            const cursorSnap = await this.fs.getDoc(
-              this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+        const dedupeKey = `user_convs:${userId}:${options.limit || 50}:${options.startAfter || ''}`;
+        return this._runDeduped(dedupeKey, async () => {
+          const convsRef = this.fs.collection(this.firestore, 'conversations');
+          const pageSize = options.limit || 50;
+          let snap;
+          let usedFallback = Boolean(this._useSimpleInboxQuery);
+          if (usedFallback) {
+            const fallbackQ = this.fs.query(
+              convsRef,
+              this.fs.where('participants', 'array-contains', userId),
+              this.fs.limit(Math.min(pageSize * 4, 200))
             );
-            if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
-          }
+            snap = await this.fs.getDocs(fallbackQ);
+          } else {
+            try {
+              let q = this.fs.query(
+                convsRef,
+                this.fs.where('participants', 'array-contains', userId),
+                this.fs.where('isActive', '==', true),
+                this.fs.orderBy('lastActivity', 'desc'),
+                this.fs.limit(pageSize * 2)
+              );
+              if (options.startAfter) {
+                const cursorSnap = await this.fs.getDoc(
+                  this.fs.doc(this.firestore, 'conversations', String(options.startAfter))
+                );
+                if (cursorSnap.exists()) q = this.fs.query(q, this.fs.startAfter(cursorSnap));
+              }
 
-          snap = await this.fs.getDocs(q);
-        } catch (indexErr) {
-          const msg = String(indexErr?.message || '').toLowerCase();
-          const code = String(indexErr?.code || '').toLowerCase();
-          if (!code.includes('failed-precondition') && !msg.includes('index')) {
-            throw indexErr;
+              snap = await this.fs.getDocs(q);
+            } catch (indexErr) {
+              const msg = String(indexErr?.message || '').toLowerCase();
+              const code = String(indexErr?.code || '').toLowerCase();
+              if (!code.includes('failed-precondition') && !msg.includes('index')) {
+                throw indexErr;
+              }
+              usedFallback = true;
+              this._useSimpleInboxQuery = true;
+              this._writeSparkFallbackHint('inbox');
+              logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
+              const fallbackQ = this.fs.query(
+                convsRef,
+                this.fs.where('participants', 'array-contains', userId),
+                this.fs.limit(Math.min(pageSize * 4, 200))
+              );
+              snap = await this.fs.getDocs(fallbackQ);
+            }
           }
-          usedFallback = true;
-          this._useSimpleInboxQuery = true;
-          this._writeSparkFallbackHint('inbox');
-          logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
-          const fallbackQ = this.fs.query(
-            convsRef,
-            this.fs.where('participants', 'array-contains', userId),
-            this.fs.limit(Math.min(pageSize * 4, 200))
-          );
-          snap = await this.fs.getDocs(fallbackQ);
-        }
-      }
-      this._trackRead('getUserConversations', 1);
-      const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-      // Fail closed: if the block set cannot be resolved the inbox is withheld
-      // rather than rendered unfiltered — a blocked party must never reappear
-      // because a graph read blipped.
-      let blockedPairs = new Set();
-      if (!options.includeHidden && hasDirect) {
-        const blocked = await this._getBlockedPairs(userId);
-        if (!blocked.complete) {
-          throw blocked.failure || new Error('messaging/block-filter-unavailable');
-        }
-        blockedPairs = blocked.ids;
-      }
-      let conversations = [];
-      snap.forEach(doc => {
-        const conv = { id: doc.id, ...doc.data() };
-        if (conv.isActive === false) return;
-        if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
-        if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
-          const other = conv.participants.find(p => p !== userId);
-          if (other && blockedPairs.has(other)) return;
-        }
-        conversations.push(conv);
-      });
-      conversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
-      if (usedFallback && options.startAfter) {
-        const cursorIdx = conversations.findIndex((c) => c.id === String(options.startAfter));
-        if (cursorIdx === -1) {
-          // The fallback window is bounded. Replaying it would duplicate page 1
-          // under a cursor the client already advanced past.
-          logger.warn('[messagesService] inbox fallback cursor outside window; stopping pagination', {
-            userId,
-            cursor: String(options.startAfter),
-            window: conversations.length,
+          this._trackRead('getUserConversations', 1);
+          const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
+          let blockedPairs = new Set();
+          if (!options.includeHidden && hasDirect) {
+            const blocked = await this._getBlockedPairs(userId);
+            if (!blocked.complete) {
+              throw blocked.failure || new Error('messaging/block-filter-unavailable');
+            }
+            blockedPairs = blocked.ids;
+          }
+          let conversations = [];
+          snap.forEach(doc => {
+            const conv = { id: doc.id, ...doc.data() };
+            if (conv.isActive === false) return;
+            if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
+            if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
+              const other = conv.participants.find(p => p !== userId);
+              if (other && blockedPairs.has(other)) return;
+            }
+            conversations.push(conv);
           });
-          conversations = [];
-        } else {
-          conversations = conversations.slice(cursorIdx + 1);
-        }
+          conversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
+          if (usedFallback && options.startAfter) {
+            const cursorIdx = conversations.findIndex((c) => c.id === String(options.startAfter));
+            if (cursorIdx === -1) {
+              logger.warn('[messagesService] inbox fallback cursor outside window; stopping pagination', {
+                userId,
+                cursor: String(options.startAfter),
+                window: conversations.length,
+              });
+              conversations = [];
+            } else {
+              conversations = conversations.slice(cursorIdx + 1);
+            }
+          }
+
+          const allParticipantIds = new Set();
+          conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
+          const directCounterparts = [...new Set(
+            conversations
+              .filter(c => c.type === 'direct' && Array.isArray(c.participants))
+              .map(c => c.participants.find(p => p !== userId))
+              .filter(Boolean)
+          )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+
+          const convIds = conversations.map(c => c.id);
+          const convIdsMissingLastMsg = conversations
+            .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
+            .map((c) => c.id);
+          const activityById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
+          const readAtById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
+
+          const [details, presenceMap, lastMessages, unreadByConv] = await Promise.all([
+            this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({})),
+            directCounterparts.length
+              ? import('./socialGraphService.js')
+                  .then(({ getSocialGraphService }) => getSocialGraphService().getPresenceMap(directCounterparts))
+                  .catch((err) => {
+                    logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
+                    return new Map();
+                  })
+              : Promise.resolve(new Map()),
+            convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
+            this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
+          ]);
+
+          const enriched = conversations.map(c => {
+            const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
+            const clearedMs = this._getClearedAtMs(c, userId);
+            const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
+            const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
+            const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
+            const peerPresence = other ? presenceMap.get(other) : null;
+            return {
+              ...c,
+              participantDetails: (c.participants || []).map(pid => details[pid] || null).filter(Boolean),
+              presenceOnline: Boolean(peerPresence?.isOnline),
+              presenceLastActive: peerPresence?.lastActive || null,
+              lastMessage: visibleLast,
+              unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
+            };
+          });
+
+          let finalConversations = enriched;
+          if (MESSAGING_CONFIG.MONETIZATION.ADS_ENABLED) {
+            finalConversations = await this._injectConversationListAds(enriched, userId, options).catch(() => enriched);
+          }
+
+          const hasMore = snap.docs.length > pageSize;
+          const pageConvs = finalConversations.slice(0, pageSize);
+          const realConvs = pageConvs.filter((c) => !c?.isAd);
+          const result = {
+            success: true,
+            conversations: pageConvs,
+            total: finalConversations.length,
+            unreadCount: pageConvs.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0),
+            hasMore,
+            nextCursor: hasMore && realConvs.length ? realConvs[realConvs.length - 1].id : null,
+          };
+
+          if (!this.messageKeysByConversation.has('user_convs')) this.messageKeysByConversation.set('user_convs', new Set());
+          this.messageKeysByConversation.get('user_convs').add(cacheKey);
+          this.messagesCache.set(cacheKey, result);
+          return result;
+        }).catch((err) => {
+          const code = String(err?.code || '').toLowerCase();
+          const msg = String(err?.message || '').toLowerCase();
+          if (code.includes('failed-precondition') || msg.includes('requires an index') || msg.includes('index')) {
+            throw new Error(this._sanitizeStreamError(err, 'Messages are syncing. Tap Retry to refresh.'));
+          }
+          throw err;
+        });
       }
-
-      const allParticipantIds = new Set();
-      conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
-      const details = await this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({}));
-
-      const directCounterparts = [...new Set(
-        conversations
-          .filter(c => c.type === 'direct' && Array.isArray(c.participants))
-          .map(c => c.participants.find(p => p !== userId))
-          .filter(Boolean)
-      )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
-      let presenceMap = new Map();
-      if (directCounterparts.length) {
-        try {
-          const { getSocialGraphService } = await import('./socialGraphService.js');
-          presenceMap = await getSocialGraphService().getPresenceMap(directCounterparts);
-        } catch (err) {
-          logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
-        }
-      }
-
-      const convIds = conversations.map(c => c.id);
-      const convIdsMissingLastMsg = conversations
-        .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
-        .map((c) => c.id);
-      const activityById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
-      const readAtById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
-      const [lastMessages, unreadByConv] = await Promise.all([
-        convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
-        this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
-      ]);
-
-      const enriched = conversations.map(c => {
-        const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
-        const clearedMs = this._getClearedAtMs(c, userId);
-        const candidateLast = lastMessages.get(c.id) || c.lastMessage || null;
-        const lastMs = this._toMillis(candidateLast?.timestamp || candidateLast?.createdAt) || 0;
-        const visibleLast = (clearedMs > 0 && lastMs > 0 && lastMs <= clearedMs) ? null : candidateLast;
-        const peerPresence = other ? presenceMap.get(other) : null;
-        return {
-          ...c,
-          participantDetails: (c.participants || []).map(pid => details[pid] || null).filter(Boolean),
-          presenceOnline: Boolean(peerPresence?.isOnline),
-          presenceLastActive: peerPresence?.lastActive || null,
-          lastMessage: visibleLast,
-          unreadCount: unreadByConv.has(c.id) ? unreadByConv.get(c.id) : null,
-        };
-      });
-
-      let finalConversations = enriched;
-      if (MESSAGING_CONFIG.MONETIZATION.ADS_ENABLED) {
-        finalConversations = await this._injectConversationListAds(enriched, userId, options).catch(() => enriched);
-      }
-
-      const hasMore = snap.docs.length > pageSize;
-      const pageConvs = finalConversations.slice(0, pageSize);
-      const realConvs = pageConvs.filter((c) => !c?.isAd);
-      const result = {
-        success: true,
-        conversations: pageConvs,
-        total: finalConversations.length,
-        unreadCount: pageConvs.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0),
-        hasMore,
-        nextCursor: hasMore && realConvs.length ? realConvs[realConvs.length - 1].id : null,
-      };
-
-      if (!this.messageKeysByConversation.has('user_convs')) this.messageKeysByConversation.set('user_convs', new Set());
-      this.messageKeysByConversation.get('user_convs').add(cacheKey);
-      this.messagesCache.set(cacheKey, result);
-      return result;
-    }).catch((err) => {
-      const code = String(err?.code || '').toLowerCase();
-      const msg = String(err?.message || '').toLowerCase();
-      if (code.includes('failed-precondition') || msg.includes('requires an index') || msg.includes('index')) {
-        throw new Error(this._sanitizeStreamError(err, 'Messages are syncing. Tap Retry to refresh.'));
-      }
-      throw err;
-    });
+    );
   }
 
   _isTransientNetworkError(err, options = {}) {
@@ -2402,81 +2407,91 @@ class UltimateMessagingService {
   }
 
   async getMessages(conversationId, options = {}) {
-    await this.ensureInitialized();
-    const currentUser = this.auth.currentUser;
-    if (!currentUser) throw new Error('Auth required');
+    return trackLoadSpan(
+      {
+        category: 'messages',
+        label: 'Load chat messages',
+        detail: options.startAfter ? 'older page' : 'thread',
+      },
+      async (span) => {
+        await this.ensureInitialized();
+        const currentUser = this.auth.currentUser;
+        if (!currentUser) throw new Error('Auth required');
 
-    // Never trust a caller-supplied conversation object: it would bypass the
-    // participant check and the direct-thread block gate in getConversation.
-    const conv = await this.getConversation(conversationId, { cacheFirst: true });
-    if (!conv.success) throw new Error('Access denied');
+        const conv = await this.getConversation(conversationId, { cacheFirst: true });
+        if (!conv.success) throw new Error('Access denied');
 
-    const cacheKey = `msgs_${conversationId}_${options.limit || 50}_${options.startAfter || '0'}_${options.threadId || 'main'}`;
-    const cached = this.messagesCache.get(cacheKey);
-    if (cached && options.cacheFirst !== false) {
-      this.metrics.cacheHits++;
-      return { ...cached, cached: true };
-    }
-    this.metrics.cacheMisses++;
+        const cacheKey = `msgs_${conversationId}_${options.limit || 50}_${options.startAfter || '0'}_${options.threadId || 'main'}`;
+        const cached = this.messagesCache.get(cacheKey);
+        if (cached && options.cacheFirst !== false) {
+          this.metrics.cacheHits++;
+          span.setOutcome('hit');
+          return { ...cached, cached: true };
+        }
+        this.metrics.cacheMisses++;
 
-    const executeFetch = async () => {
-      const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
-      const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
-        limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
-        startAfterDate,
-        threadId: options.threadId || null,
-      });
-      this._trackRead('getMessages', 1);
-      let messages = fetched.messages;
-      const clearedMs = this._getClearedAtMs(conv.conversation, currentUser.uid);
-      messages = messages.filter((m) => (
-        (!Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid))
-        && (clearedMs <= 0 || this._messageTime(m) > clearedMs)
-      ));
+        const executeFetch = async () => {
+          const startAfterDate = options.startAfter ? new Date(options.startAfter) : null;
+          const fetched = await this._fetchMessagesFromShards(conversationId, conv.conversation, {
+            limit: options.limit || MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE,
+            startAfterDate,
+            threadId: options.threadId || null,
+          });
+          this._trackRead('getMessages', 1);
+          let messages = fetched.messages;
+          const clearedMs = this._getClearedAtMs(conv.conversation, currentUser.uid);
+          messages = messages.filter((m) => (
+            (!Array.isArray(m.deletedFor) || !m.deletedFor.includes(currentUser.uid))
+            && (clearedMs <= 0 || this._messageTime(m) > clearedMs)
+          ));
 
-      if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && this.unlockedPrivateKeys.get(currentUser.uid)) {
-        await Promise.all(messages.map((msg) => this._decryptMessageIfUnlocked(msg, currentUser.uid)));
+          if (MESSAGING_CONFIG.ENCRYPTION.ENABLED && featureFlagService.isEnabled('messaging.e2ee') && this.unlockedPrivateKeys.get(currentUser.uid)) {
+            await Promise.all(messages.map((msg) => this._decryptMessageIfUnlocked(msg, currentUser.uid)));
+          }
+
+          if (options.markAsRead && messages.length > 0) {
+            this.markConversationAsRead(conversationId, currentUser.uid).catch((e) => {
+              logger.warn('markConversationAsRead failed; unread badge may be stale', { conversationId, error: e?.message });
+            });
+          }
+
+          const liveMessages = filterLiveMessages(messages);
+          liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
+
+          await Promise.all([
+            this._hydrateMessagesMediaUrls(liveMessages),
+            this.loadMessagePollVotes(conversationId, liveMessages),
+          ]);
+
+          if (options.deferReactions) {
+            this.loadMessageReactions(conversationId, liveMessages)
+              .then((reactionsMap) => {
+                if (typeof options.onReactionsLoaded === 'function' && reactionsMap.size > 0) {
+                  options.onReactionsLoaded(reactionsMap);
+                }
+              })
+              .catch(logIgnored('src/services/messagesService.js:1791'));
+          } else {
+            await this.loadMessageReactions(conversationId, liveMessages);
+          }
+
+          const result = {
+            success: true,
+            messages: liveMessages,
+            hasMore: fetched.hasMore,
+            conversationId,
+          };
+
+          if (!this.messageKeysByConversation.has(conversationId)) this.messageKeysByConversation.set(conversationId, new Set());
+          this.messageKeysByConversation.get(conversationId).add(cacheKey);
+          this.messagesCache.set(cacheKey, result);
+          return result;
+        };
+
+        if (options.skipDedupe) return executeFetch();
+        return this._runDeduped(`msgs:${currentUser.uid}:${cacheKey}`, executeFetch);
       }
-
-      if (options.markAsRead && messages.length > 0) {
-        this.markConversationAsRead(conversationId, currentUser.uid).catch((e) => {
-          logger.warn('markConversationAsRead failed; unread badge may be stale', { conversationId, error: e?.message });
-        });
-      }
-
-      const liveMessages = filterLiveMessages(messages);
-      liveMessages.sort((a, b) => this._messageTime(a) - this._messageTime(b));
-
-      await this._hydrateMessagesMediaUrls(liveMessages);
-      await this.loadMessagePollVotes(conversationId, liveMessages);
-
-      if (options.deferReactions) {
-        this.loadMessageReactions(conversationId, liveMessages)
-          .then((reactionsMap) => {
-            if (typeof options.onReactionsLoaded === 'function' && reactionsMap.size > 0) {
-              options.onReactionsLoaded(reactionsMap);
-            }
-          })
-          .catch(logIgnored('src/services/messagesService.js:1791'));
-      } else {
-        await this.loadMessageReactions(conversationId, liveMessages);
-      }
-
-      const result = {
-        success: true,
-        messages: liveMessages,
-        hasMore: fetched.hasMore,
-        conversationId,
-      };
-
-      if (!this.messageKeysByConversation.has(conversationId)) this.messageKeysByConversation.set(conversationId, new Set());
-      this.messageKeysByConversation.get(conversationId).add(cacheKey);
-      this.messagesCache.set(cacheKey, result);
-      return result;
-    };
-
-    if (options.skipDedupe) return executeFetch();
-    return this._runDeduped(`msgs:${currentUser.uid}:${cacheKey}`, executeFetch);
+    );
   }
 
   _toMillis(ts) {

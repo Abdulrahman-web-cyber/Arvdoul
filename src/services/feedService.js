@@ -17,6 +17,7 @@ import {
   markSparkIndexMissing,
   isMissingIndexError,
 } from '../utils/sparkIndexHints.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 
 export { raceWithTimeout };
 
@@ -1203,7 +1204,7 @@ class UltimateFeedService {
     const { limit = 20, lastDoc } = options;
     const bufferKey = `for_you:${userId}`;
     try {
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const fetchLimit = Math.max(limit * 2, 30);
 
       const page = await this._fetchWithBuffer({
@@ -1213,12 +1214,15 @@ class UltimateFeedService {
         fetcher: async (cursor) => {
           const cursorTs = this._parseCursorTimestamp(cursor);
           const excludedIds = this._parseCursorExcludedIds(cursor);
-          const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-            filters: this._publicPostFilters(),
-            cursorTs,
-            fetchLimit,
-            hintKey: 'feed_public_order',
-          });
+          const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+            hiddenAuthorsPromise,
+            this._queryPostsWithSparkFallback({
+              filters: this._publicPostFilters(),
+              cursorTs,
+              fetchLimit,
+              hintKey: 'feed_public_order',
+            }),
+          ]);
 
           const visibleItems = [];
           const scanned = [];
@@ -1275,20 +1279,23 @@ class UltimateFeedService {
   async _getFallbackSimpleFeed(userId, options, sourceName) {
     if (this.offlineMode) return [];
     try {
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       await this._ensureInitialized();
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
       const { limit = 20, lastDoc = null } = options;
       const cursorTs = this._parseCursorTimestamp(lastDoc);
       const excludedIds = this._parseCursorExcludedIds(lastDoc);
       const { collection } = this.firestoreMethods || {};
       if (!collection) return [];
       const fetchLimit = Math.max(limit * 2, 30);
-      const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-        filters: this._publicPostFilters(),
-        cursorTs,
-        fetchLimit,
-        hintKey: 'feed_public_order',
-      });
+      const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+        hiddenAuthorsPromise,
+        this._queryPostsWithSparkFallback({
+          filters: this._publicPostFilters(),
+          cursorTs,
+          fetchLimit,
+          hintKey: 'feed_public_order',
+        }),
+      ]);
       const posts = [];
       let rawCount = 0;
       snapshot.forEach(doc => {
@@ -1350,7 +1357,7 @@ class UltimateFeedService {
     const { limit = 20, lastDoc } = options;
     const bufferKey = `trending:${userId}`;
     try {
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const fetchLimit = Math.max(limit * 2, 30);
 
       const page = await this._fetchWithBuffer({
@@ -1360,12 +1367,15 @@ class UltimateFeedService {
         fetcher: async (cursor) => {
           const cursorTs = this._parseCursorTimestamp(cursor);
           const excludedIds = this._parseCursorExcludedIds(cursor);
-          const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-            filters: this._publicPostFilters(),
-            cursorTs,
-            fetchLimit,
-            hintKey: 'feed_public_order',
-          });
+          const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+            hiddenAuthorsPromise,
+            this._queryPostsWithSparkFallback({
+              filters: this._publicPostFilters(),
+              cursorTs,
+              fetchLimit,
+              hintKey: 'feed_public_order',
+            }),
+          ]);
 
           const visibleItems = [];
           const scanned = [];
@@ -1442,7 +1452,7 @@ class UltimateFeedService {
     const { limit = 20, lastDoc } = options;
     const bufferKey = `discover:${userId}`;
     try {
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const fetchLimit = Math.max(limit * 2, 30);
 
       const page = await this._fetchWithBuffer({
@@ -1452,12 +1462,15 @@ class UltimateFeedService {
         fetcher: async (cursor) => {
           const cursorTs = this._parseCursorTimestamp(cursor);
           const excludedIds = this._parseCursorExcludedIds(cursor);
-          const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-            filters: this._publicPostFilters(),
-            cursorTs,
-            fetchLimit,
-            hintKey: 'feed_public_order',
-          });
+          const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+            hiddenAuthorsPromise,
+            this._queryPostsWithSparkFallback({
+              filters: this._publicPostFilters(),
+              cursorTs,
+              fetchLimit,
+              hintKey: 'feed_public_order',
+            }),
+          ]);
 
           const visibleItems = [];
           const scanned = [];
@@ -1509,7 +1522,7 @@ class UltimateFeedService {
     const { limit = 20, lastDoc } = options;
     const bufferKey = `videos:${userId}`;
     try {
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const { where } = this.firestoreMethods;
       const fetchLimit = limit * 2;
 
@@ -1520,12 +1533,15 @@ class UltimateFeedService {
         fetcher: async (cursor) => {
           const cursorTs = this._parseCursorTimestamp(cursor);
           const excludedIds = this._parseCursorExcludedIds(cursor);
-          const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-            filters: [...this._publicPostFilters(), where('type', '==', 'video')],
-            cursorTs,
-            fetchLimit,
-            hintKey: 'feed_video_order',
-          });
+          const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+            hiddenAuthorsPromise,
+            this._queryPostsWithSparkFallback({
+              filters: [...this._publicPostFilters(), where('type', '==', 'video')],
+              cursorTs,
+              fetchLimit,
+              hintKey: 'feed_video_order',
+            }),
+          ]);
 
           const visibleItems = [];
           const scanned = [];
@@ -1647,7 +1663,7 @@ class UltimateFeedService {
     const { limit = 20, lastDoc, throwOnError = false } = options || {};
     const bufferKey = `media:${userId}`;
     try {
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
       const fetchLimit = limit * 4;
 
       return await this._fetchWithBuffer({
@@ -1657,12 +1673,15 @@ class UltimateFeedService {
         fetcher: async (cursor) => {
           const cursorTs = this._parseCursorTimestamp(cursor);
           const excludedIds = this._parseCursorExcludedIds(cursor);
-          const { snapshot, usedUnorderedFallback } = await this._queryPostsWithSparkFallback({
-            filters: this._publicPostFilters(),
-            cursorTs,
-            fetchLimit,
-            hintKey: 'feed_public_order',
-          });
+          const [hiddenAuthors, { snapshot, usedUnorderedFallback }] = await Promise.all([
+            hiddenAuthorsPromise,
+            this._queryPostsWithSparkFallback({
+              filters: this._publicPostFilters(),
+              cursorTs,
+              fetchLimit,
+              hintKey: 'feed_public_order',
+            }),
+          ]);
 
           const visibleItems = [];
           const scanned = [];
@@ -1777,75 +1796,88 @@ class UltimateFeedService {
 
   async _getLatestFeed(userId, options) {
     if (this.offlineMode) return { success: true, feed: [], nextCursor: null, hasMore: false };
-    try {
-      const { limit = 20, lastDoc, forceRefresh } = options;
-      const cacheKey = `latest_${userId}_${limit}_${this._serializeCursorKey(lastDoc)}`;
-      if (!forceRefresh) {
-        const cached = this.cache.get(cacheKey);
-        if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
-          const liveFeed = Array.isArray(cached.data?.feed)
-            ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
-            : cached.data?.feed;
-          return { ...cached.data, feed: liveFeed, cached: true };
-        }
-      }
-      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
-      const excludedIds = this._parseCursorExcludedIds(lastDoc);
-      const postsRef = this.firestoreMethods.collection(this.firestore, 'posts');
-      let snapshot;
-      let usedUnorderedFallback = false;
-      const hintKey = 'feed_public_order';
-
-      const buildLatestQuery = async () => {
-        let q = this.firestoreMethods.query(
-          postsRef,
-          ...this._publicPostFilters(),
-          this.firestoreMethods.orderBy('createdAt', 'desc'),
-          this.firestoreMethods.limit(limit)
-        );
-        if (lastDoc && lastDoc.postId) {
-          const lastDocSnap = await this.firestoreMethods.getDoc(this.firestoreMethods.doc(this.firestore, 'posts', lastDoc.postId));
-          if (lastDocSnap.exists()) {
-            q = this.firestoreMethods.query(q, this.firestoreMethods.startAfter(lastDocSnap));
-          } else {
-            const fallbackTs = this._parseCursorTimestamp(lastDoc);
-            if (fallbackTs) {
-              q = this.firestoreMethods.query(
-                postsRef,
-                ...this._publicPostFilters(),
-                this.firestoreMethods.where('createdAt', '<', fallbackTs),
-                this.firestoreMethods.orderBy('createdAt', 'desc'),
-                this.firestoreMethods.limit(limit)
-              );
+    return trackLoadSpan(
+      {
+        category: 'feed',
+        label: 'Feed: latest',
+        detail: options?.lastDoc ? 'next page' : 'initial page',
+      },
+      async (span) => {
+        try {
+          const { limit = 20, lastDoc, forceRefresh } = options;
+          const cacheKey = `latest_${userId}_${limit}_${this._serializeCursorKey(lastDoc)}`;
+          if (!forceRefresh) {
+            const cached = this.cache.get(cacheKey);
+            if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
+              span.setOutcome('hit');
+              const liveFeed = Array.isArray(cached.data?.feed)
+                ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
+                : cached.data?.feed;
+              return { ...cached.data, feed: liveFeed, cached: true };
             }
           }
-        }
-        return q;
-      };
+          const hiddenAuthorsPromise = this._getHiddenAuthorsCached(userId);
+          const excludedIds = this._parseCursorExcludedIds(lastDoc);
+          const postsRef = this.firestoreMethods.collection(this.firestore, 'posts');
+          const hintKey = 'feed_public_order';
 
-      if (hasSparkIndexHint(hintKey)) {
-        if (lastDoc) {
-          return { success: true, feed: [], nextCursor: null, hasMore: false };
-        }
-        usedUnorderedFallback = true;
-        snapshot = await this.firestoreMethods.getDocs(
-          this.firestoreMethods.query(postsRef, ...this._publicPostFilters(), this.firestoreMethods.limit(Math.max(limit * 2, 30)))
-        );
-      } else {
-        try {
-          snapshot = await this.firestoreMethods.getDocs(await buildLatestQuery());
-        } catch (idxErr) {
-          if (!isMissingIndexError(idxErr)) throw idxErr;
-          markSparkIndexMissing(hintKey);
-          if (lastDoc) {
+          const buildLatestQuery = async () => {
+            let q = this.firestoreMethods.query(
+              postsRef,
+              ...this._publicPostFilters(),
+              this.firestoreMethods.orderBy('createdAt', 'desc'),
+              this.firestoreMethods.limit(limit)
+            );
+            if (lastDoc && lastDoc.postId) {
+              const lastDocSnap = await this.firestoreMethods.getDoc(this.firestoreMethods.doc(this.firestore, 'posts', lastDoc.postId));
+              if (lastDocSnap.exists()) {
+                q = this.firestoreMethods.query(q, this.firestoreMethods.startAfter(lastDocSnap));
+              } else {
+                const fallbackTs = this._parseCursorTimestamp(lastDoc);
+                if (fallbackTs) {
+                  q = this.firestoreMethods.query(
+                    postsRef,
+                    ...this._publicPostFilters(),
+                    this.firestoreMethods.where('createdAt', '<', fallbackTs),
+                    this.firestoreMethods.orderBy('createdAt', 'desc'),
+                    this.firestoreMethods.limit(limit)
+                  );
+                }
+              }
+            }
+            return q;
+          };
+
+          const queryPosts = async () => {
+            if (hasSparkIndexHint(hintKey)) {
+              if (lastDoc) return { earlyEmpty: true };
+              const snap = await this.firestoreMethods.getDocs(
+                this.firestoreMethods.query(postsRef, ...this._publicPostFilters(), this.firestoreMethods.limit(Math.max(limit * 2, 30)))
+              );
+              return { snapshot: snap, usedUnorderedFallback: true };
+            }
+            try {
+              const snap = await this.firestoreMethods.getDocs(await buildLatestQuery());
+              return { snapshot: snap, usedUnorderedFallback: false };
+            } catch (idxErr) {
+              if (!isMissingIndexError(idxErr)) throw idxErr;
+              markSparkIndexMissing(hintKey);
+              if (lastDoc) return { earlyEmpty: true };
+              const snap = await this.firestoreMethods.getDocs(
+                this.firestoreMethods.query(postsRef, ...this._publicPostFilters(), this.firestoreMethods.limit(Math.max(limit * 2, 30)))
+              );
+              return { snapshot: snap, usedUnorderedFallback: true };
+            }
+          };
+
+          const [hiddenAuthors, queryOutcome] = await Promise.all([
+            hiddenAuthorsPromise,
+            queryPosts(),
+          ]);
+          if (queryOutcome.earlyEmpty) {
             return { success: true, feed: [], nextCursor: null, hasMore: false };
           }
-          usedUnorderedFallback = true;
-          snapshot = await this.firestoreMethods.getDocs(
-            this.firestoreMethods.query(postsRef, ...this._publicPostFilters(), this.firestoreMethods.limit(Math.max(limit * 2, 30)))
-          );
-        }
-      }
+          const { snapshot, usedUnorderedFallback } = queryOutcome;
 
       const posts = [];
       const seenIds = new Set();
@@ -1887,12 +1919,14 @@ class UltimateFeedService {
       const result = { success: true, feed: posts, nextCursor, hasMore };
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
-    } catch (error) {
-      logger.error('Latest feed error:', error);
-      // Fail closed: an empty page that claims success would be cached as
-      // "no posts" and stop pagination. Surface the failure instead.
-      return { success: false, feed: [], nextCursor: null, hasMore: false, error: error?.message || 'latest-feed-failed' };
-    }
+        } catch (error) {
+          logger.error('Latest feed error:', error);
+          // Fail closed: an empty page that claims success would be cached as
+          // "no posts" and stop pagination. Surface the failure instead.
+          return { success: false, feed: [], nextCursor: null, hasMore: false, error: error?.message || 'latest-feed-failed' };
+        }
+      }
+    );
   }
 
   async _getMLPersonalizedFeed(userId, options) {
@@ -1940,20 +1974,28 @@ class UltimateFeedService {
       return this._getLatestFeed(userId, { limit, lastDoc, forceRefresh });
     }
 
-    try {
-      rateLimiter.checkAndHit(`feed:req:${userId}`, { max: 60, windowMs: 60000 });
+    return trackLoadSpan(
+      {
+        category: 'feed',
+        label: `Feed: ${feedType}`,
+        detail: lastDoc ? 'next page' : 'initial page',
+      },
+      async (span) => {
+        try {
+          rateLimiter.checkAndHit(`feed:req:${userId}`, { max: 60, windowMs: 60000 });
 
-      const result = await raceWithTimeout(
-        this._generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType),
-        15000,
-        { timeoutError: 'Timeout' }
-      );
+          const result = await raceWithTimeout(
+            this._generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType),
+            15000,
+            { timeoutError: 'Timeout' }
+          );
+          if (result?.cached) span.setOutcome('hit');
 
-      const auditRl = rateLimiter.checkAndHit(`feed:audit:${userId}`, { max: 1, windowMs: 60000 });
-      if (auditRl.allowed) {
-        auditLogger.log('feed.generated', { userId, meta: { feedType, limit, operationId } });
-      }
-      return result;
+          const auditRl = rateLimiter.checkAndHit(`feed:audit:${userId}`, { max: 1, windowMs: 60000 });
+          if (auditRl.allowed) {
+            auditLogger.log('feed.generated', { userId, meta: { feedType, limit, operationId } });
+          }
+          return result;
     } catch (error) {
       logger.error('Feed generation failed', { error: error.message, userId, feedType });
       if (error?.hiddenAuthorsUnavailable || error?.code === 'hidden-authors-unavailable') {
@@ -2033,17 +2075,18 @@ class UltimateFeedService {
       // it. When the fallback is also empty the generation genuinely failed and
       // must be reported as such: `success: true` + `feed: []` would render the
       // "no posts yet" empty state instead of an error with retry.
-      return {
-        success: posts.length > 0,
-        feed: posts,
-        nextCursor: fallbackCursorStr,
-        hasMore: fallbackHasMore,
-        error: error.message,
-        metadata: { isFallback: true, error: error.message },
-        operationId,
-        duration: Date.now() - startTime
-      };
-    }
+        return {
+          success: posts.length > 0,
+          feed: posts,
+          nextCursor: fallbackCursorStr,
+          hasMore: fallbackHasMore,
+          error: error.message,
+          metadata: { isFallback: true, error: error.message },
+          operationId,
+          duration: Date.now() - startTime
+        };
+      }
+    });
   }
 
   async _generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType) {

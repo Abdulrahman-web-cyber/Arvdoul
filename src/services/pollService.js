@@ -34,6 +34,11 @@ class PollService {
     return this.votedByUser.get(key);
   }
 
+  getCachedVote(userId, pollId) {
+    if (!userId || !pollId) return null;
+    return this.votedByUser.get(userId)?.get(pollId) || null;
+  }
+
   async _initVotes(userId) {
     const key = userId || 'anon';
     if (this._loadedUsers.has(key)) return;
@@ -186,19 +191,23 @@ class PollService {
       const code = String(err?.code || '');
       const msg = err?.message || String(err);
       if (code.includes('already-exists') || msg.toLowerCase().includes('already voted')) {
+        await this._initVotes(user.uid);
+        let actualOptionId = this.getCachedVote(user.uid, pollId);
         try {
           const { callFunction, FUNCTIONS } = await import('./callableService.js');
           const receipt = await callFunction(FUNCTIONS.GET_MY_POLL_VOTES, { pollIds: [pollId] });
-          const actualOptionId = receipt?.votes?.[pollId];
-          if (actualOptionId) {
-            await this._initVotes(user.uid);
+          if (receipt?.votes?.[pollId]) {
+            actualOptionId = receipt.votes[pollId];
             this._getUserMap(user.uid).set(pollId, actualOptionId);
             await this._saveVotes(user.uid);
           }
         } catch (receiptErr) {
           log.warn('Vote receipt lookup after duplicate vote failed', { pollId, error: receiptErr?.message });
         }
-        throw new Error('You have already voted on this poll');
+        const duplicateErr = new Error('You have already voted on this poll');
+        duplicateErr.alreadyVoted = true;
+        duplicateErr.votedOptionId = actualOptionId || null;
+        throw duplicateErr;
       }
       const lowerMsg = msg.toLowerCase();
       const lowerCode = code.toLowerCase();

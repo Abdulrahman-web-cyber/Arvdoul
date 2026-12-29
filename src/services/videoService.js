@@ -7,6 +7,7 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, 
 import { openDB } from 'idb';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
+import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -467,9 +468,6 @@ class UltimateVideoService {
     const validation = await this._validateVideoFile(file, metadata, currentUser.uid, videoType);
     if (!validation.valid) throw new VideoError('invalid-video', validation.errors.join(', '));
 
-    const canUpload = await this._checkDailyUploadLimitSharded(currentUser.uid);
-    if (!canUpload) throw new VideoError('daily-limit-reached', 'Daily upload limit reached.');
-
     const normalizedVisibility = normalizeSparkVisibility(metadata.visibility || VIDEO_CONFIG.VISIBILITY.PUBLIC);
 
     const uploadThumbnail = async (postId) => {
@@ -607,6 +605,9 @@ class UltimateVideoService {
     uploadThumbnail,
     options = {},
   }) {
+    const canUpload = await this._checkDailyUploadLimitSharded(currentUser.uid);
+    if (!canUpload) throw new VideoError('daily-limit-reached', 'Daily upload limit reached.');
+
     const postRef = doc(collection(this.firestore, 'posts'));
     const postId = postRef.id;
     const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
@@ -1298,26 +1299,30 @@ class UltimateVideoService {
   }
 
   async getVideoFeed(userId, options = {}) {
-    await this.ensureInitialized();
-    const { feedType = 'sparks', limit: pageLimit = 20, type = null, signal, cursor } = options;
-    let { lastDocSnapshot } = options;
-    let videoCursorSnapshot = null;
-    const safeUserId = userId || 'anonymous_user';
+    return trackLoadSpan(
+      {
+        category: 'sparks',
+        label: `Load Sparks: ${options.feedType || 'sparks'}`,
+        detail: options.cursor || options.lastDocSnapshot ? 'next page' : 'initial page',
+      },
+      async () => {
+        await this.ensureInitialized();
+        const { feedType = 'sparks', limit: pageLimit = 20, type = null, signal, cursor } = options;
+        let { lastDocSnapshot } = options;
+        let videoCursorSnapshot = null;
+        const safeUserId = userId || 'anonymous_user';
 
-    const decodedCursor = (!lastDocSnapshot && cursor) ? decodeVideoCursor(cursor) : null;
+        const decodedCursor = (!lastDocSnapshot && cursor) ? decodeVideoCursor(cursor) : null;
+        const hiddenAuthorsPromise = this._getHiddenAuthors(safeUserId);
 
-    const [cursorResolveResult, hiddenAuthors] = await Promise.all([
-      (async () => {
-        let resolvedLastDoc = lastDocSnapshot;
-        let resolvedVideoCursor = null;
         if (decodedCursor) {
           try {
             const [postCursorSnap, videoCursorSnap] = await Promise.all([
               decodedCursor.postId ? getDoc(doc(this.firestore, 'posts', decodedCursor.postId)) : Promise.resolve(null),
               decodedCursor.videoId ? getDoc(doc(this.firestore, 'videos', decodedCursor.videoId)) : Promise.resolve(null),
             ]);
-            if (postCursorSnap?.exists?.()) resolvedLastDoc = postCursorSnap;
-            if (videoCursorSnap?.exists?.()) resolvedVideoCursor = videoCursorSnap;
+            if (postCursorSnap?.exists?.()) lastDocSnapshot = postCursorSnap;
+            if (videoCursorSnap?.exists?.()) videoCursorSnapshot = videoCursorSnap;
           } catch (err) {
             logger.warn('[Video] Could not resolve composite feed cursor:', err?.message);
           }
@@ -1325,42 +1330,36 @@ class UltimateVideoService {
           try {
             const postCursorSnap = await getDoc(doc(this.firestore, 'posts', String(cursor)));
             if (postCursorSnap.exists()) {
-              resolvedLastDoc = postCursorSnap;
+              lastDocSnapshot = postCursorSnap;
             } else {
               const videoCursorSnap = await getDoc(doc(this.firestore, 'videos', String(cursor)));
-              if (videoCursorSnap.exists()) resolvedVideoCursor = videoCursorSnap;
+              if (videoCursorSnap.exists()) videoCursorSnapshot = videoCursorSnap;
             }
           } catch (err) {
             logger.warn('[Video] Could not resolve feed cursor:', err?.message);
           }
         }
-        return { resolvedLastDoc, resolvedVideoCursor };
-      })(),
-      this._getHiddenAuthors(safeUserId),
-    ]);
-    lastDocSnapshot = cursorResolveResult.resolvedLastDoc;
-    videoCursorSnapshot = cursorResolveResult.resolvedVideoCursor;
 
-    if (this.activeAbortControllers.has(safeUserId)) {
-      this.activeAbortControllers.get(safeUserId).abort();
-    }
-    const controller = new AbortController();
-    this.activeAbortControllers.set(safeUserId, controller);
-    if (signal) {
-      signal.addEventListener('abort', () => controller.abort());
-    }
+        if (this.activeAbortControllers.has(safeUserId)) {
+          this.activeAbortControllers.get(safeUserId).abort();
+        }
+        const controller = new AbortController();
+        this.activeAbortControllers.set(safeUserId, controller);
+        if (signal) {
+          signal.addEventListener('abort', () => controller.abort());
+        }
 
-    // Following & Friends feeds filter canonical video posts authored by followed / mutual-friend accounts
-    if ((feedType === 'following' || feedType === 'friends') && safeUserId !== 'anonymous_user') {
-      try {
-        const { getSocialGraphService } = await import('./socialGraphService.js');
-        const graph = getSocialGraphService();
-        const [followResult, followerResult] = await Promise.all([
-          graph.listEdges(safeUserId, 'following', { limit: 300 }),
-          feedType === 'friends'
-            ? graph.listEdges(safeUserId, 'followers', { limit: 300 })
-            : Promise.resolve(null),
-        ]);
+        if ((feedType === 'following' || feedType === 'friends') && safeUserId !== 'anonymous_user') {
+          try {
+            const { getSocialGraphService } = await import('./socialGraphService.js');
+            const graph = getSocialGraphService();
+            const [followResult, followerResult, hiddenAuthors] = await Promise.all([
+              graph.listEdges(safeUserId, 'following', { limit: 300 }),
+              feedType === 'friends'
+                ? graph.listEdges(safeUserId, 'followers', { limit: 300 })
+                : Promise.resolve(null),
+              hiddenAuthorsPromise,
+            ]);
         let targetAuthorIds = Array.isArray(followResult?.ids) ? followResult.ids : [];
 
         if (feedType === 'friends' && targetAuthorIds.length > 0) {
@@ -1630,6 +1629,7 @@ class UltimateVideoService {
         });
       }
 
+      const hiddenAuthors = await hiddenAuthorsPromise;
       const visibleItems = hiddenAuthors.size > 0
         ? rawItems.filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId) && isSafeFeedItem(v) && !isPostExpired(v))
         : rawItems.filter((v) => isSafeFeedItem(v) && !isPostExpired(v));
@@ -1757,6 +1757,8 @@ class UltimateVideoService {
       logger.warn('[Video] Feed query failed:', err?.message);
       return { success: false, feed: [], hasMore: false, nextCursor: null, error: err?.message || 'video-feed-failed' };
     }
+      }
+    );
   }
 
   async likeVideo(videoId) {
@@ -1968,13 +1970,15 @@ class UltimateVideoService {
 
   async createDuet(originalVideoId, file, metadata = {}) {
     await this.ensureInitialized();
-    const res = await this.fns.createDuet({ originalVideoId, file, metadata });
+    const safeFile = typeof file === 'string' ? file : undefined;
+    const res = await this.fns.createDuet({ originalVideoId, file: safeFile, metadata });
     return res.data;
   }
 
   async createStitch(originalVideoId, file, metadata = {}) {
     await this.ensureInitialized();
-    const res = await this.fns.createStitch({ originalVideoId, file, metadata });
+    const safeFile = typeof file === 'string' ? file : undefined;
+    const res = await this.fns.createStitch({ originalVideoId, file: safeFile, metadata });
     return res.data;
   }
 

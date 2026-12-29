@@ -50,6 +50,8 @@ export const LazyImage = forwardRef(function LazyImage({
   decoding = 'async',
   priority = false,
   fallback,
+  postId,
+  communityId,
   onError,
   onLoad,
   ...rest
@@ -80,7 +82,7 @@ export const LazyImage = forwardRef(function LazyImage({
     }
 
     setFailed(false);
-    resolveMediaUrl(src)
+    resolveMediaUrl(src, { postId, communityId })
       .then((fresh) => {
         if (!active) return;
         const nextUrl = fresh || (String(src).startsWith('http') ? src : '');
@@ -99,7 +101,7 @@ export const LazyImage = forwardRef(function LazyImage({
     return () => {
       active = false;
     };
-  }, [src, retryTick]);
+  }, [src, retryTick, postId, communityId]);
 
   useEffect(() => {
     if (!failed || !src || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
@@ -160,7 +162,7 @@ export const LazyImage = forwardRef(function LazyImage({
     const candidate = resolvedSrc || src;
     if (!retriedRef.current && candidate && isSupabaseStorageUrl(candidate)) {
       retriedRef.current = true;
-      resolveMediaUrl(src, { forceRefresh: true })
+      resolveMediaUrl(src, { forceRefresh: true, postId, communityId })
         .then((fresh) => {
           if (fresh && fresh !== candidate) {
             setResolvedSrc(fresh);
