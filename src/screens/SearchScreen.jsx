@@ -158,11 +158,11 @@ const SearchScreen = memo(() => {
   useEffect(() => {
     const handleQueryChange = (e) => {
       const newQ = e.detail ?? '';
-      updateQueryRef.current(newQ);
       const trimmed = String(newQ).trim();
       const valid = trimmed.startsWith('@') || trimmed.startsWith('#')
         ? trimmed.slice(1).trim().length >= 1
         : trimmed.length >= 2;
+      updateQueryRef.current(newQ, { skipSuggestions: valid });
       if (valid) {
         searchFnRef.current(newQ, { userId: userIdRef.current });
         setHasSearched(true);
@@ -581,7 +581,7 @@ const SearchScreen = memo(() => {
         }
         break;
       case 'live':
-        navigate('/live');
+        navigate('/live', targetId ? { state: { streamId: targetId } } : undefined);
         break;
       case 'hashtag': {
         const tag = String(item.hashtag || item.value || item.label || '').replace(/^#/, '').trim();
@@ -780,9 +780,18 @@ const SearchScreen = memo(() => {
                 value={query}
                 onChange={(e) => {
                   const val = e.target.value;
-                  updateQuery(val);
+                  const trimmed = String(val).trim();
+                  const valid = trimmed.startsWith('@') || trimmed.startsWith('#')
+                    ? trimmed.slice(1).trim().length >= 1
+                    : trimmed.length >= 2;
+                  updateQuery(val, { skipSuggestions: valid });
                   window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: val }));
-                  if (!val.trim()) setHasSearched(false);
+                  if (valid) {
+                    search(val, { userId: user?.uid });
+                    setHasSearched(true);
+                  } else {
+                    setHasSearched(false);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

@@ -27,11 +27,13 @@ const CATEGORIES = ['All', 'Tech & AI', 'Music & Audio', 'Crypto & Web3', 'Chill
 const EMOJI_REACTIONS = ['🔥', '💎', '🚀', '❤️', '👏', '💯', '👑'];
 
 export default function SpacesScreen() {
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme();
   const { user } = useAuth();
   const { currentUser, setAppState } = useAppStore();
   const { motionEnabled } = useAdaptiveMaterial();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
 
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [warmSpaces] = useState(() => readWarmSpaces(user?.uid, 'All'));

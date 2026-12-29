@@ -33,6 +33,7 @@ export function createRealtimeRoomClient() {
   let localRole = 'listener';
   let localMediaStream = null;
   let pingTimer = null;
+  let authRefreshTimer = null;
   const peers = new Map(); // remotePeerId -> RTCPeerConnection
   const listeners = new Set();
 
@@ -433,6 +434,18 @@ export function createRealtimeRoomClient() {
             authToken,
           });
           pingTimer = unrefTimer(setInterval(() => { sendJson({ type: 'ping' }); }, 25000));
+          authRefreshTimer = unrefTimer(setInterval(async () => {
+            if (!ws || ws.readyState !== 1) return;
+            try {
+              const auth = await getAuthInstance();
+              const freshToken = await auth?.currentUser?.getIdToken?.(true);
+              if (freshToken) {
+                sendJson({ type: 'auth-refresh', authToken: freshToken });
+              }
+            } catch (error) {
+              logIgnored('src/services/realtimeRoomClient.js:auth-refresh')(error);
+            }
+          }, 40 * 60 * 1000));
           emit({ type: 'connected', roomId: activeRoomId });
         };
         ws.onmessage = (ev) => {
@@ -445,6 +458,7 @@ export function createRealtimeRoomClient() {
         };
         ws.onclose = () => {
           if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+          if (authRefreshTimer) { clearInterval(authRefreshTimer); authRefreshTimer = null; }
           emit({ type: 'disconnected' });
         };
         transport = {
@@ -504,6 +518,10 @@ export function createRealtimeRoomClient() {
       if (pingTimer) {
         clearInterval(pingTimer);
         pingTimer = null;
+      }
+      if (authRefreshTimer) {
+        clearInterval(authRefreshTimer);
+        authRefreshTimer = null;
       }
       closeAllPeers();
       if (transport) {

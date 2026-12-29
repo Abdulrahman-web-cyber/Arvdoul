@@ -13,6 +13,7 @@ const TRUSTED_UNVERIFIED_PROVIDERS = new Set(['google.com', 'apple.com', 'phone'
 
 interface CachedJwks {
   keys: Record<string, JsonWebKey>;
+  fetchedAt: number;
   expiresAt: number;
 }
 
@@ -115,9 +116,9 @@ function decodeBase64UrlJson<T = Record<string, unknown>>(segment: string): T {
   return JSON.parse(text) as T;
 }
 
-async function getGoogleJwks(): Promise<Record<string, JsonWebKey>> {
+async function getGoogleJwks(forceRefresh = false): Promise<Record<string, JsonWebKey>> {
   const now = Date.now();
-  if (cachedJwks && now < cachedJwks.expiresAt) {
+  if (!forceRefresh && cachedJwks && now < cachedJwks.expiresAt) {
     return cachedJwks.keys;
   }
   const res = await fetch(GOOGLE_JWK_URL);
@@ -132,7 +133,7 @@ async function getGoogleJwks(): Promise<Record<string, JsonWebKey>> {
   for (const key of body?.keys || []) {
     if (key.kid) map[key.kid] = key;
   }
-  cachedJwks = { keys: map, expiresAt: now + maxAgeSec * 1000 };
+  cachedJwks = { keys: map, fetchedAt: now, expiresAt: now + maxAgeSec * 1000 };
   return map;
 }
 
@@ -173,8 +174,12 @@ export async function verifyFirebaseIdToken(
   if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
   if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) return null;
 
-  const jwks = await getGoogleJwks().catch(() => null);
-  const jwk = jwks?.[header.kid];
+  let jwks = await getGoogleJwks(false).catch(() => null);
+  let jwk = jwks?.[header.kid];
+  if (!jwk && (!cachedJwks || Date.now() - cachedJwks.fetchedAt > 30_000)) {
+    jwks = await getGoogleJwks(true).catch(() => null);
+    jwk = jwks?.[header.kid];
+  }
   if (!jwk) return null;
 
   try {
@@ -217,9 +222,9 @@ function isAppCheckEnforced(): boolean {
   return !['0', 'false', 'no', 'off'].includes(value);
 }
 
-async function getFirebaseAppCheckJwks(): Promise<Record<string, JsonWebKey>> {
+async function getFirebaseAppCheckJwks(forceRefresh = false): Promise<Record<string, JsonWebKey>> {
   const now = Date.now();
-  if (cachedAppCheckJwks && now < cachedAppCheckJwks.expiresAt) {
+  if (!forceRefresh && cachedAppCheckJwks && now < cachedAppCheckJwks.expiresAt) {
     return cachedAppCheckJwks.keys;
   }
   const res = await fetch(FIREBASE_APPCHECK_JWK_URL, {
@@ -227,7 +232,7 @@ async function getFirebaseAppCheckJwks(): Promise<Record<string, JsonWebKey>> {
   });
   if (!res.ok) throw new Error(`Unable to fetch Firebase App Check JWK keys (${res.status})`);
   const cacheControl = res.headers.get('cache-control') || '';
-  const maxAgeMatch = cacheControl.match(/max-age=(\\d+)/i);
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
   const maxAgeSec = Math.min(6 * 60 * 60, maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600);
   const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
   const map: Record<string, JsonWebKey> = {};
@@ -235,7 +240,7 @@ async function getFirebaseAppCheckJwks(): Promise<Record<string, JsonWebKey>> {
     if (key.kid) map[key.kid] = key;
   }
   if (Object.keys(map).length === 0) throw new Error('Firebase App Check JWK set is empty');
-  cachedAppCheckJwks = { keys: map, expiresAt: now + maxAgeSec * 1000 };
+  cachedAppCheckJwks = { keys: map, fetchedAt: now, expiresAt: now + maxAgeSec * 1000 };
   return map;
 }
 
@@ -272,8 +277,12 @@ export async function verifyFirebaseAppCheckToken(
     .filter(Boolean);
   if (allowedAppIds.length > 0 && !allowedAppIds.includes(payload.sub)) return null;
 
-  const jwks = await getFirebaseAppCheckJwks().catch(() => null);
-  const jwk = jwks?.[header.kid];
+  let jwks = await getFirebaseAppCheckJwks(false).catch(() => null);
+  let jwk = jwks?.[header.kid];
+  if (!jwk && (!cachedAppCheckJwks || Date.now() - cachedAppCheckJwks.fetchedAt > 30_000)) {
+    jwks = await getFirebaseAppCheckJwks(true).catch(() => null);
+    jwk = jwks?.[header.kid];
+  }
   if (!jwk) return null;
 
   try {

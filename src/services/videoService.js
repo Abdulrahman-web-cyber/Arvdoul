@@ -24,6 +24,12 @@ import {
   isSignedUrlExpiringSoon,
 } from './supabaseMediaClient.js';
 import { isCallableUnavailableError } from './callableService.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 import videoConfig from '../shared/videoConfig.cjs';
 
 const {
@@ -1145,34 +1151,61 @@ class UltimateVideoService {
         postConstraints.push(where('visibility', '==', 'public'));
       }
     }
-    let postQuery = query(postsRef, ...postConstraints, orderBy('createdAt', 'desc'), limit(pageLimit));
-    if (options.startAfterDoc) {
-      postQuery = query(postQuery, startAfter(options.startAfterDoc));
-    }
+    const postHintKey = isOwnerView ? 'video_user_posts_owner' : 'video_user_posts_public';
+    const legacyHintKey = isOwnerView ? 'video_user_legacy_owner' : 'video_user_legacy_public';
 
-    // Legacy read: un-migrated `videos` docs
+    const fetchUserPosts = async () => {
+      if (!options.startAfterDoc && hasSparkIndexHint(postHintKey)) {
+        const snap = await getDocs(query(postsRef, ...postConstraints, limit(Math.max(pageLimit * 2, 30)))).catch(() => ({ docs: [] }));
+        return { docs: sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, pageLimit), unordered: true };
+      }
+      try {
+        const orderedConstraints = [...postConstraints, orderBy('createdAt', 'desc')];
+        if (options.startAfterDoc) orderedConstraints.push(startAfter(options.startAfterDoc));
+        const snap = await getDocs(query(postsRef, ...orderedConstraints, limit(pageLimit)));
+        return { docs: snap.docs, unordered: false };
+      } catch (err) {
+        if (isMissingIndexError(err)) {
+          markSparkIndexMissing(postHintKey);
+          if (options.startAfterDoc) return { docs: [], unordered: true };
+          const snap = await getDocs(query(postsRef, ...postConstraints, limit(Math.max(pageLimit * 2, 30)))).catch(() => ({ docs: [] }));
+          return { docs: sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, pageLimit), unordered: true };
+        }
+        return { docs: [], unordered: false };
+      }
+    };
+
     const videosRef = collection(this.firestore, 'videos');
-    const legacyQuery = isOwnerView
-      ? query(
-        videosRef,
-        where('userId', '==', userId),
-        where('isDeleted', '==', false),
-        orderBy('createdAt', 'desc'),
-        limit(pageLimit)
-      )
-      : query(
-        videosRef,
-        where('userId', '==', userId),
-        where('isDeleted', '==', false),
-        where('status', '==', VIDEO_CONFIG.STATUS.READY),
-        where('visibility', '==', VIDEO_CONFIG.VISIBILITY.PUBLIC),
-        orderBy('createdAt', 'desc'),
-        limit(pageLimit)
-      );
+    const legacyFilters = isOwnerView
+      ? [where('userId', '==', userId), where('isDeleted', '==', false)]
+      : [
+          where('userId', '==', userId),
+          where('isDeleted', '==', false),
+          where('status', '==', VIDEO_CONFIG.STATUS.READY),
+          where('visibility', '==', VIDEO_CONFIG.VISIBILITY.PUBLIC),
+        ];
+
+    const fetchUserLegacy = async () => {
+      if (hasSparkIndexHint(legacyHintKey)) {
+        const snap = await getDocs(query(videosRef, ...legacyFilters, limit(Math.max(pageLimit * 2, 30)))).catch(() => ({ docs: [] }));
+        return { docs: sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, pageLimit) };
+      }
+      try {
+        const snap = await getDocs(query(videosRef, ...legacyFilters, orderBy('createdAt', 'desc'), limit(pageLimit)));
+        return { docs: snap.docs };
+      } catch (err) {
+        if (isMissingIndexError(err)) {
+          markSparkIndexMissing(legacyHintKey);
+          const snap = await getDocs(query(videosRef, ...legacyFilters, limit(Math.max(pageLimit * 2, 30)))).catch(() => ({ docs: [] }));
+          return { docs: sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, pageLimit) };
+        }
+        return { docs: [] };
+      }
+    };
 
     const [postSnap, legacySnap] = await Promise.all([
-      getDocs(query(postQuery, limit(pageLimit))).catch(() => ({ docs: [] })),
-      getDocs(query(legacyQuery, limit(pageLimit))).catch(() => ({ docs: [] })),
+      fetchUserPosts(),
+      fetchUserLegacy(),
     ]);
 
     const seenIds = new Set();
@@ -1202,6 +1235,8 @@ class UltimateVideoService {
         collection: 'posts',
         fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
         scope: 'stats',
+        maxSyncItems: 8,
+        skipDeferred: true,
       }).catch(logIgnored('src/services/videoService.js:922'));
       canonicalItems.forEach((item) => {
         item.likes = item.stats?.likes ?? item.likes ?? null;
@@ -1346,38 +1381,75 @@ class UltimateVideoService {
         }
 
         const cursorCreatedAt = lastDocSnapshot?.data?.()?.createdAt || null;
-
+        const relHintKey = 'video_rel_order';
+        let usedUnorderedRel = false;
         let chunkFailures = 0;
-        const snaps = await Promise.all(
-          chunks.map(async (chunk) => {
-            const constraints = [
-              where('authorId', 'in', chunk),
-              where('status', '==', 'published'),
-              where('isDeleted', '==', false),
-              // The author is already constrained to the viewer's graph, so a
-              // private account's followers-only post is authorised by the
-              // follow edge. `postListableShape` proves that edge per document.
-              where('visibility', 'in', ['public', 'followers']),
-              where('type', '==', 'video'),
-              orderBy('createdAt', 'desc'),
-            ];
-            if (cursorCreatedAt) {
-              constraints.push(startAfter(cursorCreatedAt));
-            }
-            constraints.push(limit(pageLimit));
-            try {
-              return await getDocs(query(postsRef, ...constraints));
-            } catch (chunkErr) {
-              chunkFailures += 1;
-              logger.warn('[Video] Relationship feed author chunk failed', {
-                feedType,
-                chunkSize: chunk.length,
-                error: chunkErr?.message,
-              });
-              return { docs: [] };
-            }
-          })
-        );
+
+        const queryRelChunk = async (chunk, ordered) => {
+          const constraints = [
+            where('authorId', 'in', chunk),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            where('visibility', 'in', ['public', 'followers']),
+            where('type', '==', 'video'),
+          ];
+          if (ordered) {
+            constraints.push(orderBy('createdAt', 'desc'));
+            if (cursorCreatedAt) constraints.push(startAfter(cursorCreatedAt));
+          }
+          constraints.push(limit(ordered ? pageLimit : Math.max(pageLimit * 2, 30)));
+          return getDocs(query(postsRef, ...constraints));
+        };
+
+        let snaps;
+        if (hasSparkIndexHint(relHintKey)) {
+          if (cursorCreatedAt) {
+            return { success: true, feed: [], hasMore: false, nextCursor: null };
+          }
+          usedUnorderedRel = true;
+          snaps = await Promise.all(
+            chunks.map((chunk) =>
+              queryRelChunk(chunk, false).catch((chunkErr) => {
+                chunkFailures += 1;
+                logger.warn('[Video] Relationship feed author chunk failed', { feedType, chunkSize: chunk.length, error: chunkErr?.message });
+                return { docs: [] };
+              })
+            )
+          );
+        } else {
+          let sawMissingIndex = false;
+          snaps = await Promise.all(
+            chunks.map(async (chunk) => {
+              try {
+                return await queryRelChunk(chunk, true);
+              } catch (chunkErr) {
+                if (isMissingIndexError(chunkErr)) {
+                  sawMissingIndex = true;
+                  markSparkIndexMissing(relHintKey);
+                  if (cursorCreatedAt) return { docs: [] };
+                  try {
+                    usedUnorderedRel = true;
+                    return await queryRelChunk(chunk, false);
+                  } catch (innerErr) {
+                    chunkFailures += 1;
+                    logger.warn('[Video] Relationship feed fallback chunk failed', { feedType, error: innerErr?.message });
+                    return { docs: [] };
+                  }
+                }
+                chunkFailures += 1;
+                logger.warn('[Video] Relationship feed author chunk failed', {
+                  feedType,
+                  chunkSize: chunk.length,
+                  error: chunkErr?.message,
+                });
+                return { docs: [] };
+              }
+            })
+          );
+          if (sawMissingIndex && cursorCreatedAt) {
+            return { success: true, feed: [], hasMore: false, nextCursor: null };
+          }
+        }
         if (chunkFailures === chunks.length) {
           throw new Error('All relationship-feed author chunks failed');
         }
@@ -1409,8 +1481,9 @@ class UltimateVideoService {
             collection: 'posts',
             fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
             scope: 'stats',
-            maxSyncItems: 8,
+            maxSyncItems: 6,
             syncTimeoutMs: 1800,
+            skipDeferred: true,
           }).catch(logIgnored('src/services/videoService.js:1086'));
           pageItems.forEach((item) => {
             item.likes = item.stats?.likes ?? item.likes ?? null;
@@ -1425,8 +1498,8 @@ class UltimateVideoService {
           this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-rel-feed-media')),
           this._hydrateViewerVideoState(pageItems, safeUserId),
         ]);
-        const nextCursor = hydrated.length ? hydrated[hydrated.length - 1].id : null;
-        const hasMoreChunks = combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit);
+        const nextCursor = !usedUnorderedRel && hydrated.length ? hydrated[hydrated.length - 1].id : null;
+        const hasMoreChunks = !usedUnorderedRel && (combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit));
         return { success: true, feed: hydrated, hasMore: hasMoreChunks && Boolean(nextCursor), nextCursor };
       } catch (err) {
         logger.warn('[Video] Relationship feed failed; falling back to Sparks feed', { feedType, error: err?.message });
@@ -1436,64 +1509,54 @@ class UltimateVideoService {
     try {
       const postsRef = collection(this.firestore, 'posts');
       const fetchCap = pageLimit * VIDEO_CONFIG.PERFORMANCE.FEED_FETCH_MULTIPLIER;
+      const sparksHintKey = 'video_sparks_order';
+      const legacyHintKey = 'video_legacy_order';
+      const publicFilters = [
+        where('authorIsPrivate', '==', false),
+        where('status', '==', 'published'),
+        where('visibility', '==', 'public'),
+        where('isDeleted', '==', false),
+        where('type', '==', 'video'),
+      ];
 
-      // Query chronologically, then rank the page in memory. Ordering on
-      // `rankingScore` drops every video whose writer did not stamp it (posts
-      // created from a pre-hosted URL, legacy rows), so a Spark could publish
-      // successfully and never appear in the feed.
-      let postQ = feedType === 'trending' || feedType === 'for_you' || feedType === 'sparks'
-        ? query(
+      let postDocs = [];
+      let usedUnorderedPosts = false;
+      const runUnorderedPosts = async () => {
+        usedUnorderedPosts = true;
+        if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
+          return [];
+        }
+        const snap = await getDocs(query(postsRef, ...publicFilters, limit(fetchCap))).catch(() => ({ docs: [] }));
+        return sortDocsByTimestampDesc(snap.docs, 'createdAt');
+      };
+
+      if (hasSparkIndexHint(sparksHintKey)) {
+        postDocs = await runUnorderedPosts();
+      } else {
+        try {
+          let postQ = query(
             postsRef,
-            where('authorIsPrivate', '==', false),
-            where('status', '==', 'published'),
-            where('visibility', '==', 'public'),
-            where('isDeleted', '==', false),
-            where('type', '==', 'video'),
-            orderBy('createdAt', 'desc'),
-            limit(fetchCap)
-          )
-        : query(
-            postsRef,
-            where('authorIsPrivate', '==', false),
-            where('isDeleted', '==', false),
-            where('status', '==', 'published'),
-            where('visibility', '==', 'public'),
-            where('type', '==', 'video'),
+            ...publicFilters,
             orderBy('createdAt', 'desc'),
             limit(fetchCap)
           );
-
-      if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
-        postQ = query(postQ, startAfter(lastDocSnapshot));
-      }
-
-      let postDocs = [];
-      try {
-        const postSnap = await getDocs(query(postQ, limit(fetchCap)));
-        postDocs = postSnap.docs;
-      } catch (primaryErr) {
-        logger.warn('[Video] Primary feed query failed; retrying with the simple shape', {
-          feedType,
-          error: primaryErr?.message,
-        });
-        let fallbackPostQ = query(
-          postsRef,
-          where('authorIsPrivate', '==', false),
-          where('isDeleted', '==', false),
-          where('status', '==', 'published'),
-          where('visibility', '==', 'public'),
-          where('type', '==', 'video'),
-          orderBy('createdAt', 'desc'),
-          limit(fetchCap)
-        );
-        if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
-          fallbackPostQ = query(fallbackPostQ, startAfter(lastDocSnapshot));
+          if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
+            postQ = query(postQ, startAfter(lastDocSnapshot));
+          }
+          const postSnap = await getDocs(query(postQ, limit(fetchCap)));
+          postDocs = postSnap.docs;
+        } catch (primaryErr) {
+          if (isMissingIndexError(primaryErr)) {
+            markSparkIndexMissing(sparksHintKey);
+            postDocs = await runUnorderedPosts();
+          } else {
+            logger.warn('[Video] Primary feed query failed; retrying unordered public query', {
+              feedType,
+              error: primaryErr?.message,
+            });
+            postDocs = await runUnorderedPosts();
+          }
         }
-        const fallbackPostSnap = await getDocs(query(fallbackPostQ, limit(fetchCap))).catch((fallbackErr) => {
-          logger.warn('[Video] Fallback feed query failed', { feedType, error: fallbackErr?.message });
-          return { docs: [] };
-        });
-        postDocs = fallbackPostSnap.docs;
       }
 
       const rawItems = [];
@@ -1508,31 +1571,57 @@ class UltimateVideoService {
 
       // Merge any un-migrated legacy `videos` if needed to fill the page
       let legacyDocs = [];
+      let usedUnorderedLegacy = false;
       if (rawItems.length < pageLimit) {
         const videosRef = collection(this.firestore, 'videos');
-        let legacyQ = query(
-          videosRef,
+        const legacyBaseFilters = [
           where('isDeleted', '==', false),
           where('status', '==', VIDEO_CONFIG.STATUS.READY),
           where('visibility', '==', VIDEO_CONFIG.VISIBILITY.PUBLIC),
-          orderBy('createdAt', 'desc'),
-          limit(fetchCap)
+        ];
+        if (type) legacyBaseFilters.push(where('type', '==', type));
+
+        const hasLegacyCursor = Boolean(
+          (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'videos') || videoCursorSnapshot
         );
-        if (type) legacyQ = query(legacyQ, where('type', '==', type));
-        if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'videos') {
-          legacyQ = query(legacyQ, startAfter(lastDocSnapshot));
-        } else if (videoCursorSnapshot) {
-          legacyQ = query(legacyQ, startAfter(videoCursorSnapshot));
+        const runUnorderedLegacy = async () => {
+          usedUnorderedLegacy = true;
+          if (hasLegacyCursor) return [];
+          const snap = await getDocs(query(videosRef, ...legacyBaseFilters, limit(fetchCap))).catch(() => ({ docs: [] }));
+          return sortDocsByTimestampDesc(snap.docs, 'createdAt');
+        };
+
+        if (hasSparkIndexHint(legacyHintKey)) {
+          legacyDocs = await runUnorderedLegacy();
+        } else {
+          let legacyQ = query(
+            videosRef,
+            ...legacyBaseFilters,
+            orderBy('createdAt', 'desc'),
+            limit(fetchCap)
+          );
+          if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'videos') {
+            legacyQ = query(legacyQ, startAfter(lastDocSnapshot));
+          } else if (videoCursorSnapshot) {
+            legacyQ = query(legacyQ, startAfter(videoCursorSnapshot));
+          }
+          try {
+            const legacySnap = await getDocs(query(legacyQ, limit(fetchCap)));
+            legacyDocs = legacySnap.docs;
+          } catch (legacyErr) {
+            if (isMissingIndexError(legacyErr)) {
+              markSparkIndexMissing(legacyHintKey);
+              legacyDocs = await runUnorderedLegacy();
+            } else {
+              logger.warn('[Video] Legacy video feed query failed; serving canonical posts only', {
+                feedType,
+                error: legacyErr?.message,
+              });
+              legacyDocs = [];
+            }
+          }
         }
-        const legacySnap = await getDocs(query(legacyQ, limit(fetchCap))).catch((legacyErr) => {
-          logger.warn('[Video] Legacy video feed query failed; serving canonical posts only', {
-            feedType,
-            error: legacyErr?.message,
-          });
-          return { docs: [] };
-        });
-        legacyDocs = legacySnap.docs;
-        legacySnap.docs.forEach((d) => {
+        legacyDocs.forEach((d) => {
           const data = d.data() || {};
           const linkedCanonical = data.canonicalPostId || data.postId || d.id;
           if (seenCanonicalIds.has(linkedCanonical) || seenCanonicalIds.has(d.id)) return;
@@ -1572,8 +1661,9 @@ class UltimateVideoService {
           collection: 'posts',
           fields: ['likes', 'comments', 'shares', 'saves', 'views', 'gifts', 'giftValue'],
           scope: 'stats',
-          maxSyncItems: 8,
+          maxSyncItems: 6,
           syncTimeoutMs: 1800,
+          skipDeferred: true,
         }).catch(logIgnored('src/services/videoService.js:1210'));
         canonicalItems.forEach((item) => {
           item.likes = item.stats?.likes ?? item.likes ?? null;
@@ -1651,11 +1741,16 @@ class UltimateVideoService {
       // keeps its previous anchor (null on page 1), so unserved-but-fetched
       // rows are retried instead of skipped — unless the whole page was filtered
       // out, in which case we advance past the scanned batch so scrolling never stalls.
-      const nextCursor = encodeVideoCursor(lastServedPostDoc?.id, lastServedVideoDoc?.id);
+      const nextCursor = (!usedUnorderedPosts || !usedUnorderedLegacy)
+        ? encodeVideoCursor(
+            usedUnorderedPosts ? null : lastServedPostDoc?.id,
+            usedUnorderedLegacy ? null : lastServedVideoDoc?.id
+          )
+        : null;
       return {
         success: true,
         feed: hydrated,
-        hasMore: rankedList.length > pageLimit || postDocs.length >= fetchCap || legacyDocs.length >= fetchCap,
+        hasMore: (!usedUnorderedPosts && postDocs.length >= fetchCap) || (!usedUnorderedLegacy && legacyDocs.length >= fetchCap) || (rankedList.length > pageLimit && Boolean(nextCursor)),
         nextCursor,
       };
     } catch (err) {
@@ -1834,10 +1929,21 @@ class UltimateVideoService {
       if (cached) return cached;
     }
     const tracksRef = collection(this.firestore, VIDEO_CONFIG.AUDIO_LIBRARY.COLLECTION);
-    let q = query(tracksRef, orderBy('popularity', 'desc'));
-    if (options.limit) q = query(q, limit(options.limit));
-    const snap = await getDocs(q);
-    const tracks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const maxTracks = Number(options.limit) || 50;
+    let tracks = [];
+    if (hasSparkIndexHint('video_audio_order')) {
+      const snap = await getDocs(query(tracksRef, limit(maxTracks))).catch(() => ({ docs: [] }));
+      tracks = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    } else {
+      try {
+        const snap = await getDocs(query(tracksRef, orderBy('popularity', 'desc'), limit(maxTracks)));
+        tracks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      } catch (err) {
+        if (isMissingIndexError(err)) markSparkIndexMissing('video_audio_order');
+        const snap = await getDocs(query(tracksRef, limit(maxTracks))).catch(() => ({ docs: [] }));
+        tracks = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+      }
+    }
     const result = { success: true, tracks };
     this.cache.set(cacheKey, result);
     return result;

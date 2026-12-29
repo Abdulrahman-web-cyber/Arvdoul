@@ -92,7 +92,7 @@ const SEARCH_CONFIG = {
   // slicing `finalHits[page*hitsPerPage …]` returned an EMPTY page for N > 0,
   // because the fusion list only ever held one page of hits.
   PAGINATION: {
-    FETCH_PAGES: 5,
+    FETCH_PAGES: 2,
   },
 
   TYPO_TOLERANCE: 'min',
@@ -138,19 +138,12 @@ const SEARCH_CONFIG = {
   FIRESTORE_FALLBACK: {
     ENABLED: true,
     USE_TOKENIZED_SEARCH: true,
-    MAX_RESULTS: 50,
+    MAX_RESULTS: 35,
     MAX_TOKENS: 10,
-    // The legacy-directory sweep is the slowest leg of a cold user search.
-    // Run it alongside the indexed queries and reuse the first page briefly
-    // while the viewer is typing, instead of re-reading 50-100 accounts per
-    // keystroke.
-    DIRECTORY_SCAN_PAGE: 50,
-    DIRECTORY_SCAN_CACHE_TTL: 30 * 1000,
-    DIRECTORY_SCAN_CACHE_MAX: 12,
-    // A legacy account may sit far past the first directory page. Scan a few
-    // bounded pages only when the indexed queries found nothing, so a name
-    // search still reaches users whose denormalised fields were never written.
-    DIRECTORY_SCAN_MAX_PAGES: 5,
+    DIRECTORY_SCAN_PAGE: 30,
+    DIRECTORY_SCAN_CACHE_TTL: 60 * 1000,
+    DIRECTORY_SCAN_CACHE_MAX: 16,
+    DIRECTORY_SCAN_MAX_PAGES: 2,
   },
 
   PERSONALIZATION: {
@@ -413,6 +406,55 @@ class UltimateSearchService {
     this._globalUserCallableCooldownUntil = 0;
     this._inflightBackgroundSearches = new Map();
     this._inflightFacetRequests = new Map();
+    this._facetCache = new Map();
+    this._suggestionCache = new Map();
+    this._sparkIndexHints = null;
+  }
+
+  _isMissingIndexError(err) {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    return code.includes('failed-precondition') || msg.includes('requires an index');
+  }
+
+  _loadSparkIndexHints() {
+    if (this._sparkIndexHints) return this._sparkIndexHints;
+    const hints = {};
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem('arvdoul_spark_idx_hints');
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed === 'object') {
+          const now = Date.now();
+          for (const [k, ts] of Object.entries(parsed)) {
+            if (typeof ts === 'number' && ts > now) hints[k] = ts;
+          }
+        }
+      }
+    } catch { /* ignore storage errors */ }
+    this._sparkIndexHints = hints;
+    return hints;
+  }
+
+  _hasSparkIndexMiss(key) {
+    const hints = this._loadSparkIndexHints();
+    const until = hints[key];
+    if (!until) return false;
+    if (Date.now() > until) {
+      delete hints[key];
+      return false;
+    }
+    return true;
+  }
+
+  _markSparkIndexMiss(key) {
+    const hints = this._loadSparkIndexHints();
+    hints[key] = Date.now() + 24 * 60 * 60 * 1000;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('arvdoul_spark_idx_hints', JSON.stringify(hints));
+      }
+    } catch { /* ignore storage errors */ }
   }
 
   /**
@@ -711,7 +753,7 @@ class UltimateSearchService {
     const windowPages = Math.max(1, SEARCH_CONFIG.PAGINATION.FETCH_PAGES);
     const windowSize = Math.min(hitsPerPage * windowPages, SEARCH_CONFIG.MAX_HITS_PER_PAGE * windowPages);
     const windowPage = Math.floor((page * hitsPerPage) / windowSize);
-    const firestoreWindowPages = Math.min(windowPages, Math.max(2, page + 2));
+    const firestoreWindowPages = page === 0 ? 1 : Math.min(windowPages, Math.max(2, page + 1));
     const firestoreWindowSize = Math.min(hitsPerPage * firestoreWindowPages, SEARCH_CONFIG.MAX_HITS_PER_PAGE * windowPages);
 
     try {
@@ -758,6 +800,7 @@ class UltimateSearchService {
               facetFilters,
               sortBy,
               viewerId: resolvedViewerId,
+              skipDirectoryScan: Boolean(options.skipDirectoryScan),
             });
             if (isStale()) return { success: false, aborted: true, items: [] };
             for (const idx of emptyIndices) {
@@ -771,7 +814,7 @@ class UltimateSearchService {
         } catch (algoliaError) {
           if (isStale()) return { success: false, aborted: true, items: [] };
           if (SEARCH_CONFIG.FIRESTORE_FALLBACK.ENABLED) {
-            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId });
+            const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId, skipDirectoryScan: Boolean(options.skipDirectoryScan) });
             if (isStale()) return { success: false, aborted: true, items: [] };
             resultsByType = fallbackResult.resultsByType;
             nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -782,7 +825,7 @@ class UltimateSearchService {
         }
       } else {
         // Strict fallback when credentials aren't defined or category is Firestore-native
-        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId });
+        const fallbackResult = await this._firestoreFallbackSearch(query, indices, { hitsPerPage: firestoreWindowSize, cursorByIndex, filters, facetFilters, sortBy, viewerId: resolvedViewerId, skipDirectoryScan: Boolean(options.skipDirectoryScan) });
         if (isStale()) return { success: false, aborted: true, items: [] };
         resultsByType = fallbackResult.resultsByType;
         nextCursorByIndex = fallbackResult.nextCursorByIndex;
@@ -1012,12 +1055,12 @@ class UltimateSearchService {
   }
 
   // FIRESTORE FALLBACK
-  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex, filters, facetFilters, sortBy, viewerId = null } = {}) {
+  async _firestoreFallbackSearch(query, indices, { hitsPerPage, cursorByIndex, filters, facetFilters, sortBy, viewerId = null, skipDirectoryScan = false } = {}) {
     const limitCount = Math.min(hitsPerPage, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS);
     const resultsByType = {};
     const nextCursorByIndex = {};
     const effectiveViewerId = viewerId || this._activeViewerId || this._resolveViewerId();
-    const filterOpts = { filters, facetFilters, sortBy, viewerId: effectiveViewerId };
+    const filterOpts = { filters, facetFilters, sortBy, viewerId: effectiveViewerId, skipDirectoryScan };
 
     const indexTasks = indices.map(async (baseIndex) => {
       let hits = [];
@@ -1099,7 +1142,7 @@ class UltimateSearchService {
     return { resultsByType, nextCursorByIndex };
   }
 
-  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy, viewerId: explicitViewerId } = {}) {
+  async _firestoreSearchUsers(queryStr, limitCount, cursorSnapshot, { facetFilters, sortBy, viewerId: explicitViewerId, skipDirectoryScan = false } = {}) {
     const usersRef = collection(this.firestore, 'users');
     const cleanQ = String(queryStr || '').trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
     const tokens = cleanQ.split(/\s+/).filter(t => t.length > 0).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
@@ -1408,7 +1451,7 @@ class UltimateSearchService {
       const hydratedInfoById = new Map();
       const attemptedInfoIds = new Set();
       const hydrateMissingProfileInfo = async (targetDocs) => {
-        if (tokens.length === 0 || typeof getDoc !== 'function' || !Array.isArray(targetDocs) || targetDocs.length === 0) return;
+        if (skipDirectoryScan || tokens.length === 0 || typeof getDoc !== 'function' || !Array.isArray(targetDocs) || targetDocs.length === 0) return;
         const PROFILE_INFO_TTL_MS = 5 * 60 * 1000;
         const nowMs = Date.now();
         const uncachedInfoTargets = [];
@@ -1426,27 +1469,24 @@ class UltimateSearchService {
             continue;
           }
           uncachedInfoTargets.push(d);
-          if (uncachedInfoTargets.length >= 100) break;
+          if (uncachedInfoTargets.length >= 12) break;
         }
         if (uncachedInfoTargets.length === 0) return;
-        for (let i = 0; i < uncachedInfoTargets.length; i += 50) {
-          const batch = uncachedInfoTargets.slice(i, i + 50);
-          await Promise.allSettled(batch.map(async (d) => {
-            try {
-              const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
-              const infoPayload = infoSnap?.exists?.() ? (infoSnap.data() || {}) : null;
-              this.profileInfoCache.set(d.id, { data: infoPayload, ts: Date.now() });
-              while (this.profileInfoCache.size > 300) {
-                this.profileInfoCache.delete(this.profileInfoCache.keys().next().value);
-              }
-              if (infoPayload) {
-                hydratedInfoById.set(d.id, infoPayload);
-              }
-            } catch (error) { logIgnored('src/services/searchService.js:1376')(error);
-              // Safe no-op in mocked environments
+        await Promise.allSettled(uncachedInfoTargets.map(async (d) => {
+          try {
+            const infoSnap = await getDoc(doc(this.firestore, 'users', d.id, 'profile_info', 'details'));
+            const infoPayload = infoSnap?.exists?.() ? (infoSnap.data() || {}) : null;
+            this.profileInfoCache.set(d.id, { data: infoPayload, ts: Date.now() });
+            while (this.profileInfoCache.size > 300) {
+              this.profileInfoCache.delete(this.profileInfoCache.keys().next().value);
             }
-          }));
-        }
+            if (infoPayload) {
+              hydratedInfoById.set(d.id, infoPayload);
+            }
+          } catch (error) { logIgnored('src/services/searchService.js:1376')(error);
+            // Safe no-op in mocked environments
+          }
+        }));
       };
 
       const doesUserDocMatch = (docItem) => {
@@ -1491,27 +1531,36 @@ class UltimateSearchService {
         return count;
       };
 
-      await hydrateMissingProfileInfo(Array.from(docMap.values()));
+      // Skip expensive profile_info N+1 hydration when indexed/callable queries already found sufficient matches.
+      const preHydrationMatches = countMatched();
+      if (preHydrationMatches < Math.min(limitCount, 8)) {
+        await hydrateMissingProfileInfo(Array.from(docMap.values()));
+      }
+
+      // Avoid full directory sweeps on every keystroke once Edge search or indexed queries found real matches.
+      const shouldSweepDirectory = !skipDirectoryScan && (
+        tokens.length === 0
+          ? docMap.size + callableHitMap.size === 0
+          : callableHitMap.size === 0 && countMatched() < Math.min(limitCount, 5)
+      );
 
       let scan = null;
-      if (countMatched() < limitCount) {
+      if (shouldSweepDirectory) {
         scan = await scanDirectoryPage(globalNextCursor || null);
-        if (scan?.docs?.length) {
+        if (scan?.docs?.length && countMatched() < Math.min(limitCount, 6)) {
           await hydrateMissingProfileInfo(scan.docs);
         }
       }
 
-      // Sweep deeper directory pages when indexed queries + first scan page did
-      // not yield enough matches so cross-region/legacy accounts remain reachable.
       let effectiveScan = scan;
-      if (tokens.length > 0 && scan?.size === scanPageSize) {
+      if (shouldSweepDirectory && tokens.length > 0 && scan?.size === scanPageSize) {
         const preMoreMatched = countMatched() + (scan.docs || []).filter((d) => !docMap.has(d?.id) && doesUserDocMatch(d)).length;
-        if (preMoreMatched < limitCount) {
+        if (preMoreMatched < Math.min(limitCount, 5)) {
           const more = await scanDirectoryPages(
             scan.lastId,
             Math.max(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.DIRECTORY_SCAN_MAX_PAGES - 1)
           );
-          if (more?.docs?.length) {
+          if (more?.docs?.length && preMoreMatched === 0) {
             await hydrateMissingProfileInfo(more.docs);
           }
           effectiveScan = {
@@ -1530,8 +1579,6 @@ class UltimateSearchService {
           globalNextCursor = scan.size === scanPageSize ? scan.lastId : null;
         }
       }
-
-      await hydrateMissingProfileInfo(Array.from(docMap.values()));
 
       const docs = Array.from(docMap.values());
       const mergedHitMap = new Map(callableHitMap);
@@ -1573,7 +1620,7 @@ class UltimateSearchService {
           continue;
         }
         uncachedInfoTargets.push(d);
-        if (uncachedInfoTargets.length >= 100) break;
+        if (uncachedInfoTargets.length >= 12) break;
       }
       for (let i = 0; i < uncachedInfoTargets.length; i += 50) {
         const batch = uncachedInfoTargets.slice(i, i + 50);
@@ -1846,26 +1893,29 @@ class UltimateSearchService {
     const fetchOwnPosts = async (ownLimit) => {
       if (!viewerId || cursorSnapshot) return [];
       try {
-        try {
-          const orderedOwn = await getDocs(firestoreQuery(
-            postsRef,
-            where('authorId', '==', viewerId),
-            where('isDeleted', '==', false),
-            where('status', '==', 'published'),
-            orderBy('createdAt', 'desc'),
-            firestoreLimit(ownLimit)
-          ));
-          return orderedOwn.docs;
-        } catch (_orderedErr) {
-          const plainOwn = await getDocs(firestoreQuery(
-            postsRef,
-            where('authorId', '==', viewerId),
-            where('isDeleted', '==', false),
-            where('status', '==', 'published'),
-            firestoreLimit(ownLimit)
-          ));
-          return plainOwn.docs;
+        if (!this._hasSparkIndexMiss('search_posts_own')) {
+          try {
+            const orderedOwn = await getDocs(firestoreQuery(
+              postsRef,
+              where('authorId', '==', viewerId),
+              where('isDeleted', '==', false),
+              where('status', '==', 'published'),
+              orderBy('createdAt', 'desc'),
+              firestoreLimit(ownLimit)
+            ));
+            return orderedOwn.docs;
+          } catch (_orderedErr) {
+            if (this._isMissingIndexError(_orderedErr)) this._markSparkIndexMiss('search_posts_own');
+          }
         }
+        const plainOwn = await getDocs(firestoreQuery(
+          postsRef,
+          where('authorId', '==', viewerId),
+          where('isDeleted', '==', false),
+          where('status', '==', 'published'),
+          firestoreLimit(ownLimit)
+        ));
+        return plainOwn.docs;
       } catch (_ownErr) {
         logger.debug('[Search] author-scoped post read skipped', { error: _ownErr?.message });
         return [];
@@ -1940,62 +1990,95 @@ class UltimateSearchService {
     // are below `limitCount` — never let a viewer's unrelated own posts block
     // global discovery of other users' public posts.
     if (countMatchedPosts() < limitCount) {
-      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 4, 80), 100) : limitCount;
-      try {
-        const orderedConstraints = [
+      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 2, 35), 50) : limitCount;
+      const runPlainPostScan = async () => {
+        const fallbackConstraints = [
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
           ...(resolvedType ? [where('type', '==', resolvedType)] : []),
-          orderBy('createdAt', 'desc'),
           ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
           firestoreLimit(scanLimit),
         ];
-        const snap = await getDocs(firestoreQuery(postsRef, ...orderedConstraints));
+        const snap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
         addDocs(snap.docs);
         if (!lastSnapshot && snap.docs.length === scanLimit) {
           lastSnapshot = snap.docs[snap.docs.length - 1];
         }
-      } catch (_e) {
-        try {
-          const fallbackConstraints = [
-            where('authorIsPrivate', '==', false),
-            where('visibility', '==', 'public'),
-            where('status', '==', 'published'),
-            where('isDeleted', '==', false),
-            ...(resolvedType ? [where('type', '==', resolvedType)] : []),
-            ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-            firestoreLimit(scanLimit),
-          ];
-          const snap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
-          addDocs(snap.docs);
-          if (!lastSnapshot && snap.docs.length === scanLimit) {
-            lastSnapshot = snap.docs[snap.docs.length - 1];
+      };
+      try {
+        if (!this._hasSparkIndexMiss('search_posts_order')) {
+          try {
+            const orderedConstraints = [
+              where('authorIsPrivate', '==', false),
+              where('visibility', '==', 'public'),
+              where('status', '==', 'published'),
+              where('isDeleted', '==', false),
+              ...(resolvedType ? [where('type', '==', resolvedType)] : []),
+              orderBy('createdAt', 'desc'),
+              ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+              firestoreLimit(scanLimit),
+            ];
+            const snap = await getDocs(firestoreQuery(postsRef, ...orderedConstraints));
+            addDocs(snap.docs);
+            if (!lastSnapshot && snap.docs.length === scanLimit) {
+              lastSnapshot = snap.docs[snap.docs.length - 1];
+            }
+          } catch (_e) {
+            if (this._isMissingIndexError(_e)) this._markSparkIndexMiss('search_posts_order');
+            await runPlainPostScan();
           }
-        } catch (_fallbackErr) {
-          logger.debug('[Search] fallback page query failed; returning empty', { error: _fallbackErr?.message });
+        } else {
+          await runPlainPostScan();
         }
+      } catch (_fallbackErr) {
+        logger.debug('[Search] fallback page query failed; returning empty', { error: _fallbackErr?.message });
       }
     }
 
     // Legacy image posts may have been saved as type='media' or type='post' with image attachments.
     if (resolvedType === 'image' && countMatchedPosts() < limitCount) {
+      const filterImageDocs = (docs) => docs.filter((d) => {
+        const data = d.data() || {};
+        return data.type === 'image' || data.type === 'media' || Boolean(data.imageUrl) ||
+          (Array.isArray(data.media) && data.media.some((m) => m && (!m.type || m.type === 'image')));
+      });
       try {
-        const imgFallbackSnap = await getDocs(firestoreQuery(
-          postsRef,
-          where('authorIsPrivate', '==', false),
-          where('visibility', '==', 'public'),
-          where('status', '==', 'published'),
-          where('isDeleted', '==', false),
-          orderBy('createdAt', 'desc'),
-          firestoreLimit(limitCount)
-        ));
-        addDocs(imgFallbackSnap.docs.filter((d) => {
-          const data = d.data() || {};
-          return data.type === 'image' || data.type === 'media' || Boolean(data.imageUrl) ||
-            (Array.isArray(data.media) && data.media.some((m) => m && (!m.type || m.type === 'image')));
-        }));
+        let imgFallbackSnap;
+        if (!this._hasSparkIndexMiss('search_posts_img')) {
+          try {
+            imgFallbackSnap = await getDocs(firestoreQuery(
+              postsRef,
+              where('authorIsPrivate', '==', false),
+              where('visibility', '==', 'public'),
+              where('status', '==', 'published'),
+              where('isDeleted', '==', false),
+              orderBy('createdAt', 'desc'),
+              firestoreLimit(limitCount)
+            ));
+          } catch (_imgOrdErr) {
+            if (this._isMissingIndexError(_imgOrdErr)) this._markSparkIndexMiss('search_posts_img');
+            imgFallbackSnap = await getDocs(firestoreQuery(
+              postsRef,
+              where('authorIsPrivate', '==', false),
+              where('visibility', '==', 'public'),
+              where('status', '==', 'published'),
+              where('isDeleted', '==', false),
+              firestoreLimit(limitCount)
+            ));
+          }
+        } else {
+          imgFallbackSnap = await getDocs(firestoreQuery(
+            postsRef,
+            where('authorIsPrivate', '==', false),
+            where('visibility', '==', 'public'),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            firestoreLimit(limitCount)
+          ));
+        }
+        addDocs(filterImageDocs(imgFallbackSnap.docs));
       } catch (_imgErr) {
         logger.debug('[Search] image fallback skipped', { error: _imgErr?.message });
       }
@@ -2013,13 +2096,11 @@ class UltimateSearchService {
       const lastReturned = limited[limited.length - 1];
       lastSnapshot = snapshotById.get(lastReturned.id) || lastSnapshot;
     }
-    await countersManager.applyAll({
+    countersManager.hydrateFromCache({
       items: limited,
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
-      maxSyncItems: 8,
-      syncTimeoutMs: 1600,
     });
     return { hits: limited, lastSnapshot };
   }
@@ -2131,22 +2212,25 @@ class UltimateSearchService {
     const fetchOwnVideos = async () => {
       if (!viewerId || cursorSnapshot) return [];
       try {
-        try {
-          const ordered = await getDocs(firestoreQuery(
-            postsRef,
-            where('authorId', '==', viewerId),
-            orderBy('createdAt', 'desc'),
-            firestoreLimit(Math.min(Math.max(limitCount, 20), 40))
-          ));
-          return ordered.docs;
-        } catch (_orderedErr) {
-          const plain = await getDocs(firestoreQuery(
-            postsRef,
-            where('authorId', '==', viewerId),
-            firestoreLimit(Math.min(Math.max(limitCount, 20), 40))
-          ));
-          return plain.docs;
+        if (!this._hasSparkIndexMiss('search_videos_own')) {
+          try {
+            const ordered = await getDocs(firestoreQuery(
+              postsRef,
+              where('authorId', '==', viewerId),
+              orderBy('createdAt', 'desc'),
+              firestoreLimit(Math.min(Math.max(limitCount, 20), 35))
+            ));
+            return ordered.docs;
+          } catch (_orderedErr) {
+            if (this._isMissingIndexError(_orderedErr)) this._markSparkIndexMiss('search_videos_own');
+          }
         }
+        const plain = await getDocs(firestoreQuery(
+          postsRef,
+          where('authorId', '==', viewerId),
+          firestoreLimit(Math.min(Math.max(limitCount, 20), 35))
+        ));
+        return plain.docs;
       } catch (_ownVidErr) {
         logger.debug('[Search] author-scoped video read skipped', { error: _ownVidErr?.message });
         return [];
@@ -2179,45 +2263,54 @@ class UltimateSearchService {
     }
 
     if (countMatchedVideos() < limitCount) {
-      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 4, 80), 100) : limitCount;
-      try {
-        const fallbackConstraints = [
+      const scanLimit = tokens.length > 0 ? Math.min(Math.max(limitCount * 2, 35), 50) : limitCount;
+      const runPlainVideoScan = async () => {
+        const fallbackSnap = await getDocs(firestoreQuery(
+          postsRef,
           where('authorIsPrivate', '==', false),
           where('visibility', '==', 'public'),
           where('status', '==', 'published'),
           where('isDeleted', '==', false),
           where('type', '==', 'video'),
-          orderBy('createdAt', 'desc'),
           ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
-          firestoreLimit(scanLimit),
-        ];
-        const fallbackSnap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
+          firestoreLimit(scanLimit)
+        ));
         for (const d of fallbackSnap.docs) {
           if (!postDocMap.has(d.id)) postDocMap.set(d.id, d);
         }
         if (!lastSnapshot && fallbackSnap.docs.length === scanLimit) {
           lastSnapshot = fallbackSnap.docs[fallbackSnap.docs.length - 1];
         }
-      } catch (_e) {
-        try {
-          const fallbackSnap = await getDocs(firestoreQuery(
-            postsRef,
-            where('authorIsPrivate', '==', false),
-            where('visibility', '==', 'public'),
-            where('status', '==', 'published'),
-            where('isDeleted', '==', false),
-            where('type', '==', 'video'),
-            firestoreLimit(scanLimit)
-          ));
-          for (const d of fallbackSnap.docs) {
-            if (!postDocMap.has(d.id)) postDocMap.set(d.id, d);
+      };
+      try {
+        if (!this._hasSparkIndexMiss('search_videos_order')) {
+          try {
+            const fallbackConstraints = [
+              where('authorIsPrivate', '==', false),
+              where('visibility', '==', 'public'),
+              where('status', '==', 'published'),
+              where('isDeleted', '==', false),
+              where('type', '==', 'video'),
+              orderBy('createdAt', 'desc'),
+              ...(cursorSnapshot ? [startAfter(cursorSnapshot)] : []),
+              firestoreLimit(scanLimit),
+            ];
+            const fallbackSnap = await getDocs(firestoreQuery(postsRef, ...fallbackConstraints));
+            for (const d of fallbackSnap.docs) {
+              if (!postDocMap.has(d.id)) postDocMap.set(d.id, d);
+            }
+            if (!lastSnapshot && fallbackSnap.docs.length === scanLimit) {
+              lastSnapshot = fallbackSnap.docs[fallbackSnap.docs.length - 1];
+            }
+          } catch (_e) {
+            if (this._isMissingIndexError(_e)) this._markSparkIndexMiss('search_videos_order');
+            await runPlainVideoScan();
           }
-          if (!lastSnapshot && fallbackSnap.docs.length === scanLimit) {
-            lastSnapshot = fallbackSnap.docs[fallbackSnap.docs.length - 1];
-          }
-        } catch (_fallbackErr) {
-          logger.debug('[Search] canonical video page query note:', { error: _fallbackErr?.message });
+        } else {
+          await runPlainVideoScan();
         }
+      } catch (_fallbackErr) {
+        logger.debug('[Search] canonical video page query note:', { error: _fallbackErr?.message });
       }
     }
 
@@ -2244,13 +2337,11 @@ class UltimateSearchService {
     }
     const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
     const limited = matched.slice(0, limitCount);
-    await countersManager.applyAll({
+    countersManager.hydrateFromCache({
       items: limited,
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
-      maxSyncItems: 8,
-      syncTimeoutMs: 1600,
     });
     limited.forEach((item) => {
       if (!item?.stats) return;
@@ -2268,16 +2359,26 @@ class UltimateSearchService {
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     try {
       let snap;
-      try {
-        snap = await getDocs(firestoreQuery(
-          communitiesRef,
-          where('isDeleted', '==', false),
-          where('discoveryEnabled', '==', true),
-          where('privacy', 'in', ['public', 'private']),
-          orderBy('stats.memberCount', 'desc'),
-          firestoreLimit(limitCount)
-        ));
-      } catch (_idxErr) {
+      if (!this._hasSparkIndexMiss('search_communities_order')) {
+        try {
+          snap = await getDocs(firestoreQuery(
+            communitiesRef,
+            where('isDeleted', '==', false),
+            where('discoveryEnabled', '==', true),
+            where('privacy', 'in', ['public', 'private']),
+            orderBy('stats.memberCount', 'desc'),
+            firestoreLimit(limitCount)
+          ));
+        } catch (_idxErr) {
+          if (this._isMissingIndexError(_idxErr)) this._markSparkIndexMiss('search_communities_order');
+          snap = await getDocs(firestoreQuery(
+            communitiesRef,
+            where('isDeleted', '==', false),
+            where('privacy', 'in', ['public', 'private']),
+            firestoreLimit(limitCount)
+          ));
+        }
+      } else {
         snap = await getDocs(firestoreQuery(
           communitiesRef,
           where('isDeleted', '==', false),
@@ -2311,13 +2412,33 @@ class UltimateSearchService {
     const cleanQ = String(queryStr || '').trim().toLowerCase();
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     const hits = [];
-    const [eventsRes, postEventsRes] = await Promise.allSettled([
-      getDocs(firestoreQuery(
+    const runEventsQuery = async () => {
+      if (!this._hasSparkIndexMiss('search_events_order')) {
+        try {
+          return await getDocs(firestoreQuery(
+            eventsRef,
+            where('status', 'in', ['published', 'open', 'live', 'ended']),
+            orderBy('startDate', 'asc'),
+            firestoreLimit(limitCount)
+          ));
+        } catch (idxErr) {
+          if (this._isMissingIndexError(idxErr)) this._markSparkIndexMiss('search_events_order');
+          return getDocs(firestoreQuery(
+            eventsRef,
+            where('status', 'in', ['published', 'open', 'live', 'ended']),
+            firestoreLimit(limitCount)
+          ));
+        }
+      }
+      return getDocs(firestoreQuery(
         eventsRef,
         where('status', 'in', ['published', 'open', 'live', 'ended']),
-        orderBy('startDate', 'asc'),
         firestoreLimit(limitCount)
-      )),
+      ));
+    };
+
+    const [eventsRes, postEventsRes] = await Promise.allSettled([
+      runEventsQuery(),
       this._firestoreSearchPosts(queryStr, limitCount, null, { typeFilter: 'event' }),
     ]);
 
@@ -2362,16 +2483,27 @@ class UltimateSearchService {
     const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_TOKENS);
     try {
       let snap;
-      try {
-        snap = await getDocs(firestoreQuery(
-          liveRef,
-          where('status', '==', 'live'),
-          where('isDeleted', '==', false),
-          where('visibility', '==', 'public'),
-          orderBy('startTime', 'desc'),
-          firestoreLimit(limitCount)
-        ));
-      } catch (_idxErr) {
+      if (!this._hasSparkIndexMiss('search_live_order')) {
+        try {
+          snap = await getDocs(firestoreQuery(
+            liveRef,
+            where('status', '==', 'live'),
+            where('isDeleted', '==', false),
+            where('visibility', '==', 'public'),
+            orderBy('startTime', 'desc'),
+            firestoreLimit(limitCount)
+          ));
+        } catch (_idxErr) {
+          if (this._isMissingIndexError(_idxErr)) this._markSparkIndexMiss('search_live_order');
+          snap = await getDocs(firestoreQuery(
+            liveRef,
+            where('status', '==', 'live'),
+            where('isDeleted', '==', false),
+            where('visibility', '==', 'public'),
+            firestoreLimit(limitCount)
+          ));
+        }
+      } else {
         snap = await getDocs(firestoreQuery(
           liveRef,
           where('status', '==', 'live'),
@@ -2565,26 +2697,41 @@ class UltimateSearchService {
     await this.ensureInitialized();
     const normalized = normalizeQuery(query);
     if (!normalized) return { success: true, suggestions: [] };
+
+    const cached = this._suggestionCache.get(normalized);
+    if (cached && Date.now() - cached.ts < 2 * 60 * 1000) {
+      return { success: true, suggestions: cached.suggestions, query: normalized };
+    }
+
     try {
       if (!this.client) throw new Error('Algolia disabled');
       const index = this.client.initIndex('arvdoul_suggestions');
       const res = await index.search(normalized, { hitsPerPage: 10 });
       const suggestions = res.hits.map(h => h.query);
+      this._suggestionCache.set(normalized, { suggestions, ts: Date.now() });
       return { success: true, suggestions, query: normalized };
     } catch (err) {
       const searchRes = await this.search(normalized, {
         ...options,
-        hitsPerPage: 6,
+        indices: ['users', 'posts'],
+        hitsPerPage: 5,
         cache: true,
         background: true,
+        skipDirectoryScan: true,
       });
       if (!searchRes.success) return { success: false, suggestions: [] };
-      const suggestions = searchRes.items
-        .map((item) => pickDisplayName([item.raw?.displayName, item.raw?.username], { fallback: null })
-          || item.raw?.title
-          || item.raw?.content?.slice(0, 50))
-        .filter(Boolean);
-      return { success: true, suggestions: [...new Set(suggestions)], query: normalized };
+      const suggestions = [...new Set(
+        searchRes.items
+          .map((item) => pickDisplayName([item.raw?.displayName, item.raw?.username], { fallback: null })
+            || item.raw?.title
+            || item.raw?.content?.slice(0, 50))
+          .filter(Boolean)
+      )];
+      this._suggestionCache.set(normalized, { suggestions, ts: Date.now() });
+      while (this._suggestionCache.size > 60) {
+        this._suggestionCache.delete(this._suggestionCache.keys().next().value);
+      }
+      return { success: true, suggestions, query: normalized };
     }
   }
 
@@ -2597,18 +2744,40 @@ class UltimateSearchService {
     const needle = String(queryStr || '').trim().toLowerCase().replace(/^#/, '');
     try {
       const postsRef = collection(this.firestore, 'posts');
-      const snap = await getDocs(firestoreQuery(
-        postsRef,
-        where('authorIsPrivate', '==', false),
-        where('visibility', '==', 'public'),
-        where('status', '==', 'published'),
-        where('isDeleted', '==', false),
-        // Recent posts, not an arbitrary page: the previous query had no
-        // orderBy, so the "trending" counts were whatever 50 documents the
-        // backend happened to return.
-        orderBy('createdAt', 'desc'),
-        firestoreLimit(SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS || 100)
-      ));
+      const sampleLimit = Math.min(SEARCH_CONFIG.FIRESTORE_FALLBACK.MAX_RESULTS || 50, 60);
+      let snap;
+      if (!this._hasSparkIndexMiss('search_hashtags_order')) {
+        try {
+          snap = await getDocs(firestoreQuery(
+            postsRef,
+            where('authorIsPrivate', '==', false),
+            where('visibility', '==', 'public'),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            orderBy('createdAt', 'desc'),
+            firestoreLimit(sampleLimit)
+          ));
+        } catch (idxErr) {
+          if (this._isMissingIndexError(idxErr)) this._markSparkIndexMiss('search_hashtags_order');
+          snap = await getDocs(firestoreQuery(
+            postsRef,
+            where('authorIsPrivate', '==', false),
+            where('visibility', '==', 'public'),
+            where('status', '==', 'published'),
+            where('isDeleted', '==', false),
+            firestoreLimit(sampleLimit)
+          ));
+        }
+      } else {
+        snap = await getDocs(firestoreQuery(
+          postsRef,
+          where('authorIsPrivate', '==', false),
+          where('visibility', '==', 'public'),
+          where('status', '==', 'published'),
+          where('isDeleted', '==', false),
+          firestoreLimit(sampleLimit)
+        ));
+      }
       const counts = new Map();
       snap.docs.forEach((doc) => {
         for (const raw of doc.data().hashtags || []) {
@@ -2630,18 +2799,21 @@ class UltimateSearchService {
   async getFacetValues(indexName, facetName, query = '', options = {}) {
     await this.ensureInitialized();
     const facetKey = `${indexName}:${facetName}:${String(query || '').trim().toLowerCase()}:${options?.hitsPerPage || 10}`;
+    const cachedFacet = this._facetCache.get(facetKey);
+    if (cachedFacet && Date.now() - cachedFacet.ts < 5 * 60 * 1000) {
+      return cachedFacet.value;
+    }
     const existingFacetReq = this._inflightFacetRequests.get(facetKey);
     if (existingFacetReq) return existingFacetReq;
 
     const req = (async () => {
       if (!this.client) {
-        // No Algolia configured. Never invent counts: the only honest source of
-        // trending hashtags without a search index is the posts themselves.
-        // Any other facet has no local equivalent, so it stays empty.
         const facetValues = facetName === 'hashtags'
           ? await this._hashtagFacetsFromPosts(query, options?.hitsPerPage || 10)
           : [];
-        return { success: true, facetValues };
+        const res = { success: true, facetValues };
+        this._facetCache.set(facetKey, { value: res, ts: Date.now() });
+        return res;
       }
       const fullIndexName = this._resolveIndexName(indexName);
       let index = this.indices[fullIndexName];
@@ -2651,7 +2823,9 @@ class UltimateSearchService {
       }
       try {
         const result = await index.searchForFacetValues(facetName, query, options);
-        return { success: true, facetValues: result.facetHits };
+        const res = { success: true, facetValues: result.facetHits };
+        this._facetCache.set(facetKey, { value: res, ts: Date.now() });
+        return res;
       } catch (error) {
         logger.error(`[Search] Facet values error`, error);
         return { success: false, facetValues: [] };
@@ -2817,6 +2991,8 @@ class UltimateSearchService {
     this.fallbackCursorCache.clear();
     this.directoryScanCache.clear();
     this.profileInfoCache.clear();
+    this._facetCache.clear();
+    this._suggestionCache.clear();
   }
 
   invalidateSearchCache(actorUid = null) {

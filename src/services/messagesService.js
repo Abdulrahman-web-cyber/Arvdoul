@@ -633,6 +633,11 @@ class UltimateMessagingService {
     this.firestoreListeners = new Map();
     this.activeStreamUnsubs = new Set();
     this._inflightRequests = new Map();
+    this._reactionsCache = new Map();
+    this._useSimpleInboxQuery = this._readSparkFallbackHint('inbox');
+    this._useSimpleShardsQuery = this._readSparkFallbackHint('msg_shards');
+    this._useUnfilteredMessageQuery = this._readSparkFallbackHint('msg_live');
+    this._reactionsGroupIndexUnavailable = this._readSparkFallbackHint('msg_reactions');
     this.activeUserId = null;
     this.pendingMessages = new Map();
     this._userService = null;
@@ -656,6 +661,32 @@ class UltimateMessagingService {
         this.typingTimers.forEach(timer => clearTimeout(timer));
         this.typingTimers.clear();
       });
+    }
+  }
+
+  _readSparkFallbackHint(flag) {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return false;
+      const raw = window.localStorage.getItem('arvdoul_spark_idx_hints');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      const ts = Number(parsed?.[flag] || 0);
+      return ts > 0 && Date.now() - ts < 24 * 60 * 60 * 1000;
+    } catch {
+      return false;
+    }
+  }
+
+  _writeSparkFallbackHint(flag) {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage || !flag) return;
+      const raw = window.localStorage.getItem('arvdoul_spark_idx_hints');
+      const parsed = raw ? JSON.parse(raw) : {};
+      const next = parsed && typeof parsed === 'object' ? parsed : {};
+      next[flag] = Date.now();
+      window.localStorage.setItem('arvdoul_spark_idx_hints', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / privacy mode errors
     }
   }
 
@@ -1536,6 +1567,7 @@ class UltimateMessagingService {
           }
           usedFallback = true;
           this._useSimpleInboxQuery = true;
+          this._writeSparkFallbackHint('inbox');
           logger.warn('[messagesService] getUserConversations falling back without isActive index filter', { error: indexErr?.message });
           const fallbackQ = this.fs.query(
             convsRef,
@@ -1607,10 +1639,14 @@ class UltimateMessagingService {
       }
 
       const convIds = conversations.map(c => c.id);
+      const convIdsMissingLastMsg = conversations
+        .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
+        .map((c) => c.id);
       const activityById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
+      const readAtById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
       const [lastMessages, unreadByConv] = await Promise.all([
-        this._fetchLastMessages(convIds).catch(() => new Map()),
-        this._fetchUnreadCounts(userId, convIds, { activityById }).catch(() => new Map()),
+        convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
+        this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
       ]);
 
       const enriched = conversations.map(c => {
@@ -2285,33 +2321,75 @@ class UltimateMessagingService {
     try {
       await this.ensureInitialized();
       const ids = messages.map((m) => m?.id).filter(Boolean);
-      const checkedIds = [];
-      // One index-backed collection-group query. The previous per-message
-      // subcollection fallback issued up to 30 extra reads on every 15 s poll
-      // whenever the composite index was not deployed (N1004); the index is
-      // declared in firestore.indexes.json, so a missing index is an
-      // operational error, not a reason to multiply reads.
-      for (let i = 0; i < ids.length; i += 30) {
-        const chunk = ids.slice(i, i + 30);
-        checkedIds.push(...chunk);
-        const rSnap = await this.fs.getDocs(
-          this.fs.query(
-            this.fs.collectionGroup(this.firestore, 'reactions'),
-            this.fs.where('conversationId', '==', conversationId),
-            this.fs.where('messageId', 'in', chunk),
-            this.fs.limit(300)
-          )
-        );
-        this._trackRead('loadMessageReactions', 1);
-        rSnap.forEach((d) => {
-          const data = d.data() || {};
-          if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
-          reactionsMap.get(data.messageId)[d.id] = data.emoji;
-        });
+      const nowMs = Date.now();
+      const missingIds = [];
+      for (const mid of ids) {
+        const cached = this._reactionsCache?.get(`${conversationId}:${mid}`);
+        if (cached && nowMs - cached.at < 45000) {
+          reactionsMap.set(mid, cached.data);
+        } else {
+          missingIds.push(mid);
+        }
       }
-      checkedIds.forEach((mid) => {
-        if (!reactionsMap.has(mid)) reactionsMap.set(mid, {});
-      });
+
+      if (missingIds.length > 0 && !this._reactionsGroupIndexUnavailable) {
+        try {
+          for (let i = 0; i < missingIds.length; i += 30) {
+            const chunk = missingIds.slice(i, i + 30);
+            const rSnap = await this.fs.getDocs(
+              this.fs.query(
+                this.fs.collectionGroup(this.firestore, 'reactions'),
+                this.fs.where('conversationId', '==', conversationId),
+                this.fs.where('messageId', 'in', chunk),
+                this.fs.limit(300)
+              )
+            );
+            this._trackRead('loadMessageReactions', 1);
+            rSnap.forEach((d) => {
+              const data = d.data() || {};
+              if (!reactionsMap.has(data.messageId)) reactionsMap.set(data.messageId, {});
+              reactionsMap.get(data.messageId)[d.id] = data.emoji;
+            });
+          }
+          missingIds.forEach((mid) => {
+            if (!reactionsMap.has(mid)) reactionsMap.set(mid, {});
+            this._reactionsCache?.set(`${conversationId}:${mid}`, { data: reactionsMap.get(mid), at: nowMs });
+          });
+        } catch (groupErr) {
+          const code = String(groupErr?.code || '').toLowerCase();
+          const msg = String(groupErr?.message || '').toLowerCase();
+          if (code.includes('failed-precondition') || msg.includes('index')) {
+            this._reactionsGroupIndexUnavailable = true;
+            this._writeSparkFallbackHint('msg_reactions');
+          } else {
+            throw groupErr;
+          }
+        }
+      }
+
+      if (missingIds.length > 0 && this._reactionsGroupIndexUnavailable) {
+        // Spark fallback: read reactions subcollection only for the latest 12 messages
+        // and cache for 45s to avoid N1004 poll amplification.
+        const convMeta = this.conversationsCache.get(conversationId) || null;
+        const recentTargets = messages
+          .filter((m) => m?.id && missingIds.includes(m.id))
+          .slice(-12);
+        await Promise.allSettled(
+          recentTargets.map(async (m) => {
+            const subPath = this._getMessageSubcollectionPath(conversationId, convMeta, m.createdAt);
+            const rRef = this.fs.collection(this.firestore, ...subPath.split('/'), m.id, 'reactions');
+            const snap = await this.fs.getDocs(this.fs.query(rRef, this.fs.limit(50)));
+            const entry = {};
+            snap.forEach((d) => {
+              const emoji = d.data()?.emoji;
+              if (emoji) entry[d.id] = emoji;
+            });
+            reactionsMap.set(m.id, entry);
+            this._reactionsCache?.set(`${conversationId}:${m.id}`, { data: entry, at: Date.now() });
+          })
+        );
+      }
+
       messages.forEach((m) => {
         if (m?.id && reactionsMap.has(m.id)) {
           m.reactions = reactionsMap.get(m.id) || {};
@@ -2488,6 +2566,10 @@ class UltimateMessagingService {
       if (total > 0) return;
       changed = true;
       transaction.set(shardRefs[0], { count: this.fs.increment(1), updatedAt: this.fs.serverTimestamp() }, { merge: true });
+      transaction.update(this.fs.doc(this.firestore, 'conversations', conversationId), {
+        [`lastRead.${userId}`]: null,
+        updatedAt: this.fs.serverTimestamp(),
+      });
       await this._adjustTotalUnread(userId, 1, transaction);
     });
     if (changed) {
@@ -2655,6 +2737,7 @@ class UltimateMessagingService {
             const rawMsg = String(err?.message || 'Live message stream interrupted');
             if (!isFallback && !tornDown && messagesRefForFallback && (code.includes('failed-precondition') || rawMsg.toLowerCase().includes('index'))) {
               this._useUnfilteredMessageQuery = true;
+              this._writeSparkFallbackHint('msg_live');
               logger.warn('[messagesService] live message stream falling back without composite index', { conversationId, error: rawMsg });
               try { unsubscribeMessages?.(); } catch (error) { logIgnored('src/services/messagesService.js:2687')(error); /* noop */ }
               const fallbackQ = this.fs.query(
@@ -2900,10 +2983,14 @@ class UltimateMessagingService {
           }
 
           const convIds = rawConvs.map((c) => c.id);
+          const convIdsMissingLastMsg = rawConvs
+            .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
+            .map((c) => c.id);
           const activityById = new Map(rawConvs.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
+          const readAtById = new Map(rawConvs.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
           const [lastMessages, unreadByConv] = await Promise.all([
-            this._fetchLastMessages(convIds).catch(() => new Map()),
-            this._fetchUnreadCounts(userId, convIds, { activityById }).catch(() => new Map()),
+            convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
+            this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
           ]);
           if (tornDown || gen !== enrichGeneration) return;
 
@@ -2962,6 +3049,7 @@ class UltimateMessagingService {
             const msg = String(err?.message || '').toLowerCase();
             if (!isFallback && !tornDown && !fallbackUnsub && (code.includes('failed-precondition') || msg.includes('index'))) {
               this._useSimpleInboxQuery = true;
+              this._writeSparkFallbackHint('inbox');
               logger.warn('[messagesService] inbox index missing, switching to client-sorted fallback');
               if (typeof unsubscribe === 'function') {
                 try { unsubscribe(); } catch (error) { logIgnored('src/services/messagesService.js:2994')(error); /* noop */ }
@@ -3052,6 +3140,7 @@ class UltimateMessagingService {
       });
     }
     this._invalidateConversationMessagesCache(conversationId);
+    this._reactionsCache?.delete(`${conversationId}:${messageId}`);
     return { success: true };
   }
 
@@ -3199,6 +3288,15 @@ class UltimateMessagingService {
           transaction.set(lastMessageRef, lastMessagePatch);
         }
       });
+      if (conv.conversation?.lastMessage?.messageId === messageId) {
+        this.fs.updateDoc(this.fs.doc(this.firestore, 'conversations', conversationId), {
+          lastMessage: {
+            ...conv.conversation.lastMessage,
+            text: 'Message deleted',
+          },
+          updatedAt: this.fs.serverTimestamp(),
+        }).catch(logIgnored('src/services/messagesService.js:deleteLastMessageConvSync'));
+      }
       if (msg.media?.path) {
         storageService.deleteFile(msg.media.path, { userId }).catch((delErr) => {
           logger.debug('[messagesService] attachment cleanup skipped', { messageId, error: delErr?.message });
@@ -3272,6 +3370,15 @@ class UltimateMessagingService {
           text: previewText,
           updatedAt: this.fs.serverTimestamp(),
         });
+        if (conv.conversation?.lastMessage?.messageId === messageId) {
+          await this.fs.updateDoc(this.fs.doc(this.firestore, 'conversations', conversationId), {
+            lastMessage: {
+              ...conv.conversation.lastMessage,
+              text: previewText,
+            },
+            updatedAt: this.fs.serverTimestamp(),
+          }).catch(logIgnored('src/services/messagesService.js:editLastMessageConvSync'));
+        }
       }
     } catch (e) {
       logger.warn('last_messages edit sync skipped', { conversationId, error: e?.message });
@@ -4856,7 +4963,7 @@ class UltimateMessagingService {
     }
   }
 
-  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, maxAgeMs = 45000 } = {}) {
+  async _fetchUnreadCounts(userId, conversationIds, { activityById = null, readAtById = null, maxAgeMs = 45000 } = {}) {
     const map = new Map();
     if (!userId) return map;
     const ids = [...new Set((conversationIds || []).filter(Boolean))]
@@ -4869,7 +4976,11 @@ class UltimateMessagingService {
       const key = this._unreadCacheKey(userId, conversationId);
       const cached = this.unreadCountCache?.get(key);
       const activity = activityById?.get?.(conversationId) ?? null;
-      if (cached
+      const readAt = readAtById?.get?.(conversationId) ?? 0;
+      if (readAt > 0 && activity !== null && activity > 0 && readAt >= activity) {
+        map.set(conversationId, 0);
+        this._rememberUnreadCount(userId, conversationId, 0, activity);
+      } else if (cached
         && now - cached.at < maxAgeMs
         && (activity === null || cached.activity === activity)) {
         map.set(conversationId, cached.count);
@@ -5682,6 +5793,7 @@ class UltimateMessagingService {
         throw indexErr;
       }
       this._useSimpleShardsQuery = true;
+      this._writeSparkFallbackHint('msg_shards');
       logger.warn('[messagesService] _fetchMessagesFromShards falling back to single-field createdAt query', {
         conversationId,
         error: indexErr?.message,

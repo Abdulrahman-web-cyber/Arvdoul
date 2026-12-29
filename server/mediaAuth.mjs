@@ -15,12 +15,13 @@ const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 let cachedCerts = null;
+let cachedCertsFetchedAt = 0;
 let cachedCertsExpiresAt = 0;
 let inflightCertsPromise = null;
 
-async function fetchGoogleX509Certs() {
+async function fetchGoogleX509Certs(forceRefresh = false) {
   const now = Date.now();
-  if (cachedCerts && now < cachedCertsExpiresAt) {
+  if (!forceRefresh && cachedCerts && now < cachedCertsExpiresAt) {
     return cachedCerts;
   }
   if (inflightCertsPromise) {
@@ -35,7 +36,8 @@ async function fetchGoogleX509Certs() {
     const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
     const maxAgeSec = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600;
     cachedCerts = await res.json();
-    cachedCertsExpiresAt = Date.now() + maxAgeSec * 1000;
+    cachedCertsFetchedAt = Date.now();
+    cachedCertsExpiresAt = cachedCertsFetchedAt + maxAgeSec * 1000;
     return cachedCerts;
   })().finally(() => {
     inflightCertsPromise = null;
@@ -138,6 +140,7 @@ export function makeHttpError(status, code, message) {
 const FIREBASE_APPCHECK_JWK_URL = 'https://firebaseappcheck.googleapis.com/v1/jwks';
 const DEFAULT_FIREBASE_PROJECT_NUMBER = '892956185588';
 let cachedAppCheckJwks = null;
+let cachedAppCheckJwksFetchedAt = 0;
 let cachedAppCheckJwksExpiresAt = 0;
 let inflightAppCheckJwksPromise = null;
 
@@ -149,15 +152,15 @@ function isFirebaseAppCheckEnforced() {
   return !['0', 'false', 'no', 'off'].includes(String(raw).trim().toLowerCase());
 }
 
-async function fetchFirebaseAppCheckJwks() {
+async function fetchFirebaseAppCheckJwks(forceRefresh = false) {
   const now = Date.now();
-  if (cachedAppCheckJwks && now < cachedAppCheckJwksExpiresAt) return cachedAppCheckJwks;
+  if (!forceRefresh && cachedAppCheckJwks && now < cachedAppCheckJwksExpiresAt) return cachedAppCheckJwks;
   if (inflightAppCheckJwksPromise) return inflightAppCheckJwksPromise;
   inflightAppCheckJwksPromise = (async () => {
     const response = await fetch(FIREBASE_APPCHECK_JWK_URL, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`Firebase App Check JWK fetch failed (${response.status})`);
     const cacheControl = String(response.headers.get('cache-control') || '');
-    const maxAgeMatch = cacheControl.match(/max-age=(\\d+)/i);
+    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
     const maxAgeSeconds = Math.min(6 * 60 * 60, maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) : 3600);
     const body = await response.json();
     const keys = new Map();
@@ -166,7 +169,8 @@ async function fetchFirebaseAppCheckJwks() {
     }
     if (!keys.size) throw new Error('Firebase App Check JWK set is empty');
     cachedAppCheckJwks = keys;
-    cachedAppCheckJwksExpiresAt = Date.now() + maxAgeSeconds * 1000;
+    cachedAppCheckJwksFetchedAt = Date.now();
+    cachedAppCheckJwksExpiresAt = cachedAppCheckJwksFetchedAt + maxAgeSeconds * 1000;
     return keys;
   })().finally(() => {
     inflightAppCheckJwksPromise = null;
@@ -203,8 +207,12 @@ export async function verifyFirebaseAppCheckTokenViaGoogleJwks(token) {
   if (allowedAppIds.length && !allowedAppIds.includes(payload.sub)) return null;
 
   try {
-    const keys = await fetchFirebaseAppCheckJwks();
-    const jwk = keys.get(header.kid);
+    let keys = await fetchFirebaseAppCheckJwks(false);
+    let jwk = keys.get(header.kid);
+    if (!jwk && Date.now() - cachedAppCheckJwksFetchedAt > 30_000) {
+      keys = await fetchFirebaseAppCheckJwks(true);
+      jwk = keys.get(header.kid);
+    }
     if (!jwk) return null;
     const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
     const signature = Buffer.from(signatureB64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (signatureB64.length % 4)) % 4), 'base64');
@@ -255,8 +263,12 @@ export async function verifyFirebaseIdTokenViaGoogleCerts(token, projectId) {
   if (typeof payload?.iat !== 'number' || payload.iat > nowSec + 300) return null;
   if (typeof payload?.auth_time === 'number' && payload.auth_time > nowSec + 300) return null;
 
-  const certs = await fetchGoogleX509Certs().catch(() => null);
-  const certPem = certs?.[header.kid];
+  let certs = await fetchGoogleX509Certs(false).catch(() => null);
+  let certPem = certs?.[header.kid];
+  if (!certPem && Date.now() - cachedCertsFetchedAt > 30_000) {
+    certs = await fetchGoogleX509Certs(true).catch(() => null);
+    certPem = certs?.[header.kid];
+  }
   if (!certPem) return null;
 
   const verifier = crypto.createVerify('RSA-SHA256');

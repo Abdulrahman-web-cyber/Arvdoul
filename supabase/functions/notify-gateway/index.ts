@@ -167,6 +167,11 @@ Deno.serve(async (req: Request) => {
       } catch {
         hasCron = false;
       }
+      const vapidPublicKey = String(
+        Deno.env.get('FIREBASE_VAPID_PUBLIC_KEY') ||
+          Deno.env.get('VITE_FIREBASE_VAPID_KEY') ||
+          '',
+      ).trim() || null;
       return jsonResponse({
         success: true,
         service: SERVICE_NAME,
@@ -174,6 +179,7 @@ Deno.serve(async (req: Request) => {
         firebaseAdmin: admin.configured ? 'configured' : 'unconfigured',
         fcmV1: admin.configured ? 'configured' : 'unconfigured',
         outboxCronSecret: hasCron ? 'configured' : 'unconfigured',
+        vapidPublicKey,
         timestamp: new Date().toISOString(),
       }, 200, req);
     }
@@ -439,10 +445,10 @@ Deno.serve(async (req: Request) => {
           }, 200, req);
         }
         const rawTs = cursorDoc.createdAt;
-        const parsedTs = typeof rawTs === 'string' && rawTs ? new Date(rawTs) : new Date(0);
+        const parsedTs = (typeof rawTs === 'string' && rawTs) || typeof rawTs === 'number' ? new Date(rawTs) : null;
         startAtClause = {
           values: [
-            Number.isNaN(parsedTs.getTime()) ? { nullValue: null } : { timestampValue: parsedTs.toISOString() },
+            !parsedTs || Number.isNaN(parsedTs.getTime()) ? { nullValue: null } : { timestampValue: parsedTs.toISOString() },
             { referenceValue: fullFirestoreDocResourceName(`users/${targetUid}/notifications/${cursor}`) },
           ],
           before: false,
@@ -457,7 +463,7 @@ Deno.serve(async (req: Request) => {
             { field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' },
             { field: { fieldPath: '__name__' }, direction: 'DESCENDING' },
           ],
-          ...(startAtClause ? { startAfter: startAtClause } : {}),
+          ...(startAtClause ? { startAt: startAtClause } : {}),
           limit: limitNum,
         },
         { callerToken: caller.token, useAdmin: false },

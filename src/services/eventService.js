@@ -6,6 +6,12 @@ import { unknownNumber } from '../lib/unknownNumber.js';
 import { buildSharedContentReference } from '../config/messagingContracts.js';
 import { cacheManager } from '../utils/CacheManager.js';
 import { readWarmEvent, readWarmEvents, removeWarmEvent, writeWarmEvent, writeWarmEvents } from '../utils/localContentCache.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp } from "firebase/firestore";
 
 const EVENTS_PER_PAGE = 20;
@@ -440,55 +446,115 @@ class EventService {
     // A range on `startDate` only shares an index with the default
     // startDate ordering. Popular/recent pages filter the time window in
     // memory instead of requiring a new composite index per sort.
+    const baseConstraints = [...constraints];
+    const orderConstraints = [];
     if (sortBy === 'upcoming' && startFrom) {
-      constraints.push(where('startDate', '>=', startFrom));
+      orderConstraints.push(where('startDate', '>=', startFrom));
     }
     if (sortBy === 'upcoming' && startBefore) {
-      constraints.push(where('startDate', '<=', startBefore));
+      orderConstraints.push(where('startDate', '<=', startBefore));
     }
 
     if (type) {
-      constraints.push(where('type', '==', type));
+      baseConstraints.push(where('type', '==', type));
     }
 
     if (communityId) {
-      constraints.push(where('communityId', '==', communityId));
+      baseConstraints.push(where('communityId', '==', communityId));
     }
 
     if (userId) {
-      constraints.push(where('organizerId', '==', userId));
+      baseConstraints.push(where('organizerId', '==', userId));
     }
 
     if (sortBy === 'upcoming') {
-      constraints.push(orderBy('startDate', 'asc'));
+      orderConstraints.push(orderBy('startDate', 'asc'));
     } else if (sortBy === 'popular') {
-      constraints.push(orderBy('stats.attendeeCount', 'desc'));
+      orderConstraints.push(orderBy('stats.attendeeCount', 'desc'));
     } else if (sortBy === 'recent') {
-      constraints.push(orderBy('createdAt', 'desc'));
+      orderConstraints.push(orderBy('createdAt', 'desc'));
     }
 
-    // Real cursor pagination: `page` was accepted but never applied, so every
-    // "Load More" re-fetched page 1. Prefer a doc-id cursor; keep the numeric
-    // `page` fallback for callers that pass only `page`. A search skips both:
-    // it fetches one bounded window and filters it, so there is no cursor.
-    if (!searchTerm) {
-      if (startAfterId) {
-        const cursorSnap = await getDoc(doc(this.db, 'events', startAfterId));
-        if (cursorSnap.exists()) constraints.push(startAfter(cursorSnap));
-      } else if (page > 1) {
-        const offsetSnap = await getDocs(query(q, ...constraints, limit((page - 1) * EVENTS_PER_PAGE)));
-        if (offsetSnap.docs.length) constraints.push(startAfter(offsetSnap.docs[offsetSnap.docs.length - 1]));
+    const toMs = (v) => {
+      if (!v) return 0;
+      if (typeof v?.toMillis === 'function') return v.toMillis();
+      const ms = new Date(v).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    const sortEventDocs = (docs) => {
+      const mapped = docs.map((d) => ({ doc: d, data: d.data() }));
+      if (sortBy === 'upcoming') {
+        mapped.sort((a, b) => toMs(a.data?.startDate) - toMs(b.data?.startDate));
+      } else if (sortBy === 'popular') {
+        mapped.sort((a, b) => (Number(b.data?.stats?.attendeeCount) || 0) - (Number(a.data?.stats?.attendeeCount) || 0));
+      } else if (sortBy === 'recent') {
+        mapped.sort((a, b) => toMs(b.data?.createdAt) - toMs(a.data?.createdAt));
+      }
+      return mapped.map((m) => m.doc);
+    };
+
+    const hintKey = `events_list_${sortBy || 'default'}`;
+    let rawDocs = [];
+    let usedFallback = false;
+
+    const runFallbackQuery = async () => {
+      usedFallback = true;
+      const fallbackCap = searchTerm ? MAX_EVENT_READ : Math.min(MAX_EVENT_READ, Math.max(EVENTS_PER_PAGE * 3, page * EVENTS_PER_PAGE));
+      const snap = await getDocs(query(q, ...baseConstraints, limit(fallbackCap)));
+      let sorted = sortEventDocs(snap.docs);
+      const fromMs = startFrom ? toMs(startFrom) : null;
+      const beforeMs = startBefore ? toMs(startBefore) : null;
+      if (fromMs || beforeMs) {
+        sorted = sorted.filter((d) => {
+          const sMs = toMs(d.data()?.startDate);
+          if (fromMs && sMs < fromMs) return false;
+          if (beforeMs && sMs > beforeMs) return false;
+          return true;
+        });
+      }
+      if (!searchTerm) {
+        if (startAfterId) {
+          const idx = sorted.findIndex((d) => d.id === startAfterId);
+          sorted = idx >= 0 ? sorted.slice(idx + 1, idx + 1 + EVENTS_PER_PAGE) : sorted.slice(0, EVENTS_PER_PAGE);
+        } else {
+          const offset = Math.max(0, (page - 1) * EVENTS_PER_PAGE);
+          sorted = sorted.slice(offset, offset + EVENTS_PER_PAGE);
+        }
+      }
+      return sorted;
+    };
+
+    if (hasSparkIndexHint(hintKey) && orderConstraints.length > 0) {
+      rawDocs = await runFallbackQuery();
+    } else {
+      const fullConstraints = [...baseConstraints, ...orderConstraints];
+      try {
+        if (!searchTerm) {
+          if (startAfterId) {
+            const cursorSnap = await getDoc(doc(this.db, 'events', startAfterId));
+            if (cursorSnap.exists()) fullConstraints.push(startAfter(cursorSnap));
+          } else if (page > 1) {
+            const offsetSnap = await getDocs(query(q, ...fullConstraints, limit((page - 1) * EVENTS_PER_PAGE)));
+            if (offsetSnap.docs.length) fullConstraints.push(startAfter(offsetSnap.docs[offsetSnap.docs.length - 1]));
+          }
+        }
+        fullConstraints.push(limit(searchTerm ? MAX_EVENT_READ : EVENTS_PER_PAGE));
+        const querySnapshot = await getDocs(query(q, ...fullConstraints));
+        rawDocs = querySnapshot.docs;
+      } catch (err) {
+        if (isMissingIndexError(err) && orderConstraints.length > 0) {
+          markSparkIndexMissing(hintKey);
+          rawDocs = await runFallbackQuery();
+        } else {
+          throw err;
+        }
       }
     }
 
-    constraints.push(limit(searchTerm ? MAX_EVENT_READ : EVENTS_PER_PAGE));
-
-    const querySnapshot = await getDocs(query(q, ...constraints));
-    
     // An event is hidden when its organizer is blocked/blocked-by/muted; an
     // event the viewer organizes is always theirs to see.
     const nowMs = Date.now();
-    const events = querySnapshot.docs
+    const events = rawDocs
       .map(doc => ({ id: doc.id, ...doc.data() }))
       .filter(e => !hiddenAuthors.has(e.organizerId) || e.organizerId === viewerId)
       .filter((e) => {
@@ -523,14 +589,17 @@ class EventService {
     // `hasMore` derives from the RAW page size, not the post-block-filter length:
     // a hidden organizer on a full page shortens `events` below EVENTS_PER_PAGE
     // and would falsely report the end of the list, stranding later pages.
-    const hasMore = querySnapshot.docs.length === EVENTS_PER_PAGE;
+    const hasMore = rawDocs.length === EVENTS_PER_PAGE;
     const result = {
       events,
       hasMore,
       page,
-      nextCursor: hasMore && querySnapshot.docs.length ? querySnapshot.docs[querySnapshot.docs.length - 1].id : null
+      nextCursor: hasMore && rawDocs.length ? rawDocs[rawDocs.length - 1].id : null
     };
-    if (page === 1 && !startAfterId && !searchTerm) {
+    if (!usedFallback && page === 1 && !startAfterId && !searchTerm) {
+      this._eventListCache.set(listCacheKey, result, 45 * 1000);
+      writeWarmEvents(viewerId, listScope, result);
+    } else if (usedFallback && page === 1 && !startAfterId && !searchTerm && events.length > 0) {
       this._eventListCache.set(listCacheKey, result, 45 * 1000);
       writeWarmEvents(viewerId, listScope, result);
     }
@@ -544,16 +613,32 @@ class EventService {
    */
   async getOrganizedEvents(userId) {
     await this.initialize();
-    
-    const q = query(
-      collection(this.db, 'events'),
-      where('organizerId', '==', userId),
-      orderBy('startDate', 'desc'),
-      limit(MAX_EVENT_READ)
-    );
-
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    let snapshot;
+    if (hasSparkIndexHint('events_organized_order')) {
+      snapshot = await getDocs(query(
+        collection(this.db, 'events'),
+        where('organizerId', '==', userId),
+        limit(MAX_EVENT_READ)
+      ));
+    } else {
+      try {
+        snapshot = await getDocs(query(
+          collection(this.db, 'events'),
+          where('organizerId', '==', userId),
+          orderBy('startDate', 'desc'),
+          limit(MAX_EVENT_READ)
+        ));
+      } catch (err) {
+        if (!isMissingIndexError(err)) throw err;
+        markSparkIndexMissing('events_organized_order');
+        snapshot = await getDocs(query(
+          collection(this.db, 'events'),
+          where('organizerId', '==', userId),
+          limit(MAX_EVENT_READ)
+        ));
+      }
+    }
+    return sortDocsByTimestampDesc(snapshot.docs, 'startDate').map(doc => ({ id: doc.id, ...doc.data() }));
   }
 
   /**

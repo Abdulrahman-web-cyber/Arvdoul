@@ -578,10 +578,6 @@ export default function ChatScreen() {
         const loadOutcome = await loadMessages(resolvedConv, { cacheFirst: true });
         if (!loadOutcome?.success) {
           __log.debug('[Chat] initial message load failed; realtime subscription remains active');
-        } else if (loadOutcome.cached) {
-          // Render cached messages immediately, then refresh in the background
-          // so missed offline messages are reconciled without blocking entry.
-          void loadMessages(resolvedConv, { cacheFirst: false });
         }
 
         // Best-effort load of sender's scheduled messages for this conversation

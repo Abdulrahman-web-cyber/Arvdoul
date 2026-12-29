@@ -164,10 +164,12 @@ export default function StoriesScreen() {
   const { highlightId: routeHighlightId, storyId: routeStoryId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
 
   // Navigation / Filter / Feed State
   const [activeCategory, setActiveCategory] = useState('all');

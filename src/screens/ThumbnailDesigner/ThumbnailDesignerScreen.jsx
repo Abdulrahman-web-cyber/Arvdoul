@@ -115,9 +115,11 @@ export default function ThumbnailDesignerScreen() {
   const returnTo = location.state?.returnTo || null;
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
 
   // Photo filmstrip state
   const [photos, setPhotos] = useState(STUDIO_CANVASES);

@@ -1441,39 +1441,104 @@ export async function handleBackfillPostPrivacy(
   }, { useAdmin: true });
 
   let postsUpdated = 0;
+  let storiesUpdated = 0;
   let usersScanned = 0;
+  const PAGE_SIZE = 200;
 
   for (const userDoc of users) {
     const uid = String(userDoc.__id || '');
     if (!uid) continue;
     usersScanned += 1;
     const isPrivate = userDoc.isPrivate === true;
-    const posts = await firestoreRunQuery('', {
-      from: [{ collectionId: 'posts' }],
-      where: { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: uid } } },
-      limit: 400,
-    }, { useAdmin: true });
-    const stale = posts.filter((p) => p.__id && p.authorIsPrivate !== isPrivate);
-    if (stale.length > 0) {
-      await firestoreCommitWrites(
-        stale.map((p) => ({
-          update: {
-            name: fullFirestoreDocResourceName(`posts/${String(p.__id)}`),
-            fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: new Date() }),
-          },
-          updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
-        })),
-      );
-      postsUpdated += stale.length;
+
+    let postCursor: string | null = null;
+    for (let page = 0; page < 25; page += 1) {
+      const sq: Record<string, unknown> = {
+        from: [{ collectionId: 'posts' }],
+        where: { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: PAGE_SIZE,
+      };
+      if (postCursor) {
+        sq.startAt = {
+          values: [{ referenceValue: fullFirestoreDocResourceName(`posts/${postCursor}`) }],
+          before: false,
+        };
+      }
+      const posts = await firestoreRunQuery('', sq, { useAdmin: true });
+      if (!Array.isArray(posts) || posts.length === 0) break;
+
+      const stale = posts.filter((p) => p.__id && p.authorIsPrivate !== isPrivate);
+      if (stale.length > 0) {
+        const now = new Date();
+        for (let i = 0; i < stale.length; i += 200) {
+          await firestoreCommitWrites(
+            stale.slice(i, i + 200).map((p) => ({
+              update: {
+                name: fullFirestoreDocResourceName(`posts/${String(p.__id)}`),
+                fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: now }),
+              },
+              updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
+            })),
+          );
+        }
+        postsUpdated += stale.length;
+      }
+
+      if (posts.length < PAGE_SIZE) break;
+      const lastId = String(posts[posts.length - 1]?.__id || '');
+      if (!lastId || lastId === postCursor) break;
+      postCursor = lastId;
+    }
+
+    let storyCursor: string | null = null;
+    for (let page = 0; page < 5; page += 1) {
+      const storySq: Record<string, unknown> = {
+        from: [{ collectionId: 'stories' }],
+        where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } },
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: PAGE_SIZE,
+      };
+      if (storyCursor) {
+        storySq.startAt = {
+          values: [{ referenceValue: fullFirestoreDocResourceName(`stories/${storyCursor}`) }],
+          before: false,
+        };
+      }
+      const stories = await firestoreRunQuery('', storySq, { useAdmin: true }).catch(() => []);
+      if (!Array.isArray(stories) || stories.length === 0) break;
+
+      const staleStories = stories.filter((s) => s.__id && s.isDeleted !== true && s.authorIsPrivate !== isPrivate);
+      if (staleStories.length > 0) {
+        const now = new Date();
+        for (let i = 0; i < staleStories.length; i += 200) {
+          await firestoreCommitWrites(
+            staleStories.slice(i, i + 200).map((s) => ({
+              update: {
+                name: fullFirestoreDocResourceName(`stories/${String(s.__id)}`),
+                fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: now }),
+              },
+              updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
+            })),
+          );
+        }
+        storiesUpdated += staleStories.length;
+      }
+
+      if (stories.length < PAGE_SIZE) break;
+      const lastStoryId = String(stories[stories.length - 1]?.__id || '');
+      if (!lastStoryId || lastStoryId === storyCursor) break;
+      storyCursor = lastStoryId;
     }
   }
 
   await writeAuditLog(actorUid, 'backfill_post_privacy', 'posts', {
     usersScanned,
     postsUpdated,
+    storiesUpdated,
     limit,
   }, 'system');
-  return { success: true, usersScanned, postsUpdated };
+  return { success: true, usersScanned, postsUpdated, storiesUpdated };
 }
 
 export async function handleMigrateLegacyVideosToPosts(

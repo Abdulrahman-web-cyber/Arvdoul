@@ -1465,18 +1465,92 @@ Deno.serve(async (req: Request) => {
       }
       const userDoc = await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true });
       const isPrivate = userDoc?.isPrivate === true || (userDoc?.privacy as Record<string, unknown> | undefined)?.isPrivate === true;
-      const posts = await firestoreRunQuery('', { from: [{ collectionId: 'posts' }], where: { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: caller.uid } } }, limit: 200 }, { useAdmin: true });
-      const writes = posts
-        .filter((p) => p.__id && p.authorIsPrivate !== isPrivate)
-        .map((p) => ({
-          update: {
-            name: fullFirestoreDocResourceName(`posts/${String(p.__id)}`),
-            fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: new Date() }),
-          },
-          updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
-        }));
-      if (writes.length > 0) await firestoreCommitWrites(writes);
-      return jsonResponse({ success: true, updatedCount: writes.length, authorIsPrivate: isPrivate }, 200, req);
+
+      let updatedCount = 0;
+      let cursorId: string | null = null;
+      const PAGE_SIZE = 200;
+      const MAX_PAGES = 25; // up to 5,000 posts per sync invocation
+
+      for (let page = 0; page < MAX_PAGES; page += 1) {
+        const sq: Record<string, unknown> = {
+          from: [{ collectionId: 'posts' }],
+          where: { fieldFilter: { field: { fieldPath: 'authorId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: PAGE_SIZE,
+        };
+        if (cursorId) {
+          sq.startAt = {
+            values: [{ referenceValue: fullFirestoreDocResourceName(`posts/${cursorId}`) }],
+            before: false,
+          };
+        }
+
+        const posts = await firestoreRunQuery('', sq, { useAdmin: true });
+        if (!Array.isArray(posts) || posts.length === 0) break;
+
+        const now = new Date();
+        const writes = posts
+          .filter((p) => p.__id && p.authorIsPrivate !== isPrivate)
+          .map((p) => ({
+            update: {
+              name: fullFirestoreDocResourceName(`posts/${String(p.__id)}`),
+              fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
+          }));
+
+        for (let i = 0; i < writes.length; i += 200) {
+          await firestoreCommitWrites(writes.slice(i, i + 200));
+        }
+        updatedCount += writes.length;
+
+        if (posts.length < PAGE_SIZE) break;
+        const lastId = String(posts[posts.length - 1]?.__id || '');
+        if (!lastId || lastId === cursorId) break;
+        cursorId = lastId;
+      }
+
+      // Sync authorIsPrivate on active stories authored by caller (best-effort paginated)
+      let storyCursorId: string | null = null;
+      for (let page = 0; page < 5; page += 1) {
+        const storySq: Record<string, unknown> = {
+          from: [{ collectionId: 'stories' }],
+          where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: PAGE_SIZE,
+        };
+        if (storyCursorId) {
+          storySq.startAt = {
+            values: [{ referenceValue: fullFirestoreDocResourceName(`stories/${storyCursorId}`) }],
+            before: false,
+          };
+        }
+        const stories = await firestoreRunQuery('', storySq, { useAdmin: true }).catch(() => []);
+        if (!Array.isArray(stories) || stories.length === 0) break;
+
+        const now = new Date();
+        const storyWrites = stories
+          .filter((s) => s.__id && s.isDeleted !== true && s.authorIsPrivate !== isPrivate)
+          .map((s) => ({
+            update: {
+              name: fullFirestoreDocResourceName(`stories/${String(s.__id)}`),
+              fields: encodeFirestoreFields({ authorIsPrivate: isPrivate, updatedAt: now }),
+            },
+            updateMask: { fieldPaths: ['authorIsPrivate', 'updatedAt'] },
+          }));
+
+        for (let i = 0; i < storyWrites.length; i += 200) {
+          await firestoreCommitWrites(storyWrites.slice(i, i + 200));
+        }
+        updatedCount += storyWrites.length;
+
+        if (stories.length < PAGE_SIZE) break;
+        const lastStoryId = String(stories[stories.length - 1]?.__id || '');
+        if (!lastStoryId || lastStoryId === storyCursorId) break;
+        storyCursorId = lastStoryId;
+      }
+
+      return jsonResponse({ success: true, updatedCount, authorIsPrivate: isPrivate }, 200, req);
     }
 
     // ------------------------------------------------------------------

@@ -111,7 +111,7 @@ export default function CampaignBuilderScreen() {
         placements,
         budgetType,
         budgetCents,
-        bidCapCents: Math.max(10, Number(bidCapCents || 150)),
+        bidCapCents: Math.max(50, Number(bidCapCents || 150)),
         dailyFrequencyCap: Math.max(1, Math.min(20, Number(dailyFrequencyCap || 3))),
         currency: 'USD',
         durationDays: Math.max(1, Math.min(90, Number(durationDays || 7))),

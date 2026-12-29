@@ -384,7 +384,7 @@ function encodeStripeForm(payload: Record<string, unknown>): string {
 }
 
 async function stripeRequest<T = Record<string, unknown>>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   payload?: Record<string, unknown>,
   idempotencyKey?: string,
@@ -1471,53 +1471,103 @@ export async function handleCreateSubscription(
     };
   }
 
-  const price = await stripeRequest<{ id: string }>(
-    'POST',
-    '/prices',
-    {
-      unit_amount: tierCfg.priceUsdCents,
-      currency: 'usd',
-      recurring: { interval: 'month' },
-      product_data: { name: `Arvdoul ${tier.charAt(0).toUpperCase() + tier.slice(1)}` },
-    },
-    `sub_price_${tier}_${tierCfg.priceUsdCents}`,
-  );
+  const existingSubscriptionId = typeof body.subscriptionId === 'string' ? body.subscriptionId.trim() : '';
+  const allow3ds = body.allow3ds === true;
 
-  await stripeRequest(
-    'POST',
-    `/payment_methods/${encodeURIComponent(paymentMethodId)}/attach`,
-    { customer: customerId },
-    `sub_pm_${key}`,
-  ).catch((err) => {
-    const msg = String(err?.message || '').toLowerCase();
-    if (!msg.includes('already') && !msg.includes('attached')) throw err;
-  });
-
-  await stripeRequest('POST', `/customers/${encodeURIComponent(customerId)}`, {
-    invoice_settings: { default_payment_method: paymentMethodId },
-  });
-
-  const sub = await stripeRequest<{
+  type ExpandedSubscription = {
     id: string;
     status: string;
     current_period_end?: number;
     cancel_at_period_end?: boolean;
-    latest_invoice?: string | { id?: string };
-  }>(
-    'POST',
-    '/subscriptions',
-    {
-      customer: customerId,
-      items: [{ price: price.id }],
-      payment_behavior: 'error_if_incomplete',
-      metadata: { userId: caller.uid, firebaseUid: caller.uid, tier, gateway: 'supabase_subscription' },
-    },
-    `sub_create_${key}`,
-  );
+    metadata?: Record<string, string>;
+    latest_invoice?: string | {
+      id?: string;
+      payment_intent?: string | { id?: string; status?: string; client_secret?: string };
+    };
+  };
+
+  let sub: ExpandedSubscription;
+  if (existingSubscriptionId) {
+    sub = await stripeRequest<ExpandedSubscription>(
+      'GET',
+      `/subscriptions/${encodeURIComponent(existingSubscriptionId)}?expand[]=latest_invoice.payment_intent`,
+    );
+    const metaUid = sub?.metadata?.userId || sub?.metadata?.firebaseUid || '';
+    if (metaUid && metaUid !== caller.uid) {
+      throw new GatewayHttpError(403, 'functions/permission-denied', 'Subscription does not belong to your account.');
+    }
+    if (sub?.metadata?.tier && sub.metadata.tier !== tier) {
+      throw new GatewayHttpError(400, 'functions/invalid-argument', 'Subscription tier mismatch.');
+    }
+  } else {
+    const price = await stripeRequest<{ id: string }>(
+      'POST',
+      '/prices',
+      {
+        unit_amount: tierCfg.priceUsdCents,
+        currency: 'usd',
+        recurring: { interval: 'month' },
+        product_data: { name: `Arvdoul ${tier.charAt(0).toUpperCase() + tier.slice(1)}` },
+      },
+      `sub_price_${tier}_${tierCfg.priceUsdCents}`,
+    );
+
+    await stripeRequest(
+      'POST',
+      `/payment_methods/${encodeURIComponent(paymentMethodId)}/attach`,
+      { customer: customerId },
+      `sub_pm_${key}`,
+    ).catch((err) => {
+      const msg = String(err?.message || '').toLowerCase();
+      if (!msg.includes('already') && !msg.includes('attached')) throw err;
+    });
+
+    await stripeRequest('POST', `/customers/${encodeURIComponent(customerId)}`, {
+      invoice_settings: { default_payment_method: paymentMethodId },
+    });
+
+    sub = await stripeRequest<ExpandedSubscription>(
+      'POST',
+      '/subscriptions',
+      {
+        customer: customerId,
+        items: [{ price: price.id }],
+        payment_behavior: allow3ds ? 'default_incomplete' : 'error_if_incomplete',
+        payment_settings: { save_default_payment_method: 'on_subscription' },
+        expand: ['latest_invoice.payment_intent'],
+        metadata: { userId: caller.uid, firebaseUid: caller.uid, tier, gateway: 'supabase_subscription' },
+      },
+      `sub_create_${key}`,
+    );
+  }
+
+  const latestInvoiceObj = sub.latest_invoice && typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
+  const piObj = latestInvoiceObj?.payment_intent && typeof latestInvoiceObj.payment_intent === 'object'
+    ? latestInvoiceObj.payment_intent
+    : null;
+
+  if (
+    allow3ds &&
+    !existingSubscriptionId &&
+    sub?.status === 'incomplete' &&
+    piObj?.status === 'requires_action' &&
+    typeof piObj.client_secret === 'string' &&
+    piObj.client_secret
+  ) {
+    return {
+      success: false,
+      requiresAction: true,
+      clientSecret: piObj.client_secret,
+      paymentIntentId: piObj.id || null,
+      subscriptionId: sub.id,
+      tier,
+      idempotencyKey: key,
+    };
+  }
 
   if (!sub || (sub.status !== 'active' && sub.status !== 'trialing')) {
     if (sub?.id) {
-      await stripeRequest('POST', `/subscriptions/${encodeURIComponent(sub.id)}`, {}).catch(() => null);
+      await stripeRequest('DELETE', `/subscriptions/${encodeURIComponent(sub.id)}`).catch(() => null);
     }
     throw new GatewayHttpError(
       409,

@@ -326,6 +326,15 @@ export default function CreatorPayoutScreen() {
         if (res.creatorTaxProfile?.taxCountry) {
           setSelectedCountry(res.creatorTaxProfile.taxCountry);
         }
+        if (res.creatorTaxProfile) {
+          setTaxForm((prev) => ({
+            ...prev,
+            countryCode: res.creatorTaxProfile.taxCountry || prev.countryCode,
+            classification: res.creatorTaxProfile.classification || prev.classification,
+            taxFormStatus: res.creatorTaxProfile.taxFormStatus || 'declared',
+            legalEntityName: res.creatorTaxProfile.legalEntityName ?? prev.legalEntityName,
+          }));
+        }
         toast.success('Creator tax declaration profile saved.');
       } else {
         toast.error('Could not update tax declaration profile.');
@@ -887,21 +896,26 @@ export default function CreatorPayoutScreen() {
                     <div>
                       <p className="text-sm font-semibold capitalize">{tx.reason || 'Creator Withdrawal'}</p>
                       <p className="text-xs arv-text-secondary">
-                        {tx.createdAt?.toDate ? tx.createdAt.toDate().toLocaleDateString() : '—'}
+                        {(() => {
+                          if (!tx.createdAt) return '—';
+                          const d = tx.createdAt?.toDate ? tx.createdAt.toDate() : new Date(tx.createdAt);
+                          return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+                        })()}
                       </p>
                     </div>
                   </div>
                   <div className="text-right">
                     {(() => {
-                      const amt = unknownNumber(tx.amount);
-                      const label = amt == null ? '—' : `-$${amt.toLocaleString()}`;
+                      const minor = unknownNumber(tx.amountMinor);
+                      const amt = minor != null ? minor / 100 : unknownNumber(tx.amount);
+                      const label = amt == null ? '—' : `-$${amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                       const state = String(tx.status || tx.state || '').toLowerCase();
                       // Never assert "Completed" for a withdrawal the ledger
                       // does not mark settled; an unknown state shows no badge.
-                      const badge = state === 'completed' || state === 'settled'
-                        ? { text: 'Completed', cls: 'text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]' }
-                        : state === 'pending' || state === 'processing' || state === 'pending_review'
-                          ? { text: 'Pending', cls: 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]' }
+                      const badge = state === 'completed' || state === 'settled' || state === 'paid'
+                        ? { text: state === 'paid' ? 'Paid' : 'Completed', cls: 'text-[var(--arv-success)] bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]' }
+                        : state === 'pending' || state === 'processing' || state === 'pending_review' || state === 'requested'
+                          ? { text: state === 'pending_review' ? 'In Review' : 'Pending', cls: 'text-[var(--arv-warning)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]' }
                           : state === 'failed' || state === 'rejected'
                             ? { text: 'Failed', cls: 'text-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]' }
                             : null;

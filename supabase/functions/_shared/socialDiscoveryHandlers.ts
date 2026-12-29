@@ -432,31 +432,55 @@ export async function handleSearchGlobalUsers(
   const rawQuery = cleanText(body.query || body.q || '', 100);
   const cleanQ = rawQuery.toLowerCase().replace(/^@+/, '');
   const limitCount = Math.max(1, Math.min(50, Number(body.limit || 20)));
+  const verifiedOnly = body.verifiedOnly === true;
   const sortBy = cleanText(body.sortBy || 'relevance', 24);
   const tokens = cleanQ.split(/\s+/).filter(Boolean).slice(0, 6);
 
-  const [hiddenAuthors, tokenMatches, recentUsers] = await Promise.all([
+  const [hiddenAuthors, tokenMatches, prefixMatches] = await Promise.all([
     resolveHiddenAuthorSet(caller.uid),
     tokens.length > 0
       ? firestoreRunQuery('', {
           from: [{ collectionId: 'users' }],
           where: { fieldFilter: { field: { fieldPath: 'searchTokens' }, op: 'ARRAY_CONTAINS', value: { stringValue: tokens[0] } } },
-          limit: 60,
+          limit: Math.max(30, limitCount * 2),
         }, { useAdmin: true }).catch(() => [])
       : Promise.resolve([]),
-    firestoreRunQuery('', {
-      from: [{ collectionId: 'users' }],
-      orderBy: [{ field: { fieldPath: sortBy === 'newest' ? 'createdAt' : 'followerCount' }, direction: 'DESCENDING' }],
-      limit: 120,
-    }, { useAdmin: true }).catch(() => []),
+    tokens.length > 0 && tokens[0].length >= 1
+      ? firestoreRunQuery('', {
+          from: [{ collectionId: 'users' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'usernameLower' }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: tokens[0] } } },
+                { fieldFilter: { field: { fieldPath: 'usernameLower' }, op: 'LESS_THAN_OR_EQUAL', value: { stringValue: `${tokens[0]}\uf8ff` } } },
+              ],
+            },
+          },
+          orderBy: [{ field: { fieldPath: 'usernameLower' }, direction: 'ASCENDING' }],
+          limit: Math.max(20, limitCount),
+        }, { useAdmin: true }).catch(() => [])
+      : Promise.resolve([]),
   ]);
 
+  const primaryRows = [...tokenMatches, ...prefixMatches];
+  let recentUsers: Array<Record<string, unknown>> = [];
+  if (tokens.length === 0 || primaryRows.length < limitCount) {
+    const scanLimit = tokens.length === 0 ? Math.max(30, Math.min(60, limitCount * 2)) : 60;
+    recentUsers = await firestoreRunQuery('', {
+      from: [{ collectionId: 'users' }],
+      orderBy: [{ field: { fieldPath: sortBy === 'newest' ? 'createdAt' : 'followerCount' }, direction: 'DESCENDING' }],
+      limit: scanLimit,
+    }, { useAdmin: true }).catch(() => []);
+  }
+
   const candidates = new Map<string, Record<string, unknown>>();
-  for (const row of [...tokenMatches, ...recentUsers]) {
+  for (const row of [...primaryRows, ...recentUsers]) {
     const id = String(row.__id || '');
     if (!id || (id !== caller.uid && hiddenAuthors.has(id))) continue;
     const status = String(row.accountStatus || 'active').toLowerCase();
     if (status === 'banned' || status === 'suspended' || status === 'deleted') continue;
+    if (verifiedOnly && row.isVerified !== true) continue;
     candidates.set(id, row);
   }
 

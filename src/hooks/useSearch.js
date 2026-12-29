@@ -63,7 +63,10 @@ export function useSearch() {
 
       try {
         const normalized = normalizeQuery(searchQuery);
-        const response = await searchService.getSuggestions(normalized);
+        const response = await searchService.getSuggestions(normalized, {
+          userId: viewerId,
+          skipDirectoryScan: true,
+        });
         if (seq !== suggestionsSeqRef.current) return;
 
         if (response.success) {
@@ -81,7 +84,7 @@ export function useSearch() {
         setSuggestions([]);
       }
     }, 180),
-    [setSuggestions]
+    [setSuggestions, viewerId]
   );
 
   // Main search function
@@ -337,11 +340,17 @@ export function useSearch() {
   }, [setTrending, viewerId]);
 
   // Update query and trigger suggestions
-  const updateQuery = useCallback((newQuery) => {
+  const updateQuery = useCallback((newQuery, opts = {}) => {
     setQuery(newQuery);
+    if (opts?.skipSuggestions || !newQuery) {
+      suggestionsSeqRef.current += 1;
+      setShowSuggestions(false);
+      if (!newQuery) setSuggestions([]);
+      return;
+    }
     setShowSuggestions(newQuery.length > 0);
     debouncedSearchSuggestions(newQuery);
-  }, [setQuery, setShowSuggestions, debouncedSearchSuggestions]);
+  }, [setQuery, setShowSuggestions, setSuggestions, debouncedSearchSuggestions]);
 
   // Clear search
   const clearSearch = useCallback(() => {

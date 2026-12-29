@@ -228,7 +228,7 @@ function useResolvedTheme(theme) {
     };
   }, [theme]);
 
-  if (theme === "dark") return "dark";
+  if (theme === "dark" || theme === "midnight") return "dark";
   if (theme === "light") return "light";
   return systemDark ? "dark" : "light";
 }

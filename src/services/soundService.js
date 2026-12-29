@@ -4,6 +4,12 @@
 
 import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 const log = svcLogger('soundService');
 
@@ -34,15 +40,24 @@ class SoundService {
       // `reelsCountNum` had no writer (no publish path links a `soundId`), so
       // ordering by it returned an arbitrary set and every card rendered
       // "0 Reels". Order by the real creation timestamp instead.
-      let q = query(colRef, orderBy('createdAtTS', 'desc'), limit(40));
-
-      if (genre && genre !== 'All') {
-        q = query(colRef, where('genre', '==', genre), orderBy('createdAtTS', 'desc'), limit(40));
+      const hasGenre = Boolean(genre && genre !== 'All');
+      let snap;
+      if (hasGenre && hasSparkIndexHint('sounds_genre_order')) {
+        snap = await getDocs(query(colRef, where('genre', '==', genre), limit(40)));
+      } else if (hasGenre) {
+        try {
+          snap = await getDocs(query(colRef, where('genre', '==', genre), orderBy('createdAtTS', 'desc'), limit(40)));
+        } catch (err) {
+          if (!isMissingIndexError(err)) throw err;
+          markSparkIndexMissing('sounds_genre_order');
+          snap = await getDocs(query(colRef, where('genre', '==', genre), limit(40)));
+        }
+      } else {
+        snap = await getDocs(query(colRef, orderBy('createdAtTS', 'desc'), limit(40)));
       }
 
-      const snap = await getDocs(q);
       const items = [];
-      snap.forEach(docSnap => {
+      sortDocsByTimestampDesc(snap.docs, 'createdAtTS').forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.creatorId)) return;
         items.push({ id: docSnap.id, ...data });

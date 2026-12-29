@@ -200,7 +200,7 @@ function OptionPill({ label, active, onClick }) {
 /* ---------- Main screen ---------- */
 export default function SettingsScreen() {
   const navigate = useNavigate();
-  const { theme, isDark: resolvedIsDark, toggleTheme } = useTheme();
+  const { theme, resolvedTheme, isDark: resolvedIsDark, toggleTheme } = useTheme();
   const {
     user,
     userProfile,
@@ -211,7 +211,9 @@ export default function SettingsScreen() {
     getLinkedProviders,
   } = useAuth();
   const { t, i18n } = useTranslation();
-  const isDark = typeof resolvedIsDark === 'boolean' ? resolvedIsDark : theme !== 'light';
+  const isDark = typeof resolvedIsDark === 'boolean'
+    ? resolvedIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
   const uid = user?.uid;
 
   const [settings, setSettings] = useState(() => {
@@ -1105,13 +1107,21 @@ export default function SettingsScreen() {
                 onClick={async () => {
                   try {
                     const { default: notificationsService } = await import('../services/notificationsService.js');
-                    const res = await notificationsService.sendTestPush();
-                    if (res?.via === 'edge' && Number(res?.activeDeviceCount || 0) > 0) {
-                      toast.success('Test push dispatched to registered devices.');
+                    const res = await notificationsService.sendTestPush(uid);
+                    if (res?.via === 'edge' && Number(res?.activeDeviceCount || 0) > 0 && res?.fcmConfigured !== false) {
+                      toast.success(
+                        res.pushDispatchedNow
+                          ? 'Test push delivered to your registered device.'
+                          : 'Test push queued for delivery to your registered device.'
+                      );
+                    } else if (res?.via === 'edge' && res?.fcmConfigured === false) {
+                      toast.info('In-app test created, but server FCM credentials (FIREBASE_SERVICE_ACCOUNT_JSON) are not configured yet.');
+                    } else if (res?.registrationReason === 'vapid-key-missing') {
+                      toast.info('Enable browser permission and configure VITE_FIREBASE_VAPID_KEY for background Web Push.');
                     } else if (res?.success) {
                       toast.success('Local alert chime & browser check verified.');
                     } else {
-                      toast.info('Sign in to verify push delivery.');
+                      toast.info('Sign in and allow notifications to test device push delivery.');
                     }
                   } catch (err) {
                     toast.error(err?.message || 'Push test failed.');

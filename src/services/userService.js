@@ -711,7 +711,7 @@ class ProfessionalUserService {
     }
   }
 
-  async _loadUserProfileInternal(userId, requesterId, options, cacheKey) {
+  async _loadUserProfileInternal(userId, requesterId, options, _cacheKey) {
     const viewAs = options.viewAs || null;
 
     // L2 LocalStorage cache intentionally removed. It was keyed by target only
@@ -1002,10 +1002,14 @@ class ProfessionalUserService {
     // Use the *simulated* owner flag, not the real viewer: an owner previewing
     // "view as public" must see the same masked projection a stranger sees.
     const projectedProfile = projectProfileForViewer(full, capabilities, { isOwner: capabilities.isOwner === true });
-    // Cache only uid-addressed reads. The key includes requester + perspective,
-    // so an owner projection can never be reused for a different viewer.
-    if (String(userId) === String(resolvedUserId)) {
-      this.cache.set(cacheKey, { data: projectedProfile, timestamp: Date.now() });
+    // Cache only uid-addressed reads (never mutable @username keys). Keying by
+    // resolvedUserId + requesterId + viewAs warms subsequent UID lookups after
+    // a handle resolution while preventing cross-viewer projection leaks.
+    if (resolvedUserId) {
+      const resolvedCacheKey = requesterId
+        ? `profile_${resolvedUserId}_${requesterId}_${viewAs || 'normal'}`
+        : `profile_${resolvedUserId}`;
+      this.cache.set(resolvedCacheKey, { data: projectedProfile, timestamp: Date.now() });
     }
     return projectedProfile;
   }

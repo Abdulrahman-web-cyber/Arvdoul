@@ -1433,7 +1433,7 @@ const TipModal = ({ onSelectAmount, onCancel, loading, coinBalance, theme }) => 
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', (theme === 'dark' || theme === 'midnight') ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Tip Creator</h3>
         {coinBalance!==null && (
@@ -1467,7 +1467,7 @@ const GiftModal = ({ onSelectGift, onCancel, loading, coinBalance, theme }) => {
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', (theme === 'dark' || theme === 'midnight') ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Send a Gift</h3>
         {coinBalance!==null && (
@@ -1498,7 +1498,7 @@ const BoostModal = ({ onSelectDays, onCancel, loading, coinBalance, theme, costP
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.9, opacity: 0 }}
-        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', theme==='dark'?'bg-arv-surface-raised border-white/10 text-onmedia':'bg-arv-canvas border-arv-line text-arv-ink')}
+        className={cn('relative w-full max-w-md p-5 rounded-3xl shadow-2xl border backdrop-blur', (theme === 'dark' || theme === 'midnight') ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')}
       >
         <h3 className="text-xl font-bold mb-2 text-center">Boost Post</h3>
         <p className="text-center text-sm mb-2">Reach more people with coins</p>

@@ -11,6 +11,7 @@ import {
   encodeFirestoreFields,
   firestoreCommitWrites,
   firestoreGetDoc,
+  firestoreRunQuery,
   fullFirestoreDocResourceName,
   getFirebaseAdminAvailability,
   isFirestoreConflictError,
@@ -481,7 +482,33 @@ async function deliverClaimedPushRow(
     return { outcome: isDead ? 'dead_letter' : 'retried', invalidTokensDeactivated: 0 };
   }
 
-  if (!tokens || tokens.length === 0) {
+  const activeTokens: Array<{ id?: string; token_value: string; source: 'supabase' | 'firestore' }> = (tokens || [])
+    .filter((t) => typeof t?.token_value === 'string' && t.token_value.trim().length > 20)
+    .map((t) => ({ id: String(t.id), token_value: String(t.token_value).trim(), source: 'supabase' }));
+
+  // Fallback: if Supabase token table has no rows yet (e.g., native client or
+  // pre-sync session), read `push_tokens/{uid}/devices` from Firestore so users
+  // still receive background notifications.
+  if (activeTokens.length === 0 && getFirebaseAdminAvailability().configured) {
+    const fsDevices = await firestoreRunQuery(
+      `push_tokens/${row.recipient_uid}`,
+      {
+        from: [{ collectionId: 'devices' }],
+        limit: 10,
+      },
+      { useAdmin: true },
+    ).catch(() => []);
+    const seenTokenValues = new Set<string>();
+    for (const d of fsDevices) {
+      const tok = typeof d?.token === 'string' ? d.token.trim() : '';
+      if (tok.length > 20 && !seenTokenValues.has(tok)) {
+        seenTokenValues.add(tok);
+        activeTokens.push({ token_value: tok, source: 'firestore' });
+      }
+    }
+  }
+
+  if (activeTokens.length === 0) {
     await supabase
       .from('notification_dispatch_queue')
       .update({ status: 'skipped', last_error: 'no_active_device_tokens' })
@@ -493,7 +520,7 @@ async function deliverClaimedPushRow(
   let transientError: string | null = null;
   let invalidTokensDeactivated = 0;
 
-  for (const dev of tokens) {
+  for (const dev of activeTokens) {
     const res = await sendFcmV1Message({
       token: String(dev.token_value),
       title: String(payload.title || 'Arvdoul'),
@@ -506,10 +533,12 @@ async function deliverClaimedPushRow(
     if (res.ok) {
       anySent = true;
     } else if (res.invalidToken) {
-      await supabase
-        .from('push_device_tokens')
-        .update({ is_active: false, invalidated_at: new Date().toISOString() })
-        .eq('id', dev.id);
+      if (dev.source === 'supabase' && dev.id) {
+        await supabase
+          .from('push_device_tokens')
+          .update({ is_active: false, invalidated_at: new Date().toISOString() })
+          .eq('id', dev.id);
+      }
       invalidTokensDeactivated += 1;
     } else if (res.errorCode !== 'FCM_UNCONFIGURED') {
       transientError = `${res.errorCode || res.status}: ${res.errorMessage || 'FCM failure'}`;
@@ -595,14 +624,37 @@ export async function drainNotificationPushQueue(
   return stats;
 }
  
-export function sendTestPushToUser(
+export async function sendTestPushToUser(
   supabase: SupabaseClient,
   recipientId: string,
-): Promise<NotificationWriteResult> {
+): Promise<NotificationWriteResult & { activeDeviceCount: number; fcmConfigured: boolean }> {
   if (!recipientId) {
-    return Promise.resolve({ delivered: false, skippedReason: 'missing_recipient', inAppPersisted: false, pushQueued: false });
+    return {
+      delivered: false,
+      skippedReason: 'missing_recipient',
+      inAppPersisted: false,
+      pushQueued: false,
+      activeDeviceCount: 0,
+      fcmConfigured: getFirebaseAdminAvailability().configured,
+    };
   }
-  return dispatchAuthoritativeNotification(supabase, {
+  const { count: sbTokenCount } = await supabase
+    .from('push_device_tokens')
+    .select('id', { count: 'exact', head: true })
+    .eq('firebase_uid', recipientId)
+    .eq('is_active', true);
+
+  let activeDeviceCount = Number(sbTokenCount || 0);
+  if (activeDeviceCount === 0 && getFirebaseAdminAvailability().configured) {
+    const fsDevices = await firestoreRunQuery(
+      `push_tokens/${recipientId}`,
+      { from: [{ collectionId: 'devices' }], limit: 10 },
+      { useAdmin: true },
+    ).catch(() => []);
+    activeDeviceCount = fsDevices.filter((d) => typeof d?.token === 'string' && d.token.trim().length > 20).length;
+  }
+
+  const writeResult = await dispatchAuthoritativeNotification(supabase, {
     recipientId,
     type: 'system_alert',
     title: 'Arvdoul notification test',
@@ -611,4 +663,10 @@ export function sendTestPushToUser(
     idempotencyKey: `push_test_${recipientId}_${crypto.randomUUID()}`,
     metadata: { category: 'system', test: true },
   });
+
+  return {
+    ...writeResult,
+    activeDeviceCount,
+    fcmConfigured: getFirebaseAdminAvailability().configured,
+  };
 }

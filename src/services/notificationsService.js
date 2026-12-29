@@ -447,10 +447,11 @@ class UltimateNotificationsService {
         // Auth listener
         const syncPushSession = async (user) => {
           if (user && hasWindow) {
-            if (this.messaging && hasNotification && Notification.permission === 'granted') {
-              await this._refreshPushToken(user.uid);
-              this._startPeriodicTokenRefresh(user.uid);
-              this._setupPushMessageListener();
+            if (!this.initialized) return;
+            if (hasNotification && Notification.permission === 'granted') {
+              await this.ensurePushRegistration(user.uid).catch((err) => {
+                logger.debug('[Notifications] Push session sync skipped', { error: err?.message });
+              });
             }
           } else {
             if (this.tokenRefreshInterval) {
@@ -464,10 +465,6 @@ class UltimateNotificationsService {
           }
         };
         this.authMethods.onAuthStateChanged(this.auth, syncPushSession);
-        const existingAuthUser = this.authMethods.getCurrentUser?.();
-        if (existingAuthUser?.uid) {
-          void syncPushSession(existingAuthUser);
-        }
 
         // Dedupe cache cleanup
         this.dedupeCleanupInterval = unrefTimer(setInterval(() => {
@@ -479,6 +476,10 @@ class UltimateNotificationsService {
 
         this.offlineQueue.processAll();
         this.initialized = true;
+        const existingAuthUser = this.authMethods.getCurrentUser?.();
+        if (existingAuthUser?.uid) {
+          void syncPushSession(existingAuthUser);
+        }
       } catch (err) {
         logger.error('[Notifications] ❌ Init failed', err);
         this.initPromise = null;
@@ -989,6 +990,63 @@ class UltimateNotificationsService {
     return registration;
   }
 
+  async _resolveVapidKey() {
+    const buildVapid = String(import.meta.env?.VITE_FIREBASE_VAPID_KEY || '').trim();
+    if (buildVapid) return buildVapid;
+    if (this._cachedRuntimeVapidKey) return this._cachedRuntimeVapidKey;
+    if (this._vapidResolvePromise) return this._vapidResolvePromise;
+
+    this._vapidResolvePromise = (async () => {
+      if (!hasWindow || typeof fetch !== 'function') return '';
+      const probeEndpoint = async (url) => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 2200) : null;
+        try {
+          const res = await fetch(url, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+          if (!res.ok) return '';
+          const payload = await res.json().catch(() => null);
+          const candidate = String(payload?.vapidPublicKey || payload?.webPushPublicKey || '').trim();
+          return candidate.length >= 40 ? candidate : '';
+        } catch {
+          return '';
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
+      const localKey = await probeEndpoint('/api/health');
+      if (localKey) {
+        this._cachedRuntimeVapidKey = localKey;
+        return localKey;
+      }
+
+      try {
+        const { getSupabaseFunctionsBaseUrl } = await import('./supabaseEdgeClient.js');
+        const baseUrl = getSupabaseFunctionsBaseUrl();
+        if (baseUrl) {
+          const edgeKey = await probeEndpoint(`${baseUrl}/notify-gateway/health`);
+          if (edgeKey) {
+            this._cachedRuntimeVapidKey = edgeKey;
+            return edgeKey;
+          }
+        }
+      } catch (err) {
+        logIgnored('src/services/notificationsService.js:resolveVapidKey')(err);
+      }
+      return '';
+    })();
+
+    try {
+      return await this._vapidResolvePromise;
+    } finally {
+      this._vapidResolvePromise = null;
+    }
+  }
+
   async _getFreshPushToken() {
     this._lastPushErrorReason = null;
     if (!this.messaging || !this.messagingMethods) {
@@ -999,7 +1057,7 @@ class UltimateNotificationsService {
       this._lastPushErrorReason = 'permission-not-granted';
       return null;
     }
-    const vapidKey = String(import.meta.env?.VITE_FIREBASE_VAPID_KEY || '').trim();
+    const vapidKey = await this._resolveVapidKey();
     if (!vapidKey) {
       this._lastPushErrorReason = 'vapid-key-missing';
       if (!this._warnedMissingVapid) {
@@ -1247,31 +1305,112 @@ class UltimateNotificationsService {
 
   _showNativeNotification(notification) {
     if (!hasNotification || Notification.permission !== 'granted') return;
-    // Use service worker if available for background behavior
-    if (hasServiceWorker && navigator.serviceWorker.controller) {
-      navigator.serviceWorker.controller.postMessage({
-        type: 'SHOW_NOTIFICATION',
-        payload: notification,
-      });
-    } else {
-      try {
-        const n = new Notification(notification.title, {
-          body: notification.message,
-          data: { url: notification.actionUrl, actions: notification.actions },
+    if (hasServiceWorker) {
+      const controller = navigator.serviceWorker.controller;
+      if (controller) {
+        controller.postMessage({
+          type: 'SHOW_NOTIFICATION',
+          payload: notification,
         });
-        n.onclick = (e) => {
-          e.preventDefault();
-          window.focus();
-          if (notification.actionUrl) {
-            // SPA navigation event
-            window.dispatchEvent(new CustomEvent('arvdoul:navigate', { detail: { url: notification.actionUrl } }));
-          }
-          n.close();
-        };
-        setTimeout(() => n.close(), 10000);
-      } catch (err) {
-        logger.debug('[Notifications] Foreground Notification constructor unavailable', { error: err?.message });
+        return;
       }
+      navigator.serviceWorker
+        .getRegistration?.('/')
+        .then((reg) => {
+          if (reg?.active?.postMessage) {
+            reg.active.postMessage({
+              type: 'SHOW_NOTIFICATION',
+              payload: notification,
+            });
+            return;
+          }
+          if (typeof reg?.showNotification === 'function') {
+            return reg.showNotification(notification.title || 'Arvdoul', {
+              body: notification.message || '',
+              icon: '/icons/icon.png',
+              badge: '/icons/icon.png',
+              data: { url: notification.actionUrl, actions: notification.actions },
+              tag: `arvdoul-${notification.id || Date.now()}`,
+            });
+          }
+          return null;
+        })
+        .catch(() => null);
+      return;
+    }
+    try {
+      const n = new Notification(notification.title, {
+        body: notification.message,
+        icon: '/icons/icon.png',
+        data: { url: notification.actionUrl, actions: notification.actions },
+      });
+      n.onclick = (e) => {
+        e.preventDefault();
+        window.focus();
+        if (notification.actionUrl) {
+          window.dispatchEvent(new CustomEvent('arvdoul:navigate', { detail: { url: notification.actionUrl } }));
+        }
+        n.close();
+      };
+      setTimeout(() => n.close(), 10000);
+    } catch (err) {
+      logger.debug('[Notifications] Foreground Notification constructor unavailable', { error: err?.message });
+    }
+  }
+
+  async sendTestPush(userId = null) {
+    await this.ensureInitialized();
+    const uid = userId || this.authMethods?.getCurrentUser?.()?.uid || null;
+    if (!uid) {
+      return { success: false, reason: 'unauthenticated' };
+    }
+    let registration = null;
+    if (hasNotification && Notification.permission === 'granted') {
+      registration = await this.ensurePushRegistration(uid).catch(() => null);
+    }
+    try {
+      const { invokeSupabaseEdgeRpc } = await import('./supabaseEdgeClient.js');
+      const edgeRes = await invokeSupabaseEdgeRpc('sendTestPush', {});
+      const activeCount = Number(edgeRes?.activeDeviceCount || (registration?.token ? 1 : 0));
+      if (hasNotification && Notification.permission === 'granted') {
+        this._showNativeNotification({
+          id: `test_${Date.now()}`,
+          type: 'system_alert',
+          title: 'Arvdoul Push Test',
+          message: activeCount > 0
+            ? 'Device push notifications are active on this device.'
+            : 'In-app test triggered. Finish background token setup to receive alerts when closed.',
+          actionUrl: '/notifications',
+        });
+      }
+      playUiSound('notification');
+      return {
+        success: Boolean(edgeRes?.delivered ?? true),
+        via: 'edge',
+        activeDeviceCount: activeCount,
+        pushQueued: Boolean(edgeRes?.pushQueued),
+        pushDispatchedNow: Boolean(edgeRes?.pushDispatchedNow),
+        fcmConfigured: edgeRes?.fcmConfigured !== false,
+        registrationReason: registration?.reason || this._lastPushErrorReason || null,
+      };
+    } catch (err) {
+      if (hasNotification && Notification.permission === 'granted') {
+        this._showNativeNotification({
+          id: `local_test_${Date.now()}`,
+          type: 'system_alert',
+          title: 'Arvdoul Alert Test',
+          message: 'Local browser alerts are working on this device.',
+          actionUrl: '/notifications',
+        });
+        playUiSound('notification');
+        return {
+          success: true,
+          via: 'local',
+          activeDeviceCount: registration?.token ? 1 : 0,
+          registrationReason: registration?.reason || this._lastPushErrorReason || err?.message || null,
+        };
+      }
+      throw enhanceError(err, 'Push test failed');
     }
   }
 
@@ -1908,6 +2047,8 @@ const notificationsService = {
   getUnreadTotal: (uid, opts) => getNotificationsService().getUnreadTotal(uid, opts),
   unsubscribe: (id) => getNotificationsService().unsubscribe(id),
   requestPushPermission: (uid) => getNotificationsService().requestPushPermission(uid),
+  ensurePushRegistration: (uid) => getNotificationsService().ensurePushRegistration(uid),
+  sendTestPush: (uid) => getNotificationsService().sendTestPush(uid),
   removePushToken: (uid) => getNotificationsService().removePushToken(uid),
   getUserNotificationPreferences: (uid) => getNotificationsService().getUserNotificationPreferences(uid),
   updateUserNotificationPreferences: (uid, updates) => getNotificationsService().updateUserNotificationPreferences(uid, updates),

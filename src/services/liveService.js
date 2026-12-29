@@ -27,6 +27,12 @@ import { GIFT_CATALOG, GIFT_VALUES, LEVEL_GATES } from '../shared/levelConfig.cj
 import { callFunction, FUNCTIONS } from './callableService.js';
 import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
 import { secureRandom } from '../lib/utils.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 const LIVE_CONFIG = {
   // Read the gate from the shared config so live streaming can never require a
@@ -665,17 +671,30 @@ class UltimateLiveService {
       // — rules are not filters — so the discovery list must constrain
       // visibility/deletion or every non-owner list is denied (an empty
       // discovery screen).
-      let q = query(
-        streamsRef,
+      const fetchCap = Math.min(Number(options.limit) || 50, LIVE_CONFIG.MAX_STREAM_READ);
+      const baseLiveConstraints = [
         where('status', '==', 'live'),
         where('isDeleted', '==', false),
         where('visibility', '==', 'public'),
-        orderBy('startTime', 'desc'),
-        limit(Math.min(Number(options.limit) || 50, LIVE_CONFIG.MAX_STREAM_READ))
-      );
-      
-      const snapshot = await getDocs(q);
-      let streams = snapshot.docs.map(doc => ({
+      ];
+      let snapshot;
+      if (hasSparkIndexHint('live_active_order')) {
+        snapshot = await getDocs(query(streamsRef, ...baseLiveConstraints, limit(fetchCap)));
+      } else {
+        try {
+          snapshot = await getDocs(query(
+            streamsRef,
+            ...baseLiveConstraints,
+            orderBy('startTime', 'desc'),
+            limit(fetchCap)
+          ));
+        } catch (err) {
+          if (!isMissingIndexError(err)) throw err;
+          markSparkIndexMissing('live_active_order');
+          snapshot = await getDocs(query(streamsRef, ...baseLiveConstraints, limit(fetchCap)));
+        }
+      }
+      let streams = sortDocsByTimestampDesc(snapshot.docs, 'startTime').map(doc => ({
         id: doc.id,
         ...doc.data(),
         startTime: doc.data().startTime?.toDate?.()?.toISOString(),
@@ -688,6 +707,8 @@ class UltimateLiveService {
         collection: 'live_streams',
         fields: ['viewerCount'],
         scope: 'top',
+        maxSyncItems: 10,
+        skipDeferred: true,
       });
       // A blocked/blocked-by/muted host's stream must not surface in the
       // discovery list (same rule as the video feed and the other discovery
@@ -754,20 +775,27 @@ class UltimateLiveService {
       const { collection, query, where, orderBy, limit, getDocs } = await import('firebase/firestore');
       
       const streamsRef = collection(this.firestore, 'live_streams');
-      let q = query(
-        streamsRef,
+      const histCap = Math.min(Number(options.limit) || 50, LIVE_CONFIG.MAX_STREAM_READ);
+      const baseHistConstraints = [
         where('userId', '==', userId),
-        where('isDeleted', '==', false)
-      );
-      
+        where('isDeleted', '==', false),
+      ];
       if (options.status) {
-        q = query(q, where('status', '==', options.status));
+        baseHistConstraints.push(where('status', '==', options.status));
       }
-      
-      q = query(q, orderBy('createdAt', 'desc'), limit(Math.min(Number(options.limit) || 50, LIVE_CONFIG.MAX_STREAM_READ)));
-      
-      const snapshot = await getDocs(q);
-      return snapshot.docs.map(doc => ({
+      let snapshot;
+      if (hasSparkIndexHint('live_history_order')) {
+        snapshot = await getDocs(query(streamsRef, ...baseHistConstraints, limit(histCap)));
+      } else {
+        try {
+          snapshot = await getDocs(query(streamsRef, ...baseHistConstraints, orderBy('createdAt', 'desc'), limit(histCap)));
+        } catch (err) {
+          if (!isMissingIndexError(err)) throw err;
+          markSparkIndexMissing('live_history_order');
+          snapshot = await getDocs(query(streamsRef, ...baseHistConstraints, limit(histCap)));
+        }
+      }
+      return sortDocsByTimestampDesc(snapshot.docs).map(doc => ({
         id: doc.id,
         ...doc.data(),
         startTime: doc.data().startTime?.toDate?.()?.toISOString(),

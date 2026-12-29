@@ -1061,11 +1061,39 @@ class MonetizationService {
     // charges Stripe and credits the first month's coins keyed on this value, so
     // a fresh key per retry could double-charge and double-credit.
     const key = idempotencyKey || generateIdempotencyKey();
-    const cleanMeta = sanitizeCallableMetadata(deviceMetadata);
+    const { confirmCardPayment: passedConfirmCardPayment, ...metaInput } = deviceMetadata || {};
+    const confirmCardPayment =
+      typeof passedConfirmCardPayment === 'function'
+        ? passedConfirmCardPayment
+        : (this.stripe && typeof this.stripe.confirmCardPayment === 'function'
+            ? (secret) => this.stripe.confirmCardPayment(secret)
+            : null);
+    const cleanMeta = sanitizeCallableMetadata(metaInput);
     try {
-      const result = await retryOperation(() =>
-        this.cfCreateSubscription({ tier, paymentMethodId, deviceMetadata: cleanMeta, idempotencyKey: key })
+      let result = await retryOperation(() =>
+        this.cfCreateSubscription({
+          tier,
+          paymentMethodId,
+          allow3ds: Boolean(confirmCardPayment),
+          deviceMetadata: cleanMeta,
+          idempotencyKey: key,
+        })
       );
+      if (result.data?.requiresAction && result.data?.clientSecret && confirmCardPayment) {
+        const confirmed = await confirmCardPayment(result.data.clientSecret);
+        if (confirmed?.error) {
+          throw new Error(confirmed.error.message || '3D Secure authentication failed.');
+        }
+        result = await retryOperation(() =>
+          this.cfCreateSubscription({
+            tier,
+            paymentMethodId,
+            subscriptionId: result.data.subscriptionId,
+            deviceMetadata: cleanMeta,
+            idempotencyKey: result.data.idempotencyKey || key,
+          })
+        );
+      }
       if (result.data?.success) {
         this.invalidateBalanceCache(auth?.currentUser?.uid || null);
       }

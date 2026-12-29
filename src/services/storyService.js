@@ -25,6 +25,12 @@ import {
 } from '../utils/entityParser.js';
 import { removeWarmStories } from '../utils/localContentCache.js';
 import { resolveActorName } from './profileReadModel.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 import {
   VIBE_AUDIENCES,
@@ -1202,6 +1208,16 @@ class UltimateStoryService {
       const feedRef = this.fs.collection(this.firestore, 'users', effectiveUid, 'feeds');
       const loadFeedPage = async () => {
         if (!lastDocId && !isFirstPage) return { docs: [] };
+        if (hasSparkIndexHint('story_fanout_order')) {
+          if (lastDocId) return { docs: [] };
+          try {
+            const simpleQ = this.fs.query(feedRef, this.fs.limit(feedLimit + 20));
+            const snap = await this.fs.getDocs(simpleQ);
+            return { docs: sortDocsByTimestampDesc(snap?.docs || []) };
+          } catch {
+            return { docs: [] };
+          }
+        }
         try {
           let q = this.fs.query(feedRef,
             this.fs.orderBy('createdAt', 'desc'),
@@ -1216,6 +1232,18 @@ class UltimateStoryService {
           }
           return await this.fs.getDocs(q);
         } catch (feedErr) {
+          if (isMissingIndexError(feedErr)) {
+            markSparkIndexMissing('story_fanout_order');
+            if (!lastDocId) {
+              try {
+                const simpleQ = this.fs.query(feedRef, this.fs.limit(feedLimit + 20));
+                const snap = await this.fs.getDocs(simpleQ);
+                return { docs: sortDocsByTimestampDesc(snap?.docs || []) };
+              } catch {
+                return { docs: [] };
+              }
+            }
+          }
           logger.warn('[StoryService] feeds fanout page unavailable; falling back to pull leg', {
             error: feedErr?.message,
           });
@@ -1509,13 +1537,24 @@ class UltimateStoryService {
       // `userId` is bound to a single literal id per query.
       const runAudienceChunks = async (ids, visibilityValue, perPeerLimit) => {
         if (!ids.length) return [];
-        const cappedIds = ids.slice(0, 90);
+        const cappedIds = ids.slice(0, isTargeted ? 30 : 25);
         const rows = [];
-        const CONCURRENCY = 15;
+        const CONCURRENCY = 10;
+        const skipOrdered = hasSparkIndexHint('story_peer_order');
         for (let i = 0; i < cappedIds.length; i += CONCURRENCY) {
           const slice = cappedIds.slice(i, i + CONCURRENCY);
           const snaps = await Promise.all(
-            slice.map((peerId) => {
+            slice.map(async (peerId) => {
+              const fallbackQ = this.fs.query(
+                storiesCol,
+                this.fs.where('userId', '==', peerId),
+                this.fs.where('visibility', '==', visibilityValue),
+                this.fs.where('isDeleted', '==', false),
+                this.fs.limit(perPeerLimit)
+              );
+              if (skipOrdered || hasSparkIndexHint('story_peer_order')) {
+                return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
+              }
               const orderedQ = this.fs.query(
                 storiesCol,
                 this.fs.where('userId', '==', peerId),
@@ -1524,14 +1563,15 @@ class UltimateStoryService {
                 this.fs.orderBy('createdAt', 'desc'),
                 this.fs.limit(perPeerLimit)
               );
-              const fallbackQ = this.fs.query(
-                storiesCol,
-                this.fs.where('userId', '==', peerId),
-                this.fs.where('visibility', '==', visibilityValue),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.limit(perPeerLimit)
-              );
-              return this.fs.getDocs(orderedQ).catch(() => this.fs.getDocs(fallbackQ)).catch(() => ({ docs: [] }));
+              try {
+                return await this.fs.getDocs(orderedQ);
+              } catch (err) {
+                if (isMissingIndexError(err)) {
+                  markSparkIndexMissing('story_peer_order');
+                  return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
+                }
+                return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
+              }
             })
           );
           snaps.forEach((s) => {
@@ -1541,27 +1581,40 @@ class UltimateStoryService {
         return rows;
       };
 
-      const selectedOrderedQ = this.fs.query(
-        storiesCol,
-        this.fs.where('selectedUserIds', 'array-contains', viewerId),
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(20)
-      );
-      const selectedFallbackQ = this.fs.query(
-        storiesCol,
-        this.fs.where('selectedUserIds', 'array-contains', viewerId),
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.limit(20)
-      );
+      const fetchSelected = async () => {
+        const selectedFallbackQ = this.fs.query(
+          storiesCol,
+          this.fs.where('selectedUserIds', 'array-contains', viewerId),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.limit(20)
+        );
+        if (hasSparkIndexHint('story_selected_order')) {
+          return this.fs.getDocs(selectedFallbackQ).catch(() => ({ docs: [] }));
+        }
+        const selectedOrderedQ = this.fs.query(
+          storiesCol,
+          this.fs.where('selectedUserIds', 'array-contains', viewerId),
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          this.fs.limit(20)
+        );
+        try {
+          return await this.fs.getDocs(selectedOrderedQ);
+        } catch (err) {
+          if (isMissingIndexError(err)) {
+            markSparkIndexMissing('story_selected_order');
+          }
+          return this.fs.getDocs(selectedFallbackQ).catch(() => ({ docs: [] }));
+        }
+      };
 
       const [pairConnStories, legacyConnStories, followerStories, selectedSnap] = await Promise.all([
         runAudienceChunks(confirmedPairConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 8),
         runAudienceChunks(legacyMutualConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 3),
         runAudienceChunks(followerEligibleIds, STORY_CONFIG.VISIBILITY.FOLLOWERS, 8),
-        this.fs.getDocs(selectedOrderedQ).catch(() => this.fs.getDocs(selectedFallbackQ)).catch(() => ({ docs: [] })),
+        fetchSelected(),
       ]);
 
       const selectedStories = (selectedSnap?.docs || []).map((d) => ({ id: d.id, ...d.data() }));
@@ -1654,30 +1707,45 @@ class UltimateStoryService {
       // order. A range on `expiresAt` needs its own index and makes the first
       // orderBy mandatory, so a missing index or a legacy Vibe without
       // `expiresAt` silently emptied discovery. Expiry is filtered below.
-      const publicOrderedQ = this.fs.query(
-        storiesCol,
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.orderBy('createdAt', 'desc'),
-        ...(cursorSnap ? [this.fs.startAfter(cursorSnap)] : []),
-        this.fs.limit(maxRows + 1)
-      );
-      const publicUnorderedFallbackQ = this.fs.query(
-        storiesCol,
-        this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-        this.fs.where('isDeleted', '==', false),
-        this.fs.limit(maxRows + 1)
-      );
-      const readPublic = async (q) => this.fs.getDocs(q).catch(() => null);
-      const [orderedSnap, hiddenAuthors] = await Promise.all([
-        readPublic(publicOrderedQ),
+      const fetchPublicSnap = async () => {
+        const publicUnorderedFallbackQ = this.fs.query(
+          storiesCol,
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.limit(Math.max(maxRows + 1, 40))
+        );
+        if (hasSparkIndexHint('story_public_order')) {
+          if (cursor) return null;
+          const fb = await this.fs.getDocs(publicUnorderedFallbackQ).catch(() => null);
+          return fb ? { docs: sortDocsByTimestampDesc(fb.docs) } : null;
+        }
+        const publicOrderedQ = this.fs.query(
+          storiesCol,
+          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+          this.fs.where('isDeleted', '==', false),
+          this.fs.orderBy('createdAt', 'desc'),
+          ...(cursorSnap ? [this.fs.startAfter(cursorSnap)] : []),
+          this.fs.limit(maxRows + 1)
+        );
+        try {
+          const orderedSnap = await this.fs.getDocs(publicOrderedQ);
+          if (orderedSnap && orderedSnap.docs.length > 0) return orderedSnap;
+          if (cursor) return null;
+          const fb = await this.fs.getDocs(publicUnorderedFallbackQ).catch(() => null);
+          return fb ? { docs: sortDocsByTimestampDesc(fb.docs) } : null;
+        } catch (err) {
+          if (isMissingIndexError(err)) {
+            markSparkIndexMissing('story_public_order');
+          }
+          if (cursor) return null;
+          const fb = await this.fs.getDocs(publicUnorderedFallbackQ).catch(() => null);
+          return fb ? { docs: sortDocsByTimestampDesc(fb.docs) } : null;
+        }
+      };
+      const [snap, hiddenAuthors] = await Promise.all([
+        fetchPublicSnap(),
         hiddenPromise,
       ]);
-      // A cursor page must keep the ordered shape; replaying the unordered
-      // fallback from an ordered cursor would repeat or skip rows.
-      const snap = orderedSnap && orderedSnap.docs.length > 0
-        ? orderedSnap
-        : (cursor ? null : await readPublic(publicUnorderedFallbackQ));
       const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
       const docs = (snap?.docs || []).slice(0, maxRows);
       const results = docs
@@ -3019,31 +3087,39 @@ class UltimateStoryService {
     };
 
     try {
-      const q = this.fs.query(
-        this.fs.collection(this.firestore, 'highlights'),
-        this.fs.where('userId', '==', userId),
-        this.fs.orderBy('createdAt', 'desc'),
-        this.fs.limit(options.limit || 50)
-      );
-      const snap = await this.fs.getDocs(q);
-      const highlights = sortHighlights(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      this.highlightsCache.set(cacheKey, { data: highlights, timestamp: Date.now() });
-      return { success: true, highlights };
-    } catch (err) {
-      // Fallback query without orderBy in case composite index is still building
-      try {
+      let snap;
+      if (hasSparkIndexHint('story_highlights_order')) {
         const fallbackQ = this.fs.query(
           this.fs.collection(this.firestore, 'highlights'),
           this.fs.where('userId', '==', userId),
           this.fs.limit(options.limit || 50)
         );
-        const snap = await this.fs.getDocs(fallbackQ);
-        const highlights = sortHighlights(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        return { success: true, highlights };
-      } catch (innerErr) {
-        logger.warn('[StoryService] getHighlights query note', innerErr);
-        return { success: false, highlights: [], error: innerErr?.message || 'highlights-failed' };
+        snap = await this.fs.getDocs(fallbackQ);
+      } else {
+        try {
+          const q = this.fs.query(
+            this.fs.collection(this.firestore, 'highlights'),
+            this.fs.where('userId', '==', userId),
+            this.fs.orderBy('createdAt', 'desc'),
+            this.fs.limit(options.limit || 50)
+          );
+          snap = await this.fs.getDocs(q);
+        } catch (err) {
+          if (isMissingIndexError(err)) markSparkIndexMissing('story_highlights_order');
+          const fallbackQ = this.fs.query(
+            this.fs.collection(this.firestore, 'highlights'),
+            this.fs.where('userId', '==', userId),
+            this.fs.limit(options.limit || 50)
+          );
+          snap = await this.fs.getDocs(fallbackQ);
+        }
       }
+      const highlights = sortHighlights(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      this.highlightsCache.set(cacheKey, { data: highlights, timestamp: Date.now() });
+      return { success: true, highlights };
+    } catch (innerErr) {
+      logger.warn('[StoryService] getHighlights query note', innerErr);
+      return { success: false, highlights: [], error: innerErr?.message || 'highlights-failed' };
     }
   }
 
@@ -3060,14 +3136,6 @@ class UltimateStoryService {
           this.fs.where('ownerId', '==', userId),
           this.fs.limit(limitCount)
         );
-        const publicQ = this.fs.query(
-          this.fs.collection(this.firestore, 'stories'),
-          this.fs.where('userId', '==', userId),
-          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(limitCount)
-        );
         const publicFallbackQ = this.fs.query(
           this.fs.collection(this.firestore, 'stories'),
           this.fs.where('userId', '==', userId),
@@ -3075,10 +3143,29 @@ class UltimateStoryService {
           this.fs.where('isDeleted', '==', false),
           this.fs.limit(limitCount)
         );
+        const fetchPublicUserStories = async () => {
+          if (hasSparkIndexHint('story_user_public_order')) {
+            return this.fs.getDocs(publicFallbackQ);
+          }
+          const publicQ = this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where('userId', '==', userId),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.PUBLIC),
+            this.fs.where('isDeleted', '==', false),
+            this.fs.orderBy('createdAt', 'desc'),
+            this.fs.limit(limitCount)
+          );
+          try {
+            return await this.fs.getDocs(publicQ);
+          } catch (err) {
+            if (isMissingIndexError(err)) markSparkIndexMissing('story_user_public_order');
+            return this.fs.getDocs(publicFallbackQ);
+          }
+        };
 
         const [feedRes, publicRes, hiddenSet] = await Promise.allSettled([
           this.fs.getDocs(feedQ),
-          this.fs.getDocs(publicQ).catch(() => this.fs.getDocs(publicFallbackQ)),
+          fetchPublicUserStories(),
           hiddenPromise,
         ]);
         // Fail closed: a safety-graph read failure withholds the profile's
@@ -3137,70 +3224,99 @@ class UltimateStoryService {
           ).catch(() => ({ docs: [] })),
         ];
         if (isFollowing) {
+          const folCap = Math.min(8, limitCount);
+          const folFallbackQ = this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where('userId', '==', userId),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
+            this.fs.where('isDeleted', '==', false),
+            this.fs.limit(folCap)
+          );
           directTargetQueries.push(
-            this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.orderBy('createdAt', 'desc'),
-                this.fs.limit(Math.min(8, limitCount))
-              )
-            ).catch(() => this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.limit(Math.min(8, limitCount))
-              )
-            )).catch(() => ({ docs: [] }))
+            (async () => {
+              if (hasSparkIndexHint('story_user_followers_order')) {
+                return this.fs.getDocs(folFallbackQ).catch(() => ({ docs: [] }));
+              }
+              try {
+                return await this.fs.getDocs(
+                  this.fs.query(
+                    this.fs.collection(this.firestore, 'stories'),
+                    this.fs.where('userId', '==', userId),
+                    this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.FOLLOWERS),
+                    this.fs.where('isDeleted', '==', false),
+                    this.fs.orderBy('createdAt', 'desc'),
+                    this.fs.limit(folCap)
+                  )
+                );
+              } catch (err) {
+                if (isMissingIndexError(err)) markSparkIndexMissing('story_user_followers_order');
+                return this.fs.getDocs(folFallbackQ).catch(() => ({ docs: [] }));
+              }
+            })()
           );
         }
         if (isMutual) {
           const connCap = hasFriendPair ? Math.min(8, limitCount) : Math.min(3, limitCount);
+          const connFallbackQ = this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where('userId', '==', userId),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
+            this.fs.where('isDeleted', '==', false),
+            this.fs.limit(connCap)
+          );
           directTargetQueries.push(
-            this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.orderBy('createdAt', 'desc'),
-                this.fs.limit(connCap)
-              )
-            ).catch(() => this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.limit(connCap)
-              )
-            )).catch(() => ({ docs: [] }))
+            (async () => {
+              if (hasSparkIndexHint('story_user_conn_order')) {
+                return this.fs.getDocs(connFallbackQ).catch(() => ({ docs: [] }));
+              }
+              try {
+                return await this.fs.getDocs(
+                  this.fs.query(
+                    this.fs.collection(this.firestore, 'stories'),
+                    this.fs.where('userId', '==', userId),
+                    this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CONNECTIONS),
+                    this.fs.where('isDeleted', '==', false),
+                    this.fs.orderBy('createdAt', 'desc'),
+                    this.fs.limit(connCap)
+                  )
+                );
+              } catch (err) {
+                if (isMissingIndexError(err)) markSparkIndexMissing('story_user_conn_order');
+                return this.fs.getDocs(connFallbackQ).catch(() => ({ docs: [] }));
+              }
+            })()
           );
         }
         if (isInCircle) {
+          const circleCap = Math.min(8, limitCount);
+          const circleFallbackQ = this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where('userId', '==', userId),
+            this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
+            this.fs.where('isDeleted', '==', false),
+            this.fs.limit(circleCap)
+          );
           directTargetQueries.push(
-            this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.orderBy('createdAt', 'desc'),
-                this.fs.limit(Math.min(8, limitCount))
-              )
-            ).catch(() => this.fs.getDocs(
-              this.fs.query(
-                this.fs.collection(this.firestore, 'stories'),
-                this.fs.where('userId', '==', userId),
-                this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.limit(Math.min(8, limitCount))
-              )
-            )).catch(() => ({ docs: [] }))
+            (async () => {
+              if (hasSparkIndexHint('story_user_circle_order')) {
+                return this.fs.getDocs(circleFallbackQ).catch(() => ({ docs: [] }));
+              }
+              try {
+                return await this.fs.getDocs(
+                  this.fs.query(
+                    this.fs.collection(this.firestore, 'stories'),
+                    this.fs.where('userId', '==', userId),
+                    this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.CLOSE_CIRCLE),
+                    this.fs.where('isDeleted', '==', false),
+                    this.fs.orderBy('createdAt', 'desc'),
+                    this.fs.limit(circleCap)
+                  )
+                );
+              } catch (err) {
+                if (isMissingIndexError(err)) markSparkIndexMissing('story_user_circle_order');
+                return this.fs.getDocs(circleFallbackQ).catch(() => ({ docs: [] }));
+              }
+            })()
           );
         }
 
@@ -3256,23 +3372,28 @@ class UltimateStoryService {
 
       const fetchLimit = Math.max(limitCount, 20);
       let snap;
-      try {
-        const orderedQ = this.fs.query(
-          this.fs.collection(this.firestore, 'stories'),
-          this.fs.where('userId', '==', userId),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(fetchLimit)
-        );
-        snap = await this.fs.getDocs(orderedQ);
-      } catch {
-        const fallbackQ = this.fs.query(
-          this.fs.collection(this.firestore, 'stories'),
-          this.fs.where('userId', '==', userId),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.limit(Math.max(fetchLimit, 50))
-        );
-        snap = await this.fs.getDocs(fallbackQ);
+      const ownFallbackQ = this.fs.query(
+        this.fs.collection(this.firestore, 'stories'),
+        this.fs.where('userId', '==', userId),
+        this.fs.where('isDeleted', '==', false),
+        this.fs.limit(Math.max(fetchLimit, 50))
+      );
+      if (hasSparkIndexHint('story_own_order')) {
+        snap = await this.fs.getDocs(ownFallbackQ);
+      } else {
+        try {
+          const orderedQ = this.fs.query(
+            this.fs.collection(this.firestore, 'stories'),
+            this.fs.where('userId', '==', userId),
+            this.fs.where('isDeleted', '==', false),
+            this.fs.orderBy('createdAt', 'desc'),
+            this.fs.limit(fetchLimit)
+          );
+          snap = await this.fs.getDocs(orderedQ);
+        } catch (err) {
+          if (isMissingIndexError(err)) markSparkIndexMissing('story_own_order');
+          snap = await this.fs.getDocs(ownFallbackQ);
+        }
       }
       const ownSorted = snap.docs
         .map(d => ({ id: d.id, ...d.data() }))

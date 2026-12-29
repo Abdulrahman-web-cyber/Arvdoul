@@ -83,9 +83,11 @@ function formatSubscriptionDate(value, options) {
 export default function SubscriptionScreen() {
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme();
   const { user } = useAuth();
-  const isDark = theme !== 'light';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
   const [loading, setLoading] = useState(null);

@@ -475,11 +475,19 @@ class CountersManager {
    *   derived field, not the `replies` array `_buildNestedComments` writes).
    * @returns {Promise<Array>} the same items array
    */
-  async applyAll({ items, collection, idField = 'id', fields, scope = 'top', chunkSize, fieldAliases = {}, maxSyncItems = null, syncTimeoutMs = 5000 }) {
+  async applyAll({ items, collection, idField = 'id', fields, scope = 'top', chunkSize, fieldAliases = {}, maxSyncItems = null, syncTimeoutMs = 5000, skipDeferred = false }) {
     if (!Array.isArray(items) || items.length === 0 || !Array.isArray(fields) || fields.length === 0) {
       return items;
     }
     try {
+      const hasSyncCap = maxSyncItems !== null && maxSyncItems !== undefined && Number.isFinite(Number(maxSyncItems)) && Number(maxSyncItems) >= 0;
+      const syncCap = hasSyncCap
+        ? Math.min(items.length, Math.floor(Number(maxSyncItems)))
+        : items.length;
+      if (syncCap === 0) {
+        return this.hydrateFromCache({ items, collection, idField, fields, scope, fieldAliases });
+      }
+
       const { firestore, m } = await this._withTimeout(
         this._ensure(),
         3000,
@@ -487,9 +495,6 @@ class CountersManager {
       );
       if (!firestore || !m) return items;
 
-      const syncCap = Number.isFinite(Number(maxSyncItems)) && Number(maxSyncItems) > 0
-        ? Math.min(items.length, Math.floor(Number(maxSyncItems)))
-        : items.length;
       const syncItems = items.slice(0, syncCap);
       const deferredItems = syncCap < items.length ? items.slice(syncCap) : [];
       if (deferredItems.length > 0) {
@@ -675,7 +680,7 @@ class CountersManager {
       for (let i = 0; i < chunks.length; i += APPLY_CHUNK_CONCURRENCY) {
         await Promise.all(chunks.slice(i, i + APPLY_CHUNK_CONCURRENCY).map(processChunk));
       }
-      if (deferredItems.length > 0 && typeof setTimeout === 'function') {
+      if (!skipDeferred && deferredItems.length > 0 && typeof setTimeout === 'function') {
         setTimeout(() => {
           const deferredChunks = [];
           for (let start = 0; start < deferredItems.length; start += effectiveChunk) {

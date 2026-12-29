@@ -35,6 +35,11 @@ import {
   readWarmRelationship,
   writeWarmRelationship,
 } from '../utils/localContentCache.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+} from '../utils/sparkIndexHints.js';
 
 /** Relationship edge kinds returned per target. */
 export const EDGE_FLAGS = Object.freeze({
@@ -1167,9 +1172,10 @@ class SocialGraphService {
       await this._ensureInitialized();
       const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
       const unorderedKinds = (this._unorderedFallbackKinds ??= new Set());
+      const hintKey = `sg_list_${kind}`;
       let snap;
       let usedUnorderedFallbackWithoutCursor = false;
-      if (unorderedKinds.has(kind)) {
+      if (unorderedKinds.has(kind) || hasSparkIndexHint(hintKey)) {
         snap = await getDocs(query(
           collection(this.firestore, spec.collection),
           where(spec.field, '==', userId),
@@ -1186,9 +1192,9 @@ class SocialGraphService {
             ...(cursor ? [startAfter(cursor)] : [])
           ));
         } catch (err) {
-          const msg = String(err?.message || '').toLowerCase();
-          if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
+          if (isMissingIndexError(err)) {
             unorderedKinds.add(kind);
+            markSparkIndexMissing(hintKey);
             logger.warn('[SocialGraph] listEdges falling back to unordered single-field query (missing composite index)', { kind, hadCursor: Boolean(cursor) });
             usedUnorderedFallbackWithoutCursor = Boolean(cursor);
             snap = await getDocs(query(
@@ -1263,24 +1269,32 @@ class SocialGraphService {
       await this._ensureInitialized();
       const { collection, query, where, orderBy, limit: fLimit, getDocs } = await import('firebase/firestore');
       let snap;
-      try {
+      if (hasSparkIndexHint('sg_following_recency')) {
         snap = await getDocs(query(
           collection(this.firestore, 'follows'),
           where('followerId', '==', userId),
-          orderBy('createdAt', 'desc'),
           fLimit(size)
         ));
-      } catch (err) {
-        const msg = String(err?.message || '').toLowerCase();
-        if (err?.code === 'failed-precondition' || msg.includes('requires an index')) {
-          logger.warn('[SocialGraph] listFollowingIdsByRecency falling back to unordered single-field query');
+      } else {
+        try {
           snap = await getDocs(query(
             collection(this.firestore, 'follows'),
             where('followerId', '==', userId),
+            orderBy('createdAt', 'desc'),
             fLimit(size)
           ));
-        } else {
-          throw err;
+        } catch (err) {
+          if (isMissingIndexError(err)) {
+            markSparkIndexMissing('sg_following_recency');
+            logger.warn('[SocialGraph] listFollowingIdsByRecency falling back to unordered single-field query');
+            snap = await getDocs(query(
+              collection(this.firestore, 'follows'),
+              where('followerId', '==', userId),
+              fLimit(size)
+            ));
+          } else {
+            throw err;
+          }
         }
       }
       const ids = snap.docs.map((d) => d.data().followingId).filter(Boolean);
@@ -1389,6 +1403,8 @@ class SocialGraphService {
             collection: 'users',
             fields: ['followerCount', 'followingCount'],
             scope: 'top',
+            maxSyncItems: 15,
+            skipDeferred: true,
           }).catch(() => fetchedDocs);
         }
         for (const raw of fetchedDocs) {

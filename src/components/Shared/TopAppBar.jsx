@@ -2133,9 +2133,9 @@ export const TopAppBar = ({
                   "flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-2 gap-y-1 px-3 sm:px-4 py-1.5 rounded-2xl sm:rounded-full text-[11px] sm:text-xs font-semibold shadow-lg border w-max max-w-full",
                   blurEnabled ? "backdrop-blur" : "",
                   !isOnline
-                    ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-error)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_35%,transparent)] text-[var(--arv-error)]" : "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/95 border-[var(--arv-error)] text-[var(--arv-error)]")
+                    ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-error)_18%,var(--arv-surface-raised))] border-[color-mix(in_srgb,var(--arv-error)_45%,transparent)] text-[var(--arv-error)]" : "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]/95 border-[var(--arv-error)] text-[var(--arv-error)]")
                     : showReconnectedBanner
-                      ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_35%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]/95 border-[var(--arv-success)] text-[var(--arv-success)]")
+                      ? (isDark ? "bg-[color-mix(in_srgb,var(--arv-success)_18%,var(--arv-surface-raised))] border-[color-mix(in_srgb,var(--arv-success)_45%,transparent)] text-[var(--arv-success)]" : "bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)]/95 border-[var(--arv-success)] text-[var(--arv-success)]")
                       : (isDark ? "bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] border-[color-mix(in_srgb,var(--arv-info)_25%,transparent)] text-[var(--arv-info)]" : "bg-white/95 border-[var(--arv-info)] text-[var(--arv-info)]")
                 )}
               >

@@ -10,6 +10,12 @@ import { errorHandler } from '../utils/ErrorHandler.js';
 import { metricsService } from './metricsService.js';
 import { unknownNumber } from '../lib/unknownNumber.js';
 import { PRIVATE_PROFILE_COLLECTION } from '../config/profileContracts.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 // ---------------------------------------------------------------------------
 // Interaction-event sink.
@@ -521,16 +527,30 @@ class UltimateAnalyticsService {
     try {
       const { collection, query, where, getDocs, orderBy, limit } = await import('firebase/firestore');
       const postsRef = collection(this.firestore, 'posts');
-      const pSnap = await getDocs(query(
-        postsRef,
+      const baseConstraints = [
         where('authorId', '==', userId),
         where('isDeleted', '==', false),
         where('status', '==', 'published'),
         where('visibility', '==', 'public'),
-        orderBy('createdAt', 'desc'),
-        limit(10),
-      ));
-      const topPosts = pSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      ];
+      let pSnap;
+      if (hasSparkIndexHint('analytics_recent_posts')) {
+        pSnap = await getDocs(query(postsRef, ...baseConstraints, limit(20)));
+      } else {
+        try {
+          pSnap = await getDocs(query(
+            postsRef,
+            ...baseConstraints,
+            orderBy('createdAt', 'desc'),
+            limit(10),
+          ));
+        } catch (err) {
+          if (!isMissingIndexError(err)) throw err;
+          markSparkIndexMissing('analytics_recent_posts');
+          pSnap = await getDocs(query(postsRef, ...baseConstraints, limit(20)));
+        }
+      }
+      const topPosts = sortDocsByTimestampDesc(pSnap.docs).slice(0, 10).map((d) => ({ id: d.id, ...d.data() }));
       if (topPosts.length > 0) {
         const hadStats = topPosts.map((p) => Boolean(p.stats && typeof p.stats === 'object'));
         const origStats = topPosts.map((p) => (p.stats ? { ...p.stats } : null));
@@ -539,6 +559,8 @@ class UltimateAnalyticsService {
           collection: 'posts',
           fields: ['likes', 'comments', 'shares'],
           scope: 'stats',
+          maxSyncItems: 10,
+          skipDeferred: true,
         });
         topPosts.forEach((p, idx) => {
           if (!hadStats[idx]) {

@@ -822,7 +822,9 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
         const now = Date.now();
         if (now - lastFocusRefreshAt >= 12000) {
           lastFocusRefreshAt = now;
-          load(false);
+          if (!unsubscribeLive) {
+            load(false);
+          }
         }
         void refreshInboxPresence();
       }

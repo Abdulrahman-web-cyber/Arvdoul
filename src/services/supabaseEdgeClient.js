@@ -24,6 +24,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   markNotificationRead: { fn: 'notify-gateway', path: '/rpc/markNotificationRead' },
   markAllNotificationsRead: { fn: 'notify-gateway', path: '/rpc/markAllNotificationsRead' },
   deleteNotification: { fn: 'notify-gateway', path: '/rpc/deleteNotification' },
+  sendTestPush: { fn: 'notify-gateway', path: '/rpc/push/test' },
 
   // Social, Calls, Vibes/Stories, Messaging & Utilities (`social-gateway`)
   getAdminStatus: { fn: 'social-gateway', path: '/rpc/getAdminStatus' },
@@ -406,6 +407,70 @@ function clearGatewayCircuit(fnName) {
   } catch (error) { logIgnored('src/services/supabaseEdgeClient.js:289')(error); /* ignore */ }
 }
 
+const LONG_TIMEOUT_RPCS = new Set([
+  'purchaseCoins',
+  'confirmCoinPurchaseIntent',
+  'createSubscription',
+  'changeSubscriptionTier',
+  'cancelSubscription',
+  'fundAdAccount',
+  'requestCreatorPayout',
+  'approveCreatorPayout',
+  'rejectCreatorPayout',
+  'requestWithdrawal',
+  'adminDecideWithdrawal',
+  'adminRunFinancialReconciliation',
+  'adminAdvanceHistoricalPnlRollup',
+  'payPerView',
+  'purchaseMarketplaceItem',
+  'boostPost',
+  'publishVibe',
+  'deleteUserData',
+  'exportUserData',
+  'propagatePostPrivacy',
+  'backfillPostPrivacy',
+  'createMuxUpload',
+  'cancelEventAndRefundTickets',
+  'refundEventTicket',
+  'createBulkNotificationJob',
+]);
+
+const MUTATION_TIMEOUT_RPCS = new Set([
+  'sendGift',
+  'sendCreatorTip',
+  'sendMessageGift',
+  'sendVibeGift',
+  'sendLiveGift',
+  'sendLiveTip',
+  'sendTip',
+  'transferCoins',
+  'addCoins',
+  'spendCoins',
+  'createPayoutAccount',
+  'updateCreatorTaxProfile',
+  'createAdCampaign',
+  'updateAdCampaign',
+  'submitAdCampaignForReview',
+  'reviewAdCampaign',
+  'requestAdRefundOrDispute',
+  'adminResolveAdDispute',
+  'generateCaptionForImage',
+  'generateAIContent',
+  'personalizeFeed',
+  'getPersonalizedFeedML',
+  'scrapeLink',
+]);
+
+function resolveEdgeTimeoutMs(functionName, explicitTimeoutMs) {
+  const explicit = Number(explicitTimeoutMs);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return Math.max(2000, explicit);
+  }
+  if (LONG_TIMEOUT_RPCS.has(functionName)) return 25_000;
+  if (MUTATION_TIMEOUT_RPCS.has(functionName)) return 12_000;
+  return 8_000;
+}
+
 export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {}) {
   const route = resolveEdgeRoute(functionName);
   const baseUrl = getSupabaseFunctionsBaseUrl();
@@ -436,9 +501,9 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
   }
 
   let appCheckToken = await getCallerFirebaseAppCheckToken(false);
+  const timeoutMs = resolveEdgeTimeoutMs(functionName, options.timeoutMs);
   const perform = async (bearer, attestation = appCheckToken) => {
     const controller = new AbortController();
-    const timeoutMs = Math.max(2000, Number(options.timeoutMs || 7000));
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers = {
@@ -475,10 +540,20 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
       }
     }
   } catch (netErr) {
-    recordTransientFailure(route.fn, 503);
-    const err = new Error(netErr?.message || `Edge gateway ${route.fn} unreachable`);
-    err.code = 'functions/unavailable';
-    err.status = 503;
+    const isAbortTimeout = netErr?.name === 'AbortError' || netErr?.name === 'TimeoutError';
+    // Do not blacklist an entire multi-endpoint Edge gateway (e.g. commerce-gateway)
+    // when a single long-running operation such as Stripe confirmation or export
+    // hits the client timeout budget.
+    if (!isAbortTimeout && !LONG_TIMEOUT_RPCS.has(functionName)) {
+      recordTransientFailure(route.fn, 503);
+    }
+    const err = new Error(
+      isAbortTimeout
+        ? `Request for ${functionName} timed out after ${Math.round(timeoutMs / 1000)}s.`
+        : (netErr?.message || `Edge gateway ${route.fn} unreachable`)
+    );
+    err.code = isAbortTimeout ? 'functions/deadline-exceeded' : 'functions/unavailable';
+    err.status = isAbortTimeout ? 504 : 503;
     err.viaSupabaseEdge = true;
     throw err;
   }

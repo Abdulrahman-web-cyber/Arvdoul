@@ -15,6 +15,12 @@ import {
   writeWarmCommunities,
   writeWarmCommunity,
 } from '../utils/localContentCache.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 const COMMUNITIES_PER_PAGE = 20;
 // Hard ceiling for any single community read; a per-user membership list is
@@ -201,7 +207,7 @@ class CommunityService {
     }
 
     let q = collection(this.db, 'communities');
-    const constraints = [
+    const baseConstraints = [
       where('isDeleted', '==', false),
       where('discoveryEnabled', '==', true)
     ];
@@ -212,38 +218,40 @@ class CommunityService {
     // whole list (all-or-nothing). The "secret" filter therefore has nothing to
     // return to a non-member and is handled as an empty page.
     if (!filter || filter === 'all') {
-      constraints.push(where('privacy', 'in', ['public', 'private']));
+      baseConstraints.push(where('privacy', 'in', ['public', 'private']));
     } else if (filter === 'secret') {
       return { communities: [], hasMore: false, page, nextCursor: null };
     } else {
-      constraints.push(where('privacy', '==', filter));
+      baseConstraints.push(where('privacy', '==', filter));
     }
 
+    const orderConstraints = [];
     if (sortBy === 'popular') {
-      constraints.push(orderBy('stats.memberCount', 'desc'));
+      orderConstraints.push(orderBy('stats.memberCount', 'desc'));
     } else if (sortBy === 'newest') {
-      constraints.push(orderBy('createdAt', 'desc'));
+      orderConstraints.push(orderBy('createdAt', 'desc'));
     } else if (sortBy === 'active') {
-      constraints.push(orderBy('stats.activityScore', 'desc'));
+      orderConstraints.push(orderBy('stats.activityScore', 'desc'));
     }
+    const constraints = [...baseConstraints, ...orderConstraints];
+    const hintKey = `comm_list_${sortBy || 'default'}`;
 
-    // Real cursor pagination. The previous code pushed a bare NUMBER
-    // (`(page - 1) * COMMUNITIES_PER_PAGE`) into the constraint list, which
-    // `query()` rejects — every "Load More" (page > 1) threw and the screen
-    // toasted "Failed to load communities".
-    let cursorSnap = null;
-    if (startAfterId) {
-      const snap = await getDoc(doc(this.db, 'communities', startAfterId));
-      if (snap.exists()) cursorSnap = snap;
-    } else if (page > 1) {
-      const offsetSnap = await getDocs(query(q, ...constraints, limit((page - 1) * COMMUNITIES_PER_PAGE)));
-      if (offsetSnap.docs.length) cursorSnap = offsetSnap.docs[offsetSnap.docs.length - 1];
-    }
+    const sortCommunityDocs = (docs) => {
+      const mapped = docs.map((d) => ({ doc: d, data: d.data() }));
+      if (sortBy === 'popular') {
+        mapped.sort((a, b) => (Number(b.data?.stats?.memberCount) || 0) - (Number(a.data?.stats?.memberCount) || 0));
+      } else if (sortBy === 'active') {
+        mapped.sort((a, b) => (Number(b.data?.stats?.activityScore) || 0) - (Number(a.data?.stats?.activityScore) || 0));
+      } else if (sortBy === 'newest') {
+        mapped.sort((a, b) => {
+          const ta = a.data?.createdAt?.toMillis?.() ?? new Date(a.data?.createdAt || 0).getTime();
+          const tb = b.data?.createdAt?.toMillis?.() ?? new Date(b.data?.createdAt || 0).getTime();
+          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        });
+      }
+      return mapped.map((m) => m.doc);
+    };
 
-    // A search used to filter only the *first* page, so a community outside the
-    // 20 most recent results was reported as "not found". Scan a bounded number
-    // of pages per request and hand back a cursor so "Load More" continues the
-    // same search instead of restarting it.
     const lowerQuery = searchQuery ? String(searchQuery).toLowerCase() : '';
     const maxPages = lowerQuery ? COMMUNITIES_SEARCH_MAX_PAGES : 1;
     const hiddenAuthors = viewerId ? await this._getHiddenAuthors(viewerId) : new Set();
@@ -251,13 +259,15 @@ class CommunityService {
     let lastScanned = null;
     let exhausted = false;
 
-    for (let scanned = 0; scanned < maxPages; scanned += 1) {
-      const pageConstraints = [...constraints, limit(COMMUNITIES_PER_PAGE)];
-      if (cursorSnap) pageConstraints.push(startAfter(cursorSnap));
-      const querySnapshot = await getDocs(query(q, ...pageConstraints));
-      const docs = querySnapshot.docs;
-      if (!docs.length) { exhausted = true; break; }
-      for (const docSnap of docs) {
+    if (hasSparkIndexHint(hintKey) && orderConstraints.length > 0) {
+      const fallbackCap = Math.min(MAX_COMMUNITY_READ, Math.max(COMMUNITIES_PER_PAGE * 3, page * COMMUNITIES_PER_PAGE));
+      const snap = await getDocs(query(q, ...baseConstraints, limit(fallbackCap)));
+      const sortedDocs = sortCommunityDocs(snap.docs);
+      const startIndex = startAfterId
+        ? Math.max(0, sortedDocs.findIndex((d) => d.id === startAfterId) + 1)
+        : Math.max(0, (page - 1) * COMMUNITIES_PER_PAGE);
+      for (let i = startIndex; i < sortedDocs.length; i += 1) {
+        const docSnap = sortedDocs[i];
         const data = docSnap.data();
         const ownerId = data.createdBy || data.ownerId;
         if (ownerId && ownerId !== viewerId && hiddenAuthors.has(ownerId)) continue;
@@ -267,12 +277,105 @@ class CommunityService {
           if (!name.includes(lowerQuery) && !description.includes(lowerQuery)) continue;
         }
         communities.push({ id: docSnap.id, ...data });
-        if (!lowerQuery && communities.length >= COMMUNITIES_PER_PAGE) break;
+        lastScanned = docSnap;
+        if (communities.length >= COMMUNITIES_PER_PAGE) break;
       }
-      lastScanned = docs[docs.length - 1];
-      if (docs.length < COMMUNITIES_PER_PAGE) { exhausted = true; break; }
-      cursorSnap = lastScanned;
-      if (communities.length >= COMMUNITIES_PER_PAGE) break;
+      exhausted = !lastScanned || sortedDocs.indexOf(lastScanned) >= sortedDocs.length - 1;
+    } else {
+      let cursorSnap = null;
+      if (startAfterId) {
+        const snap = await getDoc(doc(this.db, 'communities', startAfterId));
+        if (snap.exists()) cursorSnap = snap;
+      } else if (page > 1) {
+        try {
+          const offsetSnap = await getDocs(query(q, ...constraints, limit((page - 1) * COMMUNITIES_PER_PAGE)));
+          if (offsetSnap.docs.length) cursorSnap = offsetSnap.docs[offsetSnap.docs.length - 1];
+        } catch (err) {
+          if (isMissingIndexError(err) && orderConstraints.length > 0) {
+            markSparkIndexMissing(hintKey);
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (hasSparkIndexHint(hintKey) && orderConstraints.length > 0) {
+        const fallbackCap = Math.min(MAX_COMMUNITY_READ, Math.max(COMMUNITIES_PER_PAGE * 3, page * COMMUNITIES_PER_PAGE));
+        const snap = await getDocs(query(q, ...baseConstraints, limit(fallbackCap)));
+        const sortedDocs = sortCommunityDocs(snap.docs);
+        const startIndex = startAfterId
+          ? Math.max(0, sortedDocs.findIndex((d) => d.id === startAfterId) + 1)
+          : Math.max(0, (page - 1) * COMMUNITIES_PER_PAGE);
+        for (let i = startIndex; i < sortedDocs.length; i += 1) {
+          const docSnap = sortedDocs[i];
+          const data = docSnap.data();
+          const ownerId = data.createdBy || data.ownerId;
+          if (ownerId && ownerId !== viewerId && hiddenAuthors.has(ownerId)) continue;
+          if (lowerQuery) {
+            const name = String(data.name || '').toLowerCase();
+            const description = String(data.description || '').toLowerCase();
+            if (!name.includes(lowerQuery) && !description.includes(lowerQuery)) continue;
+          }
+          communities.push({ id: docSnap.id, ...data });
+          lastScanned = docSnap;
+          if (communities.length >= COMMUNITIES_PER_PAGE) break;
+        }
+        exhausted = !lastScanned || sortedDocs.indexOf(lastScanned) >= sortedDocs.length - 1;
+      } else {
+        for (let scanned = 0; scanned < maxPages; scanned += 1) {
+          const pageConstraints = [...constraints, limit(COMMUNITIES_PER_PAGE)];
+          if (cursorSnap) pageConstraints.push(startAfter(cursorSnap));
+          let querySnapshot;
+          try {
+            querySnapshot = await getDocs(query(q, ...pageConstraints));
+          } catch (err) {
+            if (isMissingIndexError(err) && orderConstraints.length > 0) {
+              markSparkIndexMissing(hintKey);
+              const fallbackCap = Math.min(MAX_COMMUNITY_READ, Math.max(COMMUNITIES_PER_PAGE * 3, page * COMMUNITIES_PER_PAGE));
+              const fbSnap = await getDocs(query(q, ...baseConstraints, limit(fallbackCap)));
+              const sortedDocs = sortCommunityDocs(fbSnap.docs);
+              const startIndex = startAfterId
+                ? Math.max(0, sortedDocs.findIndex((d) => d.id === startAfterId) + 1)
+                : Math.max(0, (page - 1) * COMMUNITIES_PER_PAGE);
+              for (let i = startIndex; i < sortedDocs.length; i += 1) {
+                const docSnap = sortedDocs[i];
+                const data = docSnap.data();
+                const ownerId = data.createdBy || data.ownerId;
+                if (ownerId && ownerId !== viewerId && hiddenAuthors.has(ownerId)) continue;
+                if (lowerQuery) {
+                  const name = String(data.name || '').toLowerCase();
+                  const description = String(data.description || '').toLowerCase();
+                  if (!name.includes(lowerQuery) && !description.includes(lowerQuery)) continue;
+                }
+                communities.push({ id: docSnap.id, ...data });
+                lastScanned = docSnap;
+                if (communities.length >= COMMUNITIES_PER_PAGE) break;
+              }
+              exhausted = !lastScanned || sortedDocs.indexOf(lastScanned) >= sortedDocs.length - 1;
+              break;
+            }
+            throw err;
+          }
+          const docs = querySnapshot.docs;
+          if (!docs.length) { exhausted = true; break; }
+          for (const docSnap of docs) {
+            const data = docSnap.data();
+            const ownerId = data.createdBy || data.ownerId;
+            if (ownerId && ownerId !== viewerId && hiddenAuthors.has(ownerId)) continue;
+            if (lowerQuery) {
+              const name = String(data.name || '').toLowerCase();
+              const description = String(data.description || '').toLowerCase();
+              if (!name.includes(lowerQuery) && !description.includes(lowerQuery)) continue;
+            }
+            communities.push({ id: docSnap.id, ...data });
+            if (!lowerQuery && communities.length >= COMMUNITIES_PER_PAGE) break;
+          }
+          lastScanned = docs[docs.length - 1];
+          if (docs.length < COMMUNITIES_PER_PAGE) { exhausted = true; break; }
+          cursorSnap = lastScanned;
+          if (communities.length >= COMMUNITIES_PER_PAGE) break;
+        }
+      }
     }
 
     const hasMore = !exhausted && Boolean(lastScanned);
@@ -291,24 +394,46 @@ class CommunityService {
 
   async searchCommunities(searchQuery, limitNum = 10) {
     await this.initialize();
-    
-    const q = query(
-      collection(this.db, 'communities'),
-      where('isDeleted', '==', false),
-      where('discoveryEnabled', '==', true),
-      where('privacy', 'in', ['public', 'private']),
-      orderBy('stats.memberCount', 'desc'),
-      limit(limitNum * 2)
-    );
+    const fetchCap = Math.min(MAX_COMMUNITY_READ, Math.max(limitNum * 3, 40));
+    let snapshot;
+    if (hasSparkIndexHint('comm_search_pop')) {
+      snapshot = await getDocs(query(
+        collection(this.db, 'communities'),
+        where('isDeleted', '==', false),
+        where('discoveryEnabled', '==', true),
+        where('privacy', 'in', ['public', 'private']),
+        limit(fetchCap)
+      ));
+    } else {
+      try {
+        snapshot = await getDocs(query(
+          collection(this.db, 'communities'),
+          where('isDeleted', '==', false),
+          where('discoveryEnabled', '==', true),
+          where('privacy', 'in', ['public', 'private']),
+          orderBy('stats.memberCount', 'desc'),
+          limit(limitNum * 2)
+        ));
+      } catch (err) {
+        if (!isMissingIndexError(err)) throw err;
+        markSparkIndexMissing('comm_search_pop');
+        snapshot = await getDocs(query(
+          collection(this.db, 'communities'),
+          where('isDeleted', '==', false),
+          where('discoveryEnabled', '==', true),
+          where('privacy', 'in', ['public', 'private']),
+          limit(fetchCap)
+        ));
+      }
+    }
+    const lowerQuery = String(searchQuery || '').toLowerCase();
 
-    const snapshot = await getDocs(q);
-    const lowerQuery = searchQuery.toLowerCase();
-    
     return snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => (Number(b.stats?.memberCount) || 0) - (Number(a.stats?.memberCount) || 0))
       .filter(c =>
-        c.name.toLowerCase().includes(lowerQuery) ||
-        c.description?.toLowerCase().includes(lowerQuery)
+        String(c.name || '').toLowerCase().includes(lowerQuery) ||
+        String(c.description || '').toLowerCase().includes(lowerQuery)
       )
       .slice(0, limitNum);
   }
@@ -541,42 +666,76 @@ class CommunityService {
     // + `isDeleted == false`, and only when X is public or the viewer is a
     // member. 'all' cannot be expressed to the rule, so it resolves to the
     // published feed; a non-published status query is denied by the rule.
-    let q = query(
-      collection(this.db, 'posts'),
+    const baseConstraints = [
       where('communityId', '==', communityId),
       where('visibility', '==', 'community'),
       where('isDeleted', '==', false),
-      where('status', '==', status === 'all' ? 'published' : status)
-    );
+      where('status', '==', status === 'all' ? 'published' : status),
+    ];
+    const hintKey = `comm_posts_${sortBy || 'recent'}`;
+    let docs = [];
+    let usedUnorderedFallback = false;
 
-    if (sortBy === 'recent') {
-      q = query(q, orderBy('createdAt', 'desc'));
-    } else if (sortBy === 'popular') {
-      q = query(q, orderBy('stats.likes', 'desc'));
+    if (hasSparkIndexHint(hintKey) && (sortBy === 'recent' || sortBy === 'popular')) {
+      usedUnorderedFallback = true;
+      const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...baseConstraints, limit(Math.max(pageSize * 3, 40))));
+      docs = fallbackSnap.docs;
+    } else {
+      let q = query(collection(this.db, 'posts'), ...baseConstraints);
+      if (sortBy === 'recent') {
+        q = query(q, orderBy('createdAt', 'desc'));
+      } else if (sortBy === 'popular') {
+        q = query(q, orderBy('stats.likes', 'desc'));
+      }
+
+      if (cursorId) {
+        const cursorSnap = await getDoc(doc(this.db, 'posts', cursorId));
+        if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+      }
+      q = query(q, limit(pageSize));
+      try {
+        const snapshot = await getDocs(q);
+        docs = snapshot.docs;
+      } catch (err) {
+        if (!isMissingIndexError(err) || (sortBy !== 'recent' && sortBy !== 'popular')) throw err;
+        markSparkIndexMissing(hintKey);
+        usedUnorderedFallback = true;
+        const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...baseConstraints, limit(Math.max(pageSize * 3, 40))));
+        docs = fallbackSnap.docs;
+      }
     }
 
-    if (cursorId) {
-      const cursorSnap = await getDoc(doc(this.db, 'posts', cursorId));
-      if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+    if (usedUnorderedFallback) {
+      if (sortBy === 'popular') {
+        docs = [...docs].sort((a, b) => (Number(b.data()?.stats?.likes) || 0) - (Number(a.data()?.stats?.likes) || 0));
+      } else {
+        docs = sortDocsByTimestampDesc(docs);
+      }
+      if (cursorId) {
+        const idx = docs.findIndex((d) => d.id === cursorId);
+        docs = idx >= 0 ? docs.slice(idx + 1, idx + 1 + pageSize) : docs.slice(0, pageSize);
+      } else {
+        docs = docs.slice(0, pageSize);
+      }
     }
-    q = query(q, limit(pageSize));
 
-    const snapshot = await getDocs(q);
-    const posts = snapshot.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
+    const posts = docs
+      .map(d => ({ id: d.id, ...d.data() }))
       .filter(p => !hiddenAuthors.has(p.authorId || p.userId));
     await countersManager.applyAll({
       items: posts,
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
+      maxSyncItems: 8,
+      skipDeferred: true,
     });
     return {
       posts,
       // `hasMore` comes from the raw page, not the post-filter length: a hidden
       // author can empty a page while older posts remain.
-      hasMore: snapshot.docs.length === pageSize,
-      nextCursor: snapshot.docs.length ? snapshot.docs[snapshot.docs.length - 1].id : null,
+      hasMore: docs.length === pageSize,
+      nextCursor: docs.length ? docs[docs.length - 1].id : null,
     };
   }
 
@@ -601,27 +760,43 @@ class CommunityService {
     const community = await this.getCommunity(communityId, { forceRefresh: true });
     if (!community) throw new Error('Community not found');
 
-    const postsQuery = query(
-      collection(this.db, 'posts'),
+    const statsBaseConstraints = [
       where('communityId', '==', communityId),
       // The list rule proves a community feed only with this visibility; a
       // query that omits it can return a public post and is denied wholesale.
       where('visibility', '==', 'community'),
       where('isDeleted', '==', false),
       where('status', '==', 'published'),
-      orderBy('createdAt', 'desc'),
-      limit(7)
-    );
-    const postsSnapshot = await getDocs(postsQuery);
+    ];
+    let postsSnapshot;
+    if (hasSparkIndexHint('comm_stats_posts')) {
+      postsSnapshot = await getDocs(query(collection(this.db, 'posts'), ...statsBaseConstraints, limit(20)));
+    } else {
+      try {
+        postsSnapshot = await getDocs(query(
+          collection(this.db, 'posts'),
+          ...statsBaseConstraints,
+          orderBy('createdAt', 'desc'),
+          limit(7)
+        ));
+      } catch (err) {
+        if (!isMissingIndexError(err)) throw err;
+        markSparkIndexMissing('comm_stats_posts');
+        postsSnapshot = await getDocs(query(collection(this.db, 'posts'), ...statsBaseConstraints, limit(20)));
+      }
+    }
+    const orderedDocs = sortDocsByTimestampDesc(postsSnapshot.docs).slice(0, 7);
     // `stats.*` on a post are seeded and mirrored later; the live values are
     // the sharded counters. Summing the raw fields reported 0 engagement for
     // posts that had real likes/comments until the mirror job ran.
-    const recentPosts = postsSnapshot.docs.map((postDoc) => ({ id: postDoc.id, ...postDoc.data() }));
+    const recentPosts = orderedDocs.map((postDoc) => ({ id: postDoc.id, ...postDoc.data() }));
     await countersManager.applyAll({
       items: recentPosts,
       collection: 'posts',
       fields: ['likes', 'comments', 'shares'],
       scope: 'stats',
+      maxSyncItems: 7,
+      skipDeferred: true,
     });
 
     // Weighted engagement over the recent posts. A post whose `stats` block was
@@ -660,19 +835,32 @@ class CommunityService {
    */
   async getRecommendedCommunities(userId, limitNum = 5) {
     await this.initialize();
-    const q = query(
-      collection(this.db, 'communities'),
+    const recBase = [
       where('isDeleted', '==', false),
       where('discoveryEnabled', '==', true),
       where('privacy', 'in', ['public', 'private']),
-      orderBy('stats.memberCount', 'desc'),
-      limit(limitNum + 5)
-    );
-
-    const snapshot = await getDocs(q);
+    ];
+    let snapshot;
+    if (hasSparkIndexHint('comm_rec_pop')) {
+      snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(Math.max(limitNum + 15, 25))));
+    } else {
+      try {
+        snapshot = await getDocs(query(
+          collection(this.db, 'communities'),
+          ...recBase,
+          orderBy('stats.memberCount', 'desc'),
+          limit(limitNum + 5)
+        ));
+      } catch (err) {
+        if (!isMissingIndexError(err)) throw err;
+        markSparkIndexMissing('comm_rec_pop');
+        snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(Math.max(limitNum + 15, 25))));
+      }
+    }
     const hidden = await this._getHiddenAuthors(userId);
     return snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
+      .sort((a, b) => (Number(b.stats?.memberCount) || 0) - (Number(a.stats?.memberCount) || 0))
       .filter(c => !c.members?.[userId] && !hidden.has(c.createdBy || c.ownerId))
       .slice(0, limitNum);
   }

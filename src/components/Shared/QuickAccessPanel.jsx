@@ -273,7 +273,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
     // and silently fell through to the 404 page.
     monetization: "/creator-payout",
     earnings: "/creator-payout",
-    ads: "/creator-payout",
+    ads: "/ads",
     sponsored: "/creator-payout",
     levels: "/progress",
     achievements: "/achievements",
@@ -805,7 +805,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
               <div className="relative flex-shrink-0">
                 {/* Level Badge */}
                 <div className="absolute -top-2 -right-2 z-20">
-                  <LevelBadge level={levelSystem.currentLevel} size="sm" />
+                  <LevelBadge level={levelSystem.hasXp ? levelSystem.currentLevel : "—"} size="sm" />
                 </div>
 
                 {/* Profile Avatar */}
@@ -1884,7 +1884,7 @@ const QuickAccessPanel = memo(({ isPanelOpen, closePanel, navigateToWithLoading 
                       Quick Access
                     </h3>
                     <p className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary truncate">
-                      @{currentUser?.username || "user"} • Level {levelSystem.currentLevel}
+                      @{currentUser?.username || "user"} • {levelSystem.hasXp ? `Level ${levelSystem.currentLevel}` : "Level —"}
                     </p>
                   </div>
                 </div>

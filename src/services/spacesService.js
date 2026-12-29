@@ -5,6 +5,12 @@ import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { pickDisplayName, resolveActorName } from './profileReadModel.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 const log = svcLogger('spacesService');
 
@@ -146,15 +152,23 @@ class SpacesService {
       // Only genuinely live spaces: without the `isLive` filter the list
       // accumulated every space ever created (nothing ends a space), so the
       // "Discover Live Lounges" rail filled with dead rooms.
-      let q = query(spacesCol, where('isLive', '==', true), orderBy('startedAt', 'desc'), limit(30));
-
-      if (category && category !== 'All') {
-        q = query(spacesCol, where('category', '==', category), where('isLive', '==', true), limit(30));
+      const hasCat = Boolean(category && category !== 'All');
+      let snapshot;
+      if (hasCat) {
+        snapshot = await getDocs(query(spacesCol, where('category', '==', category), where('isLive', '==', true), limit(30)));
+      } else if (hasSparkIndexHint('spaces_active_order')) {
+        snapshot = await getDocs(query(spacesCol, where('isLive', '==', true), limit(30)));
+      } else {
+        try {
+          snapshot = await getDocs(query(spacesCol, where('isLive', '==', true), orderBy('startedAt', 'desc'), limit(30)));
+        } catch (err) {
+          if (!isMissingIndexError(err)) throw err;
+          markSparkIndexMissing('spaces_active_order');
+          snapshot = await getDocs(query(spacesCol, where('isLive', '==', true), limit(30)));
+        }
       }
-
-      const snapshot = await getDocs(q);
       const items = [];
-      snapshot.forEach(docSnap => {
+      sortDocsByTimestampDesc(snapshot.docs, 'startedAt').forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.hostId)) return;
         items.push({ id: docSnap.id, ...data });

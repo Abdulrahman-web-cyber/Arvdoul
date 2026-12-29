@@ -395,6 +395,7 @@ Deno.serve(async (req: Request) => {
           // month is granted by `handleCreateSubscription` under
           // `sub_first_<invoice|subscription id>`.
           const grantable = billingReason === 'subscription_cycle' || billingReason === 'manual';
+          const isInitialSubInvoice = billingReason === 'subscription_create';
           const grantableAmount = Math.max(0, Math.round(amountMinor));
           const shouldGrant = Boolean(subRow && subscriberUid && tierCfg && grantable && grantableAmount > 0);
           let eligibleNet = 0;
@@ -410,15 +411,21 @@ Deno.serve(async (req: Request) => {
               sourceType: 'subscription_grant',
             });
             eligibleNet = computeAllocationEligibleNetMinor(grantableAmount);
+          } else if (isInitialSubInvoice && subRow && subscriberUid && tierCfg && grantableAmount > 0) {
+            // The initial coin allocation was already credited in
+            // handleCreateSubscription (`coin_sale_*` carries 0 cash), so
+            // include its liability here when computing recognized margin.
+            eligibleNet = computeAllocationEligibleNetMinor(grantableAmount);
           }
           // A paid invoice is revenue even when it grants no coins: proration,
           // tax/credit adjustments, and a cycle whose tier is missing.
           if (subRow && subscriberUid && grantableAmount > 0) {
+            const recognizedMargin = (shouldGrant || isInitialSubInvoice) && eligibleNet > 0;
             const subEcon = computeCashEconomics({ grossUsdCents: grantableAmount, coinsLiabilityCents: eligibleNet });
             const { error: revenueErr } = await supabase.from('platform_revenue_entries').upsert({
               idempotency_key: `sub_inv_${invoiceId}`,
               entry_type: 'subscription_invoice',
-              accounting_category: shouldGrant ? 'recognized_subscription_margin' : 'subscription_adjustment',
+              accounting_category: recognizedMargin ? 'recognized_subscription_margin' : 'subscription_adjustment',
               firebase_uid: subscriberUid,
               reference_type: 'stripe_invoice',
               reference_id: invoiceId,

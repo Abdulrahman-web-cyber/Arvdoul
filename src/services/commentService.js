@@ -32,6 +32,11 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
 import { extractHashtags, extractMentions, extractUrls, resolveHandlesToUsers } from '../utils/entityParser.js';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+} from '../utils/sparkIndexHints.js';
 
 // Moderation states a reader may still see. `pending` is the pre-scan state and
 // `pending_manual_review` is "flagged but shown until a human decides" (written
@@ -515,44 +520,7 @@ class UltimateCommentService {
         }
         return lastSnap;
       };
-      try {
-        const conditions = [
-          this.firestoreMethods.where('postId', '==', postId),
-          this.firestoreMethods.where('isDeleted', '==', false),
-          this.firestoreMethods.where('isHidden', '==', false),
-          this.firestoreMethods.where('moderationStatus', 'in', VISIBLE_COMMENT_MODERATION_STATUSES),
-        ];
-        if (options.nested !== true && (options.parentId === null || options.parentId === undefined)) {
-          conditions.push(this.firestoreMethods.where('parentId', '==', null));
-        } else if (options.parentId && options.parentId !== 'all') {
-          conditions.push(this.firestoreMethods.where('parentId', '==', options.parentId));
-        }
-        conditions.push(this.firestoreMethods.orderBy('createdAt', 'desc'));
-        if (afterId) {
-          const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
-          const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
-          if (cursorSnap.exists()) {
-            conditions.push(this.firestoreMethods.startAfter(cursorSnap));
-          }
-        }
-        conditions.push(this.firestoreMethods.limit(pageSize));
-        const q = this.firestoreMethods.query(commentsRef, ...conditions);
-        snapshot = await this.firestoreMethods.getDocs(q);
-        // Legacy/imported comment docs may omit `isHidden`, `moderationStatus`, or explicit `parentId: null`,
-        // causing the strict compound query to return 0 rows even when comments exist (or stats lagged at 0).
-        if (!afterId && snapshot?.empty && options.skipEmptyFallback !== true) {
-          try {
-            const simpleSnap = await runSimpleCommentsQuery();
-            if (simpleSnap && !simpleSnap.empty) {
-              snapshot = simpleSnap;
-              usedFallback = true;
-            }
-          } catch (fallbackErr) {
-            logger.debug('Empty-page comment fallback skipped', { postId, error: fallbackErr?.message });
-          }
-        }
-      } catch (indexErr) {
-        logger.warn('Compound index query failed, using resilient simple query:', indexErr.message);
+      if (hasSparkIndexHint('comments_post_order')) {
         usedFallback = true;
         try {
           snapshot = await runSimpleCommentsQuery();
@@ -560,6 +528,55 @@ class UltimateCommentService {
           logger.warn('Simple query error, continuing to local cache:', innerErr.message);
           firestoreQueryError = innerErr;
           snapshot = { forEach: () => {}, size: 0, empty: true, docs: [] };
+        }
+      } else {
+        try {
+          const conditions = [
+            this.firestoreMethods.where('postId', '==', postId),
+            this.firestoreMethods.where('isDeleted', '==', false),
+            this.firestoreMethods.where('isHidden', '==', false),
+            this.firestoreMethods.where('moderationStatus', 'in', VISIBLE_COMMENT_MODERATION_STATUSES),
+          ];
+          if (options.nested !== true && (options.parentId === null || options.parentId === undefined)) {
+            conditions.push(this.firestoreMethods.where('parentId', '==', null));
+          } else if (options.parentId && options.parentId !== 'all') {
+            conditions.push(this.firestoreMethods.where('parentId', '==', options.parentId));
+          }
+          conditions.push(this.firestoreMethods.orderBy('createdAt', 'desc'));
+          if (afterId) {
+            const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
+            const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
+            if (cursorSnap.exists()) {
+              conditions.push(this.firestoreMethods.startAfter(cursorSnap));
+            }
+          }
+          conditions.push(this.firestoreMethods.limit(pageSize));
+          const q = this.firestoreMethods.query(commentsRef, ...conditions);
+          snapshot = await this.firestoreMethods.getDocs(q);
+          // Legacy/imported comment docs may omit `isHidden`, `moderationStatus`, or explicit `parentId: null`,
+          // causing the strict compound query to return 0 rows even when comments exist (or stats lagged at 0).
+          if (!afterId && snapshot?.empty && options.skipEmptyFallback !== true) {
+            try {
+              const simpleSnap = await runSimpleCommentsQuery();
+              if (simpleSnap && !simpleSnap.empty) {
+                snapshot = simpleSnap;
+                usedFallback = true;
+              }
+            } catch (fallbackErr) {
+              logger.debug('Empty-page comment fallback skipped', { postId, error: fallbackErr?.message });
+            }
+          }
+        } catch (indexErr) {
+          if (isMissingIndexError(indexErr)) markSparkIndexMissing('comments_post_order');
+          logger.warn('Compound index query failed, using resilient simple query:', indexErr.message);
+          usedFallback = true;
+          try {
+            snapshot = await runSimpleCommentsQuery();
+          } catch (innerErr) {
+            logger.warn('Simple query error, continuing to local cache:', innerErr.message);
+            firestoreQueryError = innerErr;
+            snapshot = { forEach: () => {}, size: 0, empty: true, docs: [] };
+          }
         }
       }
 
@@ -1339,50 +1356,78 @@ class UltimateCommentService {
       let rawCount = 0;
       let nextCursor = null;
 
-      try {
-        const conditions = [
+      const runSimpleRepliesQuery = async () => {
+        const simpleQ = this.firestoreMethods.query(
+          commentsRef,
           this.firestoreMethods.where('parentId', '==', commentId),
-          this.firestoreMethods.where('isDeleted', '==', false),
-          this.firestoreMethods.where('isHidden', '==', false),
-          this.firestoreMethods.orderBy('createdAt', 'asc')
-        ];
-        if (afterId) {
-          const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
-          const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
-          if (cursorSnap.exists()) {
-            conditions.push(this.firestoreMethods.startAfter(cursorSnap));
-          }
-        }
-        conditions.push(this.firestoreMethods.limit(pageSize));
+          this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
+        );
+        return this.firestoreMethods.getDocs(simpleQ);
+      };
 
-        const q = this.firestoreMethods.query(commentsRef, ...conditions);
-        const snapshot = await this.firestoreMethods.getDocs(q);
-        rawCount = snapshot.size;
-        nextCursor = (snapshot.size === pageSize && snapshot.docs.length)
-          ? snapshot.docs[snapshot.docs.length - 1].id
-          : null;
-
+      if (hasSparkIndexHint('comments_reply_order')) {
+        const snapshot = await runSimpleRepliesQuery();
+        const allValid = [];
         snapshot.forEach(docSnap => {
           const data = docSnap.data();
+          if (data.isDeleted || data.isHidden) return;
           if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
           if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
-          replies.push({
+          allValid.push({
             id: docSnap.id,
             ...data,
             createdAt: data.createdAt?.toDate?.() || new Date(),
             updatedAt: data.updatedAt?.toDate?.() || new Date()
           });
         });
-      } catch (indexErr) {
-        logger.warn('Replies compound query failed, using simple fallback:', indexErr?.message);
-        const simpleQ = this.firestoreMethods.query(
-          commentsRef,
-          this.firestoreMethods.where('parentId', '==', commentId),
-          this.firestoreMethods.limit(COMMENTS_CONFIG.MAX_FETCH_LIMIT)
-        );
-        const snapshot = await this.firestoreMethods.getDocs(simpleQ);
-        const allValid = [];
-        snapshot.forEach(docSnap => {
+        allValid.sort((a, b) => a.createdAt - b.createdAt);
+        const startIdx = afterId ? Math.max(0, allValid.findIndex(r => r.id === afterId) + 1) : 0;
+        replies = allValid.slice(startIdx, startIdx + pageSize);
+        rawCount = Math.max(0, allValid.length - startIdx);
+        nextCursor = (startIdx + pageSize < allValid.length && replies.length)
+          ? replies[replies.length - 1].id
+          : null;
+      } else {
+        try {
+          const conditions = [
+            this.firestoreMethods.where('parentId', '==', commentId),
+            this.firestoreMethods.where('isDeleted', '==', false),
+            this.firestoreMethods.where('isHidden', '==', false),
+            this.firestoreMethods.orderBy('createdAt', 'asc')
+          ];
+          if (afterId) {
+            const cursorRef = this.firestoreMethods.doc(this.firestore, 'comments', afterId);
+            const cursorSnap = await this.firestoreMethods.getDoc(cursorRef);
+            if (cursorSnap.exists()) {
+              conditions.push(this.firestoreMethods.startAfter(cursorSnap));
+            }
+          }
+          conditions.push(this.firestoreMethods.limit(pageSize));
+
+          const q = this.firestoreMethods.query(commentsRef, ...conditions);
+          const snapshot = await this.firestoreMethods.getDocs(q);
+          rawCount = snapshot.size;
+          nextCursor = (snapshot.size === pageSize && snapshot.docs.length)
+            ? snapshot.docs[snapshot.docs.length - 1].id
+            : null;
+
+          snapshot.forEach(docSnap => {
+            const data = docSnap.data();
+            if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
+            if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return;
+            replies.push({
+              id: docSnap.id,
+              ...data,
+              createdAt: data.createdAt?.toDate?.() || new Date(),
+              updatedAt: data.updatedAt?.toDate?.() || new Date()
+            });
+          });
+        } catch (indexErr) {
+          if (isMissingIndexError(indexErr)) markSparkIndexMissing('comments_reply_order');
+          logger.warn('Replies compound query failed, using simple fallback:', indexErr?.message);
+          const snapshot = await runSimpleRepliesQuery();
+          const allValid = [];
+          snapshot.forEach(docSnap => {
           const data = docSnap.data();
           if (data.isDeleted || data.isHidden) return;
           if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return;
@@ -1402,6 +1447,7 @@ class UltimateCommentService {
         nextCursor = (startIdx + page.length < allValid.length && page.length > 0)
           ? page[page.length - 1].id
           : null;
+        }
       }
 
       // Merge recent local-first replies for this parent comment so newly posted
@@ -1621,15 +1667,20 @@ class UltimateCommentService {
           return true;
         };
 
-        activeUnsub = subscribeQuery(q, false, (error) => {
-          logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
-          if (!fallbackActivated && !isDisposed) {
-            try {
-              if (activateSimpleSubscription()) return;
-            } catch (error) { logIgnored('src/services/commentService.js:1594')(error); /* fall through to error callback */ }
-          }
-          emitSubscriptionError(error);
-        });
+        if (hasSparkIndexHint('comments_post_order')) {
+          activateSimpleSubscription();
+        } else {
+          activeUnsub = subscribeQuery(q, false, (error) => {
+            if (isMissingIndexError(error)) markSparkIndexMissing('comments_post_order');
+            logger.warn(`Comment subscription falling back for post ${postId}:`, error?.message);
+            if (!fallbackActivated && !isDisposed) {
+              try {
+                if (activateSimpleSubscription()) return;
+              } catch (error) { logIgnored('src/services/commentService.js:1594')(error); /* fall through to error callback */ }
+            }
+            emitSubscriptionError(error);
+          });
+        }
 
         this.realtimeSubscriptions.set(subscriptionId, {
           unsubscribe: () => {
@@ -1809,6 +1860,8 @@ class UltimateCommentService {
         fields: ['likes', 'dislikes', 'replies'],
         scope: 'top',
         fieldAliases: { replies: 'repliesCount' },
+        maxSyncItems: 12,
+        skipDeferred: true,
       });
     } catch (error) {
       logger.warn('Comment reaction-count overlay failed', { error: error?.message });

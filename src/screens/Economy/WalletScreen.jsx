@@ -31,6 +31,7 @@ const COIN_PACKAGES = COIN_PACKAGES_CANONICAL.map((pkg, i) => ({
   coins: pkg.coins,
   popular: i === 1,
   price: `$${(pkg.priceUsdCents / 100).toFixed(2)}`,
+  priceUsdCents: pkg.priceUsdCents,
 }));
 
 const MIN_CREATOR_PAYOUT_USD = (MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2);

@@ -1384,7 +1384,7 @@ Deno.serve(async (req: Request) => {
     systemHealthSnapshot,
     pushDrain,
   ];
-  const scheduledJobFailures = scheduledJobResults.reduce((total, result) => {
+  const scheduledJobFailures = scheduledJobResults.reduce<number>((total, result) => {
     if (!result || typeof result !== 'object') return total;
     const failed = Number((result as Record<string, unknown>).failed || 0);
     return total + (Number.isFinite(failed) ? Math.max(0, failed) : 0);

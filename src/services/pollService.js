@@ -7,6 +7,12 @@ import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { resolveActorName } from './profileReadModel.js';
 import localforage from 'localforage';
+import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
 
 const log = svcLogger('pollService');
 
@@ -81,24 +87,26 @@ class PollService {
       }
       const hiddenAuthors = await this._getHiddenAuthors(viewerId);
       const colRef = collection(firestore, 'polls');
-      let q = query(colRef, orderBy('createdAt', 'desc'), limit(40));
-
-      if (category && category !== 'All') {
-        q = query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(40));
-      }
-
+      const hasCat = Boolean(category && category !== 'All');
       let snap;
-      try {
-        snap = await getDocs(q);
-      } catch (queryErr) {
-        if (category && category !== 'All' && String(queryErr?.code || queryErr?.message || '').includes('index')) {
-          snap = await getDocs(query(colRef, where('category', '==', category), limit(40)));
-        } else {
-          throw queryErr;
+      if (hasCat && hasSparkIndexHint('polls_cat_order')) {
+        snap = await getDocs(query(colRef, where('category', '==', category), limit(40)));
+      } else if (hasCat) {
+        try {
+          snap = await getDocs(query(colRef, where('category', '==', category), orderBy('createdAt', 'desc'), limit(40)));
+        } catch (queryErr) {
+          if (isMissingIndexError(queryErr)) {
+            markSparkIndexMissing('polls_cat_order');
+            snap = await getDocs(query(colRef, where('category', '==', category), limit(40)));
+          } else {
+            throw queryErr;
+          }
         }
+      } else {
+        snap = await getDocs(query(colRef, orderBy('createdAt', 'desc'), limit(40)));
       }
       const rawDocs = [];
-      snap.forEach(docSnap => {
+      sortDocsByTimestampDesc(snap.docs).forEach(docSnap => {
         const data = docSnap.data();
         if (hiddenAuthors.has(data.creatorId)) return;
         rawDocs.push({ id: docSnap.id, data });

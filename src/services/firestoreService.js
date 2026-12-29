@@ -16,6 +16,12 @@ import { buildPostSearchTokens } from '../utils/searchTokens.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { isPostExpired, filterExpiredPosts } from '../utils/postLifecycle.js';
 import {
+  hasSparkIndexHint,
+  markSparkIndexMissing,
+  isMissingIndexError,
+  sortDocsByTimestampDesc,
+} from '../utils/sparkIndexHints.js';
+import {
   resolveMediaUrls,
   extractSupabaseStoragePath,
   isSignedUrlExpiringSoon,
@@ -882,21 +888,20 @@ class EnterpriseFirestoreService {
       // constrained `authorId`). A caller that knows the viewer is an approved
       // follower passes `constrainAuthorIsPrivate: false`; everyone else keeps
       // the public shape, so drafts/scheduled/only-me posts stay invisible.
-      const conditions = [
+      const baseConditions = [
         where('authorId', '==', userId),
-        orderBy('createdAt', 'desc'),
       ];
-      if (options.type) conditions.push(where('type', '==', options.type));
+      if (options.type) baseConditions.push(where('type', '==', options.type));
       if (isOwnerView) {
-        conditions.push(where('isDeleted', '==', false));
-        if (options.status) conditions.push(where('status', '==', options.status));
+        baseConditions.push(where('isDeleted', '==', false));
+        if (options.status) baseConditions.push(where('status', '==', options.status));
       } else {
         if (options.constrainAuthorIsPrivate !== false) {
-          conditions.push(where('authorIsPrivate', '==', false));
+          baseConditions.push(where('authorIsPrivate', '==', false));
         }
-        conditions.push(where('status', '==', 'published'));
-        conditions.push(where('isDeleted', '==', false));
-        conditions.push(postVisibilityWhere(where, options));
+        baseConditions.push(where('status', '==', 'published'));
+        baseConditions.push(where('isDeleted', '==', false));
+        baseConditions.push(postVisibilityWhere(where, options));
       }
 
       // Always bound: a caller that omits `limit` must not pull the author's
@@ -910,14 +915,42 @@ class EnterpriseFirestoreService {
       if (afterId) {
         const lastDocRef = doc(this.firestore, 'posts', afterId);
         lastDocSnap = await getDoc(lastDocRef);
-        if (lastDocSnap.exists()) {
-          conditions.push(startAfter(lastDocSnap));
+      }
+
+      const hintKey = isOwnerView ? 'fs_user_posts_owner' : 'fs_user_posts_public';
+      let snap;
+      let usedUnorderedFallback = false;
+      const runUnorderedFallback = async () => {
+        usedUnorderedFallback = true;
+        const fallbackCap = Math.min(80, Math.max(effectiveLimit * 2, 30));
+        return getDocs(query(postsRef, ...baseConditions, limit(fallbackCap)));
+      };
+
+      if (!lastDocSnap?.exists?.() && hasSparkIndexHint(hintKey)) {
+        snap = await runUnorderedFallback();
+      } else {
+        try {
+          const orderedConditions = [...baseConditions, orderBy('createdAt', 'desc')];
+          if (lastDocSnap?.exists?.()) {
+            orderedConditions.push(startAfter(lastDocSnap));
+          }
+          snap = await getDocs(query(postsRef, ...orderedConditions, limit(effectiveLimit)));
+        } catch (idxErr) {
+          if (!isMissingIndexError(idxErr)) throw idxErr;
+          markSparkIndexMissing(hintKey);
+          if (afterId) {
+            snap = { docs: [] };
+            usedUnorderedFallback = true;
+          } else {
+            snap = await runUnorderedFallback();
+          }
         }
       }
-      
-      const q = query(postsRef, ...conditions, limit(effectiveLimit));
-      const snap = await getDocs(q);
-      let posts = filterExpiredPosts(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+
+      const orderedDocs = usedUnorderedFallback
+        ? sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, effectiveLimit)
+        : snap.docs;
+      let posts = filterExpiredPosts(orderedDocs.map((d) => ({ id: d.id, ...d.data() })));
       if (viewerId) {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(viewerId);
@@ -932,10 +965,12 @@ class EnterpriseFirestoreService {
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
+        maxSyncItems: 8,
+        skipDeferred: true,
       });
       await this._hydratePostsMediaUrls(posts).catch(logIgnored('firestoreService:hydrate-user-posts-media'));
-      const hasMore = snap.docs.length === effectiveLimit;
-      const nextCursor = hasMore ? snap.docs[snap.docs.length - 1].id : null;
+      const hasMore = !usedUnorderedFallback && snap.docs.length === effectiveLimit;
+      const nextCursor = hasMore ? orderedDocs[orderedDocs.length - 1]?.id || null : null;
       
       const result = { success: true, posts, hasMore, nextCursor, total: posts.length };
       this.cache.set(cacheKey, result);
@@ -980,18 +1015,34 @@ class EnterpriseFirestoreService {
     try {
       const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
-      const q = query(
-        postsRef,
+      const taggedFilters = [
         where('authorIsPrivate', '==', false),
         where('visibility', '==', 'public'),
         where('status', '==', 'published'),
         where('isDeleted', '==', false),
         where('taggedUsers', 'array-contains', userId),
-        orderBy('createdAt', 'desc'),
-        limit(effectiveLimit)
-      );
-      const snap = await getDocs(q);
-      let posts = filterExpiredPosts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      ];
+      let snap;
+      let usedUnordered = false;
+      const runTaggedUnordered = () => {
+        usedUnordered = true;
+        return getDocs(query(postsRef, ...taggedFilters, limit(Math.min(60, Math.max(effectiveLimit * 2, 30)))));
+      };
+      if (hasSparkIndexHint('fs_tagged_posts_order')) {
+        snap = await runTaggedUnordered();
+      } else {
+        try {
+          snap = await getDocs(query(postsRef, ...taggedFilters, orderBy('createdAt', 'desc'), limit(effectiveLimit)));
+        } catch (idxErr) {
+          if (!isMissingIndexError(idxErr)) throw idxErr;
+          markSparkIndexMissing('fs_tagged_posts_order');
+          snap = await runTaggedUnordered();
+        }
+      }
+      const orderedDocs = usedUnordered
+        ? sortDocsByTimestampDesc(snap.docs, 'createdAt').slice(0, effectiveLimit)
+        : snap.docs;
+      let posts = filterExpiredPosts(orderedDocs.map((d) => ({ id: d.id, ...d.data() })));
       if (options.viewerId) {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const hiddenAuthors = await getSocialGraphService().getHiddenAuthorIds(options.viewerId);
@@ -1007,9 +1058,11 @@ class EnterpriseFirestoreService {
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
+        maxSyncItems: 8,
+        skipDeferred: true,
       });
       await this._hydratePostsMediaUrls(posts).catch(logIgnored('firestoreService:hydrate-tagged-posts-media'));
-      const result = { success: true, posts, hasMore: snap.docs.length === effectiveLimit };
+      const result = { success: true, posts, hasMore: !usedUnordered && snap.docs.length === effectiveLimit };
       this.cache.set(cacheKey, result);
       return result;
     } catch (error) {
@@ -1075,23 +1128,34 @@ class EnterpriseFirestoreService {
       if (typeof getDocs !== 'function') return null;
 
       const postsRef = collection(this.firestore, 'posts');
-      const conditions = [
+      const baseConditions = [
         where('authorId', '==', userId),
-        orderBy('createdAt', 'desc'),
       ];
       if (isOwnerView) {
-        conditions.push(where('isDeleted', '==', false));
+        baseConditions.push(where('isDeleted', '==', false));
       } else {
         if (options.constrainAuthorIsPrivate !== false) {
-          conditions.push(where('authorIsPrivate', '==', false));
+          baseConditions.push(where('authorIsPrivate', '==', false));
         }
-        conditions.push(where('status', '==', 'published'));
-        conditions.push(where('isDeleted', '==', false));
-        conditions.push(postVisibilityWhere(where, options));
+        baseConditions.push(where('status', '==', 'published'));
+        baseConditions.push(where('isDeleted', '==', false));
+        baseConditions.push(postVisibilityWhere(where, options));
       }
 
       const effectiveLimit = Math.min(250, Math.max(1, Number(options.limit) || 250));
-      const snap = await getDocs(query(postsRef, ...conditions, limit(effectiveLimit)));
+      const hintKey = isOwnerView ? 'fs_user_likes_owner' : 'fs_user_likes_public';
+      let snap;
+      if (hasSparkIndexHint(hintKey)) {
+        snap = await getDocs(query(postsRef, ...baseConditions, limit(effectiveLimit)));
+      } else {
+        try {
+          snap = await getDocs(query(postsRef, ...baseConditions, orderBy('createdAt', 'desc'), limit(effectiveLimit)));
+        } catch (idxErr) {
+          if (!isMissingIndexError(idxErr)) throw idxErr;
+          markSparkIndexMissing(hintKey);
+          snap = await getDocs(query(postsRef, ...baseConditions, limit(effectiveLimit)));
+        }
+      }
       const posts = snap.docs
         .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
         .filter((p) => p && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled');
@@ -1104,8 +1168,9 @@ class EnterpriseFirestoreService {
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
+        fields: ['likes'],
         scope: 'stats',
+        skipDeferred: true,
       });
 
       let totalLikes = 0;
@@ -1154,16 +1219,28 @@ class EnterpriseFirestoreService {
       const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods;
       const postsRef = collection(this.firestore, 'posts');
       const cappedLimit = Math.min(Math.max(1, Number(limitCount) || 20), 50);
-      const q = query(
-        postsRef,
+      const baseFilters = [
         where('authorId', '==', userId),
         where('isDeleted', '==', false),
         where('status', '==', 'scheduled'),
-        orderBy('createdAt', 'desc'),
-        limit(cappedLimit)
-      );
-      const snap = await getDocs(q);
-      const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      ];
+      let snap;
+      let usedUnordered = false;
+      if (hasSparkIndexHint('fs_scheduled_posts_order')) {
+        usedUnordered = true;
+        snap = await getDocs(query(postsRef, ...baseFilters, limit(cappedLimit)));
+      } else {
+        try {
+          snap = await getDocs(query(postsRef, ...baseFilters, orderBy('createdAt', 'desc'), limit(cappedLimit)));
+        } catch (idxErr) {
+          if (!isMissingIndexError(idxErr)) throw idxErr;
+          markSparkIndexMissing('fs_scheduled_posts_order');
+          usedUnordered = true;
+          snap = await getDocs(query(postsRef, ...baseFilters, limit(cappedLimit)));
+        }
+      }
+      const docs = usedUnordered ? sortDocsByTimestampDesc(snap.docs, 'createdAt') : snap.docs;
+      const posts = docs.map((d) => ({ id: d.id, ...d.data() }));
       return { success: true, posts };
     } catch (error) {
       logger.warn('getScheduledPosts failed', { userId, error: error?.message });
@@ -1481,6 +1558,8 @@ class EnterpriseFirestoreService {
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
+        maxSyncItems: 8,
+        skipDeferred: true,
       });
     }
     return result;
@@ -1899,6 +1978,8 @@ class EnterpriseFirestoreService {
         collection: 'posts',
         fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
         scope: 'stats',
+        maxSyncItems: 8,
+        skipDeferred: true,
       });
     }
     return result;

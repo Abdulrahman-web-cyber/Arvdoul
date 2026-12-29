@@ -1038,7 +1038,7 @@ function useResolvedTheme(theme) {
   const [sysDark, setSysDark] = useState(systemIsDark);
 
   useEffect(() => {
-    if (theme === "dark" || theme === "light") {
+    if (theme === "dark" || theme === "midnight" || theme === "light") {
       return undefined;
     }
 
@@ -1069,7 +1069,10 @@ function useResolvedTheme(theme) {
     };
   }, [theme]);
 
-  if (theme === "dark" || theme === "light") {
+  if (theme === "dark" || theme === "midnight") {
+    return "dark";
+  }
+  if (theme === "light") {
     return theme;
   }
 

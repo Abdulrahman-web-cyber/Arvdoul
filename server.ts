@@ -468,7 +468,7 @@ async function startServer() {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-AppCheck, X-Requested-With');
       res.setHeader('Access-Control-Max-Age', '86400');
     }
     if (req.method === 'OPTIONS') {
@@ -486,6 +486,8 @@ async function startServer() {
     const configValidation = validateServerConfig({ cwd: process.cwd() });
     const isProd = process.env.NODE_ENV === 'production';
     const healthy = configValidation.ok && (!isProd || supabaseCfg.configured);
+    const vapidPublicKey =
+      String(process.env.VITE_FIREBASE_VAPID_KEY || process.env.FIREBASE_VAPID_PUBLIC_KEY || '').trim() || null;
     res.status(healthy ? 200 : 503).json({
       status: healthy ? 'ok' : 'degraded',
       uptimeSeconds: Math.round(process.uptime()),
@@ -497,6 +499,7 @@ async function startServer() {
       },
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
       supabaseMediaConfigured: supabaseCfg.configured,
+      vapidPublicKey,
       configValidation,
       wsRooms: rooms.size,
       timestamp: new Date().toISOString(),
@@ -1321,6 +1324,24 @@ async function startServer() {
       const room = rooms.get(joinedRoomId);
       const senderEntry = room?.get(joinedPeerId);
       if (!room || !senderEntry) return;
+
+      if (type === 'auth-refresh') {
+        const nextToken = typeof msg.authToken === 'string' ? msg.authToken.trim() : '';
+        if (nextToken) {
+          const refreshedUid = await verifyFirebaseIdToken(nextToken).catch(() => null);
+          if (refreshedUid && refreshedUid === verifiedUid) {
+            verifiedAuthToken = nextToken;
+          }
+        }
+        return;
+      }
+      if (typeof msg.authToken === 'string' && msg.authToken.trim() && msg.authToken.trim() !== verifiedAuthToken) {
+        const candidateToken = msg.authToken.trim();
+        const candidateUid = await verifyFirebaseIdToken(candidateToken).catch(() => null);
+        if (candidateUid && candidateUid === verifiedUid) {
+          verifiedAuthToken = candidateToken;
+        }
+      }
 
       const {
         fromPeerId: _ignoredFromPeer,

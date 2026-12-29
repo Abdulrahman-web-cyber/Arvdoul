@@ -41,10 +41,12 @@ export default function VideoDetailScreen() {
 
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { theme } = useTheme();
+  const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme();
   const { blurEnabled } = useAdaptiveMaterial();
   const { hasTopAppBar } = useLayoutChrome();
-  const isDark = theme === 'dark';
+  const isDark = typeof ctxIsDark === 'boolean'
+    ? ctxIsDark
+    : (resolvedTheme === 'dark' || resolvedTheme === 'midnight' || theme === 'dark' || theme === 'midnight');
 
   const [video, setVideo] = useState(null);
   const [creator, setCreator] = useState(null);
