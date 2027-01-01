@@ -2599,7 +2599,10 @@ its create **and** update path, pin every foreign key, and add the row to this s
   the canonical mutual-unfriend path: it removes both directed edges and legacy
   duplicate ids in one transaction, decrements each direction once, and is
   exposed through `messagesService.removeFriend`. Never unfollow one side and
-  call the friendship gone.
+  call the friendship gone. An `accepted` friend-request document is historical
+  once the friendship is removed: `sendFriendRequest` may reopen it as
+  `pending`, and `firestore.rules` must permit that sender update or a removed
+  friend can never be added again.
 - **First and last name are scoped identity, display name is public.** The
   editor writes `firstName`/`lastName` through the normal profile update;
   `userService` keeps them in `profile_info/details`, and
