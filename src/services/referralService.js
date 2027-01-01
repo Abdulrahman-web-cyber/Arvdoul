@@ -82,8 +82,7 @@ export function getStoredReferral(now = Date.now()) {
 
 /** Build the canonical invite link for a referrer. */
 export function buildReferralLink(referrer, { origin } = {}) {
-  const profile = typeof referrer === 'string' ? referrer : referrer;
-  const base = getReferralUrl(profile, { origin });
+  const base = getReferralUrl(referrer, { origin });
   const separator = base.includes('?') ? '&' : '?';
   return `${base}${separator}utm_source=referral`;
 }
