@@ -348,6 +348,7 @@ export const FUNCTIONS = {
   // Feed & Global Search
   GET_PERSONALIZED_FEED_ML: 'getPersonalizedFeedML',
   SEARCH_GLOBAL_USERS: 'searchGlobalUsers',
+  RECORD_REFERRAL: 'recordReferral',
 
   // Monetization / ads / wallet
   ADD_COINS: 'addCoins',

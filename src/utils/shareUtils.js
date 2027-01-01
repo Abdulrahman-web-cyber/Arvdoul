@@ -41,6 +41,15 @@ export function getPassportUrl(profile) {
   return `${PROFILE_ORIGIN}/passport/${handle}`;
 }
 
+/** Builds the canonical signup referral URL for a profile or user id. */
+export function getReferralUrl(profile, { origin = PROFILE_ORIGIN } = {}) {
+  const id = typeof profile === 'string'
+    ? profile.trim()
+    : String(profile?.uid || profile?.id || '').trim();
+  if (!id) throw new Error('A referrer id is required');
+  return `${origin}/signup/step1?ref=${encodeURIComponent(id)}`;
+}
+
 /**
  * Builds the canonical absolute link for a post or Spark. A video opens in the
  * Sparks player, matching the route PostCard navigates to; every other post

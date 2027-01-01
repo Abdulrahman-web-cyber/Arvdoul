@@ -257,6 +257,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   backfillPostPrivacy: { fn: 'social-gateway', path: '/rpc/backfillPostPrivacy' },
   deleteUserData: { fn: 'social-gateway', path: '/rpc/deleteUserData' },
   personalizeFeed: { fn: 'social-gateway', path: '/rpc/personalizeFeed' },
+  recordReferral: { fn: 'social-gateway', path: '/rpc/recordReferral' },
   getConversationUnreadCounts: { fn: 'social-gateway', path: '/rpc/getConversationUnreadCounts' },
   publishVibe: { fn: 'social-gateway', path: '/rpc/publishVibe' },
   getPersonalizedFeedML: { fn: 'social-gateway', path: '/rpc/getPersonalizedFeedML' },
@@ -301,6 +302,10 @@ export function getSupabaseFunctionsBaseUrl() {
 
 export function resolveEdgeRoute(functionName) {
   return SUPABASE_EDGE_ROUTES[functionName] || null;
+}
+
+export function isEdgeReadOnlyRpc(functionName) {
+  return READ_ONLY_EDGE_RPCS.has(functionName);
 }
 
 export function isSupabaseEdgeRoutingEnabled() {
@@ -473,7 +478,6 @@ const MUTATION_TIMEOUT_RPCS = new Set([
   'adminResolveAdDispute',
   'generateCaptionForImage',
   'generateAIContent',
-  'personalizeFeed',
   'getPersonalizedFeedML',
   'scrapeLink',
 ]);
@@ -499,6 +503,7 @@ const READ_ONLY_EDGE_RPCS = new Set([
   'adminReportSummary',
   'getMutualFriends',
   'searchGlobalUsers',
+  'personalizeFeed',
   'getFeedAdInsights',
   'getVibeInsights',
 ]);

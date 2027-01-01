@@ -125,6 +125,12 @@ class EnterpriseFirestoreService {
     }
   }
 
+  _recordUserEvent(type, data) {
+    import('./userEventService.js')
+      .then(({ getUserEventService }) => getUserEventService().record(type, data))
+      .catch((err) => logger.debug('User event write skipped', { type, error: err?.message }));
+  }
+
   async initialize() {
     if (this.initialized && this.firestore) return this.firestore;
     try {
@@ -627,6 +633,14 @@ class EnterpriseFirestoreService {
         }
       } catch (e) {
         logger.warn('Post XP award failed', { postId, error: e?.message });
+      }
+
+      if (status === 'published') {
+        this._recordUserEvent('post_created', {
+          postId,
+          authorId: postData.authorId,
+          topics: mergedHashtags,
+        });
       }
 
       return {
@@ -1507,6 +1521,8 @@ class EnterpriseFirestoreService {
       const postRef = doc(this.firestore, 'posts', postId);
       const userSavedRef = doc(this.firestore, 'users', userId, 'saved_posts', postId);
       let alreadySaved;
+      let savedHashtags = [];
+      let savedAuthorId = null;
       await runTransaction(this.firestore, async (transaction) => {
         const postSnap = await transaction.get(postRef);
         if (!postSnap.exists()) throw new Error('Post not found');
@@ -1515,6 +1531,8 @@ class EnterpriseFirestoreService {
         if (!alreadySaved) {
           await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'saves' });
           const postData = postSnap.data();
+          savedHashtags = Array.isArray(postData.hashtags) ? postData.hashtags : [];
+          savedAuthorId = postData.authorId || null;
           transaction.set(userSavedRef, {
             postId,
             savedAt: serverTimestamp(),
@@ -1552,6 +1570,7 @@ class EnterpriseFirestoreService {
       removeWarmSaved(userId);
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
+        this._recordUserEvent('save', { postId, authorId: savedAuthorId, topics: savedHashtags });
       }
       return { success: true, alreadySaved };
     } catch (error) { throw enhanceError(error, 'Failed to save post'); }
@@ -1704,6 +1723,7 @@ class EnterpriseFirestoreService {
       let alreadyLiked = false;
       let postExists = true;
       let authorId = null;
+      let postHashtags = [];
 
       const stripUndefined = (val) => {
         if (val === undefined) return null;
@@ -1729,6 +1749,7 @@ class EnterpriseFirestoreService {
         }
         const postData = postSnap.data() || {};
         authorId = postData.authorId || null;
+        postHashtags = Array.isArray(postData.hashtags) ? postData.hashtags : [];
         const likeSnap = await transaction.get(userLikeRef);
         alreadyLiked = likeSnap.exists();
         if (!alreadyLiked) {
@@ -1795,6 +1816,7 @@ class EnterpriseFirestoreService {
 
       if (!alreadyLiked) {
         this._emitPostMutation({ type: 'liked', postId, viewerId: userId });
+        this._recordUserEvent('like', { postId, authorId, topics: postHashtags });
       }
 
       return { success: true, alreadyLiked };
@@ -2185,6 +2207,11 @@ class EnterpriseFirestoreService {
                 postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null
               );
           resolveAuthorId.then((authorId) => {
+            this._recordUserEvent('share', {
+              postId,
+              authorId,
+              topics: Array.isArray(cachedPost?.hashtags) ? cachedPost.hashtags : [],
+            });
             if (!authorId || authorId === userId) return;
             return import('./notificationsService.js').then(({ getNotificationsService }) =>
               getNotificationsService().sendNotification({

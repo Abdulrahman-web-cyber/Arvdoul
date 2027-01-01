@@ -62,6 +62,7 @@ import {
   handleGenerateFriendRecommendations,
   handleGetPersonalizedFeedML,
   handlePersonalizeFeed,
+  handleRecordReferral,
   handlePublishVibe,
   handleSearchGlobalUsers,
   handleSearchMessages,
@@ -2315,6 +2316,7 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'getQuiz') return jsonResponse(await handleGetQuiz(supabase, caller, body), 200, req);
     if (rpc === 'answerQuiz') return jsonResponse(await handleAnswerQuiz(supabase, caller, body), 200, req);
     if (rpc === 'personalizeFeed') return jsonResponse(await handlePersonalizeFeed(supabase, caller, body), 200, req);
+    if (rpc === 'recordReferral') return jsonResponse(await handleRecordReferral(supabase, caller, body), 200, req);
     if (rpc === 'getConversationUnreadCounts') return jsonResponse(await handleGetConversationUnreadCounts(supabase, caller, body), 200, req);
     if (rpc === 'getPersonalizedFeedML') return jsonResponse(await handleGetPersonalizedFeedML(supabase, caller, body), 200, req);
     if (rpc === 'generateFriendRecommendations') return jsonResponse(await handleGenerateFriendRecommendations(supabase, caller, body), 200, req);

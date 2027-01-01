@@ -1447,3 +1447,58 @@ export async function handleGetConversationUnreadCounts(
 }
 
 export { firestoreBatchGetDocs };
+
+// ---------------------------------------------------------------------------
+// recordReferral — one-time, server-verified signup attribution
+// ---------------------------------------------------------------------------
+export async function handleRecordReferral(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireAdminCreds();
+  await enforceRateLimit(supabase, `referral:${caller.uid}`, 20, 3600, false);
+
+  const referrerId = cleanText(body.referrerId, 128);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(referrerId)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid referrerId is required.');
+  }
+  if (referrerId === caller.uid) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Self-referrals are not allowed.');
+  }
+
+  const existing = await firestoreGetDoc(`referrals/${caller.uid}`, { useAdmin: true })
+    .catch(() => null);
+  if (existing) {
+    return { success: true, attributed: false, alreadyAttributed: true };
+  }
+
+  const referrer = await firestoreGetDoc(`users/${referrerId}`, { useAdmin: true })
+    .catch(() => null);
+  if (!referrer) {
+    return { success: false, attributed: false, reason: 'referrer_not_found' };
+  }
+
+  const source = cleanText(body.source || 'link', 40) || 'link';
+  try {
+    await firestorePatchDoc(
+      `referrals/${caller.uid}`,
+      {
+        referrerId,
+        newUserId: caller.uid,
+        source,
+        status: 'attributed',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      { useAdmin: true, exists: false },
+    );
+  } catch (error) {
+    const raced = await firestoreGetDoc(`referrals/${caller.uid}`, { useAdmin: true })
+      .catch(() => null);
+    if (raced) return { success: true, attributed: false, alreadyAttributed: true };
+    throw error;
+  }
+
+  return { success: true, attributed: true };
+}

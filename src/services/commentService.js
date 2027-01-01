@@ -201,6 +201,8 @@ class UltimateCommentService {
       }
 
       // Enforce post-level comment permissions (enableComments / commentMode)
+      let postAuthorId = null;
+      let postHashtags = [];
       if (options.targetType !== 'legacy_video' && options.targetType !== 'story') {
         try {
           const postSnap = await this.firestoreMethods.getDoc(
@@ -208,6 +210,8 @@ class UltimateCommentService {
           );
           if (postSnap.exists()) {
             const p = postSnap.data() || {};
+            postAuthorId = p.authorId || null;
+            postHashtags = Array.isArray(p.hashtags) ? p.hashtags : [];
             const commentMode = p.engagementControls?.commentMode || 'everyone';
             const commentsOff =
               p.enableComments === false ||
@@ -382,6 +386,15 @@ class UltimateCommentService {
       }
 
       auditLogger.log('content.comment', { userId, meta: { commentId, postId, parentId: options.parentId || null } });
+      import('./userEventService.js')
+        .then(({ getUserEventService }) => getUserEventService().record('comment', {
+          userId,
+          postId,
+          targetId: commentId,
+          authorId: postAuthorId,
+          topics: postHashtags,
+        }))
+        .catch((err) => logger.debug('Comment event write skipped', { commentId, error: err?.message }));
 
       return {
         success: true,

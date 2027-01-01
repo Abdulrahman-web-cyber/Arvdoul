@@ -1529,6 +1529,13 @@ class ProfessionalUserService {
       logger.warn('Profile store sync after create failed', { userId, error: e?.message });
     }
 
+      import('./referralService.js')
+        .then(({ recordReferralIfEligible }) => recordReferralIfEligible(userId))
+        .catch((e) => logger.debug('Referral attribution deferred', { userId, error: e?.message }));
+      import('./userEventService.js')
+        .then(({ getUserEventService }) => getUserEventService().record('account_created', { userId }))
+        .catch((e) => logger.debug('Account event write skipped', { userId, error: e?.message }));
+
       return {
         success: true,
         profile: { ...profile, username: resolvedUsername, usernameLower: String(resolvedUsername).toLowerCase() },
@@ -2321,6 +2328,13 @@ class ProfessionalUserService {
       countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: 1 });
       countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: 1 });
       void auditLogger.log('social.follow', { userId: followerId, meta: { followingId } });
+      import('./userEventService.js')
+        .then(({ getUserEventService }) => getUserEventService().record('follow', {
+          userId: followerId,
+          targetId: followingId,
+          authorId: followingId,
+        }))
+        .catch((e) => logger.debug('Follow event write skipped', { followingId, error: e?.message }));
       this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
         logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
       // Non-blocking follow notification + XP award so the Follow button returns immediately.
