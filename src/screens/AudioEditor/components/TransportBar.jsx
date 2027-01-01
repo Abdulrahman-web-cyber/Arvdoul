@@ -233,6 +233,21 @@ export default function TransportBar({
           <span>{peakLabel}</span>
         </div>
       </div>
+
+      <div className="w-full pt-1">
+        <input
+          type="range"
+          min={0}
+          max={Math.max(0.01, totalDuration)}
+          step={0.01}
+          value={Math.min(currentTime, Math.max(0.01, totalDuration))}
+          onChange={(e) => onSeek?.(Number(e.target.value))}
+          disabled={!canPlay}
+          aria-label="Timeline position"
+          aria-valuetext={`${formatLEDTime(currentTime)} of ${formatLEDTime(totalDuration)}`}
+          className="w-full h-2 accent-arvdoul-purple rounded-lg cursor-pointer disabled:opacity-40"
+        />
+      </div>
     </div>
   );
 }

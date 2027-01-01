@@ -395,6 +395,7 @@ class CommunityService {
 
   async searchCommunities(searchQuery, limitNum = 10, viewerId = null) {
     await this.initialize();
+    limitNum = Math.min(50, Math.max(1, Number(limitNum) || 10));
     const resolvedViewerId = viewerId || this.auth?.currentUser?.uid || null;
     const hiddenAuthors = resolvedViewerId ? await this._getHiddenAuthors(resolvedViewerId) : new Set();
     const fetchCap = Math.min(MAX_COMMUNITY_READ, Math.max(limitNum * 3, 40));
@@ -673,7 +674,7 @@ class CommunityService {
     // + `isDeleted == false`, and only when X is public or the viewer is a
     // member. 'all' cannot be expressed to the rule, so it resolves to the
     // published feed; a non-published status query is denied by the rule.
-    const baseConstraints = [
+    const communityPostsConstraints = [
       where('communityId', '==', communityId),
       where('visibility', '==', 'community'),
       where('isDeleted', '==', false),
@@ -685,29 +686,29 @@ class CommunityService {
 
     if (hasSparkIndexHint(hintKey) && (sortBy === 'recent' || sortBy === 'popular')) {
       usedUnorderedFallback = true;
-      const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...baseConstraints, limit(Math.max(pageSize * 3, 40))));
+      const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...communityPostsConstraints, limit(Math.max(pageSize * 3, 40))));
       docs = fallbackSnap.docs;
     } else {
-      let q = query(collection(this.db, 'posts'), ...baseConstraints);
+      let postsQuery = query(collection(this.db, 'posts'), ...communityPostsConstraints);
       if (sortBy === 'recent') {
-        q = query(q, orderBy('createdAt', 'desc'));
+        postsQuery = query(postsQuery, orderBy('createdAt', 'desc'));
       } else if (sortBy === 'popular') {
-        q = query(q, orderBy('stats.likes', 'desc'));
+        postsQuery = query(postsQuery, orderBy('stats.likes', 'desc'));
       }
 
       if (cursorId) {
         const cursorSnap = await getDoc(doc(this.db, 'posts', cursorId));
-        if (cursorSnap.exists()) q = query(q, startAfter(cursorSnap));
+        if (cursorSnap.exists()) postsQuery = query(postsQuery, startAfter(cursorSnap));
       }
-      q = query(q, limit(pageSize));
+      postsQuery = query(postsQuery, limit(pageSize));
       try {
-        const snapshot = await getDocs(q);
+        const snapshot = await getDocs(postsQuery);
         docs = snapshot.docs;
       } catch (err) {
         if (!isMissingIndexError(err) || (sortBy !== 'recent' && sortBy !== 'popular')) throw err;
         markSparkIndexMissing(hintKey);
         usedUnorderedFallback = true;
-        const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...baseConstraints, limit(Math.max(pageSize * 3, 40))));
+        const fallbackSnap = await getDocs(query(collection(this.db, 'posts'), ...communityPostsConstraints, limit(Math.max(pageSize * 3, 40))));
         docs = fallbackSnap.docs;
       }
     }
@@ -800,7 +801,7 @@ class CommunityService {
     await countersManager.applyAll({
       items: recentPosts,
       collection: 'posts',
-      fields: ['likes', 'comments', 'shares'],
+      fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
       scope: 'stats',
       maxSyncItems: 7,
       skipDeferred: true,
@@ -842,6 +843,7 @@ class CommunityService {
    */
   async getRecommendedCommunities(userId, limitNum = 5) {
     await this.initialize();
+    limitNum = Math.min(50, Math.max(1, Number(limitNum) || 5));
     const recBase = [
       where('isDeleted', '==', false),
       where('discoveryEnabled', '==', true),
@@ -889,13 +891,16 @@ class CommunityService {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.CREATE_COMMUNITY_CHANNEL, { communityId, ...(payload || {}) });
     this._channelCache.delete(communityId);
-    return res?.channel || null;
+    this._invalidateCommunity(communityId);
+    if (!res?.channel) throw new Error('The channel was not created.');
+    return res.channel;
   }
 
   async updateCommunityChannel(communityId, channelId, updates) {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.UPDATE_COMMUNITY_CHANNEL, { communityId, channelId, ...(updates || {}) });
     this._channelCache.delete(communityId);
+    this._invalidateCommunity(communityId);
     return res;
   }
 
@@ -903,15 +908,17 @@ class CommunityService {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.DELETE_COMMUNITY_CHANNEL, { communityId, channelId });
     this._channelCache.delete(communityId);
+    this._invalidateCommunity(communityId);
     return res;
   }
 
   async getChannelMessages(communityId, channelId, options = {}) {
     await this.initialize();
+    const pageSize = Math.min(100, Math.max(1, Number(options.limit) || 40));
     const res = await callFunction(FUNCTIONS.GET_CHANNEL_MESSAGES, {
       communityId,
       channelId,
-      limit: options.limit || 40,
+      limit: pageSize,
       beforeId: options.beforeId || null,
     });
     return {
@@ -928,8 +935,9 @@ class CommunityService {
   async subscribeToChannelMessages(communityId, channelId, { limit: pageSize = 40, onChange, onError } = {}) {
     await this.initialize();
     if (!communityId || !channelId) return () => {};
+    const bounded = Math.min(100, Math.max(1, Number(pageSize) || 40));
     const messagesRef = collection(this.db, 'communities', communityId, 'channels', channelId, 'messages');
-    const liveQuery = query(messagesRef, orderBy('createdAt', 'desc'), limit(pageSize));
+    const liveQuery = query(messagesRef, orderBy('createdAt', 'desc'), limit(bounded));
     let generation = 0;
     return onSnapshot(
       liveQuery,
@@ -959,6 +967,7 @@ class CommunityService {
             channelId,
             error: error?.message,
           });
+          onError?.(error);
           return;
         }
         if (gen !== generation) return;
@@ -978,12 +987,16 @@ class CommunityService {
       channelId,
       ...(typeof payload === 'string' ? { content: payload } : (payload || {})),
     });
-    return res?.message || null;
+    this._invalidateCommunity(communityId);
+    if (!res?.message) throw new Error('Message was not sent.');
+    return res.message;
   }
 
   async moderateChannelMessage(communityId, channelId, messageId, action) {
     await this.initialize();
-    return callFunction(FUNCTIONS.MODERATE_CHANNEL_MESSAGE, { communityId, channelId, messageId, action });
+    const res = await callFunction(FUNCTIONS.MODERATE_CHANNEL_MESSAGE, { communityId, channelId, messageId, action });
+    this._invalidateCommunity(communityId);
+    return res;
   }
 
   async getCommunityMuteState(userId, communityId) {
@@ -1009,7 +1022,8 @@ class CommunityService {
     await this.initialize();
     if (!communityId) return [];
     const ref = collection(this.db, 'communities', communityId, 'join_requests');
-    const snap = await getDocs(query(ref, orderBy('requestedAt', 'desc'), limit(pageSize)));
+    const bounded = Math.min(200, Math.max(1, Number(pageSize) || 100));
+    const snap = await getDocs(query(ref, orderBy('requestedAt', 'desc'), limit(bounded)));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   }
 

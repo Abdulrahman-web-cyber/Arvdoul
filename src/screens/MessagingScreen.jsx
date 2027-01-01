@@ -2377,10 +2377,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
                   return (
                     <div
                       key={call.id}
-                      className={cn(
-                        'p-3 rounded-2xl border flex items-center justify-between gap-3',
-                        'bg-arv-surface-raised border-arv-line'
-                      )}
+                      className="arv-glass-c p-3 rounded-2xl flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <button

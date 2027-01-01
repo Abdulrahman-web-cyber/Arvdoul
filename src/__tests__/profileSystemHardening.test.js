@@ -74,6 +74,16 @@ describe('Profile System Hardening & Validation Contracts', () => {
       expect(result.sanitized.privacy.achievements).toBe(DEFAULT_PROFILE_PRIVACY.achievements);
     });
 
+    test('partial updates carry only supplied scopes so stored privacy is not reset', () => {
+      const result = validateProfileUpdate(
+        { privacy: { presence: VISIBILITY_SCOPES.ONLY_ME } },
+        { partialPrivacy: true }
+      );
+      expect(result.valid).toBe(true);
+      expect(result.sanitized.privacy).toEqual({ presence: VISIBILITY_SCOPES.ONLY_ME });
+      expect(result.sanitized.privacy.profileInfo).toBeUndefined();
+    });
+
     test('normalizes legacy UI privacy aliases and lowercase scope values', () => {
       const result = validateProfileUpdate({
         privacy: {

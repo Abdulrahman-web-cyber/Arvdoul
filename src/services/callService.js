@@ -114,7 +114,7 @@ class CallService {
    *  - terminal -> throw; a new call must go through `initiateCall`
    * @returns {Promise<string>} callId
    */
-  async ensureCall({ callId: explicitCallId = null }) {
+  async ensureCall({ callId: explicitCallId = null, selfUid = null }) {
     if (!explicitCallId) {
       throw new Error('This call no longer exists. Start a new call.');
     }
@@ -124,8 +124,34 @@ class CallService {
     if (!snap.exists()) {
       throw new Error('This call no longer exists. Start a new call.');
     }
-    if (CALL_TERMINAL_STATES.has(snap.data().status)) {
+    const data = snap.data() || {};
+    if (CALL_TERMINAL_STATES.has(data.status)) {
       throw new Error('This call has already ended. Start a new call.');
+    }
+    if (selfUid) {
+      const participants = Array.isArray(data.participants) ? data.participants : [];
+      if (!participants.includes(selfUid)) {
+        throw new Error('You are not a participant in this call.');
+      }
+      const callees = Array.isArray(data.calleeIds)
+        ? data.calleeIds
+        : (data.calleeId ? [data.calleeId] : []);
+      if (data.callerId !== selfUid && callees.length > 0 && !callees.includes(selfUid)) {
+        throw new Error('This call is not addressed to you.');
+      }
+      // `acceptedBy` is seeded with the caller, so only other acceptors count.
+      const acceptedBy = Array.isArray(data.acceptedBy) ? data.acceptedBy : [];
+      const otherAccepted = acceptedBy.filter((id) => id !== data.callerId);
+      if (!data.isGroup && callees.length === 1 && data.callerId !== selfUid
+        && otherAccepted.length > 0 && !otherAccepted.includes(selfUid)) {
+        throw new Error('This call was already answered elsewhere.');
+      }
+      const expiresAtMs = typeof data.expiresAt?.toMillis === 'function'
+        ? data.expiresAt.toMillis()
+        : (typeof data.expiresAt?.seconds === 'number' ? data.expiresAt.seconds * 1000 : null);
+      if (data.status === CALL_STATUS.RINGING && expiresAtMs && expiresAtMs < Date.now()) {
+        throw new Error('This call has expired. Start a new call.');
+      }
     }
     return explicitCallId;
   }
@@ -133,15 +159,16 @@ class CallService {
   /**
    * Watch for ringing calls addressed to this uid. Returns a stop function.
    *
-   * A bounded `getDocs` poll, not an `onSnapshot`: the repo's Firebase cost
-   * guard forbids net-new realtime listeners (the baseline may only shrink),
-   * and a ringing call is short-lived enough that a few-second poll is fine.
-   * `limit()` keeps each read bounded. The caller never matches (calleeId is
-   * the peer, not self), so only the callee rings.
+   * One bounded `onSnapshot` is the primary path: a ring must appear instantly,
+   * not on the next poll tick. The listener is scoped to the signed-in user's
+   * `participants array-contains` query and carries an error callback that
+   * falls back to a bounded `getDocs` poll if rules/transport deny it. The
+   * caller never matches (calleeId is the peer, not self), so only the callee
+   * rings.
    */
-  async watchIncomingCalls(selfUid, onRing, { intervalMs = 15000, onClear = null } = {}) {
+  async watchIncomingCalls(selfUid, onRing, { intervalMs = 4000, onClear = null } = {}) {
     const db = await this._firestore();
-    const { collection, query, where, limit, getDocs } = await this._fs();
+    const { collection, query, where, limit, getDocs, onSnapshot } = await this._fs();
     let stopped = false;
     let seen = new Set();
     let inFlightTick = null;
@@ -157,7 +184,7 @@ class CallService {
       return Number.isFinite(parsed) ? parsed : null;
     };
 
-    const tick = async (force = false) => {
+    const tick = async (force = false, snapshotDocs = null) => {
       if (stopped) return;
       if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (inFlightTick) return inFlightTick;
@@ -171,33 +198,34 @@ class CallService {
           // `uid() in resource.data.participants` read rule; a bare `calleeId`
           // filter would be rejected as an unsafe list query ("rules are not
           // filters"). calleeId is filtered here in code instead.
-          let snap;
-          try {
-            snap = await getDocs(query(
-              collection(db, 'calls'),
-              where('participants', 'array-contains', selfUid),
-              where('status', '==', CALL_STATUS.RINGING),
-              limit(5),
-            ));
-          } catch (indexErr) {
-            const code = String(indexErr?.code || '').toLowerCase();
-            const msg = String(indexErr?.message || '').toLowerCase();
-            if (!code.includes('failed-precondition') && !msg.includes('index')) {
-              throw indexErr;
+          let docs = snapshotDocs;
+          if (!docs) {
+            try {
+              const snap = await getDocs(query(
+                collection(db, 'calls'),
+                where('participants', 'array-contains', selfUid),
+                where('status', '==', CALL_STATUS.RINGING),
+                limit(5),
+              ));
+              docs = snap.docs;
+            } catch (indexErr) {
+              const code = String(indexErr?.code || '').toLowerCase();
+              const msg = String(indexErr?.message || '').toLowerCase();
+              if (!code.includes('failed-precondition') && !msg.includes('index')) {
+                throw indexErr;
+              }
+              const fallbackSnap = await getDocs(query(
+                collection(db, 'calls'),
+                where('participants', 'array-contains', selfUid),
+                limit(15),
+              ));
+              docs = fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING);
             }
-            const fallbackSnap = await getDocs(query(
-              collection(db, 'calls'),
-              where('participants', 'array-contains', selfUid),
-              limit(15),
-            ));
-            snap = {
-              docs: fallbackSnap.docs.filter((d) => d.data()?.status === CALL_STATUS.RINGING),
-            };
           }
           const live = new Set();
           // Skip extra social-graph lookups if no ringing docs arrived or local 60s cache is warm.
           let hiddenCallers = hiddenCache.ids;
-          if (snap.docs.length > 0 && (!hiddenCallers || Date.now() - hiddenCache.ts > 60000)) {
+          if (docs.length > 0 && (!hiddenCallers || Date.now() - hiddenCache.ts > 60000)) {
             try {
               const { getSocialGraphService } = await import('./socialGraphService.js');
               hiddenCallers = await getSocialGraphService().getHiddenAuthorIds(selfUid);
@@ -206,7 +234,7 @@ class CallService {
               logger.debug('[callService] incoming-call hidden-author check skipped', { error: hiddenErr?.message });
             }
           }
-          snap.docs.forEach((d) => {
+          docs.forEach((d) => {
             const data = d.data();
             if (hiddenCallers?.has?.(data.callerId)) return;
             const callees = Array.isArray(data.calleeIds)
@@ -245,8 +273,29 @@ class CallService {
       return inFlightTick;
     };
 
+    let timer = null;
+    let unsubscribe = null;
+    const startPolling = () => {
+      if (stopped || timer) return;
+      timer = unrefTimer(setInterval(() => tick(false), Math.max(3000, Number(intervalMs) || 4000)));
+    };
+    const ringQuery = query(
+      collection(db, 'calls'),
+      where('participants', 'array-contains', selfUid),
+      where('status', '==', CALL_STATUS.RINGING),
+      limit(5),
+    );
+    try {
+      unsubscribe = onSnapshot(ringQuery, (snap) => { void tick(true, snap.docs); }, (err) => {
+        logger.warn('[callService] incoming-call listener failed; falling back to polling', { error: err?.message });
+        startPolling();
+        void tick(true);
+      });
+    } catch (err) {
+      logger.warn('[callService] incoming-call listener unavailable; using polling', { error: err?.message });
+      startPolling();
+    }
     await tick(true);
-    const timer = unrefTimer(setInterval(() => tick(false), Math.max(8000, Number(intervalMs) || 15000)));
     const handleWake = () => {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
         tick(false);
@@ -271,7 +320,8 @@ class CallService {
 
     return () => {
       stopped = true;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
+      if (typeof unsubscribe === 'function') unsubscribe();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleWake);
       }
@@ -319,9 +369,18 @@ class CallService {
     if (!callId) return;
     try {
       const db = await this._firestore();
-      const { doc, updateDoc, serverTimestamp } = await this._fs();
-      await updateDoc(doc(db, 'calls', callId), {
-        status: CALL_STATUS.ENDED,
+      const { doc, getDoc, updateDoc, serverTimestamp } = await this._fs();
+      const ref = doc(db, 'calls', callId);
+      const snap = await getDoc(ref).catch(() => null);
+      const data = snap?.exists?.() ? snap.data() || {} : {};
+      const connectedStates = new Set(['accepted', 'connecting', 'connected', 'active', 'reconnecting']);
+      // A ringing call cannot transition to `ended`; it is cancelled by the
+      // caller and rejected by a callee. The rules reject the wrong transition.
+      const terminal = connectedStates.has(String(data.status || ''))
+        ? CALL_STATUS.ENDED
+        : (data.callerId === selfUid ? CALL_STATUS.CANCELLED : CALL_STATUS.REJECTED);
+      await updateDoc(ref, {
+        status: terminal,
         endedAt: serverTimestamp(),
         endedBy: selfUid,
       });
@@ -547,6 +606,7 @@ class CallService {
 
   async finishCall(callId, selfUid, {
     connected = false,
+    accepted = false,
     isCaller = true,
     durationSeconds = 0,
     conversationId = null,
@@ -556,8 +616,11 @@ class CallService {
     let serverTransitioned = false;
     let terminalOutcomeRejected = false;
     try {
-      if (connected) {
-        await this.updateCallSessionState(callId, 'ended', 'hangup', {
+      if (connected || accepted) {
+        // An accepted-but-not-yet-connected call can only be ended, not
+        // rejected: `accepted -> rejected` is not a legal transition and the
+        // old path left such a call stuck in `accepted` forever.
+        await this.updateCallSessionState(callId, 'ended', connected ? 'hangup' : 'hangup_before_connected', {
           durationSeconds,
           conversationId,
           callType,
@@ -588,7 +651,7 @@ class CallService {
     // Only fall back when the callable was unreachable and the server outcome
     // is not already terminal.
     if (!serverTransitioned && !terminalOutcomeRejected) {
-      const status = connected
+      const status = (connected || accepted)
         ? CALL_STATUS.ENDED
         : (isCaller ? CALL_STATUS.CANCELLED : CALL_STATUS.REJECTED);
       try {
@@ -859,18 +922,24 @@ class CallService {
     if (!callId) return;
     const db = await this._firestore();
     const { collection, getDocs, query, limit, writeBatch } = await this._fs();
-    const snap = await getDocs(query(collection(db, 'calls', callId, 'ice'), limit(200)));
-    if (snap.empty) return;
-    const batch = writeBatch(db);
-    snap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
-    await batch.commit();
+    const iceRef = collection(db, 'calls', callId, 'ice');
+    // Delete every page. The old single 200-row page left candidates behind
+    // on a long call, where they remained readable until the call doc expired.
+    for (let page = 0; page < 20; page += 1) {
+      const snap = await getDocs(query(iceRef, limit(200)));
+      if (snap.empty) return;
+      const batch = writeBatch(db);
+      snap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
+      await batch.commit();
+      if (snap.size < 200) return;
+    }
   }
 
   /** Subscribe to ICE candidates authored by the peer. Returns unsubscribe. */
   async subscribeToIce(callId, selfUid, onCandidate) {
     const db = await this._firestore();
-    const { collection, onSnapshot } = await this._fs();
-    return onSnapshot(collection(db, 'calls', callId, 'ice'), (snap) => {
+    const { collection, onSnapshot, query, limit } = await this._fs();
+    return onSnapshot(query(collection(db, 'calls', callId, 'ice'), limit(200)), (snap) => {
       snap.docChanges().forEach((change) => {
         if (change.type !== 'added') return;
         const data = change.doc.data();

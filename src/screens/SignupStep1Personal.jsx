@@ -1463,9 +1463,11 @@ const DateOfBirthSelector = React.memo(function DateOfBirthSelector({
 
 export default function SignupStep1Personal() {
   const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme, isDark: ctxIsDark } = useTheme();
   const reduce = !!useReducedMotion();
-  const isDark = theme === "dark";
+  const isDark = typeof ctxIsDark === "boolean"
+    ? ctxIsDark
+    : (theme === "dark" || theme === "midnight");
 
   const [formData, setFormData] = useState(
     () => readSavedForm() ?? EMPTY_FORM,

@@ -279,6 +279,9 @@ export function resolveCapabilities({ viewer, target, relationship = {}, viewAs 
 export function canReadPresence(rawUser, targetUid, viewerUid, edge = null) {
   if (!viewerUid || !targetUid) return false;
   if (viewerUid === targetUid) return true;
+  // A block is terminal for presence too: one party must not observe whether
+  // the other is online, even when the presence scope is EVERYONE.
+  if (edge?.isBlocked || edge?.isBlocking || edge?.isBlockedBy) return false;
   if (!rawUser) return false;
   const isPrivate = rawUser.isPrivate === true;
   const isFollower = Boolean(edge?.isFollowing);

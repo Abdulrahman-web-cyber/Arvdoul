@@ -2051,24 +2051,30 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
       try {
         blob = await new Promise((resolve, reject) => {
           try {
-            const done = (b) => resolve(b);
-            if (!canvas.toBlob(done, 'image/webp', 0.94)) {
-              canvas.toBlob(done, 'image/png');
-            }
+            canvas.toBlob(resolve, 'image/webp', 0.94);
           } catch (e) {
             reject(e);
           }
         });
+        if (!blob || blob.size === 0) {
+          blob = await new Promise((resolve, reject) => {
+            try { canvas.toBlob(resolve, 'image/png'); } catch (e) { reject(e); }
+          });
+        }
       } catch (e) {
         if (e?.name === 'SecurityError') {
           throw new Error('Crop export is blocked for this cross-origin image');
         }
         throw e;
       }
-      if (!blob) throw new Error('Could not encode crop');
+      if (!blob || blob.size === 0) throw new Error('Could not encode crop');
       const url = URL.createObjectURL(blob);
-      objectUrlsRef.current.push(url);
-      const newImg = await loadImage(url);
+      let newImg;
+      try {
+        newImg = await loadImage(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
       imagesRef.current.push(newImg);
 
       // Rigidly move every layer into the new cropped / rotated frame
@@ -2221,7 +2227,19 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     const out = await exportImage({ enforceBudget: true, maxBytes: 9.5 * 1024 * 1024, ...opts });
     const url = URL.createObjectURL(out.blob);
     const file = new File([out.blob], `${fileBase}-edited.${EXT[out.format]}`, { type: out.blob.type });
-    onSave?.({ blob: out.blob, url, file, edited: true, width: out.width, height: out.height, format: out.format });
+    if (typeof onSave === 'function') {
+      let saved;
+      try {
+        saved = await onSave({ blob: out.blob, url, file, edited: true, width: out.width, height: out.height, format: out.format });
+      } catch (error) {
+        URL.revokeObjectURL(url);
+        throw error;
+      }
+      if (saved === false || saved === undefined) {
+        URL.revokeObjectURL(url);
+        throw new Error('Could not save edits — the photo is no longer in the post.');
+      }
+    }
     toast.success(`Saved ${out.format.toUpperCase()} ${out.width}×${out.height}`);
     return out;
   }, [exportImage, onSave, fileBase]);
@@ -2235,8 +2253,8 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast.success(`Downloaded ${out.format.toUpperCase()} ${out.width}×${out.height}`);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast.success(`Export ready (${out.format.toUpperCase()} ${out.width}×${out.height}). Check your downloads.`);
     return out;
   }, [exportImage, fileBase]);
 
@@ -2538,7 +2556,9 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
     const typing = (t) => !!t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
     const onKeyDown = (e) => {
       const L = latest.current;
+      if (e.repeat) return;
       if (typing(e.target)) return;
+      if (e.target?.closest?.('button, a, [role="button"], [role="slider"], [role="menuitem"], [aria-modal="true"]')) return;
       if (L.showExport || L.confirmClose) return;
       const cmd = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -3026,7 +3046,18 @@ const ImageEditor = forwardRef(function ImageEditor({ media, onClose, onSave, ad
                     className="ie-layer"
                     data-selected={doc.selectedId === l.id}
                     data-hidden={l.visible === false}
+                    role="button"
+                    tabIndex={l.isBackground ? -1 : 0}
+                    aria-label={`Select layer ${l.name || l.type}`}
+                    aria-pressed={doc.selectedId === l.id}
                     onClick={() => { if (!l.isBackground) selectObject(l.id); }}
+                    onKeyDown={(e) => {
+                      if (l.isBackground) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectObject(l.id);
+                      }
+                    }}
                   >
                     <span className="ie-layer-ico"><Ico size={16} /></span>
                     <span className="ie-layer-name">{l.name || l.type}</span>

@@ -17,7 +17,9 @@
 //
 // Deploy with `--no-verify-jwt` (verifies Firebase RS256 ID tokens internally).
 
-import { buildCorsHeaders, jsonResponse } from '../_shared/firebaseAuth.ts';
+import { buildCorsHeaders, jsonResponse ,
+  verifyRequestAppCheck
+} from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
   firestoreBatchGetDocs,
@@ -330,6 +332,9 @@ Deno.serve(async (req: Request) => {
       }, env.url && env.serviceKey ? 200 : 503, req);
     }
 
+    if (!(await verifyRequestAppCheck(req))) {
+      return jsonResponse({ success: false, error: { code: 'functions/unauthenticated', message: 'Valid Firebase App Check attestation required.' } }, 401, req);
+    }
     const caller = await authenticateFirebaseRequest(req, { requireVerified: true });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
     const callerDoc = await assertActiveFirestoreAccount(caller.uid, caller.token);

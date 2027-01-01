@@ -6,6 +6,7 @@
 // with `failed-precondition`. Remembering which shapes lack an index prevents
 // hammering Firestore with failing queries on every screen transition or scroll.
 
+import { logIgnored } from './logIgnored.js';
 const STORAGE_KEY = 'arvdoul_spark_idx_hints';
 const HINT_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -27,8 +28,8 @@ function hydrateMem() {
         memHints.set(k, ts);
       }
     }
-  } catch {
-    /* ignore storage errors */
+  } catch (err) {
+    logIgnored('src/utils/sparkIndexHints.js:hydrateMem')(err);
   }
 }
 
@@ -69,8 +70,8 @@ export function markSparkIndexMissing(hintKey) {
     }
     next[hintKey] = now;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    /* ignore storage quota errors */
+  } catch (err) {
+    logIgnored('src/utils/sparkIndexHints.js:markMissing')(err);
   }
 }
 

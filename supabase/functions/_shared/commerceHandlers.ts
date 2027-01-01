@@ -822,16 +822,54 @@ export async function handleGetEligibleFeedAds(
     (accounts || []).map((a) => [String(a.owner_uid), a as Record<string, unknown>]),
   );
 
-  // Batch check blocks against unique candidate owners
+  // One bounded block query in each direction, not one pair check per owner.
   const blockedOwners = new Set<string>();
-  await Promise.all(
-    ownerUids.map(async (advId) => {
-      const advertiserId = String(advId);
-      if (await checkBlockedPairServer(caller.uid, advertiserId, caller.token)) {
-        blockedOwners.add(advertiserId);
-      }
-    }),
-  );
+  const chunks: string[][] = [];
+  for (let i = 0; i < ownerUids.length; i += 30) chunks.push(ownerUids.slice(i, i + 30));
+  const blockQueries = chunks.flatMap((chunk) => [
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+            { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'IN', value: { arrayValue: { values: chunk.map((id) => ({ stringValue: id })) } } } },
+          ],
+        },
+      },
+      limit: Math.max(1, chunk.length),
+    }, { useAdmin: true }),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+            { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'IN', value: { arrayValue: { values: chunk.map((id) => ({ stringValue: id })) } } } },
+          ],
+        },
+      },
+      limit: Math.max(1, chunk.length),
+    }, { useAdmin: true }),
+  ]);
+  const blockRows = await Promise.all(blockQueries).catch(() => null);
+  if (!blockRows) return { success: true, ads: [] };
+  for (const row of blockRows.flat()) {
+    const other = String(row.blockerId === caller.uid ? row.blockedId : row.blockerId);
+    if (other) blockedOwners.add(other);
+  }
+
+  // A creator-sponsored ad may reference a post; its snapshot must not leak a
+  // private/expired/deleted post. Verify every referenced post in one batch.
+  const sourceIds = [...new Set(candidates
+    .map((c) => String(((c.creative || {}) as Record<string, unknown>).sourcePostId || ''))
+    .filter(Boolean))];
+  const sourcePosts = sourceIds.length
+    ? await firestoreBatchGetDocs(sourceIds.map((id) => `posts/${id}`), { useAdmin: true }).catch(() => null)
+    : {};
+  if (sourcePosts === null) return { success: true, ads: [] };
 
   let userProfiles: Record<string, Record<string, unknown> | null> = {};
   if (ownerUids.length > 0) {
@@ -849,6 +887,18 @@ export async function handleGetEligibleFeedAds(
     if (!acc || acc.status === 'suspended' || acc.status === 'restricted' || Number(acc.balance_minor || 0) < MIN_AD_IMPRESSION_CENTS) continue;
 
     const creative = (row.creative && typeof row.creative === 'object' ? row.creative : {}) as Record<string, unknown>;
+    const sourcePostId = typeof creative.sourcePostId === 'string' ? creative.sourcePostId : null;
+    if (sourcePostId) {
+      const sourcePost = sourcePosts[`posts/${sourcePostId}`] as Record<string, unknown> | null;
+      const expiresMs = sourcePost?.expiresAt ? parseTimestampMs(sourcePost.expiresAt) : NaN;
+      const unreadable = !sourcePost
+        || sourcePost.isDeleted === true
+        || (sourcePost.status && sourcePost.status !== 'published')
+        || (sourcePost.visibility && sourcePost.visibility !== 'public')
+        || sourcePost.authorIsPrivate === true
+        || (Number.isFinite(expiresMs) && expiresMs <= nowMs);
+      if (unreadable) continue;
+    }
     const targeting = (row.targeting && typeof row.targeting === 'object' ? row.targeting : {}) as Record<string, unknown>;
     const headline = String(creative.headline || row.name || 'Sponsored');
     const bodyText = String(creative.body || '');
@@ -867,7 +917,7 @@ export async function handleGetEligibleFeedAds(
       advertiserName: String(advUser.displayName || advUser.username || acc.business_name || headline),
       advertiserAvatar: typeof advUser.photoURL === 'string' ? advUser.photoURL : null,
       partnerCreatorId: typeof creative.partnerCreatorId === 'string' ? creative.partnerCreatorId : null,
-      sourcePostId: typeof creative.sourcePostId === 'string' ? creative.sourcePostId : null,
+      sourcePostId,
       promotionKind: String(creative.promotionKind || 'post'),
       objective: String(creative.clientObjective || row.objective || 'reach'),
       title: headline,
@@ -1084,6 +1134,8 @@ export async function handleTrackAdConversion(
 ) {
   const campaignId = String(body.campaignId || '').trim();
   if (!campaignId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'campaignId is required.');
+  // Billing-adjacent: fail closed if the limiter is unavailable.
+  await enforceRateLimit(supabase, `ad_conv:${caller.uid}`, 30, 60, true);
   const dateKey = getDateKey();
   const safeType = cleanText(body.eventType || 'click', 32) || 'click';
   const res = await handleRecordAdDeliveryEvent(supabase, caller, {

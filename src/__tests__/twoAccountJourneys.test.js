@@ -229,6 +229,9 @@ describe('two-account journeys (rules enforced)', () => {
     if (!reachable) return;
     const { doc, setDoc, collection, query, where, orderBy, limit, getDocs, serverTimestamp } = fsMod;
     await env.withSecurityRulesDisabled(async (ctx) => {
+      for (const uid of [ALICE, BOB, CAROL]) {
+        await setDoc(doc(ctx.firestore(), 'users', uid), { displayName: uid, username: uid });
+      }
       for (const [from, to] of [[ALICE, BOB], [CAROL, BOB], [BOB, ALICE]]) {
         await setDoc(doc(ctx.firestore(), 'follows', `${from}_${to}`), {
           followerId: from, followingId: to, createdAt: serverTimestamp(),
@@ -263,11 +266,12 @@ describe('two-account journeys (rules enforced)', () => {
         blockerId: BOB, blockedId: ALICE, createdAt: serverTimestamp(),
       });
     });
-    // Alice may still read the public list (the block is not a graph wall) …
-    await rulesUnit.assertSucceeds(getDocs(query(
+    // A block is terminal for graph lists too: the blocked party cannot read
+    // the blocker's follower/following edges.
+    await rulesUnit.assertFails(getDocs(query(
       collection(as(ALICE), 'follows'), where('followingId', '==', BOB), orderBy('followerId'), limit(20),
     )));
-    // … but the blocked pair's safety edge stays private to its owner.
+    // The blocked pair's safety edge stays private to its owner.
     await rulesUnit.assertFails(getDocs(query(
       collection(as(ALICE), 'blocks'), where('blockerId', '==', BOB), limit(20),
     )));

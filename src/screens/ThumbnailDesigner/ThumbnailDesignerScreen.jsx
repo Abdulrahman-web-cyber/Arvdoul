@@ -6,6 +6,7 @@ import { logger as __log } from '../../utils/Logger.js';
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
@@ -112,6 +113,7 @@ const BOTTOM_NAV_TABS = [
 export default function ThumbnailDesignerScreen() {
   const navigate = useNavigate();
   const location = useLocation();
+  const confirm = useConfirm();
   const returnTo = location.state?.returnTo || null;
   const incomingThumbnailSource = location.state?.videoThumbnailSource || null;
   const incomingThumbnailFile = location.state?.videoThumbnailFile || null;
@@ -305,9 +307,9 @@ export default function ThumbnailDesignerScreen() {
       filter: newFilter || activeFilter,
       layers: newLayers ? [...newLayers] : [...layers],
     };
-    const updated = history.slice(0, historyIndex + 1);
-    setHistory([...updated, snapshot]);
-    setHistoryIndex(updated.length);
+    const updated = [...history.slice(0, historyIndex + 1), snapshot].slice(-50);
+    setHistory(updated);
+    setHistoryIndex(updated.length - 1);
   }, [adjustments, activeFilter, layers, history, historyIndex]);
 
   // Undo / Redo
@@ -412,11 +414,14 @@ export default function ThumbnailDesignerScreen() {
 
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    await new Promise((resolve) => {
+    await new Promise((resolve, reject) => {
       img.onload = resolve;
-      img.onerror = resolve;
+      img.onerror = () => reject(new Error('The source photo could not be loaded for export.'));
       img.src = currentPhoto.url;
     });
+    if (!img.naturalWidth || !img.naturalHeight) {
+      throw new Error('The source photo has no decodable pixels.');
+    }
 
     if (ctx.filter !== undefined) {
       ctx.filter = computedFilter;
@@ -508,7 +513,7 @@ export default function ThumbnailDesignerScreen() {
         ctx.shadowOffsetY = 8;
         ctx.fillText(layer.text, lx, ly);
       } else if (layer.type === 'sticker') {
-        ctx.fillStyle = 'var(--arv-error)';
+        ctx.fillStyle = tokens.color.semantic.error;
         ctx.beginPath();
         const badgeW = 280;
         const badgeH = 80;
@@ -559,16 +564,18 @@ export default function ThumbnailDesignerScreen() {
         return;
       }
 
-      const dataUrl = canvas.toDataURL('image/png');
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob || blob.size === 0) throw new Error('The master could not be encoded as PNG.');
+      const downloadUrl = URL.createObjectURL(blob);
       const downloadLink = document.createElement('a');
-      downloadLink.href = dataUrl;
-      downloadLink.download = `arvdoul_studio_4k_${Date.now()}.png`;
+      downloadLink.href = downloadUrl;
+      downloadLink.download = `arvdoul_studio_${exportW}x${exportH}_${Date.now()}.png`;
       document.body.appendChild(downloadLink);
       downloadLink.click();
       document.body.removeChild(downloadLink);
-
+      setTimeout(() => URL.revokeObjectURL(downloadUrl), 30000);
       setIsExporting(false);
-      toast.success(`Master exported in ${exportW}×${exportH}`);
+      toast.success(`Master exported at ${exportW}×${exportH}. Check your downloads.`);
     } catch (err) {
       __log.warn('Canvas export failed:', err);
       setIsExporting(false);
@@ -601,14 +608,27 @@ export default function ThumbnailDesignerScreen() {
   };
 
   useEffect(() => {
+    const onBeforeUnload = (event) => {
+      const dirty = history.length > 1 || drawSnapshotsRef.current.length > 0;
+      if (!dirty) return undefined;
+      event.preventDefault();
+      event.returnValue = '';
+      return '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [history.length]);
+
+  useEffect(() => {
     const onKeyDown = (e) => {
       const S = shortcutsRef.current;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if (e.repeat) return;
       if (e.key === 'Escape' && S.activeTool) {
         setActiveTool(null);
         return;
       }
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
 
       const cmd = e.ctrlKey || e.metaKey;
       if (cmd && e.key.toLowerCase() === 'z') {
@@ -681,7 +701,11 @@ export default function ThumbnailDesignerScreen() {
           {!hasTopAppBar && (
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={async () => {
+                const dirty = history.length > 1 || drawSnapshotsRef.current.length > 0;
+                if (dirty && !(await confirm({ title: 'Discard this thumbnail?', description: 'The unsaved composition will be lost.', confirmText: 'Discard', tone: 'danger' }))) return;
+                navigate(-1);
+              }}
               aria-label="Back"
               className={cn(
                 'min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
@@ -998,6 +1022,8 @@ export default function ThumbnailDesignerScreen() {
                 const ctx = canvas?.getContext('2d');
                 if (!canvas || !ctx) return;
                 drawSnapshotsRef.current.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+                      if (drawSnapshotsRef.current.length > 20) drawSnapshotsRef.current.shift();
+                if (drawSnapshotsRef.current.length > 20) drawSnapshotsRef.current.shift();
                 const rect = canvas.getBoundingClientRect();
                 const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
                 const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;

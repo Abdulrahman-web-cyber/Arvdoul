@@ -122,7 +122,12 @@ describe('video ranking and pagination (N542, N543)', () => {
     expect(videoService).toMatch(/const servedIds = new Set\(pageItems\.map\(\(item\) => item\.id\)\)/);
     expect(videoService).toMatch(/const servedPostDocs = postDocs\.filter\(\(d\) => servedIds\.has\(d\.id\)\)/);
     expect(videoService).toMatch(/const lastServedPostDoc = servedPostDocs\[servedPostDocs\.length - 1\]/);
-    expect(videoService).toMatch(/encodeVideoCursor\(lastServedPostDoc\?\.id, lastServedVideoDoc\?\.id\)/);
+    expect(videoService).toMatch(/const lastServedVideoDoc = servedVideoDocs\[servedVideoDocs\.length - 1\]/);
+    // Both anchors are passed; an unordered axis is explicitly nulled so the
+    // composite token never advances a query that was not ordered.
+    expect(videoService).toMatch(/encodeVideoCursor\(/);
+    expect(videoService).toMatch(/usedUnorderedPosts \? null : lastServedPostDoc\?\.id/);
+    expect(videoService).toMatch(/usedUnorderedLegacy \? null : lastServedVideoDoc\?\.id/);
   });
 });
 
@@ -193,7 +198,11 @@ describe('cross-surface reliability fixes', () => {
 
   test('the Following feed reads follows newest-first, matching the server callable', () => {
     expect(socialGraph).toMatch(/async listFollowingIdsByRecency\(/);
-    expect(feedService).toMatch(/listFollowingIdsByRecency\(userId, \{ limit: 300 \}\)/);
+    expect(feedService).toMatch(/listFollowingIdsByRecency\(userId, \{ limit: followingLimit \}\)/);
+    // The caller-supplied limit must be clamped to the server's 300 cap so a
+    // request cannot ask for a larger (unbounded) newest-first slice.
+    expect(feedService).toMatch(/const followingLimit = options\.followingLimit/);
+    expect(feedService).toMatch(/Math\.min\(Math\.max\(1, Number\(options\.followingLimit\) \|\| 300\), 300\)/);
   });
 
   test('the Vibes strip consumes the pull-model callable for skipped accounts', () => {

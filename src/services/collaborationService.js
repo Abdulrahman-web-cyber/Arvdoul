@@ -452,7 +452,8 @@ class CollaborationService {
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (err) {
       logger.warn('[CollaborationService] getPartnershipMilestones failed', err);
-      return [];
+      // A failed read is not "this partnership has no milestones".
+      throw err;
     }
   }
 

@@ -100,6 +100,27 @@ async function main() {
       console.log(`Schema probe status: ${schemaRes.status}`);
     }
 
+    // Scheduler liveness: a configured scheduler is not "active" until the
+    // worker has recorded a recent run. Report a stale/missing heartbeat as a
+    // failure instead of inferring it from configuration.
+    try {
+      const runsRes = await fetch(`${supabaseUrl}/rest/v1/worker_runs?select=started_at,status&worker_name=eq.outbox-worker&order=started_at.desc&limit=1`, {
+        headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` },
+      });
+      if (runsRes.ok) {
+        const rows = await runsRes.json();
+        const lastStarted = rows?.[0]?.started_at ? Date.parse(rows[0].started_at) : 0;
+        const ageMs = lastStarted ? Date.now() - lastStarted : Infinity;
+        summary.scheduler = { lastRunAt: rows?.[0]?.started_at || null, ageMinutes: Number.isFinite(ageMs) ? Math.round(ageMs / 60000) : null };
+        if (!lastStarted) failures.push('Background scheduler has never recorded an outbox-worker run (scheduler inactive).');
+        else if (ageMs > 15 * 60 * 1000) failures.push(`Background scheduler heartbeat is stale (${Math.round(ageMs / 60000)} minutes).`);
+      } else {
+        console.log(`Scheduler heartbeat probe status: ${runsRes.status}`);
+      }
+    } catch (err) {
+      console.log(`Scheduler heartbeat probe failed: ${err.message}`);
+    }
+
     const bucketRes = await fetch(`${supabaseUrl}/storage/v1/bucket`, {
       headers: { apikey: secretKey, Authorization: `Bearer ${secretKey}` },
     });

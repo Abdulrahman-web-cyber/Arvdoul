@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Video, Users, FileText, Image, Radio, Calendar, BarChart2,
   HelpCircle, Hash, Music, MapPin, Clock, X, Search, SlidersHorizontal, Mic,
-  Film, Flame, MessageSquare, Compass, ArrowUpRight
+  Film, Flame, MessageSquare, Compass, ArrowUpRight, Star
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -16,7 +16,7 @@ import { getUserService } from '../services/userService';
 import { getStoryService } from '../services/storyService.js';
 import { toast } from 'sonner';
 import { useSearch } from '../hooks/useSearch';
-import { useSearchStore } from '../store/searchStore';
+import { useSearchStore, DEFAULT_FILTERS as DEFAULT_SEARCH_FILTERS } from '../store/searchStore';
 import {
   applyFollowerDeltaToSearchResults,
   bumpUserFollowerRecord,
@@ -33,6 +33,7 @@ import { BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { prefetchRoute } from '../utils/routePrefetcher.js';
+import metricsService from '../services/metricsService.js';
 
 const CATEGORIES = [
   { id: 'videos', label: 'Videos', icon: Video },
@@ -49,6 +50,22 @@ const CATEGORIES = [
   { id: 'places', label: 'Places', icon: MapPin },
 ];
 
+const VALID_SEARCH_TABS = new Set(['all', ...CATEGORIES.map((c) => c.id)]);
+const VALID_CONTENT_TYPES = new Set(['all', 'people', 'posts', 'videos', 'images', 'communities', 'live', 'events', 'polls', 'questions', 'hashtags']);
+const VALID_DATE_FILTERS = new Set(['any', 'today', 'week', 'month', 'year']);
+const VALID_SORT_ORDERS = new Set(['relevance', 'newest', 'oldest', 'popular', 'viewed', 'commented']);
+
+function buildSearchUrlStateKey(q, tab, filters) {
+  return JSON.stringify({
+    q: String(q || '').trim(),
+    tab: tab && tab !== 'all' ? tab : '',
+    contentType: filters?.contentType && filters.contentType !== 'all' ? filters.contentType : '',
+    date: filters?.date && filters.date !== 'any' ? filters.date : '',
+    sortBy: filters?.sortBy && filters.sortBy !== 'relevance' ? filters.sortBy : '',
+    verifiedOnly: Boolean(filters?.verifiedOnly),
+  });
+}
+
 const DISCOVERY_ITEMS = [
   { id: 'reels', title: 'Sparks', subtitle: 'Short-form vertical video', key: 'videos' },
   { id: 'creators', title: 'People', subtitle: 'Global citizens & creators', key: 'people' },
@@ -61,8 +78,8 @@ const DISCOVERY_ITEMS = [
  */
 const SearchScreen = memo(() => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const lastHandledUrlQueryRef = useRef(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const lastHandledUrlStateRef = useRef(null);
   const { user } = useAuth();
   const { hasTopAppBar } = useLayoutChrome();
   const { motionEnabled } = useAdaptiveMaterial();
@@ -83,6 +100,7 @@ const SearchScreen = memo(() => {
     selectedTab,
     showSuggestions,
     searchError,
+    resultMeta,
     search,
     loadMore,
     updateQuery,
@@ -96,6 +114,10 @@ const SearchScreen = memo(() => {
     handleBlur,
     voiceSearch,
   } = useSearch();
+  const savedSearches = useSearchStore((state) => (Array.isArray(state.saved) ? state.saved : []));
+  const saveSearch = useSearchStore((state) => state.saveSearch);
+  const removeSavedSearch = useSearchStore((state) => state.removeSavedSearch);
+  const clearSavedSearches = useSearchStore((state) => state.clearSavedSearches);
 
   const [showFilters, setShowFilters] = useState(false);
   const searchInputRef = useRef(null);
@@ -117,7 +139,7 @@ const SearchScreen = memo(() => {
     }
   }, [navigate]);
 
-  const showingResults = Boolean(hasSearched && (query.trim() || selectedTab !== 'all'));
+  const showingResults = Boolean(hasSearched && (query.trim() || selectedTab !== 'all' || activeFilterCount > 0));
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -128,19 +150,115 @@ const SearchScreen = memo(() => {
     return count;
   }, [filters]);
 
-  const urlQueryParam = (searchParams.get('q') || '').trim();
-  useEffect(() => {
-    if (!urlQueryParam || lastHandledUrlQueryRef.current === urlQueryParam) return;
-    lastHandledUrlQueryRef.current = urlQueryParam;
-    updateQuery(urlQueryParam);
-    const nextTab = urlQueryParam.startsWith('#') ? 'hashtags' : selectedTab;
-    if (urlQueryParam.startsWith('#')) {
-      setTab('hashtags');
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (filters?.contentType && filters.contentType !== 'all') {
+      const label = CATEGORIES.find((c) => c.id === filters.contentType)?.label || filters.contentType;
+      chips.push({ key: 'contentType', label: `Type: ${label}` });
     }
-    search(urlQueryParam, { tab: nextTab, immediate: true, userId: user?.uid });
+    if (filters?.date && filters.date !== 'any') {
+      const labels = { today: 'Today', week: 'This week', month: 'This month', year: 'This year' };
+      chips.push({ key: 'date', label: labels[filters.date] || filters.date });
+    }
+    if (filters?.sortBy && filters.sortBy !== 'relevance') {
+      const labels = { newest: 'Newest', oldest: 'Oldest', popular: 'Most liked', viewed: 'Most viewed', commented: 'Most commented' };
+      chips.push({ key: 'sortBy', label: labels[filters.sortBy] || filters.sortBy });
+    }
+    if (filters?.verifiedOnly) chips.push({ key: 'verifiedOnly', label: 'Verified only' });
+    return chips;
+  }, [filters]);
+
+  const urlQueryParam = (searchParams.get('q') || '').trim();
+  const urlTabParam = (searchParams.get('tab') || '').trim();
+  const urlFilters = useMemo(() => {
+    const contentType = searchParams.get('type');
+    const date = searchParams.get('date');
+    const sortBy = searchParams.get('sort');
+    const verified = searchParams.get('verified');
+    return {
+      contentType: VALID_CONTENT_TYPES.has(contentType) ? contentType : 'all',
+      date: VALID_DATE_FILTERS.has(date) ? date : 'any',
+      sortBy: VALID_SORT_ORDERS.has(sortBy) ? sortBy : 'relevance',
+      verifiedOnly: verified === '1' || verified === 'true',
+    };
+  }, [searchParams]);
+  const urlHasFilters = Boolean(urlFilters.contentType !== 'all' || urlFilters.date !== 'any'
+    || urlFilters.sortBy !== 'relevance' || urlFilters.verifiedOnly);
+  const urlStateKey = useMemo(
+    () => buildSearchUrlStateKey(urlQueryParam, urlTabParam, urlFilters),
+    [urlQueryParam, urlTabParam, urlFilters]
+  );
+
+  const writeUrlState = useCallback(({
+    q = query,
+    tab = selectedTab,
+    filters: nextFilters = filters,
+    replace = true,
+  } = {}) => {
+    const nextParams = new URLSearchParams();
+    const trimmed = String(q || '').trim();
+    if (trimmed) nextParams.set('q', trimmed);
+    if (tab && tab !== 'all') nextParams.set('tab', tab);
+    if (nextFilters?.contentType && nextFilters.contentType !== 'all') nextParams.set('type', nextFilters.contentType);
+    if (nextFilters?.date && nextFilters.date !== 'any') nextParams.set('date', nextFilters.date);
+    if (nextFilters?.sortBy && nextFilters.sortBy !== 'relevance') nextParams.set('sort', nextFilters.sortBy);
+    if (nextFilters?.verifiedOnly) nextParams.set('verified', '1');
+    lastHandledUrlStateRef.current = buildSearchUrlStateKey(trimmed, tab, nextFilters);
+    setSearchParams(nextParams, { replace });
+  }, [query, selectedTab, filters, setSearchParams]);
+
+  useEffect(() => {
+    if (lastHandledUrlStateRef.current === urlStateKey) return;
+    lastHandledUrlStateRef.current = urlStateKey;
+    const hasUrlState = Boolean(urlQueryParam || urlTabParam || urlHasFilters);
+    if (!hasUrlState) {
+      // Navigating to bare /search must not reuse the previous query/results
+      // from the persisted store.
+      clearSearch();
+      setHasSearched(false);
+      return;
+    }
+    const nextTab = VALID_SEARCH_TABS.has(urlTabParam)
+      ? urlTabParam
+      : (urlFilters.contentType !== 'all'
+        ? urlFilters.contentType
+        : (urlQueryParam.startsWith('#') ? 'hashtags' : 'all'));
+    const effectiveFilters = urlHasFilters ? urlFilters : DEFAULT_SEARCH_FILTERS;
+    setTab(nextTab);
+    setFilters(effectiveFilters);
+    updateQuery(urlQueryParam);
+    search(urlQueryParam, {
+      tab: nextTab,
+      filters: effectiveFilters,
+      immediate: true,
+      allowEmpty: Boolean(urlTabParam || urlHasFilters),
+      userId: user?.uid,
+    });
     setHasSearched(true);
-    window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
-  }, [urlQueryParam, updateQuery, setTab, search, selectedTab, user?.uid]);
+    if (urlQueryParam) {
+      window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: urlQueryParam }));
+    }
+  }, [urlStateKey, urlQueryParam, urlTabParam, urlHasFilters, urlFilters, updateQuery, setTab, setFilters, search, user?.uid, clearSearch]);
+
+  const handleRemoveFilter = useCallback((key) => {
+    const defaults = { contentType: 'all', date: 'any', sortBy: 'relevance', verifiedOnly: false };
+    if (!(key in defaults)) return;
+    const nextFilters = { ...filters, [key]: defaults[key] };
+    setFilters(nextFilters);
+    const nextTab = nextFilters.contentType !== 'all' ? nextFilters.contentType : selectedTab;
+    if (nextFilters.contentType !== selectedTab) setTab(nextTab);
+    writeUrlState({ q: query, tab: nextTab, filters: nextFilters });
+    if (query.trim() || nextTab !== 'all') {
+      search(query, {
+        tab: nextTab,
+        filters: nextFilters,
+        immediate: true,
+        allowEmpty: nextTab !== 'all',
+        userId: user?.uid,
+      });
+      setHasSearched(true);
+    }
+  }, [filters, selectedTab, query, setFilters, setTab, writeUrlState, search, user?.uid]);
 
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -150,6 +268,12 @@ const SearchScreen = memo(() => {
   updateQueryRef.current = updateQuery;
   const userIdRef = useRef(user?.uid || null);
   userIdRef.current = user?.uid || null;
+  const selectedTabRef = useRef(selectedTab);
+  selectedTabRef.current = selectedTab;
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const writeUrlStateRef = useRef(writeUrlState);
+  writeUrlStateRef.current = writeUrlState;
   const handleFocusRef = useRef(handleFocus);
   handleFocusRef.current = handleFocus;
   const handleBlurRef = useRef(handleBlur);
@@ -164,7 +288,7 @@ const SearchScreen = memo(() => {
         : trimmed.length >= 2;
       updateQueryRef.current(newQ, { skipSuggestions: valid });
       if (valid) {
-        searchFnRef.current(newQ, { userId: userIdRef.current });
+        searchFnRef.current(newQ, { debounce: true, userId: userIdRef.current });
         setHasSearched(true);
       } else {
         setHasSearched(false);
@@ -176,6 +300,8 @@ const SearchScreen = memo(() => {
       if (q && String(q).trim()) {
         searchFnRef.current(q, { immediate: true, allowEmpty: true, userId: userIdRef.current });
         setHasSearched(true);
+        writeUrlStateRef.current({ q, tab: selectedTabRef.current, filters: filtersRef.current });
+        metricsService.incrementCounter('search_queries_total');
       }
     };
 
@@ -411,7 +537,14 @@ const SearchScreen = memo(() => {
       const detail = evt?.detail || {};
       const hiddenId = detail.targetId;
       if (!hiddenId) return;
-      if (detail.action === 'block' || detail.action === 'mute') {
+      const unhideActions = new Set(['unblock', 'unmute', 'unrestrict']);
+      if (unhideActions.has(detail.action)) {
+        // The result page was filtered locally; refresh it so the now-visible
+        // author can return without a manual re-search.
+        if (query.trim() && hasSearched) search(query, { immediate: true, userId: user?.uid });
+        return;
+      }
+      if (detail.action === 'block' || detail.action === 'mute' || detail.action === 'restrict') {
         setTrending((prev) => {
           if (!prev || !Array.isArray(prev.creators)) return prev;
           return {
@@ -422,8 +555,10 @@ const SearchScreen = memo(() => {
         const store = useSearchStore.getState();
         const belongsToHidden = (item) => {
           if (!item) return false;
+          const raw = item.raw || {};
           const owner = item.authorId || item.userId || item.creator?.id || item.uid
-            || (item.type === 'user' || item.type === 'people' ? item.id : null);
+            || raw.authorId || raw.ownerId || raw.userId || raw.creatorId || raw.uid
+            || ((item.type === 'user' || item.type === 'people') ? item.id : null);
           return owner === hiddenId;
         };
         store.setResults(store.results.filter((item) => !belongsToHidden(item)));
@@ -436,25 +571,30 @@ const SearchScreen = memo(() => {
       window.removeEventListener('arvdoul:follow-changed', onFollowChanged);
       window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
     };
-  }, [setTrending, user?.uid, applySearchFollowTransition]);
+  }, [setTrending, user?.uid, applySearchFollowTransition, query, hasSearched, search]);
 
   const handleSearch = useCallback((searchQuery = query) => {
     if (searchQuery.trim() || selectedTab !== 'all') {
       search(searchQuery, { immediate: true, userId: user?.uid });
       setHasSearched(true);
+      writeUrlState({ q: searchQuery, tab: selectedTab, filters });
+      metricsService.incrementCounter('search_queries_total');
+      handleBlur();
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: searchQuery }));
     }
-  }, [query, selectedTab, search, user?.uid]);
+  }, [query, selectedTab, search, user?.uid, handleBlur, writeUrlState, filters]);
 
   const handleClearSearch = useCallback(() => {
     clearSearch();
     setHasSearched(false);
+    writeUrlState({ q: '', tab: 'all', filters: DEFAULT_SEARCH_FILTERS });
     window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: '' }));
-  }, [clearSearch]);
+  }, [clearSearch, writeUrlState]);
 
   const handleClearFilters = useCallback(() => {
     resetFilters();
     const cleared = { contentType: 'all', date: 'any', sortBy: 'relevance', verifiedOnly: false };
+    writeUrlState({ q: query, tab: selectedTab, filters: cleared });
     if (query.trim() || selectedTab !== 'all') {
       search(query, {
         tab: selectedTab,
@@ -464,7 +604,7 @@ const SearchScreen = memo(() => {
         userId: user?.uid,
       });
     }
-  }, [resetFilters, query, selectedTab, search, user?.uid]);
+  }, [resetFilters, query, selectedTab, search, user?.uid, writeUrlState]);
 
   useEffect(() => {
     const onShortcut = (event) => {
@@ -492,22 +632,28 @@ const SearchScreen = memo(() => {
       updateQuery(text);
       search(text, { tab: nextTab, immediate: true, userId: user?.uid });
       setHasSearched(true);
+      writeUrlState({ q: text, tab: nextTab, filters });
+      metricsService.incrementCounter('search_queries_total');
       window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
     }
     handleBlur();
-  }, [updateQuery, search, setTab, handleBlur, user?.uid]);
+  }, [updateQuery, search, setTab, handleBlur, user?.uid, writeUrlState, filters]);
 
   const handleCategoryClick = useCallback((categoryId) => {
     setTab(categoryId);
     search(query, { tab: categoryId, immediate: true, allowEmpty: true, userId: user?.uid });
     setHasSearched(true);
-  }, [query, setTab, search, user?.uid]);
+    writeUrlState({ q: query, tab: categoryId, filters });
+    metricsService.incrementCounter('search_tab_selected_total');
+  }, [query, setTab, search, user?.uid, writeUrlState, filters]);
 
   const handleTabChange = useCallback((nextTab) => {
     setTab(nextTab);
     search(query, { tab: nextTab, immediate: true, allowEmpty: nextTab !== 'all', userId: user?.uid });
     setHasSearched(true);
-  }, [query, setTab, search, user?.uid]);
+    writeUrlState({ q: query, tab: nextTab, filters });
+    metricsService.incrementCounter('search_tab_selected_total');
+  }, [query, setTab, search, user?.uid, writeUrlState, filters]);
 
   const handleApplyFilters = useCallback((nextFilters) => {
     setFilters(nextFilters);
@@ -515,6 +661,8 @@ const SearchScreen = memo(() => {
     if (nextFilters?.contentType && nextFilters.contentType !== selectedTab) {
       setTab(nextFilters.contentType);
     }
+    writeUrlState({ q: query, tab: nextTab, filters: nextFilters });
+    metricsService.incrementCounter('search_filters_applied_total');
     if (hasSearched || query.trim() || nextTab !== 'all') {
       search(query, {
         tab: nextTab,
@@ -525,7 +673,7 @@ const SearchScreen = memo(() => {
       });
       setHasSearched(true);
     }
-  }, [setFilters, setTab, hasSearched, query, selectedTab, search, user?.uid]);
+  }, [setFilters, setTab, hasSearched, query, selectedTab, search, user?.uid, writeUrlState]);
 
   const handleVoiceSearch = useCallback(async () => {
     if (isListening) return;
@@ -537,6 +685,8 @@ const SearchScreen = memo(() => {
         updateQuery(text);
         search(text, { immediate: true, userId: user?.uid });
         setHasSearched(true);
+        writeUrlState({ q: text, tab: selectedTab, filters });
+        metricsService.incrementCounter('search_voice_queries_total');
         window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: text }));
       }
     } catch (err) {
@@ -544,11 +694,12 @@ const SearchScreen = memo(() => {
     } finally {
       setIsListening(false);
     }
-  }, [isListening, voiceSearch, updateQuery, search, user?.uid]);
+  }, [isListening, voiceSearch, updateQuery, search, user?.uid, writeUrlState, selectedTab, filters]);
 
   const handleResultClick = useCallback((result) => {
     const item = result?.raw && typeof result.raw === 'object' ? { ...result.raw, ...result } : result;
     if (!item) return;
+    metricsService.incrementCounter('search_result_clicks_total');
     const targetId = item.canonicalPostId || item.id || item.objectID;
     const type = String(item.type || '').toLowerCase();
     switch (type) {
@@ -581,7 +732,7 @@ const SearchScreen = memo(() => {
         }
         break;
       case 'live':
-        navigate('/live', targetId ? { state: { streamId: targetId } } : undefined);
+        navigate(targetId ? `/live?stream=${encodeURIComponent(targetId)}` : '/live');
         break;
       case 'hashtag': {
         const tag = String(item.hashtag || item.value || item.label || '').replace(/^#/, '').trim();
@@ -595,7 +746,8 @@ const SearchScreen = memo(() => {
   }, [navigate, handleSuggestionSelect]);
 
   const handleCreatorClick = useCallback((creator) => {
-    navigate(`/profile/${creator.id || creator.uid}`);
+    const targetId = creator?.id || creator?.uid;
+    if (targetId) navigate(`/profile/${targetId}`);
   }, [navigate]);
 
   const handleFollow = useCallback(async (creatorId) => {
@@ -696,8 +848,19 @@ const SearchScreen = memo(() => {
           followBusyIds={followBusyIds}
           onFollowUser={handleFollow}
           activeFilterCount={activeFilterCount}
+          activeFilterChips={activeFilterChips}
+          onRemoveFilter={handleRemoveFilter}
+          onClearFilters={handleClearFilters}
+          resultMeta={resultMeta}
           onClearSearch={handleClearSearch}
           onOpenFilters={() => setShowFilters(true)}
+          isQuerySaved={Boolean(query.trim()) && savedSearches.some((item) => item.toLowerCase() === query.trim().toLowerCase())}
+          onToggleSaveSearch={() => {
+            const trimmed = query.trim();
+            if (!trimmed) return;
+            if (savedSearches.some((item) => item.toLowerCase() === trimmed.toLowerCase())) removeSavedSearch(trimmed);
+            else saveSearch(trimmed);
+          }}
           onExploreClick={() => navigate('/explore')}
           vibeRingMap={vibeRingMap}
           onStoryPress={handleOpenVibe}
@@ -712,12 +875,16 @@ const SearchScreen = memo(() => {
         transition={motionEnabled ? { duration: 0.2 } : { duration: 0 }}
         className="max-w-5xl mx-auto space-y-6 pb-8"
       >
-        {recent.length > 0 && (
+        {(recent.length > 0 || savedSearches.length > 0) && (
           <RecentSearches
             recent={recent}
+            saved={savedSearches}
             onSelect={handleSuggestionSelect}
             onRemove={removeRecent}
+            onSave={saveSearch}
+            onUnsave={removeSavedSearch}
             onClear={clearRecent}
+            onClearSaved={clearSavedSearches}
           />
         )}
 
@@ -777,6 +944,10 @@ const SearchScreen = memo(() => {
                 aria-keyshortcuts="/"
                 autoComplete="off"
                 type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={showSuggestions}
+                aria-controls={showSuggestions ? 'search-suggestions' : undefined}
                 value={query}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -784,10 +955,10 @@ const SearchScreen = memo(() => {
                   const valid = trimmed.startsWith('@') || trimmed.startsWith('#')
                     ? trimmed.slice(1).trim().length >= 1
                     : trimmed.length >= 2;
-                  updateQuery(val, { skipSuggestions: valid });
+                  updateQuery(val);
                   window.dispatchEvent(new CustomEvent('arvdoul:set_search_query', { detail: val }));
                   if (valid) {
-                    search(val, { userId: user?.uid });
+                    search(val, { debounce: true, keepSuggestions: true, userId: user?.uid });
                     setHasSearched(true);
                   } else {
                     setHasSearched(false);
@@ -911,10 +1082,24 @@ const SearchScreen = memo(() => {
         )}
 
         {activeFilterCount > 0 && !showingResults && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-3 py-1.5">
-            <span className="text-xs font-semibold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
-              {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-3 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Active search filters">
+              <span className="text-xs font-semibold text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]">
+                {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active
+              </span>
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => handleRemoveFilter(chip.key)}
+                  aria-label={`Remove ${chip.label} filter`}
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-arvdoul-purple/25 bg-arv-canvas/60 px-2.5 py-1 text-[11px] font-semibold text-arvdoul-purple transition-colors hover:bg-arvdoul-purple/[0.14] focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]"
+                >
+                  <span>{chip.label}</span>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={handleClearFilters}
@@ -929,7 +1114,7 @@ const SearchScreen = memo(() => {
         )}
 
         {/* Suggestions Dropdown */}
-        {query && showSuggestions && !hasSearched && (
+        {showSuggestions && (
           <div className="relative mt-1">
             <SearchSuggestions
               query={query}
@@ -970,52 +1155,144 @@ const SearchScreen = memo(() => {
 
 SearchScreen.displayName = 'SearchScreen';
 
-const RecentSearches = memo(({ recent, onSelect, onRemove, onClear }) => (
-  <section aria-label="Recent searches" className="mb-4">
-    <div className="flex items-center justify-between mb-2.5">
-      <div className="flex items-center gap-2">
-        <Clock className="w-4 h-4 text-arv-ink-muted" aria-hidden="true" />
-        <span className="font-semibold text-sm text-arv-ink">
-          Recent searches
-        </span>
-      </div>
-      <button
-        type="button"
-        onClick={onClear}
-        className={cn(
-          'min-h-[44px] text-xs font-semibold px-3 rounded-xl cursor-pointer transition-colors text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)]'
-        )}
-      >
-        Clear all
-      </button>
-    </div>
-    <div className="flex flex-wrap gap-2">
-      {recent.slice(0, 8).map((item) => (
-        <div
-          key={item}
-          className="arv-glass-c min-h-[44px] rounded-xl inline-flex items-center overflow-hidden text-arv-ink transition-colors hover:border-arvdoul-purple/30 dark:text-arv-ink"
-        >
-          <button
-            type="button"
-            onClick={() => onSelect(item)}
-            className="min-h-[44px] pl-3 pr-1.5 flex items-center gap-2 text-xs sm:text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-          >
-            <Search className="w-3.5 h-3.5 text-arv-ink-muted shrink-0" aria-hidden="true" />
-            <span className="truncate max-w-[180px]">{item}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemove(item)}
-            aria-label={`Remove recent search ${item}`}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-arv-ink-muted hover:text-[var(--arv-error)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-          >
-            <X className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+const RecentSearches = memo(({
+  recent = [],
+  saved = [],
+  onSelect,
+  onRemove,
+  onSave,
+  onUnsave,
+  onClear,
+  onClearSaved,
+}) => {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const savedKeys = useMemo(() => new Set(saved.map((q) => String(q).toLowerCase())), [saved]);
+
+  useEffect(() => {
+    if (!confirmClear) return undefined;
+    const timer = setTimeout(() => setConfirmClear(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmClear]);
+
+  useEffect(() => {
+    if (recent.length === 0) setConfirmClear(false);
+  }, [recent.length]);
+
+  return (
+    <section aria-label="Recent and saved searches" className="mb-4 space-y-3">
+      {recent.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-arv-ink-muted" aria-hidden="true" />
+              <span className="font-semibold text-sm text-arv-ink">Recent searches</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (confirmClear) {
+                  onClear?.();
+                  setConfirmClear(false);
+                } else {
+                  setConfirmClear(true);
+                }
+              }}
+              aria-label={confirmClear ? 'Confirm clear all recent searches' : 'Clear all recent searches'}
+              className={cn(
+                'min-h-[44px] text-xs font-semibold px-3 rounded-xl cursor-pointer transition-colors',
+                confirmClear
+                  ? 'text-[var(--arv-error)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
+                  : 'text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)]'
+              )}
+            >
+              {confirmClear ? 'Clear all?' : 'Clear all'}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {recent.slice(0, 8).map((item) => {
+              const isSaved = savedKeys.has(String(item).toLowerCase());
+              return (
+                <div
+                  key={item}
+                  className="arv-glass-c min-h-[44px] rounded-xl inline-flex items-center overflow-hidden text-arv-ink transition-colors hover:border-arvdoul-purple/30 dark:text-arv-ink"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelect(item)}
+                    className="min-h-[44px] pl-3 pr-1.5 flex items-center gap-2 text-xs sm:text-sm font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    <Search className="w-3.5 h-3.5 text-arv-ink-muted shrink-0" aria-hidden="true" />
+                    <span className="truncate max-w-[180px]">{item}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (isSaved ? onUnsave?.(item) : onSave?.(item))}
+                    aria-label={isSaved ? `Remove saved search ${item}` : `Save search ${item}`}
+                    aria-pressed={isSaved}
+                    className={cn(
+                      'min-w-[40px] min-h-[44px] flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                      isSaved ? 'text-[var(--arv-warning)]' : 'text-arv-ink-muted hover:text-arv-ink'
+                    )}
+                  >
+                    <Star className="w-3.5 h-3.5" fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(item)}
+                    aria-label={`Remove recent search ${item}`}
+                    className="min-w-[40px] min-h-[44px] flex items-center justify-center text-arv-ink-muted hover:text-[var(--arv-error)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      ))}
-    </div>
-  </section>
-));
+      )}
+
+      {saved.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center gap-2">
+              <Star className="w-4 h-4 text-[var(--arv-warning)]" aria-hidden="true" />
+              <span className="font-semibold text-sm text-arv-ink">Saved searches</span>
+            </div>
+            <button
+              type="button"
+              onClick={onClearSaved}
+              className="min-h-[44px] text-xs font-semibold px-3 rounded-xl cursor-pointer text-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)] hover:bg-[var(--arv-surface-hover)]"
+            >
+              Clear saved
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {saved.slice(0, 10).map((item) => (
+              <div key={item} className="arv-glass-c min-h-[44px] rounded-xl inline-flex items-center overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => onSelect(item)}
+                  className="min-h-[44px] pl-3 pr-1.5 flex items-center gap-2 text-xs sm:text-sm font-medium text-arv-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  <Star className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" fill="currentColor" aria-hidden="true" />
+                  <span className="truncate max-w-[180px]">{item}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUnsave?.(item)}
+                  aria-label={`Remove saved search ${item}`}
+                  className="min-w-[40px] min-h-[44px] flex items-center justify-center text-arv-ink-muted hover:text-[var(--arv-error)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+});
 
 RecentSearches.displayName = 'RecentSearches';
 

@@ -85,6 +85,7 @@ export default function PreviewCanvas({
   activeEffect = 'none',
   mainVideoUrl = null,
   resolutionLabel = null,
+  layerOpacity = 100,
   stabilizeMode = 'off',
   isFreezeFrame = false,
 }) {
@@ -325,7 +326,7 @@ export default function PreviewCanvas({
           className="relative w-full h-full flex items-center justify-center overflow-hidden transition-all duration-150"
           style={{
             filter: combinedFilter,
-            opacity: (adjustments.opacity ?? 100) / 100
+            opacity: ((adjustments.opacity ?? 100) / 100) * (Math.max(0, Math.min(100, Number(layerOpacity) || 100)) / 100)
           }}
         >
           {/* Active Video Element or Default Composition Stream */}

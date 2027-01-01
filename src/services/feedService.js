@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/services/feedService.js
 
@@ -316,6 +317,25 @@ class UltimateFeedService {
   async _ensureInitialized() {
     if (!this.initialized) await this._readyPromise;
     return this.firestore;
+  }
+
+  /**
+   * A 5 s cold-start timeout used to pin the service offline for the whole
+   * session. Retry once on the next feed request; if it succeeds, normal reads
+   * resume. If it still fails the caller gets a real failure, never an empty
+   * success.
+   */
+  async _retryOfflineInit() {
+    if (!this.offlineMode) return true;
+    try {
+      await raceWithTimeout(this._init(), 5000, { timeoutError: 'Init retry timeout' });
+      this.offlineMode = false;
+      logger.info('Feed service recovered after a previous init timeout');
+      return true;
+    } catch (err) {
+      logger.warn('Feed service init retry failed', { error: err?.message });
+      return false;
+    }
   }
 
   async ensureInitialized() {
@@ -733,7 +753,7 @@ class UltimateFeedService {
       try {
         await this._ensureInitialized();
         // Single graph reader: the spine's `getHiddenAuthorIds` unions blocked +
-        // blocked_by + muted through the rules-provable edge lists (ids only — no
+        // blocked_by + muted + restricted through the rules-provable edge lists (ids only — no
         // wasted profile hydration, unlike `listConnections`). A MUTE must hide
         // the author's posts (it was written but never read = dead control), and
         // the reverse block must too (someone who blocks the viewer must not keep
@@ -1266,7 +1286,9 @@ class UltimateFeedService {
     } catch (error) {
       if (lastDoc) {
         logger.warn('ForYou paginated feed source failed', { userId, error: error?.message });
-        return [];
+        // An empty page is not an end-of-feed claim: surface the failure so the
+        // cursor stays valid and the screen can offer retry.
+        throw error;
       }
       return this._getFallbackSimpleFeed(userId, options, 'for_you');
     }
@@ -1441,7 +1463,7 @@ class UltimateFeedService {
     } catch (error) {
       if (lastDoc) {
         logger.warn('Trending paginated feed source failed', { userId, error: error?.message });
-        return [];
+        throw error;
       }
       return this._getFallbackSimpleFeed(userId, options, 'trending');
     }
@@ -1511,7 +1533,7 @@ class UltimateFeedService {
     } catch (error) {
       if (lastDoc) {
         logger.warn('Discover paginated feed source failed', { userId, error: error?.message });
-        return [];
+        throw error;
       }
       return this._getFallbackSimpleFeed(userId, options, 'discover');
     }
@@ -1591,8 +1613,14 @@ class UltimateFeedService {
     if (this.offlineMode) return [];
     try {
       const now = Date.now();
+      const hiddenAuthors = await this._getHiddenAuthorsCached(userId);
+      const visibleForViewer = (list) => list.filter(
+        (post) => post?.isDeleted !== true
+          && !hiddenAuthors.has(post?.authorId || post?.userId)
+          && !hiddenAuthors.has(post?.sourceAuthorId)
+      );
       if (this.sponsoredCache.posts.length && now - this.sponsoredCache.timestamp < FEED_CONFIG.SPONSORED.CACHE_TTL) {
-        return this.sponsoredCache.posts.slice(0, options.limit);
+        return visibleForViewer(this.sponsoredCache.posts).slice(0, options.limit);
       }
       const { collection, query, where, orderBy, limit, getDocs } = this.firestoreMethods;
       const sponsoredRef = collection(this.firestore, FEED_CONFIG.SPONSORED.COLLECTION);
@@ -1651,7 +1679,7 @@ class UltimateFeedService {
       }
       posts = posts.slice(0, FEED_CONFIG.SPONSORED.AUCTION_QUERY_LIMIT);
       this.sponsoredCache = { posts, timestamp: now };
-      return posts.slice(0, options.limit);
+      return visibleForViewer(posts).slice(0, options.limit);
     } catch (error) {
       logger.warn('Sponsored posts source failed', { userId, error: error?.message });
       return [];
@@ -1809,7 +1837,7 @@ class UltimateFeedService {
           if (!forceRefresh) {
             const cached = this.cache.get(cacheKey);
             if (cached && Date.now() - cached.timestamp < FEED_CONFIG.PERFORMANCE.PAGE_CACHE_TTL) {
-              span.setOutcome('hit');
+              span?.setOutcome?.('hit');
               const liveFeed = Array.isArray(cached.data?.feed)
                 ? cached.data.feed.filter((post) => post?.isAd || !isPostExpired(post))
                 : cached.data?.feed;
@@ -1857,7 +1885,13 @@ class UltimateFeedService {
               return { snapshot: snap, usedUnorderedFallback: true };
             }
             try {
-              const snap = await this.firestoreMethods.getDocs(await buildLatestQuery());
+              // buildLatestQuery() already applies `limit`, but the cost guard
+              // cannot see inside a builder function. Re-assert the bound at the
+              // call site so the read is provably bounded (a redundant limit on
+              // the same value is a no-op for Firestore).
+              const snap = await this.firestoreMethods.getDocs(
+                this.firestoreMethods.query(await buildLatestQuery(), this.firestoreMethods.limit(limit))
+              );
               return { snapshot: snap, usedUnorderedFallback: false };
             } catch (idxErr) {
               if (!isMissingIndexError(idxErr)) throw idxErr;
@@ -1989,7 +2023,7 @@ class UltimateFeedService {
             15000,
             { timeoutError: 'Timeout' }
           );
-          if (result?.cached) span.setOutcome('hit');
+          if (result?.cached) span?.setOutcome?.('hit');
 
           const auditRl = rateLimiter.checkAndHit(`feed:audit:${userId}`, { max: 1, windowMs: 60000 });
           if (auditRl.allowed) {
@@ -2091,14 +2125,21 @@ class UltimateFeedService {
 
   async _generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType) {
     if (this.offlineMode) {
-      return {
-        success: true,
-        feed: [],
-        nextCursor: null,
-        hasMore: false,
-        operationId,
-        duration: Date.now() - startTime
-      };
+      const recovered = await this._retryOfflineInit();
+      if (!recovered) {
+        // An outage must never look like an empty platform. The screen has a
+        // real error/retry state for this; `success: true, feed: []` did not.
+        return {
+          success: false,
+          feed: [],
+          nextCursor: null,
+          hasMore: false,
+          error: 'FEED_OFFLINE',
+          metadata: { isFallback: false, error: 'FEED_OFFLINE' },
+          operationId,
+          duration: Date.now() - startTime
+        };
+      }
     }
 
     if (!forceRefresh && !this._canMakeRequest(userId, 'getSmartFeed')) {
@@ -2435,8 +2476,8 @@ class UltimateFeedService {
     const sourcePromises = [];
     const cursorFor = (name) => lastDoc?.[name] || lastDoc?.sources?.[name] || null;
     const SECONDARY_SOURCES = new Set(['videos', 'sponsored', 'boosted']);
-    const PRIMARY_TIMEOUT = FEED_CONFIG.PERFORMANCE.REQUEST_TIMEOUT;
-    const SECONDARY_TIMEOUT = Math.min(2200, PRIMARY_TIMEOUT);
+    const PRIMARY_TIMEOUT = adaptiveTimeoutMs(FEED_CONFIG.PERFORMANCE.REQUEST_TIMEOUT);
+    const SECONDARY_TIMEOUT = Math.min(adaptiveTimeoutMs(2200), PRIMARY_TIMEOUT);
 
     const addSource = (sourceName, promise) => {
       sourcePromises.push({
@@ -2538,6 +2579,11 @@ class UltimateFeedService {
     const hasPrimaryPosts = Object.entries(sources).some(
       ([k, list]) => k !== 'sponsored' && Array.isArray(list) && list.length > 0
     );
+    if (!hasPrimaryPosts && !isFirstPage) {
+      const primaryError = Object.entries(sourceErrors)
+        .find(([name]) => !SECONDARY_SOURCES.has(name))?.[1];
+      if (primaryError) throw primaryError;
+    }
     if (!hasPrimaryPosts && isFirstPage && feedType !== 'following' && feedType !== 'friends' && feedType !== 'media') {
       try {
         sources.fallback = await this._getFallbackSimpleFeed(userId, { limit: pageLimit }, feedType || 'for_you');
@@ -2941,16 +2987,34 @@ class UltimateFeedService {
     }
     if (validAds.length === 0) return posts;
 
+    const uniqueAds = this._dedupeFeedAds(posts, validAds);
+    if (uniqueAds.length === 0) return posts;
+
     const monetised = [];
     let adIndex = 0;
     for (let i = 0; i < posts.length; i++) {
       monetised.push(posts[i]);
-      if (adPositions.includes(i + 1) && adIndex < validAds.length) {
-        monetised.push(validAds[adIndex]);
+      if (adPositions.includes(i + 1) && adIndex < uniqueAds.length) {
+        monetised.push(uniqueAds[adIndex]);
         adIndex++;
       }
     }
     return monetised;
+  }
+
+  /** Ad selection runs once per slot and can return the same creative for every
+   *  slot. A page with one ad three times reads as broken, so keep one instance
+   *  per id and never duplicate an organic/boosted post already on the page. */
+  _dedupeFeedAds(posts, ads) {
+    const seen = new Set((posts || []).map((post) => post?.id).filter(Boolean));
+    const unique = [];
+    for (const ad of ads || []) {
+      const id = ad?.id;
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      unique.push(ad);
+    }
+    return unique;
   }
 
   async _getCachedOrFreshAd(userId, adIndex) {
@@ -3002,6 +3066,7 @@ class UltimateFeedService {
             advertiser: picked.advertiserName || picked.advertiserId || null,
             authorId: picked.partnerCreatorId || picked.advertiserId || null,
             sourcePostId: picked.sourcePostId || null,
+            sourceAuthorId: snapshot.authorId || snapshot.userId || null,
             cta: picked.ctaLabel || picked.ctaText || 'Learn More',
             isAd: true,
             isSponsored: true,

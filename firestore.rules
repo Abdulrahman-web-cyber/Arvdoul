@@ -111,6 +111,9 @@ service cloud.firestore {
       return isSignedIn() &&
         request.resource.data[reporterField] == uid() &&
         request.resource.data.get('status', 'pending') == 'pending' &&
+        request.resource.data.get('reason', '').size() <= 200 &&
+        request.resource.data.get('details', '').size() <= 2000 &&
+        request.resource.data.get('description', '').size() <= 2000 &&
         !('resolvedBy' in request.resource.data) &&
         !('resolvedAt' in request.resource.data);
     }
@@ -197,12 +200,16 @@ service cloud.firestore {
       let isConnection = isFollower && followEdgeExists(userId, uid());
       // `exists(...) &&` short-circuits so a missing user doc denies cleanly
       // instead of raising on `get(...).data`.
-      return isOwner(userId) ||
-        (exists(/databases/$(database)/documents/users/$(userId)) &&
+      return userId is string && userId != '' && (
+        isOwner(userId) ||
+        // A block is terminal for every scoped section (identity card, links,
+        // friends, presence, ...), not only for content and DMs.
+        (!blockEdgeBetween(uid(), userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
           (!get(/databases/$(database)/documents/users/$(userId)).data.get('isPrivate', false) || isFollower || isConnection) &&
           (get(/databases/$(database)/documents/users/$(userId)).data.get('privacy', {}).get(section, defaultScope) == 'EVERYONE' ||
            (get(/databases/$(database)/documents/users/$(userId)).data.get('privacy', {}).get(section, defaultScope) == 'FOLLOWERS' && (isFollower || isConnection)) ||
-           (get(/databases/$(database)/documents/users/$(userId)).data.get('privacy', {}).get(section, defaultScope) == 'CONNECTIONS' && isConnection)));
+           (get(/databases/$(database)/documents/users/$(userId)).data.get('privacy', {}).get(section, defaultScope) == 'CONNECTIONS' && isConnection))));
     }
     // Collection-group authorization. `messagesService.getMessages` merges
     // message reactions with ONE `collectionGroup('reactions')` query, and
@@ -779,7 +786,7 @@ service cloud.firestore {
     // a private account must grant follower/connection. Admins may read for the
     // active-user aggregate.
     match /user_presence/{userId} {
-      allow read: if isAdmin() || (isSignedIn() && profileSectionReadable(userId, 'presence', 'FOLLOWERS'));
+      allow read: if isAdmin() || (isSignedIn() && !blockEdgeBetween(uid(), userId) && profileSectionReadable(userId, 'presence', 'FOLLOWERS'));
       // The heartbeat is written by the subject. Only presence fields may change;
       // the account-lifecycle/status fields stay server-owned (Admin SDK writes
       // bypass these rules).
@@ -832,7 +839,12 @@ service cloud.firestore {
       // `isSignedIn()` read exposed every creator's eligibility/standing.
       allow read: if isOwner(userId) || isAdmin();
       allow create: if isOwner(userId) && request.resource.data.tier == 'NONE';
-      allow update: if isAdmin() || (isOwner(userId) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['tier', 'eligibilityStatus', 'monetizationEligible', 'policyStanding', 'approvedAt']));
+      allow update: if isAdmin() || (isOwner(userId) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['tier', 'eligibilityStatus', 'monetizationEligible', 'policyStanding', 'approvedAt']) &&
+        request.resource.data.get('bio', '').size() <= 2000 &&
+        request.resource.data.get('tagline', '').size() <= 200 &&
+        request.resource.data.get('website', '').size() <= 300 &&
+        request.resource.data.get('links', []).size() <= 10);
       allow delete: if isAdmin();
     }
 
@@ -1019,6 +1031,13 @@ service cloud.firestore {
         // posts collection directly.
         (request.resource.data.get('type', '') != 'repost' ||
           postAllowsRepost(request.resource.data.get('originalPostId', ''))) &&
+        // Direct writes are bounded even when the composer already limits them:
+        // an array is a document-size amplifier and a read-cost multiplier.
+        request.resource.data.get('media', []).size() <= 10 &&
+        request.resource.data.get('taggedUsers', []).size() <= 20 &&
+        request.resource.data.get('mentions', []).size() <= 20 &&
+        request.resource.data.get('hashtags', []).size() <= 30 &&
+        request.resource.data.get('tags', []).size() <= 20 &&
         // Server-owned Spark/Mux & ranking fields cannot be forged on client create.
         request.resource.data.get('muxAssetId', null) == null &&
         request.resource.data.get('muxPlaybackId', null) == null &&
@@ -1065,6 +1084,34 @@ service cloud.firestore {
             request.resource.data.get('title', '').size() <= 200
           )
         ) &&
+        // Update is a second write path. The create rule bounded these arrays,
+        // but an author could still PUT a multi-megabyte array onto an existing
+        // post through updateDoc. Bound both the collections and the nested
+        // attachment/link/event copy here.
+        request.resource.data.get('media', []).size() <= 10 &&
+        request.resource.data.get('taggedUsers', []).size() <= 20 &&
+        request.resource.data.get('mentions', []).size() <= 20 &&
+        request.resource.data.get('hashtags', []).size() <= 30 &&
+        request.resource.data.get('tags', []).size() <= 20 &&
+        (request.resource.data.get('video', null) == null ||
+          (request.resource.data.video is map &&
+            request.resource.data.video.get('url', '').size() <= 2048 &&
+            request.resource.data.video.get('thumbnail', '').size() <= 2048 &&
+            request.resource.data.video.get('duration', 0) <= 86400)) &&
+        (request.resource.data.get('audio', null) == null ||
+          (request.resource.data.audio is map &&
+            request.resource.data.audio.get('url', '').size() <= 2048 &&
+            request.resource.data.audio.get('title', '').size() <= 200)) &&
+        (request.resource.data.get('link', null) == null ||
+          (request.resource.data.link is map &&
+            request.resource.data.link.get('url', '').size() <= 2048 &&
+            request.resource.data.link.get('title', '').size() <= 200 &&
+            request.resource.data.link.get('description', '').size() <= 1000)) &&
+        (request.resource.data.get('event', null) == null ||
+          (request.resource.data.event is map &&
+            request.resource.data.event.get('title', '').size() <= 200 &&
+            request.resource.data.event.get('description', '').size() <= 2000 &&
+            request.resource.data.event.get('location', '').size() <= 200)) &&
         (
           (request.auth.uid == resource.data.authorId &&
             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -1286,6 +1333,14 @@ service cloud.firestore {
       //    and the author could inflate their own. They are excluded here.
       allow update: if isAdmin() || (isSignedIn() && (
         (request.auth.uid == resource.data.userId &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('postId', null) == resource.data.get('postId', null) &&
+          request.resource.data.get('targetId', null) == resource.data.get('targetId', null) &&
+          request.resource.data.get('targetType', null) == resource.data.get('targetType', null) &&
+          request.resource.data.get('parentId', null) == resource.data.get('parentId', null) &&
+          request.resource.data.get('replyToId', null) == resource.data.get('replyToId', null) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['content']) ||
+            request.resource.data.get('content', '').size() <= 1000) &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'moderationStatus', 'moderatedBy', 'moderatedAt', 'moderationScore',
             'moderationNotes', 'isHidden', 'hiddenAt', 'hiddenReason',
@@ -1351,18 +1406,19 @@ service cloud.firestore {
       allow get: if isSignedIn() && (
         followId.matches(uid() + '_.*') ||
         followId.matches('.*_' + uid()) ||
-        resource.data.followingId == uid() ||
-        resource.data.followerId == uid() ||
-        profileSectionReadable(resource.data.followingId, 'followersList', 'EVERYONE') ||
-        profileSectionReadable(resource.data.followerId, 'followingList', 'EVERYONE')
+        resource.data.get('followingId', '') == uid() ||
+        resource.data.get('followerId', '') == uid() ||
+        profileSectionReadable(resource.data.get('followingId', ''), 'followersList', 'EVERYONE') ||
+        profileSectionReadable(resource.data.get('followerId', ''), 'followingList', 'EVERYONE')
       );
       // Queries are admitted only when they constrain an endpoint or the
-      // corresponding target's visible follower/following list.
+      // target's visible followers list. Firestore cannot evaluate get() on a
+      // field the query does not constrain, so a third party's following list
+      // is not readable here; the owner's own following query is.
       allow list: if isSignedIn() && (
-        resource.data.followerId == uid() ||
-        resource.data.followingId == uid() ||
-        profileSectionReadable(resource.data.followingId, 'followersList', 'EVERYONE') ||
-        profileSectionReadable(resource.data.followerId, 'followingList', 'EVERYONE')
+        resource.data.get('followerId', '') == uid() ||
+        resource.data.get('followingId', '') == uid() ||
+        profileSectionReadable(resource.data.get('followingId', ''), 'followersList', 'EVERYONE')
       );
       // You can only create your own follow edge (follower must be you) against
       // a PUBLIC target, UNLESS you are accepting a pending friend/follow
@@ -1667,6 +1723,15 @@ service cloud.firestore {
         request.resource.data.isDeleted == false &&
         request.resource.data.get('visibility', 'public') in ['public', 'followers', 'connections', 'close_circle', 'selected', 'private'] &&
         request.resource.data.get('type', 'image') in ['image', 'video', 'text', 'audio', 'event'] &&
+        // Caption/sticker payloads are bounded here, not only in the composer:
+        // a modified client can otherwise write a 1 MiB story document. The
+        // limits mirror VIBE_LIMITS / VIBE_STICKER_LIMITS.
+        request.resource.data.get('content', '').size() <= 500 &&
+        request.resource.data.get('textOverlays', []).size() <= 10 &&
+        request.resource.data.get('drawingPaths', []).size() <= 120 &&
+        request.resource.data.get('selectedUserIds', []).size() <= 100 &&
+        request.resource.data.get('stickers', []).size() <= 10 &&
+        request.resource.data.get('collaborators', []).size() <= 10 &&
         // Engagement starts at zero. Without this a creator could publish a
         // story that already has 999999 views/reactions, and the insights
         // panel would report it as measured reach.
@@ -1699,7 +1764,18 @@ service cloud.firestore {
           'rankingScore', 'viralScore', 'score', 'personalizationScore', 'trendingScore'
         ]) &&
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isDeleted']) ||
-          request.resource.data.isDeleted == true);
+          request.resource.data.isDeleted == true) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'content', 'textOverlays', 'drawingPaths', 'selectedUserIds',
+          'stickers', 'collaborators'
+        ]) || (
+          request.resource.data.get('content', '').size() <= 500 &&
+          request.resource.data.get('textOverlays', []).size() <= 10 &&
+          request.resource.data.get('drawingPaths', []).size() <= 120 &&
+          request.resource.data.get('selectedUserIds', []).size() <= 100 &&
+          request.resource.data.get('stickers', []).size() <= 10 &&
+          request.resource.data.get('collaborators', []).size() <= 10
+        ));
       allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
       match /viewers/{viewerId} {
         allow read: if isSignedIn() && (vibeData().userId == uid() || viewerId == uid());
@@ -1790,7 +1866,15 @@ service cloud.firestore {
           vibeIsActive(vibeData()) &&
           vibeVisibleToViewer(vibeData(), uid()) &&
           request.resource.data.get('content', '').size() <= 1000;
-        allow update, delete: if isSignedIn() && resource.data.userId == uid();
+        allow update: if isSignedIn() && resource.data.userId == uid() &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('storyId', null) == resource.data.get('storyId', null) &&
+          request.resource.data.get('vibeId', null) == resource.data.get('vibeId', null) &&
+          request.resource.data.get('postId', null) == resource.data.get('postId', null) &&
+          request.resource.data.get('parentId', null) == resource.data.get('parentId', null) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['content']) ||
+            request.resource.data.get('content', '').size() <= 1000);
+        allow delete: if isSignedIn() && resource.data.userId == uid();
       }
       // Coins gifts sent on a Vibe: written exclusively server-side by `sendVibeGift`.
       // Creator or the gift sender (or an admin) may read their own gift receipt.
@@ -1818,14 +1902,17 @@ service cloud.firestore {
       }
       match /quizzes/{quizId} {
         allow read: if isSignedIn() && vibeIsActive(vibeData()) && vibeVisibleToViewer(vibeData(), uid());
-        allow create, delete: if isSignedIn() && vibeData().userId == uid();
-        // A viewer may only record their own answer — never rewrite the quiz
-        // itself. The old blanket rule let any viewer change `correctOption`
-        // or `coinReward` (and mint the reward) on someone else's quiz.
-        allow update: if isSignedIn() && vibeIsActive(vibeData()) && vibeVisibleToViewer(vibeData(), uid())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers', 'userAnswers', 'updatedAt'])
-          && 'userAnswers' in request.resource.data
-          && (!('userAnswers' in resource.data) || !(uid() in resource.data.userAnswers));
+        // The answer key is server-only. A client-created quiz must not carry
+        // `correctOption`; the publisher writes the public question and the
+        // private key together in the social-gateway.
+        allow create: if isSignedIn() && vibeData().userId == uid() &&
+          request.resource.data.get('correctOption', null) == null &&
+          request.resource.data.get('answers', {}) == {} &&
+          !('userAnswers' in request.resource.data);
+        allow delete: if isSignedIn() && vibeData().userId == uid();
+        // Answering is a server callable: the client cannot record an answer,
+        // inflate the aggregate, or learn another viewer's result.
+        allow update: if false;
       }
       match /countdowns/{countdownId} {
         allow read: if isSignedIn() && vibeIsActive(vibeData()) && vibeVisibleToViewer(vibeData(), uid());
@@ -1891,6 +1978,13 @@ service cloud.firestore {
       function convParticipants() {
         let convPath = /databases/$(database)/documents/conversations/$(conversationId);
         return exists(convPath) ? get(convPath).data.get('participants', []) : [];
+      }
+      function restrictedByPeer() {
+        let parts = convParticipants();
+        return parts.size() == 2 && (
+          (parts[0] == uid() && exists(/databases/$(database)/documents/restricts/$(parts[1] + '_' + uid()))) ||
+          (parts[1] == uid() && exists(/databases/$(database)/documents/restricts/$(parts[0] + '_' + uid())))
+        );
       }
       function isConvAdmin() {
         let convPath = /databases/$(database)/documents/conversations/$(conversationId);
@@ -2013,7 +2107,13 @@ service cloud.firestore {
       // limit and multiplies the per-message unread fan-out. The cap mirrors
       // GROUP_MAX_PARTICIPANTS in src/shared/messagingLimits.cjs (guarded by
       // messagingLimitsGuard.test.js).
-      request.resource.data.get('participants', []).size() <= 250;
+      request.resource.data.get('participants', []).size() <= 250 &&
+      request.resource.data.get('name', '').size() <= 100 &&
+      request.resource.data.get('description', '').size() <= 500 &&
+      request.resource.data.get('photoURL', '').size() <= 2048 &&
+      (request.resource.data.get('lastMessage', null) == null ||
+        (request.resource.data.lastMessage is map &&
+          request.resource.data.lastMessage.get('text', '').size() <= 200));
       allow delete: if isSignedIn() && (uid() in resource.data.participants && isConvAdmin());
       // A 1:1 conversation may only be opened if the *other* participant's
       // allowDMs preference admits the caller. Groups/channels (>2) are
@@ -2076,12 +2176,17 @@ service cloud.firestore {
             blockEdgeBetween(uid(), convParticipants()[0]) ||
             blockEdgeBetween(uid(), convParticipants()[1])
           )) &&
+          !restrictedByPeer() &&
           !(request.resource.data.get('type', 'text') in ['gift_message', 'royal_announcement']) &&
           // A `system` type is reserved for the synthetic sender; a member must
           // not render a fake "X left / admin changed" event in the thread.
           (request.resource.data.get('type', 'text') != 'system' ||
             request.resource.data.senderId == 'system') &&
           request.resource.data.get('giftTransactionId', null) == null &&
+          // A message is a read-on-every-open document. The composer bound is
+          // not a rule; bound both text aliases on create and edit.
+          request.resource.data.get('content', '').size() <= 5000 &&
+          request.resource.data.get('text', '').size() <= 5000 &&
           // A sender may not pre-fill read/delivery receipts or seed a
           // deleted/edited state for other participants. The message starts
           // unread and undeleted; only each participant's own update may append
@@ -2137,6 +2242,8 @@ service cloud.firestore {
             request.resource.data.get('type', null) == resource.data.get('type', null) &&
             request.resource.data.get('isSystem', false) == resource.data.get('isSystem', false) &&
             request.resource.data.get('giftTransactionId', null) == resource.data.get('giftTransactionId', null) &&
+            request.resource.data.get('content', '').size() <= 5000 &&
+            request.resource.data.get('text', '').size() <= 5000 &&
             // A moderated/deleted message cannot be resurrected by its sender,
             // and only content/edit/delete bookkeeping may change. Moderation
             // status is server-owned.
@@ -2632,6 +2739,10 @@ service cloud.firestore {
     // private or followers-only broadcast's metadata and it appeared in the
     // public discovery list. Split into `get` (per-document decision) and `list`
     // (the query must prove a public-or-own shape — rules are not filters).
+    function liveHostVisibleToViewer(hostId) {
+      let host = get(/databases/$(database)/documents/users/$(hostId)).data;
+      return host == null || host.isPrivate != true || followEdgeExists(uid(), hostId);
+    }
     function liveStreamVisible(s) {
       return s != null && (
         isAdmin() ||
@@ -2640,7 +2751,7 @@ service cloud.firestore {
           s.isDeleted == false &&
           (s.status == 'live' || s.status == 'ended') &&
           (
-            s.visibility == 'public' ||
+            (s.visibility == 'public' && liveHostVisibleToViewer(s.userId)) ||
             (s.visibility == 'followers' &&
               followEdgeExists(uid(), s.userId))
           )));
@@ -2652,27 +2763,46 @@ service cloud.firestore {
           (resource.data.userId == uid() ||
             (resource.data.isDeleted == false &&
               resource.data.status == 'live' &&
-              resource.data.visibility == 'public')));
-      allow create: if isSignedIn() && authoredBy('userId') &&
-        request.resource.data.get('isDeleted', false) == false &&
-        request.resource.data.get('status', 'live') == 'live' &&
-        // Viewer/engagement aggregates are maintained by the server
-        // (`functions/live.js#onLiveViewerCreate`, monetization). A create that
-        // seeds them reports fabricated reach and earnings.
-        request.resource.data.get('viewerCount', 0) == 0 &&
-        request.resource.data.get('stats', {}).get('totalViewers', 0) == 0 &&
-        request.resource.data.get('stats', {}).get('totalTips', 0) == 0 &&
-        request.resource.data.get('stats', {}).get('totalGifts', 0) == 0 &&
-        request.resource.data.get('stats', {}).get('coinsEarned', 0) == 0;
+              resource.data.visibility == 'public' &&
+              liveHostVisibleToViewer(resource.data.userId))));
+      // Live streams are created and ended by the server callables
+      // (`functions/live.js#startLiveStream` / `endLiveStream`), which enforce
+      // level, cooldown, one-active-stream and viewer limits. A client create
+      // bypassed every one of those checks.
+      allow create: if false;
       // The host edits presentation/settings and ends the stream; aggregate
       // fields (`stats`, `viewerCount`, `peakViewers`) are server/counter-owned
       // and must not be writable, or a host can mint earnings/analytics.
       allow update: if isSignedIn() && request.auth.uid == resource.data.userId &&
+        request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'description', 'category', 'pinnedComment', 'monetization',
-          'status', 'endTime', 'duration', 'updatedAt', 'visibility',
-          'isDeleted', 'thumbnail', 'coverImage', 'tags', 'settings'
-        ]);
+          'updatedAt', 'visibility', 'isDeleted', 'thumbnail', 'coverImage',
+          'tags', 'settings'
+        ]) &&
+        request.resource.data.get('title', '').size() <= 160 &&
+        request.resource.data.get('description', '').size() <= 2000 &&
+        request.resource.data.get('pinnedComment', '').size() <= 500 &&
+        request.resource.data.get('thumbnail', '').size() <= 2048 &&
+        request.resource.data.get('coverImage', '').size() <= 2048 &&
+        request.resource.data.get('tags', []).size() <= 20 &&
+        // Host-editable nested objects are still part of a document every
+        // viewer reads. Keep the known fields bounded and reject arbitrary
+        // nested payloads.
+        (request.resource.data.get('pinnedComment', null) == null ||
+          (request.resource.data.pinnedComment is map &&
+            request.resource.data.pinnedComment.get('content', '').size() <= 300 &&
+            (request.resource.data.pinnedComment.get('displayName', '') == null ||
+              request.resource.data.pinnedComment.get('displayName', '').size() <= 100) &&
+            (request.resource.data.pinnedComment.get('avatar', '') == null ||
+              request.resource.data.pinnedComment.get('avatar', '').size() <= 2048))) &&
+        (request.resource.data.get('monetization', null) == null ||
+          (request.resource.data.monetization is map &&
+            request.resource.data.monetization.get('coinGoal', 0) is number &&
+            request.resource.data.monetization.get('coinGoal', 0) >= 0 &&
+            request.resource.data.monetization.get('coinGoal', 0) <= 100000 &&
+            request.resource.data.monetization.get('tipsEnabled', true) is bool &&
+            request.resource.data.monetization.get('giftsEnabled', true) is bool));
       allow delete: if isSignedIn() && request.auth.uid == resource.data.userId;
     }
     match /live_viewers/{viewerId} {
@@ -2682,10 +2812,11 @@ service cloud.firestore {
       // host lookup resolves to a single document.
       allow read: if isSignedIn() &&
         (resource.data.userId == uid() || liveStreamHost(resource.data.streamId) == uid() || isAdmin());
-      // Doc id is `<streamId>_<viewerId>`; a write keyed only on the incoming
-      // userId let a signed-in user overwrite another viewer's watch record.
-      allow write: if isSignedIn() && viewerId.matches('.*_' + uid()) &&
-        request.resource.data.userId == uid();
+      // Admission is server-owned (`functions/live.js#joinLiveStream` and the
+      // Supabase gateway), which enforces the level-based concurrent-viewer
+      // ceiling, blocks and visibility in one transaction. A client write could
+      // create a viewer row without ever passing the cap.
+      allow create, update, delete: if false;
     }
     match /live_comments/{commentId} {
       // The chat of a private / followers-only broadcast was world-readable
@@ -2695,13 +2826,9 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/live_streams/$(resource.data.streamId)) &&
         liveStreamVisible(
           get(/databases/$(database)/documents/live_streams/$(resource.data.streamId)).data);
-      allow create: if isSignedIn() && authoredBy('userId') &&
-        request.resource.data.get('content', '') is string &&
-        request.resource.data.get('content', '').size() <= 500 &&
-        request.resource.data.get('isDeleted', false) == false &&
-        exists(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)) &&
-        liveStreamVisible(
-          get(/databases/$(database)/documents/live_streams/$(request.resource.data.streamId)).data);
+      // Comment writes are server-owned (`sendLiveComment`) so the per-user
+      // rate limit and parent-stream access check cannot be bypassed.
+      allow create: if false;
       // The broadcaster moderates their own chat. Without the host branch a
       // streamer could not remove a viewer's message from their own stream.
       allow delete: if isSignedIn() && (
@@ -2761,7 +2888,62 @@ service cloud.firestore {
 
       match /room_events/{eventId} {
         allow read: if liveRoomJoinable();
-        allow create: if liveRoomJoinable() && request.resource.data.fromUid == uid();
+        allow create: if liveRoomJoinable() &&
+          request.resource.data.fromUid == uid() &&
+          request.resource.data.type in [
+            'stream-media-state', 'live-comment', 'live-pinned-comment',
+            'live-comment-deleted', 'live-gift', 'live-tip', 'live-reaction'
+          ];
+        allow delete: if isSignedIn() && resource.data.fromUid == uid();
+      }
+    }
+
+    // Spaces use a separate room collection so the rule can resolve the
+    // `spaces/{spaceId}` parent without parsing a prefixed room id.
+    match /space_rooms/{roomId} {
+      allow read: if spaceRoomJoinable();
+
+      function spaceRoomJoinable() {
+        let space = get(/databases/$(database)/documents/spaces/$(roomId)).data;
+        return isSignedIn() && space != null && space.isLive != false;
+      }
+
+      function spaceAllowsSpeaker() {
+        let space = get(/databases/$(database)/documents/spaces/$(roomId)).data;
+        return space != null &&
+          (space.hostId == uid() ||
+            (space.host != null && space.host.id == uid()) ||
+            (space.speakerIds != null && uid() in space.speakerIds));
+      }
+
+      match /participants/{peerId} {
+        allow read: if spaceRoomJoinable();
+        allow create: if spaceRoomJoinable() &&
+          request.resource.data.uid == uid() &&
+          request.resource.data.peerId == peerId &&
+          (request.resource.data.role == 'listener' ||
+            (request.resource.data.role == 'speaker' && spaceAllowsSpeaker()));
+        allow update: if isSignedIn() && resource.data.uid == uid() &&
+          (request.resource.data.role == resource.data.role ||
+            (request.resource.data.role == 'speaker' && spaceAllowsSpeaker()));
+        allow delete: if isSignedIn() && resource.data.uid == uid();
+      }
+
+      match /signals/{signalId} {
+        allow read: if spaceRoomJoinable();
+        allow create: if spaceRoomJoinable() &&
+          request.resource.data.fromUid == uid() &&
+          request.resource.data.toPeerId is string;
+        allow delete: if isSignedIn() && (
+          resource.data.fromUid == uid() ||
+          get(/databases/$(database)/documents/space_rooms/$(roomId)/participants/$(resource.data.toPeerId)).data.uid == uid());
+      }
+
+      match /room_events/{eventId} {
+        allow read: if spaceRoomJoinable();
+        allow create: if spaceRoomJoinable() &&
+          request.resource.data.fromUid == uid() &&
+          request.resource.data.type in ['speaking', 'space-reaction'];
         allow delete: if isSignedIn() && resource.data.fromUid == uid();
       }
     }
@@ -2811,8 +2993,20 @@ service cloud.firestore {
         // Channels and join requests are excluded and enforced server-side above.
         allow create: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
           isCommunityMember(communityId) &&
-          (request.resource.data.authorId == uid() || request.resource.data.userId == uid());
-        allow update, delete: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
+          (request.resource.data.authorId == uid() || request.resource.data.userId == uid()) &&
+          request.resource.data.get('content', '').size() <= 1000 &&
+          request.resource.data.get('text', '').size() <= 1000 &&
+          request.resource.data.get('media', []).size() <= 10;
+        allow update: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
+          (isAdmin() ||
+            ((resource.data.authorId == uid() || resource.data.userId == uid()) &&
+              request.resource.data.get('authorId', null) == resource.data.get('authorId', null) &&
+              request.resource.data.get('userId', null) == resource.data.get('userId', null) &&
+              request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null) &&
+              request.resource.data.get('content', '').size() <= 1000 &&
+              request.resource.data.get('text', '').size() <= 1000 &&
+              request.resource.data.get('media', []).size() <= 10));
+        allow delete: if isSignedIn() && subcollection != 'channels' && subcollection != 'join_requests' &&
           (resource.data.authorId == uid() || resource.data.userId == uid() || isAdmin());
       }
     }
@@ -2855,11 +3049,18 @@ service cloud.firestore {
       // allowing them here let an organizer inflate the attendee count or
       // check guests in directly.
       allow update: if isSignedIn() && request.auth.uid == resource.data.organizerId &&
+        request.resource.data.get('organizerId', '') == resource.data.get('organizerId', '') &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'description', 'coverImage', 'startDate', 'endDate', 'timezone',
           'location', 'locationLat', 'locationLng', 'type', 'capacity',
           'tickets', 'communityId', 'schedule', 'media', 'status', 'cancelledAt', 'updatedAt'
-        ]);
+        ]) &&
+        request.resource.data.get('title', '').size() <= 160 &&
+        request.resource.data.get('description', '').size() <= 5000 &&
+        request.resource.data.get('location', '').size() <= 200 &&
+        request.resource.data.get('coverImage', '').size() <= 2048 &&
+        request.resource.data.get('media', []).size() <= 10 &&
+        request.resource.data.get('tickets', []).size() <= 20;
       allow delete: if isSignedIn() && request.auth.uid == resource.data.organizerId;
       match /{subcollection}/{docId} {
         allow read: if eventAttendeeOrOrganizer(eventId);
@@ -3119,8 +3320,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'offer', 'answer', 'updatedAt', 'createdAt', 'endedAt', 'endedBy',
           'connectedAt', 'answeredAt', 'acceptedAt', 'acceptedBy', 'duration',
-          'quality', 'endReason', 'expiresAt', 'ringTimeoutMs', 'iceServers',
+          'durationSeconds', 'quality', 'endReason', 'iceServers',
         ])
+        // The ring clock (`expiresAt`/`ringTimeoutMs`) is server-owned. A
+        // participant that could rewrite it could keep a callee ringing past
+        // the timeout indefinitely.
+        && (request.resource.data.get('durationSeconds', 0) is number)
+        && request.resource.data.get('durationSeconds', 0) >= 0
+        && request.resource.data.get('durationSeconds', 0) <= 86400
         // Role-specific transitions are server-authoritative. A participant
         // could otherwise write any status directly (accepting on the callee's
         // behalf, declaring a premature timeout, or ending a ringing call and
@@ -3165,34 +3372,15 @@ service cloud.firestore {
         allow read, write: if isSignedIn() && uid() in callParticipants();
       }
     }
-    // WebRTC signaling for live streams and spaces. The room id equals the
-    // stream/space id; participants are resolved from that parent document.
-    // Kept separate from `calls` so the two flows cannot inherit each other's
-    // access rules. Room documents carry SDP/ICE, so access is participants-only.
-    match /signaling_rooms/{roomId} {
-      function signalingParticipants() {
-        // A signing-in member of the parent live stream or space may join.
-        // `exists()` guards each lookup: the room id names exactly one parent,
-        // so the other `get()` returns null and a bare `.data` read would throw
-        // and deny the request (making spaces signalling impossible).
-        return isSignedIn() && (
-          (exists(/databases/$(database)/documents/live_streams/$(roomId)) &&
-            uid() in get(/databases/$(database)/documents/live_streams/$(roomId)).data.participants) ||
-          (exists(/databases/$(database)/documents/spaces/$(roomId)) &&
-            uid() in get(/databases/$(database)/documents/spaces/$(roomId)).data.participants)
-        );
-      }
-      // Membership is resolved from the parent stream/space, not from this
-      // document: room docs only carry the offer/answer payload.
-      allow read, create, update: if signalingParticipants();
-      allow delete: if isAdmin();
-      match /hostCandidates/{candidateId} {
-        allow read, write: if signalingParticipants();
-      }
-      match /clientCandidates/{candidateId} {
-        allow read, write: if signalingParticipants();
-      }
+    // Quiz answer keys are server-only. Publishing writes them with Admin
+    // credentials; answering is validated by the social-gateway callable.
+    match /quiz_answer_keys/{keyId} {
+      allow read, write: if false;
     }
+    match /quiz_responses/{responseId} {
+      allow read, write: if false;
+    }
+
     match /rate_limits/{key} {
       allow read, write: if false; // server-only
     }
@@ -3211,11 +3399,25 @@ service cloud.firestore {
         request.resource.data.hostId == uid() &&
         (request.resource.data.host.id == uid() || request.resource.data.userId == uid()) &&
         request.resource.data.get('tipsTotalCoins', 0) == 0 &&
-        // A room title is rendered in the public room list; bound it so a
-        // client cannot write an unbounded/1 MiB document into every list read.
+        // A room title/category is rendered in the public room list; bound it
+        // so a client cannot write an unbounded/1 MiB document into every list
+        // read. The initial roster is exactly the host.
         request.resource.data.title is string &&
         request.resource.data.title.size() > 0 &&
-        request.resource.data.title.size() <= 120;
+        request.resource.data.title.size() <= 120 &&
+        request.resource.data.get('category', '') is string &&
+        request.resource.data.get('category', '').size() <= 60 &&
+        (request.resource.data.get('host', {}).get('name', '') == null ||
+          request.resource.data.get('host', {}).get('name', '').size() <= 100) &&
+        (request.resource.data.get('host', {}).get('username', '') == null ||
+          request.resource.data.get('host', {}).get('username', '').size() <= 60) &&
+        (request.resource.data.get('host', {}).get('avatar', '') == null ||
+          request.resource.data.get('host', {}).get('avatar', '').size() <= 2048) &&
+        request.resource.data.get('listeners', []).size() <= 1 &&
+        request.resource.data.get('participants', []).size() <= 1 &&
+        request.resource.data.get('speakerIds', []).size() <= 1 &&
+        request.resource.data.get('speakers', []).size() == 0 &&
+        request.resource.data.get('raisedHands', []).size() == 0;
       allow update: if isSignedIn() && (
         ((resource.data.host.id == uid() ||
           resource.data.userId == uid() ||
@@ -3230,7 +3432,11 @@ service cloud.firestore {
           request.resource.data.listeners.size() - resource.data.listeners.size() <= 1 &&
           resource.data.listeners.size() - request.resource.data.listeners.size() <= 1
         )
-      );
+      ) &&
+        // A live-room roster is a document every participant reads; an
+        // uncapped listener/participant array grows toward the 1 MiB limit.
+        request.resource.data.get('listeners', []).size() <= 250 &&
+        request.resource.data.get('participants', []).size() <= 250;
       allow delete: if isSignedIn() && (resource.data.host.id == uid() || resource.data.userId == uid() || isAdmin());
     }
     match /sounds/{soundId} {
@@ -3245,7 +3451,17 @@ service cloud.firestore {
         && request.resource.data.audioUrl is string
         && request.resource.data.audioUrl.matches('^https://.*')
         && request.resource.data.audioUrl.size() <= 2048;
-      allow update, delete: if isSignedIn() && (
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        ((resource.data.creatorId == uid() || resource.data.authorId == uid()) &&
+          request.resource.data.get('creatorId', null) == resource.data.get('creatorId', null) &&
+          request.resource.data.get('authorId', null) == resource.data.get('authorId', null) &&
+          request.resource.data.get('title', '').size() <= 120 &&
+          request.resource.data.get('description', '').size() <= 1000 &&
+          request.resource.data.get('audioUrl', '').matches('^https://.*') &&
+          request.resource.data.get('audioUrl', '').size() <= 2048)
+      );
+      allow delete: if isSignedIn() && (
         isAdmin() ||
         (resource.data.creatorId == uid() || resource.data.authorId == uid())
       );
@@ -3261,14 +3477,38 @@ service cloud.firestore {
         && request.resource.data.get('salesCount', 0) == 0
         && request.resource.data.get('reviewsCount', 0) == 0
         && request.resource.data.get('rating', null) == null
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.get('title', '').size() <= 160
+        && request.resource.data.get('description', '') is string
+        && request.resource.data.get('description', '').size() <= 5000
+        && request.resource.data.get('category', '') is string
+        && request.resource.data.get('category', '').size() <= 60
+        && request.resource.data.get('stock', 1) is number
+        && request.resource.data.get('stock', 1) >= 0
+        && request.resource.data.get('stock', 1) <= 100000
+        && request.resource.data.get('creator', {}).get('name', '') is string
+        && request.resource.data.get('creator', {}).get('name', '').size() <= 100
+        && (request.resource.data.get('creator', {}).get('avatar', '') == null ||
+          request.resource.data.get('creator', {}).get('avatar', '').size() <= 2048)
         && request.resource.data.priceCoins is number
-        && request.resource.data.priceCoins >= 0;
-      allow update, delete: if isSignedIn() && (
+        && request.resource.data.priceCoins >= 0
+        && request.resource.data.priceCoins <= 1000000;
+      allow update: if isSignedIn() && (
         isAdmin() ||
         (resource.data.creatorId == uid() &&
+          request.resource.data.get('creatorId', '') == resource.data.get('creatorId', '') &&
+          request.resource.data.get('title', '').size() <= 160 &&
+          request.resource.data.get('description', '').size() <= 5000 &&
+          request.resource.data.get('priceCoins', 0) is number &&
+          request.resource.data.get('priceCoins', 0) >= 0 &&
+          request.resource.data.get('priceCoins', 0) <= 1000000 &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'creatorId', 'salesCount', 'reviewsCount', 'rating'
           ]))
+      );
+      allow delete: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.creatorId == uid())
       );
     }
     match /marketplace_orders/{orderId} {
@@ -3314,6 +3554,8 @@ service cloud.firestore {
       allow update: if isSignedIn() && (resource.data.creatorId == uid() || resource.data.authorId == uid() || isAdmin()) &&
         request.resource.data.get('creatorId', resource.data.get('creatorId', null)) == resource.data.get('creatorId', null) &&
         request.resource.data.get('authorId', resource.data.get('authorId', null)) == resource.data.get('authorId', null) &&
+        request.resource.data.get('question', '').size() <= 300 &&
+        request.resource.data.get('options', []).size() <= 10 &&
         (
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'question', 'category', 'endsAt', 'status', 'updatedAt'
@@ -3339,8 +3581,17 @@ service cloud.firestore {
     }
     match /ai_creations/{creationId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || resource.data.isPublic == true);
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
-      allow update, delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('prompt', '').size() <= 5000 &&
+        request.resource.data.get('result', '').size() <= 20000;
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.userId == uid() &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('prompt', '').size() <= 5000 &&
+          request.resource.data.get('result', '').size() <= 20000)
+      );
+      allow delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
     }
     match /badges/{badgeId} {
       // Badge catalogue + assignments are admin-written (see AchievementsScreen,
@@ -3389,8 +3640,18 @@ service cloud.firestore {
       // checked the existing document, so an owner could rewrite `userId` and
       // inject a draft into another account's draft list.
       allow update: if isSignedIn() && resource.data.userId == uid() &&
-        request.resource.data.userId == uid();
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
+        request.resource.data.userId == uid() &&
+        request.resource.data.get('content', '').size() <= 10000 &&
+        (request.resource.data.get('data', null) == null ||
+          (request.resource.data.data is map &&
+            request.resource.data.data.get('content', '').size() <= 10000 &&
+            request.resource.data.data.get('mediaItems', []).size() <= 10));
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('content', '').size() <= 10000 &&
+        (request.resource.data.get('data', null) == null ||
+          (request.resource.data.data is map &&
+            request.resource.data.data.get('content', '').size() <= 10000 &&
+            request.resource.data.data.get('mediaItems', []).size() <= 10));
     }
 
     // ==================== VIDEOS ====================
@@ -3480,8 +3741,22 @@ service cloud.firestore {
       // the only client reader fetches the caller's own row, so a bare
       // `isSignedIn()` read exposed every attendee's rating/comment.
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
-      allow update, delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        (request.resource.data.get('rating', 0) is number &&
+          request.resource.data.get('rating', 0) >= 1 &&
+          request.resource.data.get('rating', 0) <= 5) &&
+        request.resource.data.get('comment', '').size() <= 1000;
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.userId == uid() &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('eventId', null) == resource.data.get('eventId', null) &&
+          request.resource.data.get('rating', 0) is number &&
+          request.resource.data.get('rating', 0) >= 1 &&
+          request.resource.data.get('rating', 0) <= 5 &&
+          request.resource.data.get('comment', '').size() <= 1000)
+      );
+      allow delete: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
     }
 
     // ==================== GIFTS (server ledger for coin gifts) ====================
@@ -3495,8 +3770,19 @@ service cloud.firestore {
       // An incident report carries a description and reporter identity; it is
       // private to the reporter (and admins). No client reads the whole queue.
       allow read: if isSignedIn() && (resource.data.reporterId == uid() || resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.reporterId == uid() || request.resource.data.userId == uid());
-      allow update, delete: if isSignedIn() && (resource.data.reporterId == uid() || resource.data.userId == uid() || isAdmin());
+      allow create: if isSignedIn() &&
+        (request.resource.data.reporterId == uid() || request.resource.data.userId == uid()) &&
+        request.resource.data.get('description', '').size() <= 5000 &&
+        request.resource.data.get('details', '').size() <= 5000;
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        ((resource.data.reporterId == uid() || resource.data.userId == uid()) &&
+          request.resource.data.get('reporterId', null) == resource.data.get('reporterId', null) &&
+          request.resource.data.get('userId', null) == resource.data.get('userId', null) &&
+          request.resource.data.get('description', '').size() <= 5000 &&
+          request.resource.data.get('details', '').size() <= 5000)
+      );
+      allow delete: if isSignedIn() && (resource.data.reporterId == uid() || resource.data.userId == uid() || isAdmin());
     }
 
     // ==================== LIVE TIPS ====================
@@ -3553,8 +3839,21 @@ service cloud.firestore {
       // may read it; no client currently reads the collection.
       allow read: if isSignedIn() &&
         (resource.data.userId == uid() || resource.data.toUserId == uid() || isAdmin());
-      allow create: if isSignedIn() && (request.resource.data.userId == uid() || request.resource.data.authorId == uid());
-      allow update, delete: if isSignedIn() && (resource.data.userId == uid() || resource.data.authorId == uid() || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('authorId', uid()) == uid() &&
+        request.resource.data.get('text', '').size() <= 1000 &&
+        request.resource.data.get('content', '').size() <= 1000;
+      allow update: if isSignedIn() && (resource.data.userId == uid() || resource.data.authorId == uid() || isAdmin()) &&
+        request.resource.data.get('userId', null) == resource.data.get('userId', null) &&
+        request.resource.data.get('authorId', null) == resource.data.get('authorId', null) &&
+        request.resource.data.get('toUserId', null) == resource.data.get('toUserId', null) &&
+        request.resource.data.get('storyId', null) == resource.data.get('storyId', null) &&
+        request.resource.data.get('vibeId', null) == resource.data.get('vibeId', null) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['text']) ||
+          request.resource.data.get('text', '').size() <= 1000) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['content']) ||
+          request.resource.data.get('content', '').size() <= 1000);
+      allow delete: if isSignedIn() && (resource.data.userId == uid() || resource.data.authorId == uid() || isAdmin());
     }
 
     // ==================== TRENDING (server-computed) ====================
@@ -3576,8 +3875,17 @@ service cloud.firestore {
     // ==================== USER FEEDBACK ====================
     match /user_feedback/{feedbackId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.userId == uid();
-      allow update: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('reason', '').size() <= 500 &&
+        request.resource.data.get('details', '').size() <= 2000;
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (resource.data.userId == uid() &&
+          request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
+          request.resource.data.get('postId', null) == resource.data.get('postId', null) &&
+          request.resource.data.get('reason', '').size() <= 500 &&
+          request.resource.data.get('details', '').size() <= 2000)
+      );
       allow delete: if isAdmin();
     }
 
@@ -3789,41 +4097,14 @@ service cloud.firestore {
       }
     }
 
-    // ==================== DAILY UPLOAD COUNTERS (owner-scoped shards) ====================
-    // Doc id format: upload_{userId}_{YYYY-MM-DD}_shard_{n}. The id is pinned to
-    // the caller (mirrors `unread_counters`): without it, any signed-in user
-    // could create shards under another user's id and reset/inflate that user's
-    // daily video-upload counter, defeating the per-tier upload limit (and
-    // making the legitimate owner's own increment exceed the limit and fail).
+    // ==================== DAILY UPLOAD COUNTERS (server-only) ====================
+    // The Spark upload counter is written only by the media/Mux Edge gateways
+    // with Admin credentials (`daily_upload_counters/{uid}_{YYYY-MM-DD}`).
+    // No client may read, list, create or update it. An earlier client-shard
+    // implementation is retired; keeping a second writable match block here
+    // also made the ruleset invalid (`} {`).
     match /daily_upload_counters/{shardId} {
-      // The daily upload limit is the SUM of today's shards, so the client reads
-      // every shard (`getAll`) before incrementing one — including the shards
-      // that do not exist yet (a missing doc has `resource == null`, so an
-      // owner-keyed read would throw and be denied). The id is bound to the
-      // caller, so a point read of any of the caller's own shards is safe; a
-      // `list` would let a client enumerate other users' counters, so it stays
-      // denied (mirrors `counter_shards`).
-      allow get: if isSignedIn() &&
-        shardId.matches('upload_' + uid() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}_shard_[0-9]+');
-      allow list: if false;
-      allow delete: if isSignedIn() &&
-        resource.data.userId == uid() &&
-        shardId.matches('upload_' + uid() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}_shard_[0-9]+');
-      // The value is bounded, not just the id: a fresh shard starts at 1 and
-      // every write is a +1 from the pre-write value, so an unbounded absolute
-      // `count` (which would defeat the per-tier upload limit) is refused.
-      allow create: if isSignedIn() &&
-        request.resource.data.userId == uid() &&
-        shardId.matches('upload_' + uid() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}_shard_[0-9]+') &&
-        request.resource.data.count is int &&
-        request.resource.data.count >= 1 && request.resource.data.count <= 100;
-      allow update: if isSignedIn() &&
-        request.resource.data.userId == uid() &&
-        shardId.matches('upload_' + uid() + '_[0-9]{4}-[0-9]{2}-[0-9]{2}_shard_[0-9]+') &&
-        request.resource.data.count is int &&
-        resource.data.count is int &&
-        request.resource.data.count - resource.data.count >= 0 &&
-        request.resource.data.count - resource.data.count <= 100;
+      allow read, write: if false;
     }
 
     // ==================== ENGAGEMENT COIN EVENTS (server-authored, immutable) ====================

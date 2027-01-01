@@ -4,6 +4,7 @@
 // Imported lazily ONLY when `import.meta.env.DEV` is true so zero bytes ship to production.
 // Strictly uses Arvdoul's `--arv-*` tokens and `.arv-glass-*` surfaces.
 
+import { logIgnored } from '../utils/logIgnored.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -51,18 +52,18 @@ function formatDuration(ms) {
 
 function StatusIcon({ status, cacheStatus }) {
   if (cacheStatus === 'hit' || cacheStatus === 'coalesced') {
-    return <Zap className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />;
+    return <Zap className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'critical' || status === 'error') {
-    return <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />;
+    return <AlertTriangle className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'slow') {
-    return <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />;
+    return <Clock className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'active') {
     return <RefreshCw className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] animate-spin shrink-0" aria-hidden="true" />;
   }
-  return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />;
+  return <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
 }
 
 export default function DevLoadInspector() {
@@ -122,8 +123,8 @@ export default function DevLoadInspector() {
       await navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard unavailable in embedded contexts
+    } catch (err) {
+      logIgnored('src/app/DevLoadInspector.jsx:copyDiagnostics')(err);
     }
   };
 
@@ -139,7 +140,7 @@ export default function DevLoadInspector() {
           <div className="px-3.5 py-2.5 border-b border-[var(--arv-border-subtle)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div
-                className="w-6 h-6 rounded-lg flex items-center justify-center text-white shrink-0"
+                className="w-6 h-6 rounded-lg flex items-center justify-center text-[var(--arv-text-on-media)] shrink-0"
                 style={{ background: BRAND_GRADIENT }}
               >
                 <Activity className="w-3.5 h-3.5" aria-hidden="true" />
@@ -196,7 +197,7 @@ export default function DevLoadInspector() {
                 className={cn(
                   'px-2.5 py-1 rounded-lg transition-colors cursor-pointer',
                   tab === item.id
-                    ? 'bg-[var(--arv-brand-violet)]/15 text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]'
+                    ? 'bg-[color-mix(in_srgb,var(--arv-brand-violet)_15%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)]'
                     : 'text-arv-ink-muted hover:text-arv-ink'
                 )}
               >
@@ -220,9 +221,9 @@ export default function DevLoadInspector() {
                     className={cn(
                       'p-2.5 rounded-xl border space-y-1',
                       span.status === 'critical'
-                        ? 'border-rose-500/40 bg-rose-500/10'
+                        ? 'border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)]'
                         : span.status === 'slow'
-                          ? 'border-amber-500/40 bg-amber-500/10'
+                          ? 'border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)]'
                           : 'border-[var(--arv-border-subtle)] arv-surface-inset'
                     )}
                   >
@@ -283,9 +284,9 @@ export default function DevLoadInspector() {
                       className={cn(
                         'p-2 rounded-xl border space-y-0.5',
                         span.status === 'error' || span.status === 'critical'
-                          ? 'border-rose-500/30 bg-rose-500/5'
+                          ? 'border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_5%,transparent)]'
                           : span.status === 'slow'
-                            ? 'border-amber-500/30 bg-amber-500/5'
+                            ? 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_5%,transparent)]'
                             : 'border-[var(--arv-border-subtle)] arv-surface-inset'
                       )}
                     >
@@ -324,20 +325,20 @@ export default function DevLoadInspector() {
           onClick={() => setExpanded((prev) => !prev)}
           className={cn(
             'arv-glass-f px-3 py-1.5 rounded-xl shadow-lg flex items-center gap-2 text-[11px] font-semibold text-arv-ink cursor-pointer transition-all max-w-[330px]',
-            hasCriticalWait && 'ring-1 ring-rose-500/60',
-            !hasCriticalWait && hasSlowWait && 'ring-1 ring-amber-500/60'
+            hasCriticalWait && 'ring-1 ring-[color-mix(in_srgb,var(--arv-error)_60%,transparent)]',
+            !hasCriticalWait && hasSlowWait && 'ring-1 ring-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)]'
           )}
         >
           {activeCount > 0 ? (
             <RefreshCw
               className={cn(
                 'w-3.5 h-3.5 animate-spin shrink-0',
-                hasCriticalWait ? 'text-rose-500' : hasSlowWait ? 'text-amber-500' : 'text-[var(--arv-brand-violet)]'
+                hasCriticalWait ? 'text-[var(--arv-error)]' : hasSlowWait ? 'text-[var(--arv-warning)]' : 'text-[var(--arv-brand-violet)]'
               )}
               aria-hidden="true"
             />
           ) : (
-            <Layers className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
+            <Layers className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />
           )}
           <span className="truncate">
             {primary

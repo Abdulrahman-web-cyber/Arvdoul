@@ -66,7 +66,8 @@ class SoundService {
       return items;
     } catch (err) {
       log.error('Error fetching sounds from Firestore', err);
-      return [];
+      // An empty library is not a failed read; let the screen show its error.
+      throw err;
     }
   }
 
@@ -104,24 +105,19 @@ class SoundService {
   }
 
   async toggleSaveSound(soundId, userId) {
-    try {
-      const firestore = await getFirestoreInstance();
-      const { doc, setDoc, deleteDoc, getDoc } = await import('firebase/firestore');
-      const ref = doc(firestore, 'saved_sounds', `${userId}_${soundId}`);
-      const snap = await getDoc(ref);
-      if (snap.exists()) {
-        await deleteDoc(ref);
-        this.savedSoundIds.delete(soundId);
-        return { saved: false };
-      } else {
-        await setDoc(ref, { userId, soundId, savedAt: Date.now() });
-        this.savedSoundIds.add(soundId);
-        return { saved: true };
-      }
-    } catch (err) {
-      log.error('Error toggling saved sound', err);
-      return { saved: false, error: err.message };
+    if (!soundId || !userId) throw new Error('Sign in to save sounds.');
+    const firestore = await getFirestoreInstance();
+    const { doc, setDoc, deleteDoc, getDoc } = await import('firebase/firestore');
+    const ref = doc(firestore, 'saved_sounds', `${userId}_${soundId}`);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await deleteDoc(ref);
+      this.savedSoundIds.delete(soundId);
+      return { saved: false };
     }
+    await setDoc(ref, { userId, soundId, savedAt: Date.now() });
+    this.savedSoundIds.add(soundId);
+    return { saved: true };
   }
 
   /**

@@ -94,6 +94,7 @@ const SearchSuggestions = memo(({
   };
 
   if (!visible) return null;
+  if (!query && visibleRecent.length === 0 && suggestions.length === 0 && !loading) return null;
 
   let currentIndex = -1;
 

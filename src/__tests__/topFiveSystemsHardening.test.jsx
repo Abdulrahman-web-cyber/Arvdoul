@@ -495,7 +495,8 @@ describe('Top 5 Arvdoul Systems End-to-End Hardening', () => {
       expect(mockPurchaseCoins).toHaveBeenCalledWith(
         expect.any(String),
         'pm_sca_test',
-        expect.objectContaining({ confirmCardPayment: mockConfirmCardPayment })
+        expect.objectContaining({ confirmCardPayment: mockConfirmCardPayment }),
+        expect.any(String)
       );
       expect(mockGetWalletOverview).toHaveBeenCalledTimes(2);
     });

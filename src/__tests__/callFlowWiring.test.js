@@ -38,18 +38,70 @@ describe('1:1 calls share one server-issued signalling document', () => {
   });
 });
 
+describe('callee receives the same ICE/TURN configuration as the caller', () => {
+  const screen = read('src/screens/CallScreen.jsx');
+
+  test('the callee accepts before creating the peer connection and uses returned ICE servers', () => {
+    expect(screen).toContain("const accepted = await svc.respondToCall(callId, 'accept')");
+    expect(screen).toContain('accepted?.iceServers');
+    expect(screen).toContain('serverIceConfig = {');
+  });
+
+  test('an accepted but not connected call is ended, not rejected', () => {
+    const svc = read('src/services/callService.js');
+    expect(svc).toContain('if (connected || accepted)');
+    expect(svc).toContain('hangup_before_connected');
+    expect(screen).toContain('peerAcceptedRef.current');
+  });
+
+  test('ensureCall rejects a call that is not addressed to this callee', () => {
+    const svc = read('src/services/callService.js');
+    expect(svc).toContain('This call is not addressed to you.');
+    expect(svc).toContain('This call was already answered elsewhere.');
+    expect(svc).toContain('acceptedBy.filter((id) => id !== data.callerId)');
+  });
+});
+
+describe('call surfaces use the shared liquid-glass tiers', () => {
+  test('CallScreen, incoming banner and call history do not use one-off blur fills', () => {
+    const screen = read('src/screens/CallScreen.jsx');
+    const banner = read('src/components/Shared/IncomingCallBanner.jsx');
+    const messaging = read('src/screens/MessagingScreen.jsx');
+    expect(screen).toContain('arv-glass-d');
+    expect(screen).toContain('arv-glass-e');
+    expect(screen).toContain('arv-glass-f');
+    expect(banner).toContain('arv-glass-f');
+    expect(messaging).toContain('arv-glass-c p-3 rounded-2xl');
+  });
+});
+
+describe('call entry points expose both call types', () => {
+  test('profile options offer audio and video calls', () => {
+    const menu = read('src/components/profile/ProfileOptionsMenu.jsx');
+    expect(menu).toContain('label="Audio Call"');
+    expect(menu).toContain('label="Video Call"');
+    expect(menu).toContain("navigate(`/call/${result.conversationId}?type=video`)");
+  });
+});
+
 describe('incoming calls ring the callee (N114)', () => {
   const svc = read('src/services/callService.js');
 
-  test('a bounded poll discovers ringing calls without a new listener', () => {
+  test('a bounded listener rings instantly and falls back to polling', () => {
     expect(svc).toContain('watchIncomingCalls');
     expect(svc).toMatch(/limit\(/);
-    // cost guard forbids net-new onSnapshot in callService
-    expect(svc).not.toContain('subscribeToIncomingCalls');
+    expect(svc).toMatch(/onSnapshot\(ringQuery/);
+    expect(svc).toMatch(/startPolling\(\)/);
   });
 
   test('the query is provable by the read rule (array-contains participants)', () => {
     expect(svc).toMatch(/where\('participants', 'array-contains', selfUid\)/);
+  });
+
+  test('a different active call does not suppress a new ring', () => {
+    const banner = read('src/components/Shared/IncomingCallBanner.jsx');
+    expect(banner).toContain('activeCallIdRef.current === call.callId');
+    expect(banner).not.toContain('if (cancelled || onCallRouteRef.current) return;');
   });
 
   test('the ring is mounted app-wide and routed by conversation', () => {

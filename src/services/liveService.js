@@ -23,7 +23,7 @@ import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { errorHandler } from '../utils/ErrorHandler.js';
 import { idempotencyStore } from '../utils/IdempotencyKey.js';
-import { GIFT_CATALOG, GIFT_VALUES, LEVEL_GATES } from '../shared/levelConfig.cjs';
+import { GIFT_CATALOG, GIFT_VALUES, LEVEL_GATES, LIVE_VIEWER_LIMITS, getLiveViewerLimit } from '../shared/levelConfig.cjs';
 import { callFunction, FUNCTIONS } from './callableService.js';
 import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
 import { secureRandom } from '../lib/utils.js';
@@ -38,13 +38,7 @@ const LIVE_CONFIG = {
   // Read the gate from the shared config so live streaming can never require a
   // different level than `getCreatorCapabilities().canStreamLive` reports.
   MIN_LEVEL_TO_START: LEVEL_GATES.liveStreaming,
-  VIEWER_LIMITS: {
-    5: 50,
-    10: 100,
-    20: 200,
-    30: 500,
-    50: 1000,
-  },
+  VIEWER_LIMITS: LIVE_VIEWER_LIMITS,
   MAX_DURATION_HOURS: 4,
   COOLDOWN_MINUTES: 5,
   MAX_COMMENTS_PER_MINUTE: 60,
@@ -109,38 +103,6 @@ class UltimateLiveService {
     this._viewerListeners = new Map();
     this._userLevelCache = new Map();
 
-    // WebRTC signaling variables
-    this.peerConnection = null;
-    this.localStream = null;
-    this.remoteStream = null;
-    this.signalingUnsubscribe = null;
-    this.candidateUnsubs = [];
-  }
-
-  _applyIceCandidates(changes, side) {
-    for (const change of changes) {
-      if (change.type !== 'added') continue;
-      const pc = this.peerConnection;
-      if (!pc) continue;
-      const data = change.doc.data();
-      Promise.resolve(pc.addIceCandidate(new RTCIceCandidate(data)))
-        .catch((error) => logger.warn('[liveService] ICE candidate rejected', { side, error: error?.message }));
-    }
-  }
-
-  _teardownSignaling() {
-    if (this.signalingUnsubscribe) {
-      try { this.signalingUnsubscribe(); } catch (e) {
-        logger.warn('Live signaling unsubscribe failed', { error: e?.message });
-      }
-      this.signalingUnsubscribe = null;
-    }
-    for (const unsub of this.candidateUnsubs) {
-      try { unsub(); } catch (e) {
-        logger.warn('Live candidate unsubscribe failed', { error: e?.message });
-      }
-    }
-    this.candidateUnsubs = [];
   }
 
   async initialize() {
@@ -167,15 +129,7 @@ class UltimateLiveService {
   }
 
   _getViewerLimit(level) {
-    const limits = LIVE_CONFIG.VIEWER_LIMITS;
-    const levels = Object.keys(limits).map(Number).sort((a, b) => a - b);
-    
-    for (const l of levels) {
-      if (level >= l) continue;
-      return limits[levels[levels.indexOf(l) - 1]] || 50;
-    }
-    
-    return limits[levels[levels.length - 1]] || 1000;
+    return getLiveViewerLimit(level);
   }
 
   async _getUserLevel(userId) {
@@ -189,12 +143,15 @@ class UltimateLiveService {
       const snap = await getDoc(userRef);
 
       // An unknown level is returned as null (never a fabricated Level 1); the
-      // live gate below then denies, which is the safe direction.
+      // live gate below then denies, which is the safe direction. Never cache
+      // the unknown result: a transient read failure would otherwise lock the
+      // user out of going live for the rest of the session.
       const raw = snap.exists() ? snap.data().level : null;
       const level = Number.isFinite(Number(raw)) && Number(raw) > 0 ? Number(raw) : null;
-      this._userLevelCache.set(userId, level);
+      if (level != null) this._userLevelCache.set(userId, level);
       return level;
-    } catch {
+    } catch (error) {
+      logger.warn('[Live] user level read failed', { error: error?.message });
       return null;
     }
   }
@@ -235,13 +192,13 @@ class UltimateLiveService {
         };
       }
 
-      const { collection, query, where, getDocs, limit } = await import('firebase/firestore');
+      const { collection, query, where, getDocs, limit, orderBy } = await import('firebase/firestore');
       const streamsRef = collection(this.firestore, 'live_streams');
       const activeQuery = query(
         streamsRef,
         where('userId', '==', userId),
         where('status', '==', 'live'),
-        limit(LIVE_CONFIG.MAX_STREAM_READ)
+        limit(1)
       );
       
       const snapshot = await getDocs(activeQuery);
@@ -254,36 +211,35 @@ class UltimateLiveService {
         };
       }
 
+      // The newest ended stream decides the cooldown. A bounded client-side
+      // sort over an arbitrary 200-row window could miss the actual last stream
+      // once a creator has more history than the cap.
       const endedQuery = query(
         streamsRef,
         where('userId', '==', userId),
+        where('isDeleted', '==', false),
         where('status', '==', 'ended'),
-        limit(LIVE_CONFIG.MAX_STREAM_READ)
+        orderBy('createdAt', 'desc'),
+        limit(1)
       );
-      
+
       const endedSnapshot = await getDocs(endedQuery);
-      if (!endedSnapshot.empty) {
-        const lastEnded = endedSnapshot.docs
-          .map(doc => ({ id: doc.id, ...doc.data() }))
-          .sort((a, b) => {
-            const aTime = a.endTime?.toDate?.()?.getTime() || 0;
-            const bTime = b.endTime?.toDate?.()?.getTime() || 0;
-            return bTime - aTime;
-          })[0];
-        
-        if (lastEnded?.endTime) {
-          const cooldownMs = LIVE_CONFIG.COOLDOWN_MINUTES * 60 * 1000;
-          const timeSinceEnd = Date.now() - (lastEnded.endTime.toDate?.()?.getTime() || 0);
-          
-          if (timeSinceEnd < cooldownMs) {
-            const remainingMinutes = Math.ceil((cooldownMs - timeSinceEnd) / 60000);
-            return {
-              canStart: false,
-              reason: `Please wait ${remainingMinutes} more minutes before starting another stream.`,
-              userLevel,
-              cooldownRemaining: remainingMinutes,
-            };
-          }
+      const lastEnded = endedSnapshot.docs[0]?.data() || null;
+      if (lastEnded?.endTime) {
+        const cooldownMs = LIVE_CONFIG.COOLDOWN_MINUTES * 60 * 1000;
+        const endMs = lastEnded.endTime?.toMillis?.()
+          ?? lastEnded.endTime?.toDate?.()?.getTime?.()
+          ?? new Date(lastEnded.endTime).getTime();
+        const timeSinceEnd = Number.isFinite(endMs) ? Date.now() - endMs : cooldownMs;
+
+        if (timeSinceEnd < cooldownMs) {
+          const remainingMinutes = Math.ceil((cooldownMs - timeSinceEnd) / 60000);
+          return {
+            canStart: false,
+            reason: `Please wait ${remainingMinutes} more minutes before starting another stream.`,
+            userLevel,
+            cooldownRemaining: remainingMinutes,
+          };
         }
       }
 
@@ -303,183 +259,22 @@ class UltimateLiveService {
     }
   }
 
-  /**
-   * Initializes RTCPeerConnection with STUN servers and links to Firestore signaling rooms.
-   */
-  async createSignalRoom(streamId, isHost, onTrackCallback) {
-    await this._ensureInitialized();
-    const { doc, setDoc, onSnapshot, collection, addDoc } = await import('firebase/firestore');
-
-    const configuration = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    };
-
-    this.peerConnection = new RTCPeerConnection(configuration);
-
-    // Host stream attachment
-    if (isHost && this.localStream) {
-      this.localStream.getTracks().forEach(track => {
-        this.peerConnection.addTrack(track, this.localStream);
-      });
-    }
-
-    this.peerConnection.ontrack = (event) => {
-      if (onTrackCallback && event.streams[0]) {
-        this.remoteStream = event.streams[0];
-        onTrackCallback(this.remoteStream);
-      }
-    };
-
-    const roomRef = doc(this.firestore, 'signaling_rooms', streamId);
-
-    // Save ICE Candidates to Firestore
-    this.peerConnection.onicecandidate = async (event) => {
-      if (event.candidate) {
-        const candidateCol = collection(roomRef, isHost ? 'hostCandidates' : 'clientCandidates');
-        await addDoc(candidateCol, event.candidate.toJSON());
-      }
-    };
-
-    if (isHost) {
-      const offer = await this.peerConnection.createOffer();
-      await this.peerConnection.setLocalDescription(offer);
-
-      await setDoc(roomRef, {
-        offer: {
-          type: offer.type,
-          sdp: offer.sdp
-        }
-      });
-
-      // Listen for client answer
-      this.signalingUnsubscribe = onSnapshot(roomRef, async (snapshot) => {
-        const data = snapshot.data();
-        if (data?.answer && !this.peerConnection.currentRemoteDescription) {
-          const rtcAnswer = new RTCSessionDescription(data.answer);
-          await this.peerConnection.setRemoteDescription(rtcAnswer);
-        }
-      }, (err) => logger.warn('[liveService] subscription error', err));
-
-      // Listen for client ICE Candidates
-      const clientCandidatesCol = collection(roomRef, 'clientCandidates');
-      this.candidateUnsubs.push(onSnapshot(clientCandidatesCol, (snapshot) => {
-        this._applyIceCandidates(snapshot.docChanges(), 'client');
-      }, (err) => logger.warn('[liveService] subscription error', err)));
-
-    } else {
-      // Client connects to host offer
-      const roomSnap = await doc(this.firestore, 'signaling_rooms', streamId);
-      this.signalingUnsubscribe = onSnapshot(roomSnap, async (snapshot) => {
-        const data = snapshot.data();
-        if (data?.offer && !this.peerConnection.currentRemoteDescription) {
-          await this.peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
-          const answer = await this.peerConnection.createAnswer();
-          await this.peerConnection.setLocalDescription(answer);
-
-          await setDoc(roomRef, { answer: { type: answer.type, sdp: answer.sdp } }, { merge: true });
-        }
-      }, (err) => logger.warn('[liveService] subscription error', err));
-
-      // Listen for host ICE Candidates
-      const hostCandidatesCol = collection(roomRef, 'hostCandidates');
-      this.candidateUnsubs.push(onSnapshot(hostCandidatesCol, (snapshot) => {
-        this._applyIceCandidates(snapshot.docChanges(), 'host');
-      }, (err) => logger.warn('[liveService] subscription error', err)));
-    }
-  }
-
   async startLiveStream(userId, streamData) {
     try {
       await this._ensureInitialized();
-      const canStart = await this.canStartLive(userId);
-      if (!canStart.canStart) {
-        throw new Error(canStart.reason);
-      }
-
-      const { doc, getDoc, setDoc, serverTimestamp } = await import('firebase/firestore');
-      const streamId = this._generateStreamId();
-      const streamRef = doc(this.firestore, 'live_streams', streamId);
-
-      let userData = {};
-      try {
-        const userSnap = await getDoc(doc(this.firestore, 'users', userId));
-        if (userSnap.exists()) userData = userSnap.data() || {};
-      } catch (e) {
-        logger.warn('[liveService] streamer profile lookup skipped on start', { error: e?.message });
-      }
-
-      const rawTitle = typeof streamData?.title === 'string' ? streamData.title.trim().slice(0, 120) : '';
-      const rawDescription = typeof streamData?.description === 'string' ? streamData.description.trim().slice(0, 500) : '';
-      const rawCategory = typeof streamData?.category === 'string' ? streamData.category.trim() : 'General';
-      const category = LIVE_CONFIG.CATEGORIES.includes(rawCategory) ? rawCategory : 'General';
-      const rawGoal = Number(streamData?.coinGoal);
-      const coinGoal = Number.isFinite(rawGoal) && rawGoal > 0 ? Math.min(100000, Math.round(rawGoal)) : 0;
-
-      const streamerName = pickDisplayName(
-        [userData.displayName, userData.username, streamData?.streamerName],
-        { fallback: null }
-      );
-      const streamerUsername = userData.username || null;
-      const streamerAvatar = userData.photoURL || null;
-      const streamerVerified = Boolean(userData.isVerified || userData.verified);
-
-      const stream = {
-        id: streamId,
-        userId,
-        streamerName,
-        streamerUsername,
-        streamerAvatar,
-        streamerVerified,
-        title: rawTitle || 'Live Stream',
-        description: rawDescription,
-        category,
-        pinnedComment: null,
-        status: 'live',
-        startTime: serverTimestamp(),
-        endTime: null,
-        duration: 0,
-        viewerCount: 0,
-        maxViewers: canStart.viewerLimit || 50,
-        stats: {
-          // Only counters that a real writer maintains are seeded. `totalViewers`
-          // is incremented by functions/live.js#onLiveViewerCreate, and tips/
-          // gifts/coins by functions/monetization.js. A `peakViewers` seed was
-          // never updated by any writer, so every read reported it as a measured
-          // peak of 0 — an unwritten value presented as a measurement, removed.
-          totalViewers: 0,
-          totalTips: 0,
-          totalGifts: 0,
-          coinsEarned: 0,
-        },
-        monetization: {
-          tipsEnabled: streamData?.tipsEnabled ?? true,
-          giftsEnabled: streamData?.giftsEnabled ?? true,
-          coinGoal,
-          payPerView: false,
-          price: 0,
-        },
-        visibility: ['public', 'followers', 'private'].includes(streamData?.visibility) ? streamData.visibility : 'public',
-        isDeleted: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      
-      await setDoc(streamRef, stream);
+      const result = await callFunction(FUNCTIONS.START_LIVE_STREAM, {
+        title: streamData?.title,
+        description: streamData?.description,
+        category: streamData?.category,
+        visibility: streamData?.visibility,
+        giftsEnabled: streamData?.giftsEnabled,
+        tipsEnabled: streamData?.tipsEnabled,
+        coinGoal: streamData?.coinGoal,
+      });
       this._userLevelCache.delete(userId);
-      
-      return {
-        success: true,
-        stream: {
-          id: streamId,
-          ...stream,
-          startTime: new Date().toISOString(),
-        },
-      };
+      return result;
     } catch (error) {
-      logger.error('❌ Start live stream failed:', error);
+      logger.error('Start live stream failed', { error: error?.message, userId });
       throw enhanceError(error, 'Failed to start live stream');
     }
   }
@@ -546,63 +341,12 @@ class UltimateLiveService {
   async endLiveStream(streamId, userId) {
     try {
       await this._ensureInitialized();
-      const { doc, updateDoc, getDoc, serverTimestamp } = await import('firebase/firestore');
-      
-      const streamRef = doc(this.firestore, 'live_streams', streamId);
-      const streamSnap = await getDoc(streamRef);
-      
-      if (!streamSnap.exists()) {
-        throw new Error('Live stream not found');
-      }
-      
-      const streamData = streamSnap.data();
-      if (streamData.userId !== userId) {
-        throw new Error('You can only end your own live stream');
-      }
-      
-      if (streamData.status !== 'live') {
-        throw new Error('Stream is not currently live');
-      }
-      
-      const startTime = streamData.startTime?.toDate?.() || new Date();
-      const endTime = new Date();
-      const durationMs = endTime.getTime() - startTime.getTime();
-      const durationMinutes = Math.floor(durationMs / 60000);
-      
-      await updateDoc(streamRef, {
-        status: 'ended',
-        endTime: serverTimestamp(),
-        duration: durationMinutes,
-        updatedAt: serverTimestamp(),
-      });
-      
-      const viewerCount = await countersManager.get({ docPath: `live_streams/${streamId}`, field: 'viewerCount', fallback: streamData.viewerCount || 0 });
-      // No writer maintains a peak-concurrent-viewer value, so do not report one.
-      const coinsEarned = streamData.stats?.coinsEarned || 0;
-
-      // Fire-and-forget: the local audit queue swallows its own write errors.
-      void auditLogger.log('live.ended', { userId, meta: { streamId, duration: durationMinutes, coinsEarned } });
-
-      // Clean up signaling peer
-      if (this.peerConnection) {
-        this.peerConnection.close();
-        this.peerConnection = null;
-      }
-      this._teardownSignaling();
-      
-      return {
-        success: true,
-        stream: {
-          id: streamId,
-          status: 'ended',
-          duration: durationMinutes,
-          totalViewers: streamData.stats?.totalViewers || 0,
-          coinsEarned,
-          viewerCount,
-        },
-      };
+      const result = await callFunction(FUNCTIONS.END_LIVE_STREAM, { streamId });
+      void userId;
+      this.cache.clear();
+      return result;
     } catch (error) {
-      logger.error('End live stream failed', { error: error.message, streamId, userId });
+      logger.error('End live stream failed', { error: error?.message, streamId, userId });
       throw enhanceError(error, 'Failed to end live stream');
     }
   }
@@ -640,10 +384,17 @@ class UltimateLiveService {
         const visibility = stream.visibility || 'public';
         if (visibility === 'private') return null;
         if (visibility === 'followers' && !edge?.isFollowing) return null;
-        const ownerSnap = await import('firebase/firestore')
-          .then(({ doc, getDoc }) => getDoc(doc(this.firestore, 'users', stream.userId)))
-          .catch(() => null);
-        if (ownerSnap?.exists?.() && ownerSnap.data()?.isPrivate === true && !edge?.isFollowing) return null;
+        let ownerSnap;
+        try {
+          ownerSnap = await import('firebase/firestore')
+            .then(({ doc, getDoc }) => getDoc(doc(this.firestore, 'users', stream.userId)));
+        } catch (ownerErr) {
+          // A failed owner-privacy read is not proof the host is public.
+          logger.warn('[Live] owner privacy read failed; withholding stream', { streamId, error: ownerErr?.message });
+          return null;
+        }
+        if (!ownerSnap?.exists?.()) return null;
+        if (ownerSnap.data()?.isPrivate === true && !edge?.isFollowing) return null;
       }
       await countersManager.apply({ data: stream, docPath: `live_streams/${streamId}`, fields: ['viewerCount'], scope: 'top' });
       // `stats.totalViewers` is the cumulative distinct-viewer total, written by
@@ -723,16 +474,18 @@ class UltimateLiveService {
       if (hostIds.length > 0) {
         const { getSocialGraphService } = await import('./socialGraphService.js');
         const graph = getSocialGraphService();
+        // A failed profile/edge read must not treat an unknown host as public.
         const [profiles, edges] = await Promise.all([
-          graph.hydrateProfiles(hostIds).catch(() => []),
-          options.viewerId ? graph.getEdgeSet(options.viewerId, hostIds).catch(() => new Map()) : Promise.resolve(new Map()),
+          graph.hydrateProfiles(hostIds),
+          options.viewerId ? graph.getEdgeSet(options.viewerId, hostIds) : Promise.resolve(new Map()),
         ]);
         const profileById = new Map(
           (Array.isArray(profiles) ? profiles : []).map((p) => [p?.id || p?.uid, p])
         );
         streams = streams.filter((s) => {
           const profile = profileById.get(s.userId);
-          if (!profile || profile.isPrivate !== true) return true;
+          if (!profile) return false;
+          if (profile.isPrivate !== true) return true;
           return Boolean(edges?.get?.(s.userId)?.isFollowing);
         });
       }
@@ -804,14 +557,14 @@ class UltimateLiveService {
       }));
     } catch (error) {
       logger.error('❌ Get live history failed:', error);
-      return [];
+      throw enhanceError(error, 'Failed to load live history.');
     }
   }
 
   async joinLiveStream(streamId, viewerId) {
     try {
       await this._ensureInitialized();
-      const { doc, getDoc, serverTimestamp, runTransaction } = await import('firebase/firestore');
+      if (!streamId || !viewerId) throw new Error('streamId and viewerId are required');
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         await offlineQueue.enqueue({
@@ -822,65 +575,13 @@ class UltimateLiveService {
         });
         return { success: true, offlineQueued: true };
       }
-      
-      const streamRef = doc(this.firestore, 'live_streams', streamId);
-      const streamSnap = await getDoc(streamRef);
-      
-      if (!streamSnap.exists() || streamSnap.data().status !== 'live') {
-        throw new Error('Stream is not available');
-      }
-      const hostId = streamSnap.data().userId;
-      if (viewerId && hostId && hostId !== viewerId) {
-        const hidden = await this._getHiddenAuthors(viewerId);
-        if (hidden.has(hostId)) throw new Error('Stream is not available');
-        const { getSocialGraphService } = await import('./socialGraphService.js');
-        const edge = await getSocialGraphService().getRelationship(viewerId, hostId);
-        const visibility = streamSnap.data().visibility || 'public';
-        if (visibility === 'private') throw new Error('Stream is not available');
-        if (visibility === 'followers' && !edge?.isFollowing) throw new Error('Stream is not available');
-        const ownerSnap = await import('firebase/firestore')
-          .then(({ doc, getDoc }) => getDoc(doc(this.firestore, 'users', hostId)))
-          .catch(() => null);
-        if (ownerSnap?.exists?.() && ownerSnap.data()?.isPrivate === true && !edge?.isFollowing) {
-          throw new Error('Stream is not available');
-        }
-      }
 
-      const viewerRef = doc(this.firestore, 'live_viewers', `${streamId}_${viewerId}`);
-      
-      await runTransaction(this.firestore, async (transaction) => {
-        const viewerSnap = await transaction.get(viewerRef);
-        // Rejoining an already-active viewer (StrictMode remount, reconnect,
-        // screen retry) must not increment the count a second time — the row
-        // only becomes countable again after a leave wrote `leftAt`.
-        const alreadyWatching = viewerSnap.exists() && !viewerSnap.data().leftAt;
-        if (alreadyWatching) return;
-        
-        if (viewerSnap.exists()) {
-          transaction.update(viewerRef, {
-            leftAt: null,
-            joinedAt: serverTimestamp(),
-          });
-        } else {
-          transaction.set(viewerRef, {
-            userId: viewerId,
-            streamId,
-            joinedAt: serverTimestamp(),
-            leftAt: null,
-            watchDuration: 0,
-            interactions: {
-              comments: 0,
-              gifts: 0,
-              tips: 0,
-            },
-          });
-        }
-        
-        await countersManager.incrementInTransaction(transaction, { docPath: `live_streams/${streamId}`, field: 'viewerCount' });
-      });
+      // The server owns viewer admission: visibility, blocks and the
+      // level-based concurrent-viewer ceiling must not be enforceable by the
+      // viewer's own client. A direct `live_viewers` write is now denied.
+      const res = await callFunction(FUNCTIONS.JOIN_LIVE_STREAM, { streamId });
       countersManager.invalidate({ docPath: `live_streams/${streamId}`, field: 'viewerCount' });
-      
-      return { success: true };
+      return { success: true, ...res };
     } catch (error) {
       logger.error('Join live stream failed', { error: error.message, streamId, viewerId });
       throw enhanceError(error, 'Failed to join live stream');
@@ -890,7 +591,7 @@ class UltimateLiveService {
   async leaveLiveStream(streamId, viewerId) {
     try {
       await this._ensureInitialized();
-      const { doc, serverTimestamp, runTransaction } = await import('firebase/firestore');
+      if (!streamId || !viewerId) throw new Error('streamId and viewerId are required');
 
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         await offlineQueue.enqueue({
@@ -901,54 +602,13 @@ class UltimateLiveService {
         });
         return { success: true, offlineQueued: true };
       }
-      
-      let watchedMinutes = 0;
-      const viewerRef = doc(this.firestore, 'live_viewers', `${streamId}_${viewerId}`);
 
-      // The viewer record and the sharded `viewerCount` are the viewer's to
-      // write. The parent `live_streams` doc is owner-write-only, so the old
-      // stream-doc update here (and in join) was denied for
-      // every non-owner — which failed the WHOLE join/leave transaction, so a
-      // viewer was never counted. `stats.totalViewers` is now derived from the
-      // sharded `viewerCount` on read instead.
-      await runTransaction(this.firestore, async (transaction) => {
-        const viewerSnap = await transaction.get(viewerRef);
-
-        if (viewerSnap.exists()) {
-          const viewerData = viewerSnap.data();
-          // A second leave (effect cleanup + explicit leave, retry) must not
-          // decrement the counter again or double-count watch minutes.
-          if (viewerData.leftAt) return;
-          const joinedAt = viewerData.joinedAt?.toDate?.() || new Date();
-          const watchDuration = Math.floor((Date.now() - joinedAt.getTime()) / 60000);
-          watchedMinutes = watchDuration;
-
-          transaction.update(viewerRef, {
-            leftAt: serverTimestamp(),
-            watchDuration: (viewerData.watchDuration || 0) + watchDuration,
-          });
-
-          await countersManager.incrementInTransaction(transaction, { docPath: `live_streams/${streamId}`, field: 'viewerCount', amount: -1 });
-        }
-      });
+      const res = await callFunction(FUNCTIONS.LEAVE_LIVE_STREAM, { streamId });
       countersManager.invalidate({ docPath: `live_streams/${streamId}`, field: 'viewerCount' });
-
-      // Watching a live stream grants live_minute XP, one unit per real minute
-      // watched (best-effort; the viewer has already left). The action's daily
-      // cap bounds a long stream; `source` makes the award idempotent per
-      // viewer+stream.
-      if (watchedMinutes > 0) {
-        try {
-          const { levelSystemService } = await import('./levelSystemService.js');
-          levelSystemService
-            .awardExperience({ userId: viewerId, action: 'live_minute', count: Math.min(watchedMinutes, 100), source: `${streamId}_${viewerId}` })
-            .catch((err) => logger.warn('live_minute XP award failed', { viewerId, error: err?.message }));
-        } catch (e) {
-          logger.warn('live_minute XP award failed', { viewerId, error: e?.message });
-        }
-      }
+      return { success: true, ...res };
     } catch (error) {
       logger.debug('Leave live stream failed', { error: error.message, streamId, viewerId });
+      return { success: false, error: error.message };
     }
   }
 
@@ -965,7 +625,7 @@ class UltimateLiveService {
       );
       
       q = query(q, orderBy('joinedAt', 'desc'));
-      const pageSize = options.limit || 50;
+      const pageSize = Math.min(100, Math.max(1, Number(options.limit) || 50));
       q = query(q, limit(pageSize));
       
       if (options.cursor) {
@@ -1019,39 +679,36 @@ class UltimateLiveService {
       return viewers;
     } catch (error) {
       logger.error('Get live viewers failed', { error: error.message, streamId });
-      return [];
+      throw enhanceError(error, 'Failed to load live viewers.');
     }
   }
 
   async sendLiveComment(streamId, userId, comment) {
     try {
       await this._ensureInitialized();
-      const { collection, addDoc, serverTimestamp, doc, getDoc } = await import('firebase/firestore');
-      
-      const userRef = doc(this.firestore, 'users', userId);
-      const userSnap = await getDoc(userRef);
-      const userData = userSnap.exists() ? userSnap.data() : {};
-      
-      const commentData = {
+      const rl = rateLimiter.checkAndHit(`live:comment:${userId}`, {
+        max: LIVE_CONFIG.MAX_COMMENTS_PER_MINUTE,
+        windowMs: 60000,
+      });
+      if (!rl.allowed) {
+        throw errorHandler.enhance(new Error('You are commenting too fast. Please slow down.'), {
+          code: 5001,
+          defaultMessage: 'You are commenting too fast. Please slow down.',
+        });
+      }
+      const text = String(comment || '').trim().slice(0, 500);
+      if (!text) throw new Error('Comment cannot be empty.');
+      const res = await callFunction(FUNCTIONS.SEND_LIVE_COMMENT, { streamId, comment: text });
+      return {
+        id: res?.id,
         streamId,
-        userId,
-        // Never fabricate an identity: an unresolved author stays null (the
-        // render site resolves a real uid prefix), not a fake "Anonymous".
-        displayName: pickDisplayName([userData.displayName, userData.username], { fallback: null }),
-        avatar: userData.photoURL || null,
-        content: String(comment || '').trim().slice(0, 500),
-        createdAt: serverTimestamp(),
+        userId: res?.userId || userId,
+        displayName: res?.displayName ?? null,
+        avatar: res?.avatar ?? null,
+        content: text,
         isPinned: false,
         isDeleted: false,
-      };
-      
-      const commentsRef = collection(this.firestore, 'live_comments');
-      const docRef = await addDoc(commentsRef, commentData);
-      
-      return {
-        id: docRef.id,
-        ...commentData,
-        createdAt: new Date().toISOString(),
+        createdAt: res?.createdAt || new Date().toISOString(),
       };
     } catch (error) {
       logger.error('❌ Send live comment failed:', error);
@@ -1121,7 +778,7 @@ class UltimateLiveService {
       return comments;
     } catch (error) {
       logger.error('Get live comments failed', { error: error.message, streamId });
-      return [];
+      throw enhanceError(error, 'Failed to load live comments.');
     }
   }
 
@@ -1138,7 +795,7 @@ class UltimateLiveService {
       if (!rl.allowed) {
         throw errorHandler.enhance(new Error('Too many gifts. Please slow down.'), { code: 5001, defaultMessage: 'Too many gifts. Please slow down.' });
       }
-      const idemKey = idempotencyStore.generate('live_gift', [streamId, senderId, giftType]);
+      const idemKey = idempotencyStore.generate('live_gift', [streamId, senderId, giftType, Date.now(), secureRandom()]);
       if (!idempotencyStore.checkAndRecord(idemKey, 30000)) {
         return { success: true, duplicate: true };
       }
@@ -1193,7 +850,7 @@ class UltimateLiveService {
       if (!rl.allowed) {
         throw errorHandler.enhance(new Error('Too many tips. Please slow down.'), { code: 5001, defaultMessage: 'Too many tips. Please slow down.' });
       }
-      const idemKey = idempotencyStore.generate('live_tip', [streamId, senderId, String(numericAmount)]);
+      const idemKey = idempotencyStore.generate('live_tip', [streamId, senderId, String(numericAmount), Date.now(), secureRandom()]);
       if (!idempotencyStore.checkAndRecord(idemKey, 15000)) {
         return { success: true, duplicate: true };
       }
@@ -1266,40 +923,6 @@ class UltimateLiveService {
     }
   }
 
-  async getLiveAnalytics(streamId) {
-    try {
-      await this._ensureInitialized();
-      const { doc, getDoc } = await import('firebase/firestore');
-      
-      const streamRef = doc(this.firestore, 'live_streams', streamId);
-      const snap = await getDoc(streamRef);
-      
-      if (!snap.exists()) {
-        return null;
-      }
-      
-      const data = snap.data();
-      const viewerCount = await countersManager.get({
-        docPath: `live_streams/${streamId}`,
-        field: 'viewerCount',
-        fallback: data.viewerCount || 0,
-      });
-      return {
-        streamId,
-        status: data.status,
-        duration: data.duration || 0,
-        viewerCount,
-        totalViewers: Math.max(data.stats?.totalViewers || 0, viewerCount),
-        totalGifts: data.stats?.totalGifts || 0,
-        totalTips: data.stats?.totalTips || 0,
-        coinsEarned: data.stats?.coinsEarned || 0,
-        monetization: data.monetization,
-      };
-    } catch (error) {
-      logger.error('❌ Get live analytics failed:', error);
-      return null;
-    }
-  }
 
   /**
    * Aggregate stats for the creator's own ended streams. A failed read must
@@ -1382,12 +1005,6 @@ class UltimateLiveService {
     this.cache.clear();
     this._userLevelCache.clear();
     
-    if (this.peerConnection) {
-      this.peerConnection.close();
-      this.peerConnection = null;
-    }
-    this._teardownSignaling();
-
     this.initialized = false;
     this.firestore = null;
     this.auth = null;
@@ -1421,7 +1038,6 @@ export const sendLiveGift = (streamId, senderId, recipientId, giftType) => getLi
 export const sendLiveTip = (streamId, senderId, amount) => getLiveService().sendLiveTip(streamId, senderId, amount);
 export const deleteLiveComment = (streamId, commentId, userId) => getLiveService().deleteLiveComment(streamId, commentId, userId);
 export const getLiveEarnings = (streamId, userId) => getLiveService().getLiveEarnings(streamId, userId);
-export const getLiveAnalytics = (streamId) => getLiveService().getLiveAnalytics(streamId);
 export const getUserLiveAnalytics = (userId, days) => getLiveService().getUserLiveAnalytics(userId, days);
 export const clearLiveCache = (streamId) => getLiveService().clearCache(streamId);
 

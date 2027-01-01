@@ -10,6 +10,7 @@ const log = svcLogger('audioEditorService');
 export const AUDIO_EDITOR_CONFIG = {
   WAVEFORM: {
     SAMPLES_PER_SECOND: 100,
+    MAX_RENDER_POINTS: 240,
     BAR_WIDTH: 3,
     BAR_GAP: 1,
     MIN_HEIGHT: 2,
@@ -217,7 +218,12 @@ class AudioEditorService {
     const storageKey = resolvedOwner
       ? `audio_editor_project_${resolvedOwner}_${updatedProject.id}`
       : `audio_editor_project_${updatedProject.id}`;
-    localStorage.setItem(storageKey, JSON.stringify(updatedProject));
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updatedProject));
+    } catch (error) {
+      throw new AudioEditorError('save_failed', 'Could not save the project in this browser', { error: error?.message });
+    }
+    this._notifyChange('saved', { projectId: updatedProject.id });
     return updatedProject;
   }
 
@@ -228,7 +234,12 @@ class AudioEditorService {
     if (!data) {
       throw new AudioEditorError('project_not_found', 'Project not found');
     }
-    const parsed = JSON.parse(data);
+    let parsed;
+    try {
+      parsed = JSON.parse(data);
+    } catch (error) {
+      throw new AudioEditorError('project_corrupt', 'Saved project data is unreadable', { error: error?.message });
+    }
     if (ownerUid && parsed?.ownerUid && parsed.ownerUid !== ownerUid) {
       throw new AudioEditorError('project_not_found', 'Project not found');
     }
@@ -242,6 +253,9 @@ class AudioEditorService {
 
     try {
       const response = await fetch(sourceUrl);
+      if (!response.ok) {
+        throw new AudioEditorError('load_failed', `Audio source unreachable (HTTP ${response.status})`, { status: response.status });
+      }
       const arrayBuffer = await response.arrayBuffer();
       
       if (!this.audioContext || this.audioContext.state === 'closed') {
@@ -272,34 +286,26 @@ class AudioEditorService {
     if (!this.audioBuffer) {
       throw new AudioEditorError('no_audio', 'No audio loaded');
     }
-
     const channelData = this.audioBuffer.getChannelData(0);
-    const sampleRate = this.audioBuffer.sampleRate;
-    const samplesPerPoint = Math.floor(sampleRate / samplesPerSecond);
-    const totalPoints = Math.floor(channelData.length / samplesPerPoint);
-    
+    const targetPoints = Math.min(
+      Math.max(1, Math.round(samplesPerSecond * this.audioBuffer.duration)),
+      AUDIO_EDITOR_CONFIG.WAVEFORM.MAX_RENDER_POINTS || 240
+    );
+    const samplesPerPoint = Math.max(1, Math.floor(channelData.length / targetPoints));
+    const totalPoints = Math.min(targetPoints, Math.floor(channelData.length / samplesPerPoint));
     const waveformData = [];
-    
     for (let i = 0; i < totalPoints; i++) {
       const start = i * samplesPerPoint;
       const end = Math.min(start + samplesPerPoint, channelData.length);
-      
       let min = 1;
       let max = -1;
-      
       for (let j = start; j < end; j++) {
         const value = channelData[j];
         if (value < min) min = value;
         if (value > max) max = value;
       }
-      
-      waveformData.push({
-        min: min,
-        max: max,
-        rms: Math.sqrt((min * min + max * max) / 2),
-      });
+      waveformData.push({ min, max });
     }
-    
     return waveformData;
   }
 
@@ -852,6 +858,9 @@ class AudioEditorService {
       maxSize: 50 * 1024 * 1024,
       metadata: { contentType: mime },
     });
+    if (!uploaded?.downloadURL) {
+      throw new AudioEditorError('upload_unverified', 'Upload finished without a download URL', { path: uploaded?.path || storagePath });
+    }
 
     return {
       id: audioId,

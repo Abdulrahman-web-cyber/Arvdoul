@@ -196,16 +196,16 @@ describe('Social graph batching, follow_requests filtering & hidden-author cachi
     ]);
     expect(a.size).toBe(0);
     expect(b.size).toBe(0);
-    expect(mockGetDocs.mock.calls.length).toBe(3);
+    expect(mockGetDocs.mock.calls.length).toBe(4);
 
     // Cached repeat -> 0 reads
     await socialGraphService.getHiddenAuthorIds('viewer-1');
-    expect(mockGetDocs.mock.calls.length).toBe(3);
+    expect(mockGetDocs.mock.calls.length).toBe(4);
 
     // After invalidation -> re-reads cleanly
     socialGraphService.invalidate('viewer-1');
     await socialGraphService.getHiddenAuthorIds('viewer-1');
-    expect(mockGetDocs.mock.calls.length).toBe(6);
+    expect(mockGetDocs.mock.calls.length).toBe(8);
   });
 });
 

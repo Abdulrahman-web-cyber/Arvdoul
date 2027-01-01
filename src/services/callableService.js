@@ -97,6 +97,8 @@ export function normalizeCallableError(error, functionName = '') {
 const FINANCIAL_FUNCTIONS = new Set([
   'purchaseCoins',
   'confirmCoinPurchaseIntent',
+  'initializePaystackPurchase',
+  'verifyPaystackPurchase',
   'fundAdAccount',
   'createSubscription',
   'changeSubscriptionTier',
@@ -146,6 +148,7 @@ export function isSingleAuthorityMutation(_functionName) {
 
 export const FUNCTIONS = {
   GET_ADMIN_STATUS: 'getAdminStatus',
+  GET_RELATIONSHIP_LIST: 'getRelationshipList',
   GENERATE_AI_CONTENT: 'generateAIContent',
   MIGRATE_MESSAGE_SHARDS: 'migrateMessageShards',
   BOOTSTRAP_OWNER: 'bootstrapOwner',
@@ -296,6 +299,12 @@ export const FUNCTIONS = {
   RESPOND_TO_CALL: 'respondToCall',
   UPDATE_CALL_SESSION_STATE: 'updateCallSessionState',
   GET_CALL_HISTORY: 'getCallHistory',
+  GET_ROOM_ICE_CONFIGURATION: 'getRoomIceConfiguration',
+  START_LIVE_STREAM: 'startLiveStream',
+  END_LIVE_STREAM: 'endLiveStream',
+  JOIN_LIVE_STREAM: 'joinLiveStream',
+  LEAVE_LIVE_STREAM: 'leaveLiveStream',
+  SEND_LIVE_COMMENT: 'sendLiveComment',
 
   // Video
   CREATE_MUX_UPLOAD: 'createMuxUpload',
@@ -322,6 +331,8 @@ export const FUNCTIONS = {
   GET_PERSONALIZED_VIBES: 'personalizeFeed',
   GENERATE_CAPTION_FOR_IMAGE: 'generateCaptionForImage',
   PUBLISH_VIBE: 'publishVibe',
+  GET_QUIZ: 'getQuiz',
+  ANSWER_QUIZ: 'answerQuiz',
   DELETE_VIBE: 'deleteVibe',
   REACT_TO_VIBE: 'reactToVibe',
   REPLY_TO_VIBE: 'replyToVibe',
@@ -361,6 +372,8 @@ export const FUNCTIONS = {
   REPORT_AD: 'reportAd',
   PURCHASE_COINS: 'purchaseCoins',
   CONFIRM_COIN_PURCHASE_INTENT: 'confirmCoinPurchaseIntent',
+  INITIALIZE_PAYSTACK_PURCHASE: 'initializePaystackPurchase',
+  VERIFY_PAYSTACK_PURCHASE: 'verifyPaystackPurchase',
   GET_SUBSCRIPTION_STATUS: 'getSubscriptionStatus',
   CREATE_SUBSCRIPTION: 'createSubscription',
   CHANGE_SUBSCRIPTION_TIER: 'changeSubscriptionTier',

@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import levelConfig from '../shared/levelConfig.cjs';
 
-const { NEW_USER_DEFAULTS } = levelConfig;
+const { NEW_USER_DEFAULTS, LIVE_VIEWER_LIMITS } = levelConfig;
 
 const root = process.cwd();
 
@@ -21,6 +21,15 @@ describe('shared config single source of truth', () => {
     const canonical = fs.readFileSync(path.join(root, 'src', 'shared', name), 'utf8');
     const deployed = fs.readFileSync(path.join(root, 'functions', name), 'utf8');
     expect(deployed).toBe(canonical);
+  });
+
+  test('the Edge quota uses the same videoConfig bytes as src/shared', () => {
+    const canonical = fs.readFileSync(path.join(root, 'src', 'shared', 'videoConfig.cjs'), 'utf8');
+    const edgeCopy = fs.readFileSync(path.join(root, 'supabase', 'functions', '_shared', 'videoConfig.cjs'), 'utf8');
+    expect(edgeCopy).toBe(canonical);
+    const quota = fs.readFileSync(path.join(root, 'supabase', 'functions', '_shared', 'uploadQuota.ts'), 'utf8');
+    expect(quota).toContain("from './videoConfig.cjs'");
+    expect(quota).not.toContain('const DAILY_LIMITS');
   });
 
   test('the client level service does not redefine the level curve', () => {
@@ -99,6 +108,13 @@ describe('shared config single source of truth', () => {
     };
     walk(path.join(root, 'src'));
     expect(offenders).toEqual([]);
+  });
+
+  test('the Supabase live gateway mirrors the shared viewer-limit table', () => {
+    const gateway = fs.readFileSync(path.join(root, 'supabase', 'functions', 'social-gateway', 'index.ts'), 'utf8');
+    for (const [level, limit] of Object.entries(LIVE_VIEWER_LIMITS)) {
+      expect(gateway).toContain(`[${level}, ${limit}]`);
+    }
   });
 
   test('the payout server enforces the shared withdrawal minimum', () => {

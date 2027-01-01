@@ -45,8 +45,11 @@ const SearchFilters = memo(({
 
   const handleReset = useCallback(() => {
     setDraftFilters(DEFAULT_FILTER_STATE);
+    // Reset must also apply: updating only the draft while the store resets
+    // left the visible results (and the active-filter count) disagreeing.
     onReset?.();
-  }, [onReset]);
+    onApply?.(DEFAULT_FILTER_STATE);
+  }, [onReset, onApply]);
 
   return (
     <AnimatePresence>

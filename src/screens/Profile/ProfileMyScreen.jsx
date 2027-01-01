@@ -2116,13 +2116,13 @@ export default function ProfileMyScreen() {
                         setViewersSheetOpen(false);
                         navigate(`/profile/${encodeURIComponent(item.viewerId)}`);
                       }}
-                      className="w-full min-h-[56px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors hover:bg-black/5 dark:hover:bg-white/5 text-left cursor-pointer"
+                      className="w-full min-h-[56px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl transition-colors hover:bg-black/5 dark:hover:bg-arv-surface-inset text-left cursor-pointer"
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <LazyImage
                           src={avatar}
                           alt={name}
-                          className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/15"
+                          className="w-10 h-10 rounded-full object-cover shrink-0 border border-arv-line"
                         />
                         <span className="min-w-0">
                           <span className="block text-sm font-bold truncate" style={{ color: 'var(--tx)' }}>{name}</span>

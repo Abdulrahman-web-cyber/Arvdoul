@@ -25,7 +25,7 @@ class AudioStudioEngine {
     this.analyser = null;
     this.meterAnalyser = null;
     this.eqNodes = [];
-    this.trackNodes = new Map();
+    this.chainTail = null;
     this.clipNodes = new Map();
     this._reversedCache = new WeakMap();
     this.activeSources = [];
@@ -68,6 +68,7 @@ class AudioStudioEngine {
     this.meterAnalyser.fftSize = 2048;
     this.meterAnalyser.smoothingTimeConstant = 0;
 
+    this.chainTail = this.masterGain;
     this.masterGain.connect(this.analyser);
     this.masterGain.connect(this.meterAnalyser);
     this.analyser.connect(this.ctx.destination);
@@ -155,13 +156,15 @@ class AudioStudioEngine {
     try { this.masterGain.disconnect(this.analyser); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:154')(error); /* not connected */ }
 
     if (chain.length === 0) {
+      this.chainTail = this.masterGain;
       this.masterGain.connect(this.analyser);
       return;
     }
 
     this.masterGain.connect(chain[0]);
     for (let i = 0; i < chain.length - 1; i += 1) chain[i].connect(chain[i + 1]);
-    chain[chain.length - 1].connect(this.analyser);
+    this.chainTail = chain[chain.length - 1];
+    this.chainTail.connect(this.analyser);
   }
 
   // Transport
@@ -544,6 +547,7 @@ class AudioStudioEngine {
       tGain.connect(tPanner);
       tPanner.connect(masterGain);
 
+      if (!audible) return;
       (track.clips || []).forEach((clip) => {
         if (!clip.buffer) return;
         this._scheduleClipNode(offline, tGain, clip, 0, 0, false);
@@ -556,6 +560,23 @@ class AudioStudioEngine {
     }
 
     return offline.startRendering();
+  }
+
+  async dispose() {
+    this.stop();
+    this._stopMeter();
+    if (this.ctx && typeof this.ctx.close === 'function') {
+      try { await this.ctx.close(); } catch (error) { logIgnored('src/screens/AudioEditor/audioEngine.js:dispose')(error); }
+    }
+    this.ctx = null;
+    this.masterGain = null;
+    this.analyser = null;
+    this.meterAnalyser = null;
+    this.eqNodes = [];
+    this.chainTail = null;
+    this.trackNodes.clear();
+    this.clipNodes.clear();
+    this.spectrumBuffer = null;
   }
 
   /**

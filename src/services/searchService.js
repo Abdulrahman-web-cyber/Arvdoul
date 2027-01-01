@@ -432,7 +432,7 @@ class UltimateSearchService {
           }
         }
       }
-    } catch { /* ignore storage errors */ }
+    } catch (err) { logIgnored('src/services/searchService.js:sparkIndexHintStorage')(err); }
     this._sparkIndexHints = hints;
     return hints;
   }
@@ -455,7 +455,7 @@ class UltimateSearchService {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem('arvdoul_spark_idx_hints', JSON.stringify(hints));
       }
-    } catch { /* ignore storage errors */ }
+    } catch (err) { logIgnored('src/services/searchService.js:sparkIndexHintStorage')(err); }
   }
 
   /**
@@ -739,7 +739,7 @@ class UltimateSearchService {
         const viewerId = this._resolveViewerId(options);
         const blocked = await this._getBlockedUserIds(viewerId);
         const filteredItems = this._filterCachedItems(cached.items, blocked, viewerId);
-        span?.markCache?.('hit');
+        span?.markCacheHit?.();
         return { ...cached, items: filteredItems, cached: true };
       }
     }
@@ -2118,11 +2118,13 @@ class UltimateSearchService {
       const lastReturned = limited[limited.length - 1];
       lastSnapshot = snapshotById.get(lastReturned.id) || lastSnapshot;
     }
-    countersManager.hydrateFromCache({
+    await countersManager.applyAll({
       items: limited,
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
+      maxSyncItems: 8,
+      skipDeferred: true,
     });
     return { hits: limited, lastSnapshot };
   }
@@ -2359,11 +2361,13 @@ class UltimateSearchService {
     }
     const matched = tokens.length > 0 ? hits.filter((h) => h._score > 0) : hits;
     const limited = matched.slice(0, limitCount);
-    countersManager.hydrateFromCache({
+    await countersManager.applyAll({
       items: limited,
       collection: 'posts',
       fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue', 'views'],
       scope: 'stats',
+      maxSyncItems: 8,
+      skipDeferred: true,
     });
     limited.forEach((item) => {
       if (!item?.stats) return;
@@ -2720,7 +2724,12 @@ class UltimateSearchService {
     const normalized = normalizeQuery(query);
     if (!normalized) return { success: true, suggestions: [] };
 
-    const cached = this._suggestionCache.get(normalized);
+    // The fallback below derives suggestion text from viewer-filtered results.
+    // Caching by query alone replayed a blocked/private author's name after the
+    // viewer changed or blocked them.
+    const viewerScope = this._resolveViewerId(options) || 'public';
+    const suggestionKey = `${viewerScope}:${normalized}`;
+    const cached = this._suggestionCache.get(suggestionKey);
     if (cached && Date.now() - cached.ts < 2 * 60 * 1000) {
       return { success: true, suggestions: cached.suggestions, query: normalized };
     }
@@ -2730,7 +2739,7 @@ class UltimateSearchService {
       const index = this.client.initIndex('arvdoul_suggestions');
       const res = await index.search(normalized, { hitsPerPage: 10 });
       const suggestions = res.hits.map(h => h.query);
-      this._suggestionCache.set(normalized, { suggestions, ts: Date.now() });
+      this._suggestionCache.set(suggestionKey, { suggestions, ts: Date.now() });
       return { success: true, suggestions, query: normalized };
     } catch (err) {
       const searchRes = await this.search(normalized, {
@@ -2749,7 +2758,7 @@ class UltimateSearchService {
             || item.raw?.content?.slice(0, 50))
           .filter(Boolean)
       )];
-      this._suggestionCache.set(normalized, { suggestions, ts: Date.now() });
+      this._suggestionCache.set(suggestionKey, { suggestions, ts: Date.now() });
       while (this._suggestionCache.size > 60) {
         this._suggestionCache.delete(this._suggestionCache.keys().next().value);
       }
@@ -2814,7 +2823,9 @@ class UltimateSearchService {
         .map(([value, count]) => ({ value, count, highlighted: value, hashtag: value }));
     } catch (error) {
       logger.warn('[Search] Hashtag facet fallback failed', { error: error?.message });
-      return [];
+      // A failed read is not "zero trending tags". Let the caller render an
+      // error/empty state instead of caching a fabricated empty facet list.
+      throw error;
     }
   }
 
@@ -2830,12 +2841,16 @@ class UltimateSearchService {
 
     const req = (async () => {
       if (!this.client) {
-        const facetValues = facetName === 'hashtags'
-          ? await this._hashtagFacetsFromPosts(query, options?.hitsPerPage || 10)
-          : [];
-        const res = { success: true, facetValues };
-        this._facetCache.set(facetKey, { value: res, ts: Date.now() });
-        return res;
+        try {
+          const facetValues = facetName === 'hashtags'
+            ? await this._hashtagFacetsFromPosts(query, options?.hitsPerPage || 10)
+            : [];
+          const res = { success: true, facetValues };
+          this._facetCache.set(facetKey, { value: res, ts: Date.now() });
+          return res;
+        } catch (error) {
+          return { success: false, facetValues: [], error: error?.message || 'Facet read failed' };
+        }
       }
       const fullIndexName = this._resolveIndexName(indexName);
       let index = this.indices[fullIndexName];

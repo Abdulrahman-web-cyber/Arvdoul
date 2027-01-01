@@ -25,6 +25,7 @@ import {
   Loader2,
   CheckCircle2,
   Play,
+  Star,
 } from "lucide-react";
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
@@ -145,8 +146,14 @@ const SearchResults = memo(({
   followBusyIds = null,
   onFollowUser,
   activeFilterCount = 0,
+  activeFilterChips = [],
+  onRemoveFilter = null,
+  onClearFilters = null,
+  resultMeta = null,
   onClearSearch,
   onOpenFilters,
+  onToggleSaveSearch = null,
+  isQuerySaved = false,
   onExploreClick = null,
   vibeRingMap = null,
   onStoryPress = null,
@@ -208,7 +215,24 @@ const SearchResults = memo(({
           />
         )}
         <div className="max-w-5xl mx-auto">
-          <nav aria-label="Result categories" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <nav
+            role="tablist"
+            aria-label="Result categories"
+            className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              const tabs = Array.from(event.currentTarget.querySelectorAll('[role="tab"]'));
+              const currentIndex = tabs.indexOf(document.activeElement);
+              if (currentIndex === -1 || tabs.length === 0) return;
+              event.preventDefault();
+              const nextIndex = event.key === 'Home'
+                ? 0
+                : event.key === 'End'
+                  ? tabs.length - 1
+                  : (currentIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+              tabs[nextIndex]?.focus();
+            }}
+          >
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const isSelected = selectedTab === tab.id;
@@ -219,8 +243,12 @@ const SearchResults = memo(({
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  id={`search-tab-${tab.id}`}
+                  aria-selected={isSelected}
+                  aria-controls="search-results-panel"
+                  tabIndex={isSelected ? 0 : -1}
                   onClick={() => onTabChange?.(tab.id)}
-                  aria-pressed={isSelected}
                   className={cn(
                     'relative min-h-[44px] flex items-center gap-1.5 px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors',
                     'focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-t-xl',
@@ -261,6 +289,23 @@ const SearchResults = memo(({
             })}
           </nav>
 
+          {activeFilterChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-arv-line py-2" aria-label="Active search filters">
+              {activeFilterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => onRemoveFilter?.(chip.key)}
+                  aria-label={`Remove ${chip.label} filter`}
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-arvdoul-purple/25 bg-arvdoul-purple/[0.08] px-2.5 py-1 text-[11px] font-semibold text-arvdoul-purple transition-colors hover:bg-arvdoul-purple/[0.14] focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple dark:text-[var(--arv-brand-soft-violet)]"
+                >
+                  <span>{chip.label}</span>
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+
           {(query || selectedTab !== 'all' || activeFilterCount > 0) && (
             <div className="flex items-center justify-between gap-2 border-t border-arv-line py-2 text-xs">
               <span className="truncate font-medium tabular-nums text-arv-ink-muted" aria-live="polite">
@@ -268,7 +313,24 @@ const SearchResults = memo(({
                   ? 'Searching across Arvdoul...'
                   : `${nonSponsoredCount}${hasMore ? '+' : ''} ${nonSponsoredCount === 1 && !hasMore ? 'result' : 'results'}${query ? ` for "${query}"` : ''}`}
               </span>
+              {!loading && resultMeta && (
+                <span className="shrink-0 text-[11px] text-arv-ink-muted" aria-label="Result freshness">
+                  {resultMeta.cached ? 'Cached' : resultMeta.source === 'algolia' ? 'Ranked live' : 'Fresh'}
+                </span>
+              )}
               <div className="flex items-center gap-2 shrink-0">
+                {query && onToggleSaveSearch && (
+                  <button
+                    type="button"
+                    onClick={onToggleSaveSearch}
+                    aria-pressed={isQuerySaved}
+                    aria-label={isQuerySaved ? `Remove saved search ${query}` : `Save search ${query}`}
+                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-arv-line bg-arv-surface-inset px-2.5 py-1 font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
+                  >
+                    <Star className="h-3.5 w-3.5" fill={isQuerySaved ? 'currentColor' : 'none'} aria-hidden="true" />
+                    <span className="hidden sm:inline">{isQuerySaved ? 'Saved' : 'Save'}</span>
+                  </button>
+                )}
                 {activeFilterCount > 0 && onOpenFilters && (
                   <button
                     type="button"
@@ -296,23 +358,51 @@ const SearchResults = memo(({
       </div>
 
       {/* Results Body */}
-      <div className={cn('mx-auto', layoutMode === 'editorial' ? 'max-w-3xl' : 'max-w-5xl')}>
+      <div
+        id="search-results-panel"
+        role="tabpanel"
+        aria-labelledby={`search-tab-${selectedTab}`}
+        tabIndex={0}
+        className={cn('mx-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple', layoutMode === 'editorial' ? 'max-w-3xl' : 'max-w-5xl')}
+      >
         {loading && results.length === 0 ? (
           <LoadingState layoutMode={layoutMode} />
         ) : filteredResults.length === 0 ? (
-          <EmptyState
-            icon={Search}
-            title="No results found"
-            description={
-              activeFilterCount > 0
-                ? 'Your filters are hiding every match. Adjust them or reset the search.'
-                : query
-                  ? `No results for "${query}"`
-                  : 'Try a different search term or browse another category'
-            }
-            actionLabel={activeFilterCount > 0 && onOpenFilters ? 'Adjust filters' : onExploreClick ? 'Open Explore Hub' : undefined}
-            onAction={activeFilterCount > 0 && onOpenFilters ? onOpenFilters : (onExploreClick || undefined)}
-          />
+          <div>
+            <EmptyState
+              icon={Search}
+              title="No results found"
+              description={
+                activeFilterCount > 0
+                  ? 'Your filters are hiding every match. Adjust them or reset the search.'
+                  : query
+                    ? `No results for "${query}"`
+                    : 'Try a different search term or browse another category'
+              }
+              actionLabel={activeFilterCount > 0 && onOpenFilters ? 'Adjust filters' : onExploreClick ? 'Open Explore Hub' : undefined}
+              onAction={activeFilterCount > 0 && onOpenFilters ? onOpenFilters : (onExploreClick || undefined)}
+            />
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              {activeFilterCount > 0 && onClearFilters && (
+                <button
+                  type="button"
+                  onClick={onClearFilters}
+                  className="min-h-[40px] rounded-xl border border-arv-line bg-arv-surface-inset px-3 py-2 text-xs font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  Clear filters
+                </button>
+              )}
+              {query && onClearSearch && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="min-h-[40px] rounded-xl border border-arv-line bg-arv-surface-inset px-3 py-2 text-xs font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <div className="space-y-4">
             <div

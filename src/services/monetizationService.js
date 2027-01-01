@@ -917,6 +917,28 @@ class MonetizationService {
     return resData;
   }
 
+  /**
+   * Start a Paystack checkout. The server returns an authorization URL and a
+   * reference; the caller redirects the browser. Coins are credited only by
+   * `verifyPaystackPurchase` / the signed webhook after Paystack confirms.
+   */
+  async initializePaystackPurchase(packageId, idempotencyKey = null) {
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const callbackUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/coins`
+      : undefined;
+    return callFunction(FUNCTIONS.INITIALIZE_PAYSTACK_PURCHASE, {
+      packageId,
+      idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+      ...(callbackUrl ? { callbackUrl } : {}),
+    });
+  }
+
+  async verifyPaystackPurchase(reference) {
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    return callFunction(FUNCTIONS.VERIFY_PAYSTACK_PURCHASE, { reference });
+  }
+
   async purchaseCoins(packageId, paymentMethodId = null, deviceMetadata = {}, idempotencyKey = null) {
     await this._ensureInitialized();
     // One key per logical purchase, reused across every retry (and stored with
@@ -948,8 +970,14 @@ class MonetizationService {
           packageId, paymentMethodId, deviceMetadata: cleanDeviceMetadata, idempotencyKey: key, allow3ds: Boolean(confirmCardPayment),
         }));
         if (result.data?.sessionId) {
-          await this.stripe.redirectToCheckout({ sessionId: result.data.sessionId });
-          return { success: true, stripeRedirect: true };
+          const redirect = await this.stripe.redirectToCheckout({ sessionId: result.data.sessionId });
+          if (redirect?.error) throw new Error(redirect.error.message || 'Stripe checkout could not be opened.');
+          return {
+            success: false,
+            redirecting: true,
+            stripeRedirect: true,
+            message: 'Complete the payment in the Stripe checkout window.',
+          };
         }
         const finalData = await this._completeCoinPurchase3ds(result.data, helperArgs);
         if (finalData?.success) {

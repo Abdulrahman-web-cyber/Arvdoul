@@ -1,0 +1,78 @@
+name: outbox-scheduler
+
+# Execution owner for background jobs, independent of Firebase Cloud Functions.
+# It POSTs to the authenticated, idempotent Supabase `outbox-worker`, which
+# claims due rows in `scheduled_jobs` with a lease (overlap prevention) and
+# writes `last_status`/`last_summary`/`last_error` (observability).
+#
+# Requirements (must be configured by an operator; no secret is stored here):
+#   - repo secret SUPABASE_URL           (project URL)
+#   - repo secret OUTBOX_CRON_SECRET     (value stored in Supabase Vault)
+# Until both exist the worker is NOT running; the run fails loudly, never a
+# false success, and the deployment readiness report stays BLOCKED.
+#
+# Note: GitHub disables scheduled workflows after ~60 days of repo inactivity.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: outbox-scheduler
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check configuration
+        id: cfg
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          OUTBOX_CRON_SECRET: ${{ secrets.OUTBOX_CRON_SECRET }}
+        run: |
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${OUTBOX_CRON_SECRET}" ]; then
+            echo "::error::Scheduler not configured (SUPABASE_URL / OUTBOX_CRON_SECRET missing) — background jobs are NOT running."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fail when scheduler is unconfigured
+        if: steps.cfg.outputs.configured != 'true'
+        run: |
+          echo "::error::Background scheduler is not active: configure SUPABASE_URL and OUTBOX_CRON_SECRET repo secrets."
+          exit 1
+
+      - name: Invoke outbox-worker
+        if: steps.cfg.outputs.configured == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          OUTBOX_CRON_SECRET: ${{ secrets.OUTBOX_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          url="${SUPABASE_URL%/}/functions/v1/outbox-worker"
+          code=$(curl -sS -o /tmp/outbox.json -w '%{http_code}' \
+            --retry 3 --retry-delay 5 --retry-all-errors --max-time 120 \
+            -X POST "$url" \
+            -H "x-outbox-secret: ${OUTBOX_CRON_SECRET}" \
+            -H 'content-type: application/json' \
+            -d '{}')
+          echo "outbox-worker HTTP ${code}"
+          {
+            echo "### outbox-worker run"
+            echo "- HTTP status: ${code}"
+            echo '```json'
+            head -c 4000 /tmp/outbox.json 2>/dev/null || true
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            echo "::error::outbox-worker returned HTTP ${code}"
+            exit 1
+          fi

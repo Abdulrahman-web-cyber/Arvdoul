@@ -1,6 +1,7 @@
 // src/hooks/useSearch.js
 
 import { logger as __log } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchStore } from '../store/searchStore';
 import { useOptionalAuth } from '../context/AuthContextValue.js';
@@ -16,7 +17,10 @@ export function useSearch() {
   const requestSeqRef = useRef(0);
   const suggestionsSeqRef = useRef(0);
   const blurTimerRef = useRef(null);
+  const pendingSearchTimerRef = useRef(null);
+  const searchRef = useRef(null);
   const [searchError, setSearchError] = useState(null);
+  const [resultMeta, setResultMeta] = useState(null);
   const [loadingTrending, setLoadingTrending] = useState(false);
   
   const {
@@ -89,6 +93,21 @@ export function useSearch() {
 
   // Main search function
   const search = useCallback(async (searchQuery = query, options = {}) => {
+    // A keystroke is not a query: typing used to fire a full multi-index search
+    // on every character (slow results, flicker and a burst of reads). Only the
+    // explicit path (Enter, tab, filter, suggestion, URL) searches immediately.
+    if (options.debounce) {
+      if (pendingSearchTimerRef.current) clearTimeout(pendingSearchTimerRef.current);
+      pendingSearchTimerRef.current = setTimeout(() => {
+        pendingSearchTimerRef.current = null;
+        searchRef.current?.(searchQuery, { ...options, debounce: false, immediate: true });
+      }, 280);
+      return;
+    }
+    if (pendingSearchTimerRef.current) {
+      clearTimeout(pendingSearchTimerRef.current);
+      pendingSearchTimerRef.current = null;
+    }
     // Cancel previous request and bump sequence token
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -104,8 +123,13 @@ export function useSearch() {
 
     if (!isValidQuery(normalizedQuery) && !allowCategoryBrowse) {
       setResults([]);
+      setHasMore(false);
+      setCursor(null);
+      setSearchError(null);
+      setResultMeta(null);
       setLoading(false);
       setIsSearching(false);
+      setShowSuggestions(false);
       return;
     }
 
@@ -140,7 +164,7 @@ export function useSearch() {
 
     setLoading(true);
     setIsSearching(true);
-    setShowSuggestions(false);
+    if (!options.keepSuggestions) setShowSuggestions(false);
     setSearchError(null);
 
     try {
@@ -169,6 +193,12 @@ export function useSearch() {
         setHasMore(response.hasMore || false);
         setCursor(response.nextCursor || null);
         setSearchError(null);
+        setResultMeta({
+          at: Date.now(),
+          source: response.source || 'unknown',
+          cached: Boolean(response.cached),
+          total: Number.isFinite(response.total) ? response.total : items.length,
+        });
         if (warmScope && items.length > 0) {
           writeWarmSearch(warmScopeKey, warmScope, {
             items: items.slice(0, 20).map((it) => ({
@@ -208,6 +238,8 @@ export function useSearch() {
       } else {
         setResults([]);
         setHasMore(false);
+        setCursor(null);
+        setResultMeta(null);
         setSearchError('Search could not complete. Please try again.');
       }
     } catch (error) {
@@ -215,6 +247,9 @@ export function useSearch() {
       if (error.name !== 'AbortError') {
         __log.error('[useSearch] Search error:', error);
         setResults([]);
+        setHasMore(false);
+        setCursor(null);
+        setResultMeta(null);
         setSearchError(error?.message || 'Search failed. Please try again.');
       }
     } finally {
@@ -224,6 +259,11 @@ export function useSearch() {
       }
     }
   }, [query, selectedTab, filters, viewerId, setResults, setLoading, setIsSearching, setHasMore, setCursor, addRecent, setShowSuggestions]);
+  searchRef.current = search;
+
+  useEffect(() => () => {
+    if (pendingSearchTimerRef.current) clearTimeout(pendingSearchTimerRef.current);
+  }, []);
 
   // Load more results
   const loadMore = useCallback(async () => {
@@ -274,12 +314,15 @@ export function useSearch() {
         setCursor(response.nextCursor || null);
       } else {
         setHasMore(false);
+        setCursor(null);
         setSearchError('Could not load more results. Please try again.');
       }
     } catch (error) {
       if (signal?.aborted || reqSeq !== requestSeqRef.current) return;
       if (error.name !== 'AbortError') {
         __log.error('[useSearch] Load more error:', error);
+        setHasMore(false);
+        setCursor(null);
         setSearchError(error?.message || 'Could not load more results. Please try again.');
       }
     } finally {
@@ -327,11 +370,20 @@ export function useSearch() {
         : [];
 
       const nextTrending = {
-        hashtags: hashtagsResponse?.success ? hashtagsResponse.facetValues.slice(0, 10) : [],
+        hashtags: hashtagsResponse?.success && Array.isArray(hashtagsResponse.facetValues) ? hashtagsResponse.facetValues.slice(0, 10) : [],
         creators: normalizedCreators,
       };
-      setTrending(nextTrending);
-      writeWarmSearch(viewerId || 'public', 'trending', nextTrending);
+      // Preserve the last good rail when one provider fails; do not write a
+      // fabricated empty trending snapshot.
+      const previous = useSearchStore.getState().trending;
+      const resolvedTrending = {
+        hashtags: hashtagsResponse?.success ? nextTrending.hashtags : (previous?.hashtags || []),
+        creators: creatorsResponse?.success ? nextTrending.creators : (previous?.creators || []),
+      };
+      setTrending(resolvedTrending);
+      if (hashtagsResponse?.success || creatorsResponse?.success) {
+        writeWarmSearch(viewerId || 'public', 'trending', resolvedTrending);
+      }
     } catch (error) {
       __log.error('[useSearch] Load trending error:', error);
     } finally {
@@ -342,13 +394,13 @@ export function useSearch() {
   // Update query and trigger suggestions
   const updateQuery = useCallback((newQuery, opts = {}) => {
     setQuery(newQuery);
-    if (opts?.skipSuggestions || !newQuery) {
+    if (opts?.skipSuggestions || !newQuery || !isValidQuery(newQuery)) {
       suggestionsSeqRef.current += 1;
       setShowSuggestions(false);
       if (!newQuery) setSuggestions([]);
       return;
     }
-    setShowSuggestions(newQuery.length > 0);
+    setShowSuggestions(true);
     debouncedSearchSuggestions(newQuery);
   }, [setQuery, setShowSuggestions, setSuggestions, debouncedSearchSuggestions]);
 
@@ -371,10 +423,9 @@ export function useSearch() {
       blurTimerRef.current = null;
     }
     setIsFocused(true);
-    if (query.length > 0) {
-      setShowSuggestions(true);
-    }
-  }, [setIsFocused, query, setShowSuggestions]);
+    // Empty focus still has a useful dropdown: recent searches.
+    setShowSuggestions(true);
+  }, [setIsFocused, setShowSuggestions]);
 
   // Handle blur
   const handleBlur = useCallback(() => {
@@ -404,6 +455,30 @@ export function useSearch() {
     };
   }, []);
 
+  // A block/mute/restrict can be created from a profile while a search page is
+  // on screen. Invalidate the visible page immediately; the service cache is
+  // already purged by userService._invalidateUserCache.
+  useEffect(() => {
+    const hideActions = new Set(['block', 'mute', 'restrict']);
+    const onAuthorHidden = (evt) => {
+      const targetId = evt?.detail?.targetId;
+      const action = evt?.detail?.action;
+      // Legacy dispatch had no action; treat it as a hide.
+      if (!targetId || (action && !hideActions.has(action))) return;
+      setResults((prev) => (Array.isArray(prev) ? prev.filter((item) => {
+        const raw = item?.raw || {};
+        const ids = [
+          item?.id, item?.objectID,
+          raw.id, raw.objectID, raw.authorId, raw.ownerId, raw.userId,
+          raw.creatorId, raw.uid, item?.authorId, item?.ownerId,
+        ].filter(Boolean);
+        return !ids.includes(targetId);
+      }) : prev));
+    };
+    window.addEventListener('arvdoul:author_hidden', onAuthorHidden);
+    return () => window.removeEventListener('arvdoul:author_hidden', onAuthorHidden);
+  }, [setResults]);
+
   // Seed the trending rail from the device cache before the network call so
   // Search paints on frame 1.
   useEffect(() => {
@@ -424,6 +499,40 @@ export function useSearch() {
     }
   }, [loadTrending]);
 
+  // Voice search — real Web Speech API (where supported). A recognition
+  // session that ends without a result must reject, not leave the caller
+  // awaiting a promise forever.
+  const voiceSearch = useCallback(() => {
+    return new Promise((resolve, reject) => {
+      const SR = typeof window !== 'undefined'
+        ? (window.SpeechRecognition || window.webkitSpeechRecognition)
+        : null;
+      if (!SR) { reject(new Error('Voice search is not supported in this browser.')); return; }
+      const rec = new SR();
+      let settled = false;
+      let timer = null;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        try { rec.abort?.(); } catch (err) { logIgnored('src/hooks/useSearch.js:voice-abort')(err); }
+        fn(value);
+      };
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (e) => {
+        const text = e?.results?.[0]?.[0]?.transcript;
+        if (text) finish(resolve, text);
+        else finish(reject, new Error('No speech detected.'));
+      };
+      rec.onerror = (e) => finish(reject, new Error(e?.error || 'Voice search failed.'));
+      rec.onend = () => finish(reject, new Error('No speech detected.'));
+      timer = setTimeout(() => finish(reject, new Error('Voice search timed out.')), 12000);
+      try { rec.start(); } catch (err) { finish(reject, err); }
+    });
+  }, []);
+
   return {
     // State
     query,
@@ -439,7 +548,8 @@ export function useSearch() {
     isSearching,
     showSuggestions,
     searchError,
-    
+    resultMeta,
+
     // Actions
     search,
     loadMore,
@@ -460,43 +570,7 @@ export function useSearch() {
     loadTrending,
     setTrending,
     
-    // Voice search — real Web Speech API (where supported).
-    voiceSearch: () => {
-      return new Promise((resolve, reject) => {
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SR) { reject(new Error('Voice search is not supported in this browser.')); return; }
-        const rec = new SR();
-        rec.lang = 'en-US';
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        rec.onresult = (e) => resolve(e.results[0][0].transcript);
-        rec.onerror = (e) => reject(new Error(e.error || 'Voice search failed.'));
-        rec.onend = () => rec.abort && rec.abort();
-        rec.start();
-      });
-    },
-    // QR scan — real BarcodeDetector API (where supported).
-    qrScan: async () => {
-      if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
-        throw new Error('QR scanning is not supported in this browser.');
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      try {
-        const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        const video = document.createElement('video');
-        video.srcObject = stream;
-        await video.play();
-        // Give the camera a moment to expose a frame.
-        await new Promise((r) => setTimeout(r, 600));
-        const codes = await detector.detect(video);
-        stream.getTracks().forEach((t) => t.stop());
-        if (!codes.length) throw new Error('No QR code found.');
-        return codes[0].rawValue;
-      } catch (err) {
-        stream.getTracks().forEach((t) => t.stop());
-        throw err;
-      }
-    },
+  voiceSearch,
   };
 }
 

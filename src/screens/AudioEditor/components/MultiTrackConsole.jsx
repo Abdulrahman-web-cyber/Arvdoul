@@ -44,6 +44,7 @@ export default function MultiTrackConsole({
   setTracks,
   currentTime,
   setCurrentTime,
+  onSeekCommit,
   totalDuration = 0,
   isDark = true,
   onSelectClip,
@@ -53,6 +54,7 @@ export default function MultiTrackConsole({
   const [snapMode, setSnapMode] = useState('Bar');
   const timelineRef = useRef(null);
   const isDraggingPlayheadRef = useRef(false);
+  const lastSeekTimeRef = useRef(0);
 
   const duration = totalDuration > 0 ? totalDuration : 60;
   const rulerTicks = [];
@@ -71,7 +73,9 @@ export default function MultiTrackConsole({
     if (!el || totalDuration <= 0) return;
     const rect = el.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    setCurrentTime((x / rect.width) * totalDuration);
+    const time = (x / rect.width) * totalDuration;
+    lastSeekTimeRef.current = time;
+    setCurrentTime(time);
   };
 
   const handleTimelinePointerDown = (e) => {
@@ -87,7 +91,12 @@ export default function MultiTrackConsole({
       if (!isDraggingPlayheadRef.current) return;
       handleSeek(e.clientX);
     };
-    const handlePointerUp = () => { isDraggingPlayheadRef.current = false; };
+    const handlePointerUp = () => {
+      if (isDraggingPlayheadRef.current) {
+        isDraggingPlayheadRef.current = false;
+        onSeekCommit?.(lastSeekTimeRef.current);
+      }
+    };
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
@@ -97,7 +106,7 @@ export default function MultiTrackConsole({
       window.removeEventListener('pointercancel', handlePointerUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalDuration]);
+  }, [totalDuration, onSeekCommit]);
 
   const toggleField = (trackId, field) => {
     setTracks((prev) => prev.map((t) => (t.id === trackId ? { ...t, [field]: !t[field] } : t)));
@@ -343,7 +352,33 @@ export default function MultiTrackConsole({
           </div>
         </div>
 
-        <div className="flex-1 overflow-x-auto relative touch-none" ref={timelineRef} onPointerDown={handleTimelinePointerDown}>
+        <div
+          className="flex-1 overflow-x-auto relative touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded-lg"
+          ref={timelineRef}
+          onPointerDown={handleTimelinePointerDown}
+          role="slider"
+          tabIndex={0}
+          aria-label="Timeline playhead"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(totalDuration || 0)}
+          aria-valuenow={Math.round(currentTime || 0)}
+          aria-valuetext={`${formatSeconds(currentTime)} of ${formatSeconds(totalDuration)}`}
+          onKeyDown={(e) => {
+            if (!totalDuration) return;
+            const step = e.shiftKey ? 10 : 1;
+            let next = currentTime;
+            if (e.key === 'ArrowLeft') next -= step;
+            else if (e.key === 'ArrowRight') next += step;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = totalDuration;
+            else return;
+            e.preventDefault();
+            const clamped = Math.max(0, Math.min(totalDuration, next));
+            lastSeekTimeRef.current = clamped;
+            setCurrentTime(clamped);
+            onSeekCommit?.(clamped);
+          }}
+        >
           <div style={{ minWidth: `${Math.round(600 * zoom)}px` }}>
             <div className={cn(
               "h-12 border-b border-inherit flex items-end relative select-none cursor-pointer",

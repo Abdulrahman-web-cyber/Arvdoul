@@ -76,7 +76,7 @@ describe('lists page instead of truncating', () => {
     const screen = read('src/screens/Community/CommunityDetailScreen.jsx');
     expect(service).toContain('async getCommunityPostsPage');
     expect(service).toMatch(/startAfter\(cursorSnap\)/);
-    expect(service).toMatch(/hasMore: snapshot\.docs\.length === pageSize/);
+    expect(service).toMatch(/hasMore: (?:snapshot\.docs|docs)\.length === pageSize/);
     expect(screen).toContain('loadMorePosts');
     expect(screen).toContain('postsHasMore');
     expect(screen).toContain('showAllMembers');

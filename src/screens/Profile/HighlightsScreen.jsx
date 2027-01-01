@@ -169,14 +169,15 @@ export default function HighlightsScreen() {
     setSelectedHighlight(null);
     try {
       const storyService = (await import('../../services/storyService.js')).getStoryService();
-      if (storyService.deleteHighlight) {
-        await storyService.deleteHighlight(currentUserId, highlight.id);
+      if (typeof storyService.deleteHighlight !== 'function') {
+        throw new Error('Highlight deletion is unavailable in this build.');
       }
+      await storyService.deleteHighlight(currentUserId, highlight.id);
       setHighlights(prev => prev.filter(h => h.id !== highlight.id));
       useProfileStore.getState().loadHighlights(currentUserId);
       toast.success(`Highlight "${highlight.title || highlight.name || 'Vibe'}" removed`);
     } catch (error) {
-      toast.error('Failed to delete highlight');
+      toast.error(error?.message || 'Failed to delete highlight');
     }
   }, [currentUserId]);
   
@@ -525,6 +526,7 @@ export default function HighlightsScreen() {
                 type="button"
                 onClick={async () => {
                   if (!highlightName.trim()) { toast.error('Give your highlight a name.'); return; }
+                  if (selectedStoryIds.length === 0) { toast.error('Select at least one Vibe for this highlight.'); return; }
                   setCreating(true);
                   try {
                     const { getStoryService } = await import('../../services/storyService.js');

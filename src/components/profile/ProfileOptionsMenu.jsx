@@ -15,7 +15,7 @@ import { cn } from '../../lib/utils';
 import {
   Share2, Link2, ShieldAlert, Loader2, X, UserX, BadgeCheck, Flag, VolumeX, Volume2, ShieldMinus,
   Eye, QrCode, Crown, Settings, Award, MapPin, MessageCircle, Phone, Gift, UserPlus, UserCheck,
-  Coins, BarChart2, ChevronRight, Info,
+  Coins, BarChart2, ChevronRight, Info, Video,
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 import { shareProfile, getProfileUrl, copyToClipboard } from '../../utils/shareUtils.js';
@@ -331,12 +331,7 @@ const ProfileOptionsMenu = ({
         aria-label="Profile options"
         tabIndex={-1}
         onKeyDown={menuA11y.handleKeyDown}
-        className={cn(
-          'w-full max-w-[400px] max-sm:rounded-b-none max-sm:rounded-t-[28px] sm:rounded-[26px] overflow-hidden border relative z-[10000]',
-          isDark
-            ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_82%,transparent)] bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur border-white/[0.10] text-onmedia shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
-            : 'bg-arv-surface-raised border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-[0_20px_50px_rgba(15,23,42,0.22)]'
-        )}
+        className="arv-glass-f w-full max-w-[400px] max-sm:rounded-b-none max-sm:rounded-t-[28px] sm:rounded-[26px] overflow-hidden relative z-[10000] text-arv-ink"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top optical hairline */}
@@ -355,10 +350,7 @@ const ProfileOptionsMenu = ({
         </div>
 
         {/* Sheet Header */}
-        <div className={cn(
-          'flex items-center justify-between px-5 py-3.5 border-b',
-          isDark ? 'border-white/[0.08]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] bg-white/80'
-        )}>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)]">
           <div className="min-w-0">
             <h2 className="text-[15px] font-bold tracking-tight leading-tight">
               Profile Options
@@ -555,36 +547,68 @@ const ProfileOptionsMenu = ({
                 />
               )}
               {callsEnabled && (
-                <ActionRow
-                  icon={Phone}
-                  label="Audio Call"
-                  busy={busy === 'call'}
-                  disabled={busy === 'call'}
-                  onClick={async () => {
-                    if (!userId || !user?.uid || busy) return;
-                    setBusy('call');
-                    try {
-                      const { getMessagingService } = await import('../../services/messagesService.js');
-                      const result = await getMessagingService().startDirectConversation(userId, user.uid);
-                      if (result?.status === 'conversation' && result.conversationId) {
-                        onClose?.();
-                        navigate(`/call/${result.conversationId}?type=audio`);
-                      } else if (result?.status === 'request') {
-                        onClose?.();
-                        sonnerToast.info('Message request sent — call is available once accepted.');
-                      } else if (result?.status === 'blocked') {
-                        sonnerToast.error('Cannot call a blocked account.');
-                      } else {
+                <>
+                  <ActionRow
+                    icon={Phone}
+                    label="Audio Call"
+                    busy={busy === 'call'}
+                    disabled={busy === 'call'}
+                    onClick={async () => {
+                      if (!userId || !user?.uid || busy) return;
+                      setBusy('call');
+                      try {
+                        const { getMessagingService } = await import('../../services/messagesService.js');
+                        const result = await getMessagingService().startDirectConversation(userId, user.uid);
+                        if (result?.status === 'conversation' && result.conversationId) {
+                          onClose?.();
+                          navigate(`/call/${result.conversationId}?type=audio`);
+                        } else if (result?.status === 'request') {
+                          onClose?.();
+                          sonnerToast.info('Message request sent — call is available once accepted.');
+                        } else if (result?.status === 'blocked') {
+                          sonnerToast.error('Cannot call a blocked account.');
+                        } else {
+                          sonnerToast.error('Could not start audio call.');
+                        }
+                      } catch {
                         sonnerToast.error('Could not start audio call.');
+                      } finally {
+                        setBusy(null);
                       }
-                    } catch {
-                      sonnerToast.error('Could not start audio call.');
-                    } finally {
-                      setBusy(null);
-                    }
-                  }}
-                  isDark={isDark}
-                />
+                    }}
+                    isDark={isDark}
+                  />
+                  <ActionRow
+                    icon={Video}
+                    label="Video Call"
+                    busy={busy === 'video-call'}
+                    disabled={busy === 'video-call'}
+                    onClick={async () => {
+                      if (!userId || !user?.uid || busy) return;
+                      setBusy('video-call');
+                      try {
+                        const { getMessagingService } = await import('../../services/messagesService.js');
+                        const result = await getMessagingService().startDirectConversation(userId, user.uid);
+                        if (result?.status === 'conversation' && result.conversationId) {
+                          onClose?.();
+                          navigate(`/call/${result.conversationId}?type=video`);
+                        } else if (result?.status === 'request') {
+                          onClose?.();
+                          sonnerToast.info('Message request sent — call is available once accepted.');
+                        } else if (result?.status === 'blocked') {
+                          sonnerToast.error('Cannot call a blocked account.');
+                        } else {
+                          sonnerToast.error('Could not start video call.');
+                        }
+                      } catch {
+                        sonnerToast.error('Could not start video call.');
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                    isDark={isDark}
+                  />
+                </>
               )}
               {onOpenTipModal && (
                 <ActionRow
@@ -668,12 +692,7 @@ const ProfileOptionsMenu = ({
             aria-label="Report Profile"
             tabIndex={-1}
             onKeyDown={reportA11y.handleKeyDown}
-            className={cn(
-              'w-full max-w-sm rounded-[26px] p-6 border relative',
-              isDark
-                ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_86%,transparent)] bg-gradient-to-br from-white/[0.05] to-white/[0.01] backdrop-blur border-white/[0.10] text-onmedia shadow-[0_18px_46px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]'
-                : 'bg-white border-arv-line text-arv-ink shadow-2xl'
-            )}
+            className="arv-glass-f w-full max-w-sm rounded-[26px] p-6 relative text-arv-ink"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">

@@ -513,51 +513,27 @@ exports.callSignaling = functions.https.onCall(callableOptions(), async (data, c
     const callDoc = await callRef.get();
 
     if (!callDoc.exists) {
-      if (!conversationId) {
-        throw new functions.https.HttpsError('failed-precondition',
-          'conversationId is required when call document does not exist.');
-      }
-      const convSnap = await db.collection('conversations').doc(conversationId).get();
-      if (!convSnap.exists || !(convSnap.data().participants || []).includes(userId)) {
-        throw new functions.https.HttpsError('permission-denied',
-          'You are not a participant of this conversation.');
-      }
-      // Same shape `calls.js#initiateCall` writes. Creating the doc with only
-      // the caller in `participants` left every other member unable to read it
-      // (the rule proves `uid() in participants`), so the callee never rang,
-      // and without `expiresAt` the ring never timed out.
-      const memberIds = Array.from(new Set([...(convSnap.data().participants || []), userId]));
-      const calleeIds = memberIds.filter((memberId) => memberId !== userId);
-      await callRef.set({
-        id: callId,
-        conversationId,
-        callerId: userId,
-        calleeId: calleeIds[0] || null,
-        calleeIds,
-        participants: memberIds,
-        status: 'ringing',
-        ringTimeoutMs: 45000,
-        expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + 45000),
-        createdAt: FieldValue.serverTimestamp(),
+      // Only `initiateCall` may create a call document: it enforces
+      // `whoCanCall`, blocks, the participant cap and the rate limit. A
+      // signalling callable that creates a missing doc bypasses all of them.
+      throw new functions.https.HttpsError('failed-precondition',
+        'Call has not been started. Start the call first.');
+    }
+    const callData = callDoc.data();
+    const convId = callData.conversationId || conversationId;
+    if (!convId) {
+      throw new functions.https.HttpsError('failed-precondition', 'Call is orphaned – no conversation.');
+    }
+    const convSnap = await db.collection('conversations').doc(convId).get();
+    if (!convSnap.exists || !(convSnap.data().participants || []).includes(userId)) {
+      throw new functions.https.HttpsError('permission-denied',
+        'You are not a participant of this conversation.');
+    }
+    if (!(callData.participants || []).includes(userId)) {
+      await callRef.update({
+        participants: admin.firestore.FieldValue.arrayUnion(userId),
         updatedAt: FieldValue.serverTimestamp(),
       });
-    } else {
-      const callData = callDoc.data();
-      const convId = callData.conversationId || conversationId;
-      if (!convId) {
-        throw new functions.https.HttpsError('failed-precondition', 'Call is orphaned – no conversation.');
-      }
-      const convSnap = await db.collection('conversations').doc(convId).get();
-      if (!convSnap.exists || !(convSnap.data().participants || []).includes(userId)) {
-        throw new functions.https.HttpsError('permission-denied',
-          'You are not a participant of this conversation.');
-      }
-      if (!(callData.participants || []).includes(userId)) {
-        await callRef.update({
-          participants: admin.firestore.FieldValue.arrayUnion(userId),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
     }
 
     await callRef.collection('signals').doc().set({

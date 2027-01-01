@@ -70,6 +70,18 @@ const CATEGORY_PREF_MAP = {
   group_join_request: 'groupMessages',
   mention: 'mentions',
   channel_mention: 'mentions',
+  likes: 'likes',
+  like: 'likes',
+  post_like: 'likes',
+  story_like: 'likes',
+  vibe_like: 'likes',
+  vibe_reaction: 'likes',
+  reaction: 'likes',
+  follow: 'followers',
+  follow_request: 'followers',
+  follow_accepted: 'followers',
+  friend_request: 'followers',
+  friend_accepted: 'followers',
   // "Mentions & replies" is the toggle users see; replies and Q&A answers are
   // replies, so they must honour it instead of bypassing every category.
   comment: 'mentions',

@@ -170,7 +170,7 @@ const NavBadge = memo(function NavBadge({ count, dark, reducedMotion }) {
         borderColor: dark ? "rgba(255,255,255,.24)" : "rgba(255,255,255,.9)",
         boxShadow: dark
           ? "0 4px 10px rgba(0,0,0,.28),inset 0 1px 1px rgba(255,255,255,.28)"
-          : "0 3px 8px rgba(15,23,42,.14),inset 0 1px 1px rgba(255,255,255,.48)",
+          : "0 3px 8px rgba(20,18,46,.14),inset 0 1px 1px rgba(255,255,255,.48)",
       }}
       aria-hidden="true"
     >
@@ -504,7 +504,7 @@ const NavigationItem = memo(function NavigationItem({
               }`}
             />
             {user?.isCreator && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#060816]" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#030633]" />
             )}
           </div>
         ) : (
@@ -628,7 +628,7 @@ const CreateControl = memo(function CreateControl({ dark, _reducedMotion, onCrea
           border: dark ? "1px solid rgba(255,255,255,.5)" : "1px solid rgba(255,255,255,1)",
           boxShadow: dark
             ? "0 12px 28px rgba(0,0,0,.35), inset 0 1px 1px rgba(255,255,255,.6), inset 0 -5px 10px rgba(0,0,0,.15)"
-            : "0 12px 28px rgba(17,24,39,.18), inset 0 1px 1px rgba(255,255,255,.9), inset 0 -5px 10px rgba(0,0,0,.08)",
+            : "0 12px 28px rgba(20,18,46,.18), inset 0 1px 1px rgba(255,255,255,.9), inset 0 -5px 10px rgba(0,0,0,.08)",
         }}
       >
         <span
@@ -1153,15 +1153,15 @@ function BottomNav() {
                       "linear-gradient(108deg,rgba(200,43,255,.02) 0%,transparent 27%,rgba(68,49,247,.02) 55%,rgba(5,91,251,.015) 100%)",
                     ].join(","),
               border: !blurEnabled || tier !== "liquid"
-                ? (dark ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(15,23,42,.10)")
+                ? (dark ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(20,18,46,.10)")
                 : dark
                   ? "1px solid rgba(255,255,255,.1)"
                   : "1px solid rgba(255,255,255,.8)",
               boxShadow: !blurEnabled || tier !== "liquid"
-                ? (dark ? "0 10px 24px rgba(0,0,0,.45)" : "0 8px 20px rgba(15,23,42,.10)")
+                ? (dark ? "0 10px 24px rgba(0,0,0,.45)" : "0 8px 20px rgba(20,18,46,.10)")
                 : dark
                   ? "0 24px 58px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.15)"
-                  : "0 22px 52px rgba(17,24,39,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
+                  : "0 22px 52px rgba(20,18,46,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
               ...(blurEnabled && tier === "liquid"
                 ? {
                     backdropFilter: "blur(35px) saturate(180%)",
@@ -1177,7 +1177,7 @@ function BottomNav() {
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-[2px] rounded-[28px] border"
                       style={{
-                        borderColor: dark ? "rgba(255,255,255,.06)" : "rgba(17,24,39,.05)",
+                        borderColor: dark ? "rgba(255,255,255,.06)" : "rgba(20,18,46,.05)",
                       }}
                     />
 

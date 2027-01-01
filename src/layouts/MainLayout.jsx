@@ -116,7 +116,9 @@ function MainLayoutShell({ children }) {
       if (curPath === "/notifications" && detail.type !== "incoming_call") return;
       const targetUrl = safeInternalPath(detail.actionUrl) || (detail.conversationId ? `/messages/${detail.conversationId}` : "/notifications");
       toast.info(detail.title || "New notification", {
+        id: detail.id ? `notif_${detail.id}` : undefined,
         description: detail.message || undefined,
+        duration: 6000,
         action: {
           label: "View",
           onClick: () => navigate(targetUrl),

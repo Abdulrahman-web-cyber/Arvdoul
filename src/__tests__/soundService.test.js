@@ -163,11 +163,10 @@ describe('soundService', () => {
     expect(sounds[0].genre).toBe('Synthwave');
   });
 
-  test('getTrendingSounds returns empty array when Firestore is unavailable', async () => {
+  test('getTrendingSounds surfaces a failed catalog read instead of an empty library', async () => {
     const { getFirestoreInstance } = await import('../firebase/firebase.js');
     getFirestoreInstance.mockRejectedValueOnce(new Error('offline'));
-    const sounds = await soundService.getTrendingSounds('All');
-    expect(sounds).toEqual([]);
+    await expect(soundService.getTrendingSounds('All')).rejects.toThrow('offline');
   });
 
   test('toggleSaveSound saves then unsaves a sound', async () => {
@@ -181,12 +180,10 @@ describe('soundService', () => {
     expect(savedSoundsCollection.size).toBe(0);
   });
 
-  test('toggleSaveSound returns graceful error object on failure', async () => {
+  test('toggleSaveSound rejects on failure instead of reporting an unsave', async () => {
     const { getFirestoreInstance } = await import('../firebase/firebase.js');
     getFirestoreInstance.mockRejectedValueOnce(new Error('boom'));
-    const result = await soundService.toggleSaveSound('snd-sample-1', 'user-1');
-    expect(result.saved).toBe(false);
-    expect(result.error).toBeDefined();
+    await expect(soundService.toggleSaveSound('snd-sample-1', 'user-1')).rejects.toThrow('boom');
   });
 
   test('getSavedSounds returns only sounds saved by the user', async () => {

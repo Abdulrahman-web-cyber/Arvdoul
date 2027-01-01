@@ -2,7 +2,7 @@
 
 import { logIgnored } from "../utils/logIgnored.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Compass,
   Search,
@@ -57,6 +57,8 @@ import {
 } from "../design-system/tokens.js";
 import { cn } from "../lib/utils";
 import { readWarmSearch, writeWarmSearch } from "../utils/localContentCache.js";
+import { useSearchStore } from "../store/searchStore.js";
+import metricsService from "../services/metricsService.js";
 import { prefetchRoute } from "../utils/routePrefetcher.js";
 import { raceWithTimeout } from "../utils/raceWithTimeout.js";
 
@@ -68,6 +70,19 @@ const EXPLORE_SCOPES = [
   { id: "communities", label: "Communities", icon: Globe },
   { id: "events", label: "Events", icon: Calendar },
 ];
+const EXPLORE_SCOPE_IDS = new Set(EXPLORE_SCOPES.map((item) => item.id));
+
+function formatSnapshotAge(savedAt, now) {
+  if (!savedAt) return null;
+  const ageMs = Math.max(0, Number(now) - Number(savedAt));
+  if (!Number.isFinite(ageMs)) return null;
+  const minutes = Math.floor(ageMs / 60000);
+  if (minutes < 1) return "Updated just now";
+  if (minutes < 60) return `Updated ${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Updated ${hours}h ago`;
+  return `Updated ${Math.floor(hours / 24)}d ago`;
+}
 
 function formatShortDate(dateValue) {
   if (!dateValue) return "Upcoming";
@@ -134,6 +149,8 @@ export default function ExploreScreen() {
   const { motionEnabled, tier: materialTier } = useAdaptiveMaterial();
 
   const viewerId = user?.uid || null;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const recentSearches = useSearchStore((state) => (Array.isArray(state.recent) ? state.recent : []));
   const exploreCacheKey = "explore:hub_v1";
   const initialWarmExplore = useMemo(
     () => readWarmSearch(viewerId || "public", exploreCacheKey),
@@ -148,8 +165,11 @@ export default function ExploreScreen() {
         initialWarmExplore.events?.length)
   );
 
-  const [scope, setScope] = useState("all");
+  const initialScope = EXPLORE_SCOPE_IDS.has(searchParams.get("scope")) ? searchParams.get("scope") : "all";
+  const [scope, setScope] = useState(initialScope);
   const [quickQuery, setQuickQuery] = useState("");
+  const [snapshotAt, setSnapshotAt] = useState(() => Number(initialWarmExplore?.savedAt) || null);
+  const [snapshotNow, setSnapshotNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(!hasWarmExplore);
   const [refreshing, setRefreshing] = useState(false);
   const [fatalError, setFatalError] = useState(null);
@@ -169,6 +189,28 @@ export default function ExploreScreen() {
   hasExploreContentRef.current = Boolean(
     people.length || hashtags.length || sparks.length || communities.length || events.length
   );
+
+  const urlScopeParam = searchParams.get("scope") || "all";
+  useEffect(() => {
+    if (EXPLORE_SCOPE_IDS.has(urlScopeParam) && urlScopeParam !== scope) {
+      setScope(urlScopeParam);
+    }
+  }, [urlScopeParam, scope]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setSnapshotNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleScopeChange = useCallback((nextScope) => {
+    if (!EXPLORE_SCOPE_IDS.has(nextScope)) return;
+    setScope(nextScope);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextScope === "all") nextParams.delete("scope");
+    else nextParams.set("scope", nextScope);
+    setSearchParams(nextParams, { replace: true });
+    metricsService.incrementCounter("explore_scope_selected_total");
+  }, [searchParams, setSearchParams]);
 
   const hydratePeopleMeta = useCallback(async (items, activeViewerId) => {
     const ids = items
@@ -224,6 +266,9 @@ export default function ExploreScreen() {
     if (force) setRefreshing(true);
     else if (!hasExploreContentRef.current) setLoading(true);
     setFatalError(null);
+    // A section that fails must keep its last good snapshot. Writing an empty
+    // array for the failed source blanked Explore after one cold timeout.
+    const priorWarm = readWarmSearch(viewerId || "public", exploreCacheKey) || {};
 
     const bounded = (p, label) => raceWithTimeout(p, 9000, { timeoutError: `${label} timed out` });
     const [
@@ -262,13 +307,13 @@ export default function ExploreScreen() {
     if (seq !== loadSeqRef.current) return;
 
     let succeededCount = 0;
-    let nextPeople = null;
-    let nextTags = null;
-    let nextSparks = null;
-    let nextCommunities = null;
-    let nextEvents = null;
+    let nextPeople = Array.isArray(priorWarm.people) ? priorWarm.people : [];
+    let nextTags = Array.isArray(priorWarm.hashtags) ? priorWarm.hashtags : [];
+    let nextSparks = Array.isArray(priorWarm.sparks) ? priorWarm.sparks : [];
+    let nextCommunities = Array.isArray(priorWarm.communities) ? priorWarm.communities : [];
+    let nextEvents = Array.isArray(priorWarm.events) ? priorWarm.events : [];
 
-    if (peopleRes.status === "fulfilled" && peopleRes.value?.success !== false) {
+    if (peopleRes.status === "fulfilled" && peopleRes.value && peopleRes.value.success !== false) {
       succeededCount += 1;
       const items = (peopleRes.value?.items || [])
         .filter((u) => (u?.id || u?.uid) && (u?.id || u?.uid) !== viewerId)
@@ -278,7 +323,7 @@ export default function ExploreScreen() {
       hydratePeopleMeta(items, viewerId);
     }
 
-    if (tagsRes.status === "fulfilled" && Array.isArray(tagsRes.value?.facetValues)) {
+    if (tagsRes.status === "fulfilled" && tagsRes.value && tagsRes.value.success !== false && Array.isArray(tagsRes.value.facetValues)) {
       succeededCount += 1;
       nextTags = tagsRes.value.facetValues
         .map((tag) => ({
@@ -308,7 +353,12 @@ export default function ExploreScreen() {
       setEvents(nextEvents);
     }
 
+    const failedCount = 5 - succeededCount;
     if (succeededCount > 0) {
+      setSnapshotAt(Date.now());
+      if (failedCount > 0) {
+        setFatalError(`${failedCount} discovery ${failedCount === 1 ? "feed" : "feeds"} could not refresh.`);
+      }
       writeWarmSearch(viewerId || "public", exploreCacheKey, {
         people: (nextPeople || []).map((p) => ({
           id: p.id || p.uid,
@@ -410,10 +460,20 @@ export default function ExploreScreen() {
     };
     const onAuthorHidden = (evt) => {
       const targetId = evt?.detail?.targetId;
+      const action = evt?.detail?.action;
       if (!targetId) return;
+      const hideActions = new Set(["block", "mute", "restrict"]);
+      // Legacy dispatch has no action and was a hide.
+      if (action && !hideActions.has(action)) {
+        // Unblock/unmute/unrestrict should bring the author back rather than
+        // leave Explore permanently filtered for this session.
+        loadDiscovery({ force: true });
+        return;
+      }
       setPeople((prev) => prev.filter((p) => (p.id || p.uid) !== targetId));
       setSparks((prev) => prev.filter((v) => (v.authorId || v.creator?.id || v.userId) !== targetId));
       setEvents((prev) => prev.filter((ev) => ev.organizerId !== targetId));
+      setCommunities((prev) => prev.filter((c) => (c.ownerId || c.creatorId || c.authorId) !== targetId));
     };
     window.addEventListener("arvdoul:follow-changed", onFollowChanged);
     window.addEventListener("arvdoul:author_hidden", onAuthorHidden);
@@ -421,7 +481,7 @@ export default function ExploreScreen() {
       window.removeEventListener("arvdoul:follow-changed", onFollowChanged);
       window.removeEventListener("arvdoul:author_hidden", onAuthorHidden);
     };
-  }, [viewerId, applyFollowTransition]);
+  }, [viewerId, applyFollowTransition, loadDiscovery]);
 
   const handleToggleFollow = useCallback(async (targetId) => {
     if (!viewerId) {
@@ -486,6 +546,7 @@ export default function ExploreScreen() {
   const handleQuickSearchSubmit = useCallback((e) => {
     e?.preventDefault?.();
     const trimmed = quickQuery.trim();
+    metricsService.incrementCounter("explore_queries_total");
     if (trimmed) {
       navigate(`/search?q=${encodeURIComponent(trimmed)}`);
     } else {
@@ -507,6 +568,26 @@ export default function ExploreScreen() {
     sparks.length > 0 ||
     communities.length > 0 ||
     events.length > 0;
+
+  const scopeContentCount = scope === "people"
+    ? people.length
+    : scope === "tags"
+      ? hashtags.length
+      : scope === "sparks"
+        ? sparks.length
+        : scope === "communities"
+          ? communities.length
+          : scope === "events"
+            ? events.length
+            : hasAnyContent ? 1 : 0;
+  const scopeEmptyCopy = {
+    people: "No people to discover yet.",
+    tags: "No trending topics yet.",
+    sparks: "No Sparks to watch yet.",
+    communities: "No communities to join yet.",
+    events: "No upcoming events yet.",
+  };
+  const snapshotLabel = formatSnapshotAge(snapshotAt, snapshotNow);
 
   return (
     <div
@@ -555,7 +636,10 @@ export default function ExploreScreen() {
 
             <button
               type="button"
-              onClick={() => loadDiscovery({ force: true })}
+              onClick={() => {
+                metricsService.incrementCounter("explore_refresh_total");
+                loadDiscovery({ force: true });
+              }}
               disabled={refreshing}
               aria-label="Refresh discovery feeds"
               className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-arv-line bg-arv-surface-inset px-3 text-xs font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink disabled:opacity-60"
@@ -564,6 +648,12 @@ export default function ExploreScreen() {
               <span className="hidden sm:inline">Refresh</span>
             </button>
           </div>
+
+          {snapshotLabel && (
+            <p role="status" className={cn("mb-2 text-[11px] font-medium tabular-nums", "text-arv-ink-muted")}>
+              {snapshotLabel}
+            </p>
+          )}
 
           <form onSubmit={handleQuickSearchSubmit} className="flex items-center gap-2">
             <div className="relative flex-1 flex items-center">
@@ -586,6 +676,25 @@ export default function ExploreScreen() {
             </button>
           </form>
 
+          {recentSearches.length > 0 && (
+            <div className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar" aria-label="Recent searches">
+              <span className={cn("text-[11px] font-semibold uppercase tracking-wide shrink-0", "text-arv-ink-muted")}>
+                Recent
+              </span>
+              {recentSearches.slice(0, 4).map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => navigate(`/search?q=${encodeURIComponent(term)}`)}
+                  className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full border border-arv-line bg-arv-surface-inset px-2.5 py-1 text-[11px] font-semibold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  <Search className="h-3 w-3" aria-hidden="true" />
+                  <span className="max-w-[140px] truncate">{term}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Scope Rail */}
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3.5" role="tablist" aria-label="Explore filters">
             {EXPLORE_SCOPES.map((tab) => {
@@ -597,7 +706,7 @@ export default function ExploreScreen() {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setScope(tab.id)}
+                  onClick={() => handleScopeChange(tab.id)}
                   style={active ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.42)}` } : undefined}
                   className={cn(
                     "min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all",
@@ -622,6 +731,34 @@ export default function ExploreScreen() {
           />
         ) : (
           <>
+            {!loading && scope !== "all" && scopeContentCount === 0 && (
+              <EmptyState
+                icon={Compass}
+                title="Nothing here yet"
+                description={scopeEmptyCopy[scope] || "Try another discovery section or search directly."}
+                actionLabel="Search"
+                onAction={() => navigate("/search")}
+              />
+            )}
+            {fatalError && hasAnyContent && (
+              <div
+                role="status"
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm text-arv-ink"
+                style={{
+                  borderColor: 'var(--arv-warning)',
+                  background: 'color-mix(in srgb, var(--arv-warning) 10%, transparent)',
+                }}
+              >
+                <span>{fatalError} Showing the last good snapshot.</span>
+                <button
+                  type="button"
+                  onClick={() => loadDiscovery({ force: true })}
+                  className="min-h-[36px] rounded-lg px-3 text-xs font-semibold text-arv-ink-secondary hover:bg-[var(--arv-surface-hover)]"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             {/* Global People & Rising Creators */}
             {showPeople && (
               <section aria-label="Citizens and Creators Worldwide">
@@ -677,23 +814,11 @@ export default function ExploreScreen() {
                       return (
                         <div
                           key={pid}
-                          role="button"
-                          tabIndex={0}
                           onMouseEnter={() => prefetchRoute(`/profile/${pid}`)}
                           onTouchStart={() => prefetchRoute(`/profile/${pid}`)}
-                          onClick={(e) => {
-                            if (e.target instanceof Element && e.target.closest("button, a")) return;
-                            navigate(`/profile/${pid}`);
-                          }}
-                          onKeyDown={(e) => {
-                            if ((e.key === "Enter" || e.key === " ") && !(e.target instanceof Element && e.target.closest("button, a"))) {
-                              e.preventDefault();
-                              navigate(`/profile/${pid}`);
-                            }
-                          }}
                           className={cn(
                             glassCardClass,
-                            "p-4 flex flex-col justify-between gap-3 cursor-pointer focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                            "p-4 flex flex-col justify-between gap-3"
                           )}
                         >
                           <div className="flex items-center gap-3 min-w-0">
@@ -711,7 +836,13 @@ export default function ExploreScreen() {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1">
                                 <h3 className={cn("font-bold text-sm truncate", "text-arv-ink")}>
-                                  {displayName}
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate(`/profile/${pid}`)}
+                                    className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple rounded"
+                                  >
+                                    {displayName}
+                                  </button>
                                 </h3>
                                 {isVerified && (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--arv-info)] shrink-0" aria-label="Verified" />
@@ -1066,7 +1197,7 @@ export default function ExploreScreen() {
               </section>
             )}
 
-            {!loading && !hasAnyContent && (
+            {!loading && scope === "all" && !hasAnyContent && (
               <EmptyState
                 icon={Compass}
                 title="Nothing to explore yet"

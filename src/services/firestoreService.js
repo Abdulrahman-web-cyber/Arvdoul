@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 // src/services/firestoreService.js
 
 import { countersManager } from '../utils/CountersManager.js';
@@ -237,7 +238,7 @@ class EnterpriseFirestoreService {
         try {
           await Promise.race([
             auth.authStateReady(),
-            new Promise((res) => setTimeout(res, 1000))
+            new Promise((res) => setTimeout(res, adaptiveTimeoutMs(15000)))
           ]);
           currentUser = auth.currentUser;
         } catch (error) { logIgnored('src/services/firestoreService.js:236')(error);
@@ -253,7 +254,7 @@ class EnterpriseFirestoreService {
           setTimeout(() => {
             unsub();
             resolve(auth.currentUser);
-          }, 1000);
+          }, adaptiveTimeoutMs(15000));
         });
       }
       // Fail closed on identity. The old code signed in ANONYMOUSLY (a throwaway
@@ -290,7 +291,7 @@ class EnterpriseFirestoreService {
         { fallback: `user ${String(currentUser.uid).slice(0, 6)}` }
       );
       const authorHandle = deriveHandle(
-        authorProfile?.username || authorProfile?.handle || postData.authorUsername
+        authorProfile?.username || authorProfile?.handle
       ) || '';
       const authorPhoto = authorProfile?.photoURL || currentUser.photoURL || null;
 
@@ -327,7 +328,7 @@ class EnterpriseFirestoreService {
           url,
           type: m.type || 'image',
           name: m.name || '',
-          alt: m.alt || '',
+          alt: String(m.alt || '').slice(0, 200),
           order: typeof m.order === 'number' ? m.order : idx,
           ...(thumbnail ? { thumbnail } : {}),
           ...(coverUrl ? { coverUrl } : {}),
@@ -419,6 +420,18 @@ class EnterpriseFirestoreService {
         ...collaboratorUids,
       ].filter((uid) => typeof uid === 'string' && uid.trim()))].slice(0, 20);
 
+      const rawVideo = postData.video && typeof postData.video === 'object' ? postData.video : {};
+      const safeVideoUrl = isSafeRemoteUrl(rawVideo.url)
+        ? rawVideo.url
+        : (isSafeRemoteUrl(videoItem?.url) ? videoItem.url : '');
+      const safeVideoThumbnail = isSafeRemoteUrl(rawVideo.thumbnail)
+        ? rawVideo.thumbnail
+        : (isSafeRemoteUrl(videoItem?.thumbnail) ? videoItem.thumbnail : null);
+      const videoDurationRaw = Number(rawVideo.duration ?? videoItem?.duration ?? 0);
+      const safeVideoDuration = Number.isFinite(videoDurationRaw)
+        ? Math.max(0, Math.min(86400, Math.round(videoDurationRaw)))
+        : 0;
+
       const postDoc = {
         type: postData.type || 'text',
         content: postData.content || '',
@@ -470,7 +483,13 @@ class EnterpriseFirestoreService {
         ...(postData.type === 'question' && { question: this._normaliseQuestion(postData.question, postData.content) }),
         ...(postData.type === 'link' && { link: sanitizeLink(postData.link) }),
         ...(postData.type === 'event' && { event: sanitizeEvent(postData.event) }),
-        ...(postData.type === 'video' && { video: postData.video || { url: videoItem?.url || '', thumbnail: videoItem?.thumbnail || null } }),
+        ...(postData.type === 'video' && {
+          video: {
+            url: safeVideoUrl,
+            duration: safeVideoDuration,
+            ...(safeVideoThumbnail ? { thumbnail: safeVideoThumbnail } : {}),
+          },
+        }),
         ...(postData.type === 'audio' && { audio: sanitizeAudio(postData.audio) }),
         visibility: postData.visibility || CONFIG.POST_VISIBILITY.PUBLIC,
         enableComments: postData.enableComments !== false,
@@ -1168,7 +1187,7 @@ class EnterpriseFirestoreService {
       await countersManager.applyAll({
         items: posts,
         collection: 'posts',
-        fields: ['likes'],
+        fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
         scope: 'stats',
         skipDeferred: true,
       });
@@ -1293,6 +1312,81 @@ class EnterpriseFirestoreService {
             .filter((uid) => typeof uid === 'string' && uid.trim())
             .map((uid) => uid.trim())
         )].slice(0, 20);
+      }
+      if (Array.isArray(cleanUpdates.tags)) {
+        cleanUpdates.tags = [...new Set(
+          cleanUpdates.tags
+            .map((tag) => String(tag || '').trim().replace(/^#+/, '').toLowerCase())
+            .filter(Boolean)
+        )].slice(0, 20);
+      }
+      if (typeof cleanUpdates.content === 'string') {
+        cleanUpdates.content = cleanUpdates.content.slice(0, 2200);
+      }
+      if (typeof cleanUpdates.title === 'string') {
+        cleanUpdates.title = cleanUpdates.title.slice(0, 200);
+      }
+      const safeRemote = (value) =>
+        typeof value === 'string' && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+      if (Array.isArray(cleanUpdates.media)) {
+        cleanUpdates.media = cleanUpdates.media
+          .filter((item) => item && typeof item === 'object')
+          .slice(0, 10)
+          .map((item) => {
+            const clean = { ...item };
+            for (const key of ['url', 'thumbnail', 'coverUrl']) {
+              if (clean[key] === undefined) continue;
+              const safe = safeRemote(clean[key]);
+              if (safe) clean[key] = safe;
+              else delete clean[key];
+            }
+            return clean;
+          });
+      }
+      if (cleanUpdates.video && typeof cleanUpdates.video === 'object') {
+        const url = safeRemote(cleanUpdates.video.url);
+        if (url) {
+          cleanUpdates.video = {
+            url,
+            ...(safeRemote(cleanUpdates.video.thumbnail)
+              ? { thumbnail: cleanUpdates.video.thumbnail }
+              : {}),
+            duration: Math.max(0, Math.min(86400, Number(cleanUpdates.video.duration) || 0)),
+          };
+        } else {
+          delete cleanUpdates.video;
+        }
+      }
+      if (cleanUpdates.link && typeof cleanUpdates.link === 'object') {
+        const url = safeRemote(cleanUpdates.link.url);
+        if (url) {
+          cleanUpdates.link = {
+            url,
+            title: String(cleanUpdates.link.title || '').slice(0, 200),
+            description: String(cleanUpdates.link.description || '').slice(0, 1000),
+          };
+        } else {
+          delete cleanUpdates.link;
+        }
+      }
+      if (cleanUpdates.audio && typeof cleanUpdates.audio === 'object') {
+        const url = safeRemote(cleanUpdates.audio.url);
+        if (url) {
+          cleanUpdates.audio = {
+            url,
+            title: String(cleanUpdates.audio.title || '').slice(0, 200),
+            ...(safeRemote(cleanUpdates.audio.coverUrl) ? { coverUrl: cleanUpdates.audio.coverUrl } : {}),
+          };
+        } else {
+          delete cleanUpdates.audio;
+        }
+      }
+      if (cleanUpdates.event && typeof cleanUpdates.event === 'object') {
+        cleanUpdates.event = {
+          title: String(cleanUpdates.event.title || '').slice(0, 200),
+          description: String(cleanUpdates.event.description || '').slice(0, 2000),
+          location: String(cleanUpdates.event.location || '').slice(0, 200),
+        };
       }
       if ('scheduledTime' in cleanUpdates) {
         const parsedScheduled =
@@ -1568,12 +1662,29 @@ class EnterpriseFirestoreService {
   async likePost(postId, userId) {
     if (!postId || !userId) return { success: false, error: 'Missing postId or userId' };
 
-    // Offline / local posts: the device-local registry is the source of truth
-    // and there is no server document to write, so this is a genuine success.
-    const isLocalOnly = postId.startsWith('local_') || postId.startsWith('offline_') || !navigator.onLine;
-    if (isLocalOnly) {
+    // A local-only post has no server document. A real post liked while
+    // offline must be queued, or the optimistic heart never reaches the server.
+    const isLocalOnly = postId.startsWith('local_') || postId.startsWith('offline_');
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isLocalOnly || isOffline) {
+      if (isOffline && !isLocalOnly) {
+        try {
+          const { offlineQueue } = await import('../utils/OfflineQueue.js');
+          await offlineQueue.enqueue({
+            type: 'post.like',
+            payload: { postId, userId },
+            priority: 'high',
+            ownerUid: userId,
+          });
+        } catch (queueErr) {
+          logger.warn('Offline like could not be queued', { postId, error: queueErr?.message });
+          return { success: false, error: 'Could not queue this like' };
+        }
+      }
       this._rememberLocalLike(postId, userId, true);
-      return { success: true, alreadyLiked: false, localOnly: true };
+      this._patchViewerState(postId, userId, { liked: true });
+      this._patchCachedPostStat(postId, 'likes', 1, { updateLikesTotal: true });
+      return { success: true, alreadyLiked: false, localOnly: true, offlineQueued: isOffline && !isLocalOnly };
     }
 
     try {
@@ -1901,10 +2012,27 @@ class EnterpriseFirestoreService {
   async unlikePost(postId, userId) {
     if (!postId || !userId) return { success: false };
 
-    const isLocalOnly = postId.startsWith('local_') || postId.startsWith('offline_') || !navigator.onLine;
-    if (isLocalOnly) {
+    const isLocalOnly = postId.startsWith('local_') || postId.startsWith('offline_');
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isLocalOnly || isOffline) {
+      if (isOffline && !isLocalOnly) {
+        try {
+          const { offlineQueue } = await import('../utils/OfflineQueue.js');
+          await offlineQueue.enqueue({
+            type: 'post.unlike',
+            payload: { postId, userId },
+            priority: 'high',
+            ownerUid: userId,
+          });
+        } catch (queueErr) {
+          logger.warn('Offline unlike could not be queued', { postId, error: queueErr?.message });
+          return { success: false, error: 'Could not queue this unlike' };
+        }
+      }
       this._rememberLocalLike(postId, userId, false);
-      return { success: true, localOnly: true };
+      this._patchViewerState(postId, userId, { liked: false });
+      this._patchCachedPostStat(postId, 'likes', -1, { updateLikesTotal: true });
+      return { success: true, localOnly: true, offlineQueued: isOffline && !isLocalOnly };
     }
 
     try {

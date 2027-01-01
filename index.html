@@ -101,11 +101,13 @@
           var saved = null;
           try { saved = window.localStorage && window.localStorage.getItem('theme'); } catch (_) {}
           var prefersDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = saved === 'dark' || (saved === 'system' && prefersDark);
+          var isMidnight = saved === 'midnight';
+          var isDark = saved === 'dark' || isMidnight || (saved === 'system' && prefersDark);
           var root = document.documentElement;
-          root.classList.remove('light', 'dark');
+          root.classList.remove('light', 'dark', 'midnight');
           root.classList.add(isDark ? 'dark' : 'light');
-          root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+          if (isMidnight) root.classList.add('midnight');
+          root.setAttribute('data-theme', isMidnight ? 'midnight' : (isDark ? 'dark' : 'light'));
           var bg = isDark ? '#010220' : '#E7E6FD';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
@@ -140,6 +142,89 @@
         -webkit-tap-highlight-color: transparent;
       }
 
+      /* Instant first paint: a neutral content-shaped skeleton (no brand mark;
+         SplashScreen remains the only branded startup renderer). Removed by
+         main.jsx after React's first committed frame via .app-loading. Only
+         opacity animates, so it stays cheap on low-end devices. */
+      .app-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+        background: #E7E6FD;
+        color: #1a1633;
+        box-sizing: border-box;
+      }
+      html[data-theme="dark"] .app-loading,
+      html.dark .app-loading {
+        background: #010220;
+        color: #eceafd;
+      }
+      .app-loading__row {
+        width: 100%;
+        max-width: 420px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .app-loading__avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.12;
+        flex: none;
+      }
+      .app-loading__lines {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex: 1;
+      }
+      .app-loading__lines i {
+        display: block;
+        height: 10px;
+        border-radius: 999px;
+        background: currentColor;
+        opacity: 0.1;
+      }
+      .app-loading__lines i:last-child { width: 60%; }
+      .app-loading__card {
+        width: 100%;
+        max-width: 420px;
+        height: 180px;
+        border-radius: 20px;
+        background: currentColor;
+        opacity: 0.08;
+      }
+      .app-loading__card--short { height: 96px; }
+      .app-loading__label {
+        margin: 4px 0 0;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        opacity: 0.7;
+      }
+      .app-loading__row,
+      .app-loading__card {
+        animation: app-loading-pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes app-loading-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.62; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .app-loading__row, .app-loading__card { animation: none; }
+      }
+      html.arvdoul-lite-mode .app-loading__row,
+      html.arvdoul-lite-mode .app-loading__card { animation: none; }
+
     </style>
     
     <!-- Global error logging -->
@@ -153,6 +238,17 @@
     </script>
   </head>
   <body>
+    <!-- Neutral first-paint skeleton; removed after React's first frame. -->
+    <div class="app-loading" role="status" aria-live="polite" aria-label="Loading">
+      <div class="app-loading__row" aria-hidden="true">
+        <span class="app-loading__avatar"></span>
+        <span class="app-loading__lines"><i></i><i></i></span>
+      </div>
+      <div class="app-loading__card" aria-hidden="true"></div>
+      <div class="app-loading__card app-loading__card--short" aria-hidden="true"></div>
+      <p class="app-loading__label">Loading…</p>
+    </div>
+
     <!-- Root container -->
     <div id="root">
     </div>

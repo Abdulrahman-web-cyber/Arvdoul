@@ -83,8 +83,10 @@ describe('Cloud Functions deploy contract', () => {
     [...indexSrc.matchAll(/require\('\.\/([a-zA-Z]+)\.js'\)/g)].map((m) => `${m[1]}.js`)
   );
 
-  test('every client-called callable is exported somewhere', () => {
-    const missing = [...called].filter((n) => !allExports.has(n));
+  test('every client-called callable is exported by Functions or an Edge route', () => {
+    const edgeSource = read(path.join(srcDir, 'services', 'supabaseEdgeClient.js'));
+    const edgeNames = new Set([...edgeSource.matchAll(/^\s*([A-Za-z0-9_]+):\s*\{\s*fn:/gm)].map((m) => m[1]));
+    const missing = [...called].filter((n) => !allExports.has(n) && !edgeNames.has(n));
     expect(missing).toEqual([]);
   });
 

@@ -73,6 +73,16 @@ describe('vibes dead controls removed', () => {
 });
 
 describe('in-feed story strip drops the same dead controls', () => {
+  test('a different signed-in account clears the previous strip before its live read', () => {
+    expect(inFeed).toMatch(/stateUidRef\.current !== user\.uid/);
+    expect(inFeed).toMatch(/creatorsCountRef\.current = 0/);
+  });
+
+  test('the Vibes directory clears the previous account before its live read', () => {
+    expect(screen).toMatch(/storiesUidRef\.current !== user\.uid/);
+    expect(screen).toMatch(/storiesUidRef\.current = null/);
+  });
+
   test('no isLive field or LIVE badge', () => {
     expect(inFeed).not.toMatch(/isLive/);
     expect(inFeed).not.toMatch(/>\s*LIVE\s*</);

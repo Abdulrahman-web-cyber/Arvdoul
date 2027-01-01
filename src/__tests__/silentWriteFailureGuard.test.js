@@ -33,7 +33,9 @@ const DATA_LAYER_DIRS = ['services', 'utils', 'store', 'offline', 'firebase'];
 
 // A persistence mutation. Deliberately narrow to Firestore write primitives so
 // in-memory bookkeeping (`map.set`, `arr.push`) is not mistaken for a write.
-const WRITE = /\b(setDoc|updateDoc|addDoc|deleteDoc|runTransaction|writeBatch|setDoc\(|\.commit\()/;
+// Require a word boundary after the primitive so a local helper named
+// `addDocs(...)` (an array push) is not mistaken for `addDoc(...)`.
+const WRITE = /\b(setDoc|updateDoc|addDoc|deleteDoc|runTransaction|writeBatch)\b|\.commit\(/;
 
 // Any observable outcome: a log call, crash report, rethrow, or explicit
 // failure return. Kept broad so a legitimate best-effort catch is never flagged.

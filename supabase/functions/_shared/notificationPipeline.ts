@@ -48,6 +48,23 @@ export const CATEGORY_PREF_MAP: Record<string, string> = {
   group_join_request: 'groupMessages',
   mention: 'mentions',
   channel_mention: 'mentions',
+  comment: 'mentions',
+  post_comment: 'mentions',
+  reply: 'mentions',
+  answer: 'mentions',
+  answer_accepted: 'mentions',
+  likes: 'likes',
+  like: 'likes',
+  post_like: 'likes',
+  story_like: 'likes',
+  vibe_like: 'likes',
+  vibe_reaction: 'likes',
+  reaction: 'likes',
+  follow: 'followers',
+  follow_request: 'followers',
+  follow_accepted: 'followers',
+  friend_request: 'followers',
+  friend_accepted: 'followers',
   community_announcement: 'communityAnnouncements',
   community_activity: 'communityActivity',
   incoming_call: 'callNotifications',
@@ -55,12 +72,34 @@ export const CATEGORY_PREF_MAP: Record<string, string> = {
   voice_call: 'callNotifications',
   video_call: 'callNotifications',
   gift_received: 'giftNotifications',
+  gift: 'giftNotifications',
+  tip: 'giftNotifications',
+  tip_received: 'giftNotifications',
   creator_request: 'creatorRequests',
   royal_announcement: 'royalAnnouncements',
   event_update: 'eventNotifications',
   event_invite: 'eventNotifications',
   event_rsvp: 'eventNotifications',
 };
+
+export const DND_EXEMPT_TYPES = new Set([
+  'security_alert',
+  'payment_received',
+  'withdrawal_approved',
+  'withdrawal_rejected',
+  'payout_approved',
+  'payout_rejected',
+  'verification',
+  'verification_approved',
+  'verification_rejected',
+  'purchase',
+  'tip',
+  'tip_received',
+  'content_removed',
+  'account_warning',
+  'account_restored',
+  'support_reply',
+]);
 
 export function isDndActive(dnd: Record<string, unknown> | null | undefined, now = new Date()): boolean {
   if (!dnd?.enabled) return false;
@@ -111,7 +150,7 @@ export async function shouldDeliverNotification(
   if (typeMap && typeMap[type] === false) return { deliver: false, reason: `type_${type}_disabled` };
   if (prefKey && prefs[prefKey] === false) return { deliver: false, reason: `category_${prefKey}_disabled` };
   const dnd = prefs.doNotDisturb as Record<string, unknown> | undefined;
-  const bypassDnd = type === 'security_alert' || type === 'system_alert';
+  const bypassDnd = DND_EXEMPT_TYPES.has(type);
   if (!bypassDnd && dnd?.enabled && isDndActive(dnd)) return { deliver: false, reason: 'dnd_active' };
   return { deliver: true };
 }

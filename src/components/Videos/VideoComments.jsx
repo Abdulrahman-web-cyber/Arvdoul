@@ -40,7 +40,7 @@ const VideoComments = memo(({
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { user, userProfile } = useAuth();
-  const { tier: materialTier, blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { tier: materialTier, motionEnabled } = useAdaptiveMaterial();
   const inputRef = useRef(null);
   const loadSeqRef = useRef(0);
   const [comments, setComments] = useState([]);
@@ -264,7 +264,9 @@ const VideoComments = memo(({
     if (!isOpen || !canonicalTargetId) return undefined;
     loadComments({ reset: true });
     let cancelled = false;
-    let unsubscribe = null;
+    let commentSvc = null;
+    let subscriptionId = null;
+    let liveErrorShown = false;
     (async () => {
       try {
         const { getAuthInstance } = await import('../../firebase/firebase.js');
@@ -273,10 +275,22 @@ const VideoComments = memo(({
         if (cancelled) return;
         const { getCommentService } = await import('../../services/commentService.js');
         if (cancelled) return;
-        unsubscribe = getCommentService().subscribeToPostComments(
+        commentSvc = getCommentService();
+        subscriptionId = commentSvc.subscribeToPostComments(
           canonicalTargetId,
           (update) => {
-            if (cancelled || update?.type !== 'update' || !Array.isArray(update.comments)) return;
+            if (cancelled) return;
+            if (update?.type === 'error') {
+              if (!liveErrorShown) {
+                liveErrorShown = true;
+                toast.error('Live comment updates are paused. Pull to refresh.');
+              }
+              setLoading(false);
+              setHasResolved(true);
+              return;
+            }
+            if (update?.type !== 'update' || !Array.isArray(update.comments)) return;
+            const removedIds = new Set(update.removedIds || []);
             setComments((prev) => {
               const prevById = new Map(prev.map((item) => [item.id, item]));
               const incomingIds = new Set();
@@ -293,8 +307,8 @@ const VideoComments = memo(({
                 }
                 return mapped;
               });
-              const trailing = prev.filter((item) => !incomingIds.has(item.id) && !String(item.id).startsWith('local_'));
-              const pendingLocal = prev.filter((item) => String(item.id).startsWith('local_'));
+              const trailing = prev.filter((item) => !incomingIds.has(item.id) && !removedIds.has(item.id) && !String(item.id).startsWith('local_'));
+              const pendingLocal = prev.filter((item) => String(item.id).startsWith('local_') && !removedIds.has(item.id));
               return [...pendingLocal, ...mergedIncoming, ...trailing];
             });
             setLoading(false);
@@ -308,7 +322,7 @@ const VideoComments = memo(({
     })();
     return () => {
       cancelled = true;
-      if (typeof unsubscribe === 'function') unsubscribe();
+      if (subscriptionId) commentSvc?.unsubscribe?.(subscriptionId);
     };
   }, [isOpen, canonicalTargetId, loadComments, mapComment, targetType, user?.uid]);
 
@@ -408,6 +422,17 @@ const VideoComments = memo(({
 
       if (res?.success === false && !res?.offlineQueued) {
         throw new Error(res.error || 'Failed to post comment');
+      }
+
+      if (res?.offlineQueued) {
+        // Do not render an optimistic local comment for a queued write: the
+        // realtime listener later delivers the real id, so a local copy would
+        // remain as a second, permanently un-interactable duplicate.
+        setNewComment('');
+        setReplyTo(null);
+        onCommentAdded?.(canonicalTargetId);
+        toast.info('Comment queued and will sync when back online');
+        return;
       }
 
       const persistedId = res?.commentId || res?.comment?.id || `local_${Date.now()}`;
@@ -752,7 +777,7 @@ const VideoComments = memo(({
         initial={motionEnabled ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         exit={motionEnabled ? { opacity: 0 } : undefined}
-        className={`fixed inset-0 z-[120] bg-black/60 flex justify-end flex-col ${blurEnabled ? 'backdrop-blur-sm' : ''}`}
+        className="arv-media-overlay fixed inset-0 z-[120] flex justify-end flex-col"
         onClick={onClose}
       >
         <motion.div
@@ -765,19 +790,15 @@ const VideoComments = memo(({
           style={{
             maxHeight: viewportHeight ? `${Math.round(viewportHeight * 0.92)}px` : '85dvh',
           }}
-          className={`w-full max-w-2xl mx-auto rounded-t-3xl border-t shadow-2xl overflow-hidden flex flex-col ${
-            blurEnabled
-              ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-white/12 text-onmedia backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] border-arv-line text-arv-ink backdrop-blur')
-              : (isDark ? 'bg-arv-canvas border-white/12 text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink')
-          }`}
+          className={`arv-glass-f w-full max-w-2xl mx-auto rounded-t-3xl overflow-hidden flex flex-col ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
         >
           {/* Drag Handle */}
           <div className="w-full flex items-center justify-center pt-3 pb-1">
-            <div className={`w-12 h-1.5 rounded-full ${isDark ? 'bg-white/20' : 'bg-arv-surface-secondary'}`} />
+            <div className="w-12 h-1.5 rounded-full bg-arv-surface-secondary" />
           </div>
 
           {/* Header */}
-          <div className={`flex items-center justify-between px-5 py-3 border-b ${isDark ? 'border-white/10' : 'border-arv-line'}`}>
+          <div className={`flex items-center justify-between px-5 py-3 border-b ${isDark ? 'border-arv-line' : 'border-arv-line'}`}>
             <div className="flex items-center gap-3">
               <h2 className={`${isDark ? 'text-onmedia' : 'text-arv-ink'} font-extrabold text-base tracking-tight`}>
                 Comments
@@ -789,7 +810,7 @@ const VideoComments = memo(({
               </h2>
 
               <div className={`flex items-center gap-1 p-0.5 rounded-xl border ${
-                isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line'
+                'bg-arv-surface-inset border-arv-line'
               }`}>
                 {['best', 'newest'].map((mode) => (
                   <button
@@ -813,7 +834,7 @@ const VideoComments = memo(({
               type="button"
               onClick={onClose}
               className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full flex items-center justify-center transition-colors focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                isDark ? 'bg-white/5 hover:bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] hover:text-onmedia' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
+                isDark ? 'bg-arv-surface-inset hover:bg-arv-surface-inset text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] hover:text-onmedia' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_70%,transparent)] hover:bg-[var(--arv-surface-pressed)] text-arv-ink'
               }`}
               aria-label="Close comments"
             >
@@ -886,8 +907,8 @@ const VideoComments = memo(({
                         onClick={handleLoadMoreComments}
                         className={`min-h-[44px] px-5 py-2 rounded-full text-xs font-semibold border transition-colors ${
                           isDark
-                            ? 'bg-white/5 border-white/15 text-[var(--arv-brand-violet)] hover:bg-white/10'
-                            : 'bg-white border-arv-line text-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-hover)]'
+                            ? 'bg-arv-surface-inset border-arv-line text-[var(--arv-brand-violet)] hover:bg-arv-surface-inset'
+                            : 'bg-arv-surface-inset border-arv-line text-[var(--arv-brand-violet)] hover:bg-[var(--arv-surface-hover)]'
                         }`}
                       >
                         Load more comments
@@ -920,8 +941,8 @@ const VideoComments = memo(({
           )}
 
           {commentsDisabled ? (
-            <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t flex items-center justify-center gap-2 text-xs font-semibold ${
-              isDark ? 'border-white/10 bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'border-arv-line bg-white text-arv-ink-secondary'
+            <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-arv-line flex items-center justify-center gap-2 text-xs font-semibold bg-arv-surface-inset ${
+              isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'
             }`}>
               <Lock className="w-4 h-4 shrink-0" />
               <span>Comments are turned off by the creator for this Spark</span>
@@ -930,7 +951,7 @@ const VideoComments = memo(({
             <>
               {/* Quick Reaction Emojis Ribbon */}
               <div className={`px-5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar border-t ${
-                isDark ? 'border-white/5 bg-white/[0.02]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_70%,transparent)] bg-white/60'
+                'border-arv-line bg-arv-surface-inset'
               }`}>
                 <span className={`text-[11px] font-bold uppercase tracking-wider flex-shrink-0 flex items-center gap-1 ${
                   isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_40%,transparent)]' : 'text-arv-ink-secondary'
@@ -943,7 +964,7 @@ const VideoComments = memo(({
                     type="button"
                     onClick={() => handleEmojiClick(emoji)}
                     className={`min-h-[44px] px-3 py-1 rounded-full text-sm transition-transform hover:scale-110 active:scale-95 flex-shrink-0 ${
-                      isDark ? 'bg-white/5 hover:bg-white/15' : 'bg-white hover:bg-[var(--arv-surface-hover)] border border-arv-line'
+                      'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border border-arv-line'
                     }`}
                   >
                     {emoji}
@@ -952,7 +973,7 @@ const VideoComments = memo(({
               </div>
 
               {/* Input Bar */}
-              <div className={`p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t ${isDark ? 'border-white/10 bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]' : 'border-arv-line bg-white'}`}>
+              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-arv-line bg-arv-surface-inset">
                 <div className="flex items-center gap-3">
                   <div
                     className="w-9 h-9 rounded-full flex items-center justify-center text-onmedia font-bold text-xs shadow-sm shadow-black/20 shrink-0 overflow-hidden"
@@ -975,7 +996,7 @@ const VideoComments = memo(({
                       placeholder={replyTo ? `Reply to ${replyToLabel}...` : 'Add a comment...'}
                       className={`w-full min-h-[44px] text-sm rounded-full pl-4 pr-12 py-2.5 focus:outline-none focus:ring-2 focus:ring-arvdoul-purple border transition-all ${
                         isDark
-                          ? 'bg-white/10 text-onmedia placeholder-white/40 border-white/10'
+                          ? 'bg-arv-surface-inset text-onmedia placeholder-white/40 border-arv-line'
                           : 'bg-arv-surface-inset text-arv-ink placeholder:text-arv-ink-muted border-arv-line'
                       }`}
                       maxLength={500}
@@ -1145,7 +1166,7 @@ const CommentItem = memo(({
               maxLength={500}
               aria-label="Edit comment"
               className={`flex-1 text-xs rounded-xl px-3 py-1.5 border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                isDark ? 'bg-white/10 border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
+                isDark ? 'bg-arv-surface-inset border-arv-line text-onmedia' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
               }`}
             />
             <button
@@ -1162,7 +1183,7 @@ const CommentItem = memo(({
               type="button"
               onClick={() => setEditingId(null)}
               aria-label="Cancel edit"
-              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cursor-pointer ${isDark ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'}`}
+              className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg cursor-pointer ${isDark ? 'bg-arv-surface-inset text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'}`}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1199,8 +1220,8 @@ const CommentItem = memo(({
                   isReacted
                     ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_50%,transparent)] text-[var(--arv-brand-violet)]'
                     : isDark
-                      ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:border-white/25'
-                      : 'bg-white border-arv-line text-arv-ink hover:border-arv-line'
+                      ? 'bg-arv-surface-inset border-arv-line text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:border-arv-line'
+                      : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:border-arv-line'
                 }`}
               >
                 <span>{emoji}</span>
@@ -1225,7 +1246,7 @@ const CommentItem = memo(({
             {reactionPickerFor === comment.id && (
               <div
                 className={`absolute left-0 bottom-full mb-1.5 z-20 flex items-center gap-1 px-2 py-1 rounded-full border shadow-lg ${
-                  isDark ? 'bg-arv-surface-inset border-white/15' : 'bg-white border-arv-line'
+                  isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-inset border-arv-line'
                 }`}
               >
                 {EMOJI_PRESETS.map((emoji) => (
@@ -1303,7 +1324,7 @@ const CommentItem = memo(({
 
         {reportingId === comment.id && (
           <div className={`mt-2 p-2 rounded-xl border flex flex-wrap items-center gap-1.5 ${
-            isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line'
+            isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-inset border-arv-line'
           }`}>
             <span className={`text-[11px] font-semibold mr-1 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]' : 'text-arv-ink-secondary'}`}>Reason:</span>
             {REPORT_REASONS.map((r) => (
@@ -1315,7 +1336,7 @@ const CommentItem = memo(({
                   setReportingId(null);
                 }}
                 className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
-                  isDark ? 'bg-white/10 hover:bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-onmedia' : 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-arv-ink'
+                  isDark ? 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-onmedia' : 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-arv-ink'
                 }`}
               >
                 {r.label}
@@ -1343,7 +1364,7 @@ const CommentItem = memo(({
               initial={motionEnabled ? { height: 0, opacity: 0 } : false}
               animate={{ height: 'auto', opacity: 1 }}
               exit={motionEnabled ? { height: 0, opacity: 0 } : undefined}
-              className={`mt-3 pl-3 border-l space-y-3 ${isDark ? 'border-white/10' : 'border-arv-line'}`}
+              className={`mt-3 pl-3 border-l space-y-3 ${isDark ? 'border-arv-line' : 'border-arv-line'}`}
             >
               {replies.map((reply) => {
                 const isReplyOwner = Boolean(currentUid && reply.user?.id === currentUid);
@@ -1396,7 +1417,7 @@ const CommentItem = memo(({
                             maxLength={500}
                             aria-label="Edit reply"
                             className={`flex-1 text-xs rounded-lg px-2.5 py-1 border focus:outline-none focus:ring-2 focus:ring-arvdoul-purple ${
-                              isDark ? 'bg-white/10 border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
+                              isDark ? 'bg-arv-surface-inset border-arv-line text-onmedia' : 'bg-arv-surface-inset border-arv-line text-arv-ink'
                             }`}
                           />
                           <button
@@ -1413,7 +1434,7 @@ const CommentItem = memo(({
                             type="button"
                             onClick={() => setEditingId(null)}
                             aria-label="Cancel reply edit"
-                            className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md cursor-pointer ${isDark ? 'bg-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'}`}
+                            className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-md cursor-pointer ${isDark ? 'bg-arv-surface-inset text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)]' : 'bg-arv-surface-secondary text-arv-ink-secondary'}`}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1451,8 +1472,8 @@ const CommentItem = memo(({
                                 isReacted
                                   ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_20%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_50%,transparent)] text-[var(--arv-brand-violet)]'
                                   : isDark
-                                    ? 'bg-white/5 border-white/10 text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:border-white/25'
-                                    : 'bg-white border-arv-line text-arv-ink hover:border-arv-line'
+                                    ? 'bg-arv-surface-inset border-arv-line text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] hover:border-arv-line'
+                                    : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:border-arv-line'
                               }`}
                             >
                               <span>{emoji}</span>
@@ -1476,7 +1497,7 @@ const CommentItem = memo(({
                           {reactionPickerFor === reply.id && (
                             <div
                               className={`absolute left-0 bottom-full mb-1.5 z-20 flex items-center gap-1 px-2 py-1 rounded-full border shadow-lg ${
-                                isDark ? 'bg-arv-surface-inset border-white/15' : 'bg-white border-arv-line'
+                                isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-inset border-arv-line'
                               }`}
                             >
                               {EMOJI_PRESETS.map((emoji) => (
@@ -1537,7 +1558,7 @@ const CommentItem = memo(({
 
                       {reportingId === reply.id && (
                         <div className={`mt-1.5 p-1.5 rounded-lg border flex flex-wrap items-center gap-1 ${
-                          isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line'
+                          isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-arv-surface-inset border-arv-line'
                         }`}>
                           {REPORT_REASONS.map((r) => (
                             <button
@@ -1548,7 +1569,7 @@ const CommentItem = memo(({
                                 setReportingId(null);
                               }}
                               className={`min-h-[28px] px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
-                                isDark ? 'bg-white/10 hover:bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-onmedia' : 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-arv-ink'
+                                isDark ? 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_20%,transparent)] text-onmedia' : 'bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-arv-ink'
                               }`}
                             >
                               {r.label}

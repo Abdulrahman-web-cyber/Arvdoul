@@ -108,6 +108,26 @@ const LEVEL_GATES = Object.freeze({
   sovereign: 1,
 });
 
+/** Concurrent live-viewer ceiling by broadcaster level. */
+const LIVE_VIEWER_LIMITS = Object.freeze({
+  5: 50,
+  10: 100,
+  20: 200,
+  30: 500,
+  50: 1000,
+});
+
+function getLiveViewerLimit(level = 1) {
+  const numeric = Number(level);
+  if (!Number.isFinite(numeric)) return LIVE_VIEWER_LIMITS[5];
+  const thresholds = Object.keys(LIVE_VIEWER_LIMITS).map(Number).sort((a, b) => a - b);
+  let limit = LIVE_VIEWER_LIMITS[thresholds[0]];
+  for (const threshold of thresholds) {
+    if (numeric >= threshold) limit = LIVE_VIEWER_LIMITS[threshold];
+  }
+  return limit;
+}
+
 /**
  * Passport visa-stamp thresholds. Kept here with the other gates so the
  * passport service never restates a gate number in a description string.
@@ -928,6 +948,13 @@ const TRANSACTION_STATES = Object.freeze({
 const COINS_PER_DOLLAR = 200;
 
 /**
+ * Maximum coin amount a single client-initiated money operation may move.
+ * Shared so the marketplace cannot advertise a listing the purchase callable
+ * will permanently reject.
+ */
+const MAX_COIN_OPERATION = 10000;
+
+/**
  * Minimum coin amount a withdrawal request may specify — SINGLE SOURCE OF TRUTH.
  *
  * The payout server (functions/monetization.js requestWithdrawal) rejects any
@@ -1409,6 +1436,8 @@ module.exports = {
   LEVEL_PERKS,
   XP_RULES,
   LEVEL_GATES,
+  LIVE_VIEWER_LIMITS,
+  getLiveViewerLimit,
   ROYAL_ELIGIBILITY,
   PASSPORT_STAMP_GATES,
   MAX_LEVEL,
@@ -1420,6 +1449,7 @@ module.exports = {
   CREATOR_TIERS,
   TRANSACTION_STATES,
   COINS_PER_DOLLAR,
+  MAX_COIN_OPERATION,
   MIN_WITHDRAWAL_COINS,
   NEW_USER_DEFAULTS,
   GIFT_CATALOG,

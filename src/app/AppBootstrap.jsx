@@ -2,7 +2,7 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
@@ -26,7 +26,7 @@ const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAIns
 const SWUpdateBanner = lazyWithRetry(() => import('../components/common/SWUpdateBanner.jsx'), 'SWUpdateBanner');
 const ConsentBanner = lazyWithRetry(() => import('../components/Consent/ConsentBanner.jsx'), 'ConsentBanner');
 const DevLoadInspector = import.meta.env.DEV
-  ? lazy(() => import('./DevLoadInspector.jsx'))
+  ? lazyWithRetry(() => import('./DevLoadInspector.jsx'), 'DevLoadInspector')
   : null;
 
 function warmSupabaseOrigin() {
@@ -45,8 +45,8 @@ function warmSupabaseOrigin() {
     link.href = origin;
     link.crossOrigin = 'anonymous';
     document.head?.appendChild?.(link);
-  } catch {
-    // Ignore malformed optional env URL
+  } catch (err) {
+    logIgnored('src/app/AppBootstrap.jsx:warmSupabaseOrigin')(err);
   }
 }
 

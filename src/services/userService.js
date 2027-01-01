@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/userService.js
@@ -134,7 +135,11 @@ class ProfessionalUserService {
     }
     keysToDelete.forEach(k => this.cache.delete(k));
     this.avatarCache.delete(`avatar_${userId}`);
-    this.recommendationCache.delete(userId);
+    // Recommendation entries are keyed `${uid}_${limit}` now; deleting the bare
+    // uid left every limit-scoped page stale after a follow/block/mute.
+    for (const key of [...this.recommendationCache.keys()]) {
+      if (key === userId || key.startsWith(`${userId}_`)) this.recommendationCache.delete(key);
+    }
     // Every graph mutation (follow/unfollow/block/mute/restrict/accept-request)
     // funnels through here, so this is the single point that keeps the spine's
     // edge + list caches from going stale. Preserve safety caches on follow/profile writes.
@@ -144,6 +149,12 @@ class ProfessionalUserService {
     });
     // Centralized cross-service invalidation (CacheManager + local warm stores).
     cacheManager.invalidateUser(userId);
+    // The profile store keeps a 60 s SWR projection per target/viewer. A block,
+    // mute or follow changes the capability decision, so a pre-mutation
+    // projection must not stay "fresh" on the next visit.
+    import('../store/profileStore.js')
+      .then(({ invalidateProfileCache }) => invalidateProfileCache?.(userId))
+      .catch(logIgnored('src/services/userService.js:invalidate-profile-swr'));
     removeWarmSaved(userId);
     removeWarmMarketplace(userId);
     removeWarmSpaces(userId);
@@ -677,7 +688,7 @@ class ProfessionalUserService {
       return await Promise.race([
         promise,
         new Promise((resolve) => {
-          timerId = setTimeout(() => resolve(fallback), ms);
+          timerId = setTimeout(() => resolve(fallback), adaptiveTimeoutMs(ms, { minMs: 1 }));
         }),
       ]);
     } finally {
@@ -808,7 +819,7 @@ class ProfessionalUserService {
       // real network round trip rather than a local cache hit.
       snap = await Promise.race([
         getDoc(doc(this.firestore, 'users', resolvedUserId)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), 12000))
+        new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), adaptiveTimeoutMs(12000)))
       ]);
 
       if (!snap || !snap.exists()) {
@@ -1048,7 +1059,9 @@ class ProfessionalUserService {
         return data;
       } catch (e) {
         logger.warn('getPrivateProfile failed', { userId, error: e?.message });
-        return null;
+        // The owner-only document being unreadable is not "no payment/contact
+        // data"; a null makes the wallet/settings screen look empty.
+        throw e;
       } finally {
         this.inFlightRequests.delete(cacheKey);
       }
@@ -1083,8 +1096,14 @@ class ProfessionalUserService {
         }
         return data;
       } catch (e) {
-        logger.debug('getIdentityInfo skipped', { userId, error: e?.message });
-        return null;
+        // A denied scope is a legitimate "no identity card for this viewer".
+        // Any other read failure must not masquerade as an empty profile.
+        if (String(e?.code || '').includes('permission-denied')) {
+          logger.debug('getIdentityInfo denied by scope', { userId });
+          return null;
+        }
+        logger.warn('getIdentityInfo failed', { userId, error: e?.message });
+        throw e;
       } finally {
         this.inFlightRequests.delete(cacheKey);
       }
@@ -1461,12 +1480,22 @@ class ProfessionalUserService {
     const { doc, updateDoc, serverTimestamp, runTransaction, deleteField } = await import('firebase/firestore');
 
     // Run schema validation and sanitization
-    const validation = validateProfileUpdate(updates);
+    const validation = validateProfileUpdate(updates, { partialPrivacy: true });
     if (!validation.valid) {
       throw new Error(`Profile validation failed: ${validation.errors.join(', ')}`);
     }
 
     const sanitizedUpdates = { ...validation.sanitized };
+    if (sanitizedUpdates.privacy) {
+      // Merge onto the stored map so a single-scope change keeps every other
+      // scope. Writing the partial map would reset unmentioned scopes to their
+      // defaults and re-index fields the user had hidden.
+      const storedProfile = await this.getUserProfile(userId, userId).catch(() => null);
+      sanitizedUpdates.privacy = {
+        ...(storedProfile?.privacy || {}),
+        ...sanitizedUpdates.privacy,
+      };
+    }
 
     let resolvedRenamedUsername = null;
 
@@ -1524,6 +1553,10 @@ class ProfessionalUserService {
           });
         });
         resolvedRenamedUsername = newUsername;
+        // The availability cache answers per username; a rename frees the old
+        // one and claims the new one immediately.
+        if (oldUsername) this.usernameCache.delete(oldUsername);
+        this.usernameCache.set(newUsername, { available: false, userId, timestamp: Date.now() });
         delete sanitizedUpdates.username;
       }
     }
@@ -1821,7 +1854,9 @@ class ProfessionalUserService {
       return pending || apps[0] || null;
     } catch (e) {
       logger.warn('Failed to get verification application', { userId, error: e?.message });
-      return null;
+      // A failed read is not "no application"; the screen would offer a fresh
+      // application to someone who already has a pending one.
+      throw e;
     }
   }
 
@@ -2775,8 +2810,9 @@ class ProfessionalUserService {
         }
         this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
         return result;
-      } catch {
-        return { isFollowing: false };
+      } catch (error) {
+        logger.warn('[UserService] Follow status unavailable', { error: error?.message });
+        return { isFollowing: false, isFollower: false, isMutualFriend: false, unavailable: true };
       } finally {
         if (this.inFlightRequests.get(cacheKey) === req) {
           this.inFlightRequests.delete(cacheKey);
@@ -2920,12 +2956,32 @@ class ProfessionalUserService {
     };
   }
 
+  /**
+   * Gate a social *list* on the target's resolved list scope. `follows` is
+   * list-readable to signed-in clients (feed/count support), so hiding a list
+   * in the UI is not an access control: every service read must resolve the
+   * owner's followers/following/friends scope and fail closed.
+   */
+  async _connectionListGate(targetUid, viewerId, capabilityKey) {
+    if (!targetUid) return { allowed: false };
+    const viewer = viewerId || this.auth?.currentUser?.uid || null;
+    if (viewer && viewer === targetUid) return { allowed: true };
+    if (!viewer) return { allowed: false };
+    const profile = await this.getUserProfile(targetUid, viewer).catch(() => null);
+    if (!profile || profile.isBlocked) return { allowed: false };
+    return { allowed: profile[capabilityKey] === true };
+  }
+
   async getFriends(userId, options = {}) {
     // A friend is a MUTUAL follow (matching ConnectionsScreen/FriendsScreen),
     // not merely someone the user follows. The spine pages the following edges,
     // keeps follow-backs, and hydrates them in one batch.
     const targetUid = options?.targetUid || userId;
     const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
+    const gate = await this._connectionListGate(targetUid, viewerId, 'canViewFriendsList');
+    if (!gate.allowed) {
+      return { success: false, permissionDenied: true, friends: [], hasMore: false, nextCursor: null, total: 0 };
+    }
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listMutualConnections(targetUid, {
       viewerId,
@@ -2951,6 +3007,10 @@ class ProfessionalUserService {
   async getFollowers(userId, options = {}) {
     const targetUid = options?.targetUid || userId;
     const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
+    const gate = await this._connectionListGate(targetUid, viewerId, 'canViewFollowersList');
+    if (!gate.allowed) {
+      return { success: false, permissionDenied: true, followers: [], hasMore: false, nextCursor: null, total: 0 };
+    }
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listConnections(targetUid, 'followers', {
       viewerId,
@@ -2976,6 +3036,10 @@ class ProfessionalUserService {
   async getFollowing(userId, options = {}) {
     const targetUid = options?.targetUid || userId;
     const viewerId = options.viewerId || this.auth?.currentUser?.uid || null;
+    const gate = await this._connectionListGate(targetUid, viewerId, 'canViewFollowingList');
+    if (!gate.allowed) {
+      return { success: false, permissionDenied: true, following: [], hasMore: false, nextCursor: null, total: 0 };
+    }
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const res = await getSocialGraphService().listConnections(targetUid, 'following', {
       viewerId,
@@ -2993,6 +3057,10 @@ class ProfessionalUserService {
   }
 
   async getMutualFriends(userId, otherUserId) {
+    const gate = await this._connectionListGate(otherUserId, userId, 'canViewFriendsList');
+    if (!gate.allowed) {
+      return { success: false, permissionDenied: true, mutualFriends: [], totalCount: 0, truncated: false };
+    }
     const { getSocialGraphService } = await import('./socialGraphService.js');
     const result = await getSocialGraphService().getMutualConnectionsDetailed(userId, otherUserId);
     return {
@@ -3005,20 +3073,34 @@ class ProfessionalUserService {
 
   async getFriendRecommendations(userId, limit = USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT) {
     const now = Date.now();
-    const cached = this.recommendationCache.get(userId);
+    const size = Math.max(1, Math.min(Number(limit) || USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT, 100));
+    // The limit is part of the key: caching a 6-item page under the bare uid
+    // served 6 rows to a later 20-row caller (and vice versa).
+    const recommendationCacheKey = `${userId}_${size}`;
+    const cached = this.recommendationCache.get(recommendationCacheKey);
     if (cached && (now - cached.timestamp) < USER_CONFIG.RECOMMENDATION_CACHE_MS) {
       return { success: true, recommendations: cached.recommendations };
     }
 
     let recommendations = [];
+    let succeeded = false;
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      recommendations = await getSocialGraphService().getSuggestions(userId, { limit });
+      recommendations = await getSocialGraphService().getSuggestions(userId, { limit: size });
+      succeeded = true;
     } catch (err) {
       logger.warn('[UserService] recommendations failed', { userId, error: err?.message });
     }
-    this.recommendationCache.set(userId, { timestamp: now, recommendations });
-    return { success: true, recommendations };
+    if (succeeded) {
+      this.recommendationCache.set(recommendationCacheKey, { timestamp: now, recommendations });
+      return { success: true, recommendations };
+    }
+    // Never cache a failed read as an empty suggestion set.
+    return {
+      success: false,
+      recommendations: cached?.recommendations || [],
+      ...(cached ? { stale: true } : {}),
+    };
   }
 
   async getSuggestions(userId, limitOrOptions = USER_CONFIG.DEFAULT_RECOMMENDATIONS_LIMIT) {
@@ -3027,7 +3109,12 @@ class ProfessionalUserService {
       : limitOrOptions;
     const res = await this.getFriendRecommendations(userId, resolvedLimit);
     const list = Array.isArray(res?.recommendations) ? res.recommendations : [];
-    return { success: true, suggestions: list, recommendations: list };
+    return {
+      success: res?.success !== false,
+      suggestions: list,
+      recommendations: list,
+      ...(res?.stale ? { stale: true } : {}),
+    };
   }
 
   async sendFriendRequest(fromUserId, toUserId) {
@@ -3115,6 +3202,32 @@ class ProfessionalUserService {
     return result;
   }
 
+  /**
+   * Pure decision for accepting a friend request. Kept separate from the
+   * transaction so the edge/counter combinatorics can be unit-tested.
+   *
+   * `createForward` / `createReverse` report whether the canonical edge must be
+   * materialised. `forwardDelta` / `reverseDelta` report the net counter change:
+   *   - missing canonical + no legacy duplicate  -> +1 (new edge)
+   *   - missing canonical + legacy duplicate      ->  0 (fold legacy, no double count)
+   *   - existing canonical + legacy duplicate      -> -1 (drop the duplicate)
+   *   - existing canonical + no legacy duplicate   ->  0 (nothing to do)
+   */
+  _resolveFriendAcceptancePlan({ forwardExists, reverseExists, legacyForwardExists, legacyReverseExists }) {
+    const createForward = !forwardExists;
+    const createReverse = !reverseExists;
+    const forwardDelta = createForward ? (legacyForwardExists ? 0 : 1) : (legacyForwardExists ? -1 : 0);
+    const reverseDelta = createReverse ? (legacyReverseExists ? 0 : 1) : (legacyReverseExists ? -1 : 0);
+    return {
+      createForward,
+      createReverse,
+      forwardDelta,
+      reverseDelta,
+      deleteLegacyForward: Boolean(legacyForwardExists),
+      deleteLegacyReverse: Boolean(legacyReverseExists),
+    };
+  }
+
   async acceptFriendRequest(requestId, userId) {
     await this._ensureInitialized();
     const { doc, getDoc, runTransaction, serverTimestamp } = await import('firebase/firestore');
@@ -3169,48 +3282,53 @@ class ProfessionalUserService {
         lfRef ? transaction.get(lfRef) : Promise.resolve(null),
         lrRef ? transaction.get(lrRef) : Promise.resolve(null),
       ]);
-      const createForward = !f1Snap.exists();
-      const createReverse = !f2Snap.exists();
-      const hasLegacyForward = Boolean(lfSnap?.exists?.());
-      const hasLegacyReverse = Boolean(lrSnap?.exists?.());
+      const {
+        createForward,
+        createReverse,
+        forwardDelta,
+        reverseDelta,
+        deleteLegacyForward,
+        deleteLegacyReverse,
+      } = this._resolveFriendAcceptancePlan({
+        forwardExists: f1Snap.exists(),
+        reverseExists: f2Snap.exists(),
+        legacyForwardExists: Boolean(lfSnap?.exists?.()),
+        legacyReverseExists: Boolean(lrSnap?.exists?.()),
+      });
 
       transaction.update(requestRef, { status: 'accepted', updatedAt: serverTimestamp() });
-      let forwardDelta = 0;
-      let reverseDelta = 0;
 
       if (createForward) {
         transaction.set(f1, { followerId: req.fromUserId, followingId: req.toUserId, createdAt: serverTimestamp() });
-        if (hasLegacyForward) {
-          transaction.delete(lfRef);
-        } else {
-          forwardDelta = 1;
-          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount' });
-          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount' });
-        }
-      } else if (hasLegacyForward) {
+      }
+      if (deleteLegacyForward && lfRef) {
         transaction.delete(lfRef);
-        forwardDelta = -1;
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount', amount: -1 });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount', amount: -1 });
+      }
+      if (forwardDelta !== 0) {
+        const forwardAmount = forwardDelta < 0 ? { amount: -1 } : {};
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followerCount', ...forwardAmount });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followingCount', ...forwardAmount });
       }
 
       if (createReverse) {
         transaction.set(f2, { followerId: req.toUserId, followingId: req.fromUserId, createdAt: serverTimestamp() });
-        if (hasLegacyReverse) {
-          transaction.delete(lrRef);
-        } else {
-          reverseDelta = 1;
-          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount' });
-          await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount' });
-        }
-      } else if (hasLegacyReverse) {
+      }
+      if (deleteLegacyReverse && lrRef) {
         transaction.delete(lrRef);
-        reverseDelta = -1;
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount', amount: -1 });
-        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount', amount: -1 });
+      }
+      if (reverseDelta !== 0) {
+        const reverseAmount = reverseDelta < 0 ? { amount: -1 } : {};
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.fromUserId}`, field: 'followerCount', ...reverseAmount });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${req.toUserId}`, field: 'followingCount', ...reverseAmount });
       }
 
-      return { success: true, createdForward: forwardDelta > 0, createdReverse: reverseDelta > 0 };
+      return {
+        success: true,
+        createdForward: createForward,
+        createdReverse: createReverse,
+        deltaForward: forwardDelta,
+        deltaReverse: reverseDelta,
+      };
     });
 
     if (requesterId && result.success) {
@@ -3246,8 +3364,8 @@ class ProfessionalUserService {
       }
     }
     if (requesterId && result.success) {
-      socialGraphService.applyFollowMutation(requesterId, userId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdForward ? 1 : 0 });
-      socialGraphService.applyFollowMutation(userId, requesterId, { isFollowing: true, requestStatus: null, deltaApplied: result.createdReverse ? 1 : 0 });
+      socialGraphService.applyFollowMutation(requesterId, userId, { isFollowing: true, requestStatus: null, deltaApplied: result.deltaForward || 0 });
+      socialGraphService.applyFollowMutation(userId, requesterId, { isFollowing: true, requestStatus: null, deltaApplied: result.deltaReverse || 0 });
       patchWarmConnectionsFollow(userId, requesterId, { isFollowing: true, isMutualFriend: true, requestStatus: null });
     }
     this._invalidateUserCache(requesterId, {
@@ -3389,6 +3507,35 @@ class ProfessionalUserService {
     }
   }
 
+  /** Every document id backing one logical pair edge (canonical + legacy). */
+  async _findPairEdgeDocs(collectionName, actorField, otherField, actorId, otherId) {
+    await this._ensureInitialized();
+    const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
+    const snap = await getDocs(query(
+      collection(this.firestore, collectionName),
+      where(actorField, '==', actorId),
+      fLimit(500)
+    ));
+    return snap.docs
+      .filter((d) => d.data()?.[otherField] === otherId)
+      .map((d) => ({ id: d.id, ...d.data() }));
+  }
+
+  /** Delete the canonical id and every legacy duplicate for one pair edge. */
+  async _deletePairEdgeDocs(collectionName, actorField, otherField, actorId, otherId, canonicalId) {
+    const { doc, deleteDoc } = await import('firebase/firestore');
+    let ids = [canonicalId];
+    try {
+      const edges = await this._findPairEdgeDocs(collectionName, actorField, otherField, actorId, otherId);
+      ids = [...new Set([canonicalId, ...edges.map((e) => e.id)])];
+    } catch (error) {
+      logIgnored('src/services/userService.js:blockUser-delete-edges')(error);
+    }
+    await Promise.all(ids.map((id) => deleteDoc(doc(this.firestore, collectionName, id)).catch(
+      (error) => logIgnored('src/services/userService.js:delete-edge')(error)
+    )));
+  }
+
   async blockUser(blockerId, blockedId) {
     if (blockerId === blockedId) throw new Error('Cannot block yourself');
     await this._ensureInitialized();
@@ -3405,6 +3552,11 @@ class ProfessionalUserService {
     // same transaction.
     const reqA = doc(this.firestore, 'follow_requests', `${blockerId}_${blockedId}`);
     const reqB = doc(this.firestore, 'follow_requests', `${blockedId}_${blockerId}`);
+    // Friend requests cannot be deleted (`allow delete: if false`), but a
+    // pending row stays actionable/notification-bearing after a block. Close
+    // both directions with the transition each party is allowed to make.
+    const friendReqA = doc(this.firestore, 'friend_requests', `${blockerId}_${blockedId}`);
+    const friendReqB = doc(this.firestore, 'friend_requests', `${blockedId}_${blockerId}`);
     const outEdges = await this._findFollowEdges(blockerId, blockedId);
     const inEdges = await this._findFollowEdges(blockedId, blockerId);
     const outRefs = [...new Set([`${blockerId}_${blockedId}`, ...outEdges.map((e) => e.id)])]
@@ -3419,10 +3571,18 @@ class ProfessionalUserService {
       for (const ref of inRefs) inSnaps.push(await transaction.get(ref));
       const r1 = await transaction.get(reqA);
       const r2 = await transaction.get(reqB);
+      const fr1 = await transaction.get(friendReqA);
+      const fr2 = await transaction.get(friendReqB);
 
       transaction.set(blockRef, { blockerId, blockedId, createdAt: serverTimestamp() });
       if (r1.exists()) transaction.delete(reqA);
       if (r2.exists()) transaction.delete(reqB);
+      if (fr1.exists() && fr1.data()?.status === 'pending') {
+        transaction.update(friendReqA, { status: 'cancelled', updatedAt: serverTimestamp() });
+      }
+      if (fr2.exists() && fr2.data()?.status === 'pending') {
+        transaction.update(friendReqB, { status: 'blocked', updatedAt: serverTimestamp() });
+      }
       let outRemoved = 0;
       outSnaps.forEach((snap, index) => {
         if (!snap.exists()) return;
@@ -3449,6 +3609,43 @@ class ProfessionalUserService {
     countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followerCount', delta: -result.outRemoved });
     countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followingCount', delta: -result.inRemoved });
     countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followerCount', delta: -result.inRemoved });
+
+    // A follow committed between the transaction's read and commit does not
+    // conflict with the block (it is a new document). Sweep once after the
+    // block is durable; from here the follow-create rule sees the block and
+    // rejects any later edge, so this closes the race instead of narrowing it.
+    try {
+      const [residualOut, residualIn] = await Promise.all([
+        this._findFollowEdges(blockerId, blockedId),
+        this._findFollowEdges(blockedId, blockerId),
+      ]);
+      const residual = [
+        ...residualOut.map((e) => ({ edge: e, outgoing: true })),
+        ...residualIn.map((e) => ({ edge: e, outgoing: false })),
+      ];
+      if (residual.length > 0) {
+        const { doc: docFn, deleteDoc } = await import('firebase/firestore');
+        await Promise.all(residual.map(({ edge }) => deleteDoc(docFn(this.firestore, 'follows', edge.id)).catch(
+          (error) => logIgnored('src/services/userService.js:block-residual-follow')(error)
+        )));
+        const outCount = residual.filter((r) => r.outgoing).length;
+        const inCount = residual.length - outCount;
+        if (outCount > 0) {
+          await countersManager.increment({ docPath: `users/${blockerId}`, field: 'followingCount', amount: -outCount });
+          await countersManager.increment({ docPath: `users/${blockedId}`, field: 'followerCount', amount: -outCount });
+        }
+        if (inCount > 0) {
+          await countersManager.increment({ docPath: `users/${blockedId}`, field: 'followingCount', amount: -inCount });
+          await countersManager.increment({ docPath: `users/${blockerId}`, field: 'followerCount', amount: -inCount });
+        }
+        countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followingCount' });
+        countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followerCount' });
+        countersManager.invalidate({ docPath: `users/${blockedId}`, field: 'followingCount' });
+        countersManager.invalidate({ docPath: `users/${blockerId}`, field: 'followerCount' });
+      }
+    } catch (residualErr) {
+      logger.warn('[userService] post-block follow sweep failed', { error: residualErr?.message });
+    }
     auditLogger.log('social.block', { userId: blockerId, meta: { blockedId } });
     this.cache.delete(`block_${blockerId}_${blockedId}`);
     this.cache.delete(`block_${blockedId}_${blockerId}`);
@@ -3474,8 +3671,7 @@ class ProfessionalUserService {
       this._invalidateUserCache(blockedId);
       return { success: true, alreadyUnblocked: true };
     }
-    const { doc, deleteDoc } = await import('firebase/firestore');
-    await deleteDoc(doc(this.firestore, 'blocks', `${blockerId}_${blockedId}`));
+    await this._deletePairEdgeDocs('blocks', 'blockerId', 'blockedId', blockerId, blockedId, `${blockerId}_${blockedId}`);
     this.cache.delete(`block_${blockerId}_${blockedId}`);
     this.cache.delete(`block_${blockedId}_${blockerId}`);
     this._invalidateUserCache(blockerId);
@@ -3584,9 +3780,7 @@ class ProfessionalUserService {
       this.cache.set(cacheKey, { data: { success: true, muted: false }, timestamp: Date.now() });
       return { success: true, alreadyUnmuted: true };
     }
-    const { doc, deleteDoc } = await import('firebase/firestore');
-    const ref = doc(this.firestore, 'mutes', `${muterId}_${mutedId}`);
-    await deleteDoc(ref);
+    await this._deletePairEdgeDocs('mutes', 'muterId', 'mutedId', muterId, mutedId, `${muterId}_${mutedId}`);
     this._invalidateUserCache(muterId);
     socialGraphService.applySafetyMutation(muterId, mutedId, 'mute', false);
     invalidateWarmFeedsForAuthor(muterId, mutedId);
@@ -3612,8 +3806,9 @@ class ProfessionalUserService {
       const result = { success: true, muted: edge.isMuted };
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
-    } catch {
-      return { success: false, muted: false };
+    } catch (error) {
+      logger.warn('[UserService] Mute status unavailable', { error: error?.message });
+      return { success: false, muted: false, unavailable: true };
     }
   }
 
@@ -3640,6 +3835,10 @@ class ProfessionalUserService {
     await setDoc(ref, { restricterId, restrictedId, createdAt: serverTimestamp() });
     this._invalidateUserCache(restricterId);
     socialGraphService.applySafetyMutation(restricterId, restrictedId, 'restrict', true);
+    invalidateWarmFeedsForAuthor(restricterId, restrictedId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: restricterId, targetId: restrictedId, action: 'restrict' } }));
+    }
     const cacheKey = `restrict_${restricterId}_${restrictedId}`;
     this.cache.set(cacheKey, { data: { success: true, restricted: true }, timestamp: Date.now() });
     return { success: true };
@@ -3656,11 +3855,13 @@ class ProfessionalUserService {
       this.cache.set(cacheKey, { data: { success: true, restricted: false }, timestamp: Date.now() });
       return { success: true, alreadyUnrestricted: true };
     }
-    const { doc, deleteDoc } = await import('firebase/firestore');
-    const ref = doc(this.firestore, 'restricts', `${restricterId}_${restrictedId}`);
-    await deleteDoc(ref);
+    await this._deletePairEdgeDocs('restricts', 'restricterId', 'restrictedId', restricterId, restrictedId, `${restricterId}_${restrictedId}`);
     this._invalidateUserCache(restricterId);
     socialGraphService.applySafetyMutation(restricterId, restrictedId, 'restrict', false);
+    invalidateWarmFeedsForAuthor(restricterId, restrictedId);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', { detail: { actorId: restricterId, targetId: restrictedId, action: 'unrestrict' } }));
+    }
     const cacheKey = `restrict_${restricterId}_${restrictedId}`;
     this.cache.set(cacheKey, { data: { success: true, restricted: false }, timestamp: Date.now() });
     return { success: true };
@@ -3680,8 +3881,9 @@ class ProfessionalUserService {
       const result = { success: true, restricted: edge.isRestricted };
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
-    } catch {
-      return { success: false, restricted: false };
+    } catch (error) {
+      logger.warn('[UserService] Restrict status unavailable', { error: error?.message });
+      return { success: false, restricted: false, unavailable: true };
     }
   }
 

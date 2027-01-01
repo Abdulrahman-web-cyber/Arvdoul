@@ -161,7 +161,7 @@ export default function PollsScreen() {
             setPolls(data);
             writeWarmPolls(selectedCategory, user?.uid, data);
           })
-          .catch(() => {});
+          .catch((err) => logIgnored('src/screens/Polls/PollsScreen.jsx:164')(err));
       }
       toast.error(err?.message || 'Could not submit your vote');
     } finally {

@@ -27,7 +27,8 @@
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "generate:crawler": "node scripts/generate-crawler-files.mjs",
     "prebuild": "node scripts/generate-crawler-files.mjs",
-    "postbuild": "node scripts/check-bundle-budget.mjs"
+    "postbuild": "node scripts/check-bundle-budget.mjs",
+    "check:deploy-readiness": "node scripts/check-deploy-readiness.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -36,14 +37,14 @@
     "@google/genai": "^3.3.0",
     "@stripe/react-stripe-js": "^6.8.1",
     "@stripe/stripe-js": "^9.13.0",
-    "@tiptap/core": "3.34.0",
-    "@tiptap/extension-character-count": "3.34.0",
-    "@tiptap/extension-link": "3.34.0",
-    "@tiptap/extension-mention": "3.34.0",
-    "@tiptap/extension-placeholder": "3.34.0",
-    "@tiptap/extension-underline": "3.34.0",
-    "@tiptap/react": "3.34.0",
-    "@tiptap/starter-kit": "3.34.0",
+    "@tiptap/core": "3.35.1",
+    "@tiptap/extension-character-count": "3.35.1",
+    "@tiptap/extension-link": "3.35.1",
+    "@tiptap/extension-mention": "3.35.1",
+    "@tiptap/extension-placeholder": "3.35.1",
+    "@tiptap/extension-underline": "3.35.1",
+    "@tiptap/react": "3.35.1",
+    "@tiptap/starter-kit": "3.35.1",
     "algoliasearch": "^5.52.1",
     "browser-image-compression": "^2.0.2",
     "clsx": "^2.1.1",
@@ -128,5 +129,6 @@
     "@grpc/grpc-js": "^1.14.7",
     "websocket-driver": "^0.8.3",
     "cross-spawn": "7.1.2"
-  }
+  },
+  "packageManager": "npm@10.9.4"
 }

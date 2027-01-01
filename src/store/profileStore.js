@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 /**
  * Zustand store with Immer for profile state management.
  * Manages profile data, posts, follow status, and more.
@@ -216,7 +217,7 @@ function withStoreTimeout(promise, ms, label = 'Profile request') {
   return Promise.race([
     promise,
     new Promise((_, reject) => {
-      timerId = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+      timerId = setTimeout(() => reject(new Error(`${label} timed out`)), adaptiveTimeoutMs(ms, { minMs: 1 }));
     }),
   ]).finally(() => {
     if (timerId) clearTimeout(timerId);
@@ -818,20 +819,41 @@ export const useProfileStore = create(
       const runLoad = (async () => {
       
       try {
-        const [userService, monetizationService, analyticsService] = await Promise.all([
-          loadUserService(),
-          loadMonetizationService(),
-          loadAnalyticsService(),
-        ]);
+        const userService = await loadUserService();
+        // Non-critical chunks start now but must not gate the profile read:
+        // monetization/analytics used to be awaited before getUserProfile.
+        const monetizationServicePromise = loadMonetizationService().catch(() => null);
+        const analyticsServicePromise = loadAnalyticsService().catch(() => null);
 
         const isOwner = userId === currentUserId;
 
         // Fetch profile with requester context and viewAs projection
-        const profile = await userService.getUserProfile(userId, currentUserId, options);
+        const profile = await userService.getUserProfile(userId, currentUserId, { ...options, throwOnReadError: true });
         const resolvedUid = profile?.id || profile?.uid || userId;
 
         // Drop a stale response (account switch / newer navigation) — N013.
         if (get().requestSeq !== requestId) return;
+
+        // `getUserProfile` returns null only when the account document does not
+        // exist. A missing account is a not-found state, not a shell profile
+        // built from the raw uid (that rendered a fake identity with zeroed
+        // counts and hid the not-found UI).
+        if (!profile && !isOwner) {
+          set((state) => {
+            state.profile = null;
+            state.loading = false;
+            state.error = 'This profile is unavailable or may have been deleted.';
+            state.isOwner = false;
+            state.friendCount = null;
+            state.balance = null;
+            state.level = null;
+            state.experience = null;
+            state.levelInfo = null;
+            state.followStatus = null;
+            state.posts = [];
+          });
+          return;
+        }
 
         // Resolve base profile immediately so Hero + Metrics render without waiting
         // for Cloud Functions (getMutualFriends) or secondary economy calls.
@@ -950,7 +972,8 @@ export const useProfileStore = create(
           if (!_trackedProfileViews.has(viewKey)) {
             if (_trackedProfileViews.size > 200) _trackedProfileViews.clear();
             _trackedProfileViews.add(viewKey);
-            analyticsService.trackProfileView(currentUserId, resolvedUid)
+            analyticsServicePromise
+              .then((analyticsService) => analyticsService?.trackProfileView?.(currentUserId, resolvedUid))
               .then((ok) => { if (ok === false) _trackedProfileViews.delete(viewKey); })
               .catch((e) => {
                 _trackedProfileViews.delete(viewKey);
@@ -1054,9 +1077,11 @@ export const useProfileStore = create(
           isOwner
             ? (initialBalance !== null && !options?.force
                 ? Promise.resolve(initialBalance)
-                : monetizationService.getBalance(resolvedUid, { forceRefresh: Boolean(options?.force) }))
+                : monetizationServicePromise.then((svc) => (
+                    svc ? svc.getBalance(resolvedUid, { forceRefresh: Boolean(options?.force) }) : initialBalance
+                  )))
             : Promise.resolve(null),
-          monetizationService.getUserPosition(resolvedUid, profile?.gender),
+          monetizationServicePromise.then((svc) => (svc ? svc.getUserPosition(resolvedUid, profile?.gender) : null)),
         ]).then(([mutualSettled, friendCountSettled, balanceSettled, positionSettled]) => {
           if (get().requestSeq !== requestId) return;
 
@@ -1067,12 +1092,14 @@ export const useProfileStore = create(
           if (!isOwner && currentUserId) {
             if (mutualSettled.status === 'fulfilled') {
               const mutualResult = mutualSettled.value;
-              mutualFriends = Array.isArray(mutualResult?.mutualFriends) ? mutualResult.mutualFriends : [];
-              mutualFriendsResolved = true;
-              mutualFriendsTotal = Number.isFinite(mutualResult?.totalCount)
-                ? mutualResult.totalCount
-                : mutualFriends.length;
-              mutualFriendsTruncated = mutualResult?.truncated === true;
+              if (mutualResult?.success !== false && !mutualResult?.permissionDenied) {
+                mutualFriends = Array.isArray(mutualResult?.mutualFriends) ? mutualResult.mutualFriends : [];
+                mutualFriendsResolved = true;
+                mutualFriendsTotal = Number.isFinite(mutualResult?.totalCount)
+                  ? mutualResult.totalCount
+                  : mutualFriends.length;
+                mutualFriendsTruncated = mutualResult?.truncated === true;
+              }
             }
           } else {
             mutualFriendsResolved = true;
@@ -1207,7 +1234,10 @@ export const useProfileStore = create(
         if (get().requestSeq !== requestId) return;
 
         set((state) => {
-          state.profile = fallbackProfile;
+          // Only the owner keeps a local shell (it comes from the signed-in
+          // AuthContext identity). A visitor gets null + error so no fabricated
+          // identity is rendered by any consumer.
+          state.profile = isOwner ? fallbackProfile : null;
           state.loading = false;
           state.error = error?.message || 'Profile unavailable';
           state.isOwner = isOwner;
@@ -1256,7 +1286,15 @@ export const useProfileStore = create(
       // Optimistic update
       set((state) => {
         if (state.profile) {
-          state.profile = { ...state.profile, ...updates };
+          state.profile = {
+            ...state.profile,
+            ...updates,
+            // A one-scope privacy change must not drop the other scopes from
+            // the optimistic profile (a missing scope resolves as a default).
+            ...(updates.privacy
+              ? { privacy: { ...(state.profile.privacy || {}), ...updates.privacy } }
+              : {}),
+          };
         }
       });
 
@@ -2128,6 +2166,17 @@ export const useProfileStore = create(
         const userService = await loadUserService();
         const result = await userService.getMutualFriends(userId, otherUserId);
         if (!get()._isLoadCurrent('mutualFriends', __seq)) return;
+        if (result?.success === false || result?.permissionDenied) {
+          // A denied/hidden friends-list scope is not "no mutual friends".
+          set((state) => {
+            state.mutualFriends = [];
+            state.mutualFriendsTotal = 0;
+            state.mutualFriendsTruncated = false;
+            state.mutualFriendsResolved = false;
+            state.mutualFriendsLoading = false;
+          });
+          return;
+        }
         set((state) => {
           state.mutualFriends = Array.isArray(result?.mutualFriends) ? result.mutualFriends : [];
           state.mutualFriendsTotal = Number.isFinite(result?.totalCount)

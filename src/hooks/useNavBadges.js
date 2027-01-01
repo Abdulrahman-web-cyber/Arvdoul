@@ -192,6 +192,9 @@ async function fetchBadgesShared(uid, force = false) {
   if (!uid) return INITIAL;
   const now = Date.now();
   if (sharedInFlight.uid === uid && sharedInFlight.promise) {
+    // A forced refresh (new message/notification event) must not reuse a read
+    // that may have started before the event. Mark it to re-read once settled.
+    if (force) sharedInFlight.refetchAfter = true;
     return sharedInFlight.promise;
   }
   if (
@@ -218,7 +221,7 @@ async function fetchBadgesShared(uid, force = false) {
       const userSvc = userMod.getUserService();
 
       const [messagesRes, statsRes, requestsRes, followRequestsRes] = await Promise.allSettled([
-        msgSvc.getTotalUnreadCount(uid),
+        msgSvc.getTotalUnreadCount(uid, { force }),
         notifSvc.getNotificationStats(uid, { force }),
         userSvc.getFriendRequests(uid, 'received', { hydrateProfiles: false }),
         typeof userSvc.getFollowRequests === 'function'
@@ -298,7 +301,9 @@ async function fetchBadgesShared(uid, force = false) {
       return prev;
     } finally {
       if (sharedInFlight.uid === uid) {
+        const refetchAfter = sharedInFlight.refetchAfter === true;
         sharedInFlight = { uid: null, promise: null };
+        if (refetchAfter) void fetchBadgesShared(uid, true);
       }
     }
   })();

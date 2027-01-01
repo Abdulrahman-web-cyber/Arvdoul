@@ -277,7 +277,7 @@ describe('Editors, progress bar & skeleton hardening invariants', () => {
     const lazyImg = read('src/components/Shared/LazyImage.jsx');
     expect(lazyImg).toContain("addEventListener('online'");
     expect(lazyImg).toContain('setRetryTick');
-    expect(lazyImg).toContain('retryTick]');
+    expect(lazyImg).toMatch(/\[[^\]]*retryTick[^\]]*\]/);
     expect(lazyImg).toContain('fetchPriority={priority');
   });
 

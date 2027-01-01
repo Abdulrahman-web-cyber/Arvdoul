@@ -12,7 +12,7 @@
 //
 // Deploy with `--no-verify-jwt` (verifies Firebase RS256 ID tokens internally).
 
-import { buildCorsHeaders, jsonResponse } from '../_shared/firebaseAuth.ts';
+import { buildCorsHeaders, jsonResponse, verifyRequestAppCheck } from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
   firestoreBatchGetDocs,
@@ -66,6 +66,11 @@ import {
   handleSearchGlobalUsers,
   handleSearchMessages,
 } from '../_shared/socialDiscoveryHandlers.ts';
+import {
+  handleAnswerQuiz,
+  handleGetQuiz,
+} from '../_shared/quizHandlers.ts';
+import { handleGetRelationshipList } from '../_shared/relationshipHandlers.ts';
 import {
   handleGetVibeInsights,
   handleReactToVibe,
@@ -422,6 +427,105 @@ function safeHttpPreviewImage(raw: string | null): string {
   }
 }
 
+
+const LIVE_VIEWER_LIMIT_TIERS: Array<[number, number]> = [
+  [5, 50],
+  [10, 100],
+  [20, 200],
+  [30, 500],
+  [50, 1000],
+];
+
+function getLiveViewerLimit(level: number): number {
+  let limit = LIVE_VIEWER_LIMIT_TIERS[0][1];
+  for (const [threshold, value] of LIVE_VIEWER_LIMIT_TIERS) {
+    if (Number(level) >= threshold) limit = value;
+  }
+  return limit;
+}
+
+async function liveFollowExists(viewerId: string, hostId: string): Promise<boolean> {
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'follows' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: viewerId } } },
+          { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: hostId } } },
+        ],
+      },
+    },
+    limit: 1,
+  }, { useAdmin: true }).catch(() => []);
+  return rows.length > 0;
+}
+
+async function liveBlockExists(a: string, b: string): Promise<boolean> {
+  const [forward, reverse] = await Promise.all([
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'EQUAL', value: { stringValue: a } } },
+            { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'EQUAL', value: { stringValue: b } } },
+          ],
+        },
+      },
+      limit: 1,
+    }, { useAdmin: true }).catch(() => []),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'blocks' }],
+      where: {
+        compositeFilter: {
+          op: 'AND',
+          filters: [
+            { fieldFilter: { field: { fieldPath: 'blockerId' }, op: 'EQUAL', value: { stringValue: b } } },
+            { fieldFilter: { field: { fieldPath: 'blockedId' }, op: 'EQUAL', value: { stringValue: a } } },
+          ],
+        },
+      },
+      limit: 1,
+    }, { useAdmin: true }).catch(() => []),
+  ]);
+  return forward.length > 0 || reverse.length > 0;
+}
+
+async function assertLiveViewerAccess(streamId: string, viewerUid: string) {
+  const stream = await firestoreGetDoc(`live_streams/${streamId}`, { useAdmin: true });
+  if (!stream) throw new GatewayHttpError(404, 'functions/not-found', 'Live stream not found.');
+  const hostId = String(stream.userId || '');
+  if (!hostId) throw new GatewayHttpError(409, 'functions/failed-precondition', 'Stream has no broadcaster.');
+  if (stream.isDeleted === true || stream.status !== 'live') {
+    throw new GatewayHttpError(409, 'functions/failed-precondition', 'This live stream has ended.');
+  }
+  if (hostId === viewerUid) return stream;
+  if (await liveBlockExists(viewerUid, hostId)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'You cannot watch this live stream.');
+  }
+  const host = await firestoreGetDoc(`users/${hostId}`, { useAdmin: true });
+  const needsFollow = stream.visibility === 'followers' || host?.isPrivate === true;
+  if (stream.visibility === 'private' || (needsFollow && !(await liveFollowExists(viewerUid, hostId)))) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'You cannot watch this live stream.');
+  }
+  return stream;
+}
+
+function liveViewerWrite(
+  path: string,
+  data: Record<string, unknown>,
+  updateTime?: string,
+  exists?: boolean,
+): Record<string, unknown> {
+  return {
+    update: { name: fullFirestoreDocResourceName(path), fields: encodeFirestoreFields(data) },
+    updateMask: { fieldPaths: Object.keys(data) },
+    currentDocument: updateTime ? { updateTime } : { exists: exists === true },
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: buildCorsHeaders(req) });
@@ -451,6 +555,9 @@ Deno.serve(async (req: Request) => {
       }, env.url && env.serviceKey ? 200 : 503, req);
     }
 
+    if (!(await verifyRequestAppCheck(req))) {
+      return jsonResponse({ success: false, error: { code: 'functions/unauthenticated', message: 'Valid Firebase App Check attestation required.' } }, 401, req);
+    }
     const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
     const caller = await authenticateFirebaseRequest(req, { requireVerified: rpc !== 'deleteUserData' });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
@@ -886,6 +993,257 @@ Deno.serve(async (req: Request) => {
         }
       }
       return jsonResponse({ success: true, callId, status: mapped, durationSeconds: resolvedDurationSeconds, ...iceConfig }, 200, req);
+    }
+
+    if (rpc === 'getRoomIceConfiguration') {
+      await enforceRateLimit(supabase, `room_ice:${caller.uid}`, 30, 60);
+      return jsonResponse({ success: true, ...getCallIceConfig() }, 200, req);
+    }
+
+    if (rpc === 'startLiveStream') {
+      await enforceRateLimit(supabase, `live_start:${caller.uid}`, 5, 60);
+      const user = await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true });
+      const level = Number(user?.level);
+      if (!Number.isFinite(level) || level < 1) {
+        throw new GatewayHttpError(403, 'functions/permission-denied', 'You are not eligible to start a live stream yet.');
+      }
+      const active = await firestoreRunQuery('', {
+        from: [{ collectionId: 'live_streams' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+              { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'live' } } },
+            ],
+          },
+        },
+        limit: 1,
+      }, { useAdmin: true }).catch(() => []);
+      if (active.length > 0) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'You already have an active live stream.');
+      }
+      const ended = await firestoreRunQuery('', {
+        from: [{ collectionId: 'live_streams' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+              { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+              { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'ended' } } },
+            ],
+          },
+        },
+        orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+        limit: 1,
+      }, { useAdmin: true }).catch(() => []);
+      const endedAt = parseTimestampMs(ended?.[0]?.endTime);
+      if (endedAt && Date.now() - endedAt < 5 * 60 * 1000) {
+        const remaining = Math.ceil((5 * 60 * 1000 - (Date.now() - endedAt)) / 60000);
+        throw new GatewayHttpError(409, 'functions/failed-precondition', `Please wait ${remaining} more minute(s) before starting another stream.`);
+      }
+      const title = String(body.title || '').trim().slice(0, 120);
+      if (!title) throw new GatewayHttpError(400, 'functions/invalid-argument', 'A live stream needs a title.');
+      const category = new Set(['General', 'Music', 'Gaming', 'Talk & Q&A', 'Education', 'Creator', 'Lifestyle']).has(String(body.category))
+        ? String(body.category) : 'General';
+      const visibility = ['public', 'followers', 'private'].includes(String(body.visibility)) ? String(body.visibility) : 'public';
+      const streamId = `live_${crypto.randomUUID()}`;
+      const stream = {
+        id: streamId,
+        userId: caller.uid,
+        streamerName: user?.displayName || user?.username || null,
+        streamerUsername: user?.username || null,
+        streamerAvatar: user?.photoURL || null,
+        streamerVerified: Boolean(user?.isVerified || user?.verified),
+        title,
+        description: String(body.description || '').trim().slice(0, 500),
+        category,
+        pinnedComment: null,
+        status: 'live',
+        startTime: new Date(),
+        endTime: null,
+        duration: 0,
+        viewerCount: 0,
+        maxViewers: 0,
+        viewerLimit: getLiveViewerLimit(level),
+        stats: { totalViewers: 0, totalTips: 0, totalGifts: 0, coinsEarned: 0 },
+        monetization: {
+          tipsEnabled: body.tipsEnabled !== false,
+          giftsEnabled: body.giftsEnabled !== false,
+          coinGoal: Number.isFinite(Number(body.coinGoal)) && Number(body.coinGoal) > 0
+            ? Math.min(100000, Math.round(Number(body.coinGoal))) : 0,
+          payPerView: false,
+          price: 0,
+        },
+        visibility,
+        isDeleted: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      await firestorePatchDoc(`live_streams/${streamId}`, stream, { useAdmin: true, exists: false });
+      return jsonResponse({ success: true, stream }, 200, req);
+    }
+
+    if (rpc === 'endLiveStream') {
+      await enforceRateLimit(supabase, `live_end:${caller.uid}`, 20, 60);
+      const streamId = String(body.streamId || '').trim();
+      if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+      const stream = await firestoreGetDoc(`live_streams/${streamId}`, { useAdmin: true });
+      if (!stream) throw new GatewayHttpError(404, 'functions/not-found', 'Live stream not found.');
+      if (stream.userId !== caller.uid) throw new GatewayHttpError(403, 'functions/permission-denied', 'You can only end your own live stream.');
+      if (stream.status !== 'live') throw new GatewayHttpError(409, 'functions/failed-precondition', 'Stream is not currently live.');
+      const startMs = parseTimestampMs(stream.startTime) || Date.now();
+      const duration = Math.max(0, Math.floor((Date.now() - startMs) / 60000));
+      await firestorePatchDoc(`live_streams/${streamId}`, {
+        status: 'ended', endTime: new Date(), duration, updatedAt: new Date(),
+      }, { useAdmin: true, fieldPaths: ['status', 'endTime', 'duration', 'updatedAt'] });
+      const stats = (stream.stats || {}) as Record<string, unknown>;
+      return jsonResponse({
+        success: true,
+        stream: {
+          id: streamId,
+          status: 'ended',
+          duration,
+          totalViewers: Number(stats.totalViewers || 0),
+          coinsEarned: Number(stats.coinsEarned || 0),
+          viewerCount: Number(stream.viewerCount || 0),
+        },
+      }, 200, req);
+    }
+
+    if (rpc === 'joinLiveStream') {
+      await enforceRateLimit(supabase, `live_join:${caller.uid}`, 60, 60);
+      const streamId = String(body.streamId || '').trim();
+      if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+      const stream = await assertLiveViewerAccess(streamId, caller.uid);
+      const host = await firestoreGetDoc(`users/${String(stream.userId)}`, { useAdmin: true });
+      const level = Number(host?.level);
+      const viewerLimit = getLiveViewerLimit(Number.isFinite(level) && level > 0 ? level : 1);
+      const streamPath = `live_streams/${streamId}`;
+      const viewerPath = `live_viewers/${streamId}_${caller.uid}`;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const [currentStream, viewer] = await Promise.all([
+          firestoreGetDoc(streamPath, { useAdmin: true }),
+          firestoreGetDoc(viewerPath, { useAdmin: true }),
+        ]);
+        if (!currentStream) throw new GatewayHttpError(404, 'functions/not-found', 'Live stream not found.');
+        if (currentStream.status !== 'live' || currentStream.isDeleted === true) {
+          throw new GatewayHttpError(409, 'functions/failed-precondition', 'This live stream has ended.');
+        }
+        if (viewer && !viewer.leftAt) {
+          return jsonResponse({ success: true, alreadyWatching: true, viewerCount: Number(currentStream.viewerCount) || 0, viewerLimit }, 200, req);
+        }
+        const activeViewers = Number(currentStream.viewerCount) || 0;
+        if (activeViewers >= viewerLimit) {
+          throw new GatewayHttpError(429, 'functions/resource-exhausted', 'This live stream has reached its viewer limit.');
+        }
+        const now = new Date();
+        const viewerData: Record<string, unknown> = viewer
+          ? { leftAt: null, joinedAt: now, updatedAt: now }
+          : {
+            userId: caller.uid,
+            streamId,
+            joinedAt: now,
+            leftAt: null,
+            watchDuration: 0,
+            interactions: { comments: 0, gifts: 0, tips: 0 },
+            createdAt: now,
+            updatedAt: now,
+          };
+        try {
+          await firestoreCommitWrites([
+            liveViewerWrite(streamPath, { viewerCount: activeViewers + 1, updatedAt: now }, String(currentStream.__updateTime || ''), true),
+            liveViewerWrite(viewerPath, viewerData, String(viewer?.__updateTime || ''), false),
+          ]);
+          return jsonResponse({ success: true, alreadyWatching: false, viewerCount: activeViewers + 1, viewerLimit }, 200, req);
+        } catch (err) {
+          if (!isFirestoreConflictError(err) || attempt === 2) throw err;
+        }
+      }
+      throw new GatewayHttpError(409, 'functions/aborted', 'Could not join the live stream. Please retry.');
+    }
+
+    if (rpc === 'leaveLiveStream') {
+      await enforceRateLimit(supabase, `live_leave:${caller.uid}`, 60, 60);
+      const streamId = String(body.streamId || '').trim();
+      if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+      const streamPath = `live_streams/${streamId}`;
+      const viewerPath = `live_viewers/${streamId}_${caller.uid}`;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const [viewer, stream] = await Promise.all([
+          firestoreGetDoc(viewerPath, { useAdmin: true }),
+          firestoreGetDoc(streamPath, { useAdmin: true }),
+        ]);
+        if (!viewer) return jsonResponse({ success: true, alreadyLeft: true, watchedMinutes: 0 }, 200, req);
+        if (viewer.leftAt) {
+          return jsonResponse({ success: true, alreadyLeft: true, watchedMinutes: Number(viewer.watchDuration) || 0 }, 200, req);
+        }
+        const joinedMs = parseTimestampMs(viewer.joinedAt) || Date.now();
+        const watchedMinutes = Math.max(0, Math.floor((Date.now() - joinedMs) / 60000));
+        const now = new Date();
+        const activeViewers = Math.max(0, (Number(stream?.viewerCount) || 0) - 1);
+        const writes: Array<Record<string, unknown>> = [
+          liveViewerWrite(viewerPath, { leftAt: now, watchDuration: (Number(viewer.watchDuration) || 0) + watchedMinutes, updatedAt: now }, String(viewer.__updateTime || ''), true),
+        ];
+        if (stream) {
+          writes.push(liveViewerWrite(streamPath, { viewerCount: activeViewers, updatedAt: now }, String(stream.__updateTime || ''), true));
+        }
+        try {
+          await firestoreCommitWrites(writes);
+          if (watchedMinutes > 0) {
+            await handleAwardExperience(supabase, caller, {
+              action: 'live_minute',
+              count: Math.min(watchedMinutes, 240),
+              source: `live:${streamId}:${caller.uid}`,
+            }).catch((err) => {
+              console.warn('live_minute XP award failed', { streamId, error: err instanceof Error ? err.message : String(err) });
+            });
+          }
+          return jsonResponse({ success: true, alreadyLeft: false, watchedMinutes }, 200, req);
+        } catch (err) {
+          if (!isFirestoreConflictError(err) || attempt === 2) throw err;
+        }
+      }
+      throw new GatewayHttpError(409, 'functions/aborted', 'Could not leave the live stream. Please retry.');
+    }
+
+    if (rpc === 'sendLiveComment') {
+      await enforceRateLimit(supabase, `live_comment:${caller.uid}`, 60, 60);
+      const streamId = String(body.streamId || '').trim();
+      const content = String(body.comment || '').trim().slice(0, 500);
+      if (!streamId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'streamId is required.');
+      if (!content) throw new GatewayHttpError(400, 'functions/invalid-argument', 'Comment cannot be empty.');
+      await assertLiveViewerAccess(streamId, caller.uid);
+      const user = await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true });
+      const displayName = user?.displayName || user?.username || null;
+      const avatar = typeof user?.photoURL === 'string' ? user.photoURL : null;
+      const commentId = crypto.randomUUID();
+      const now = new Date();
+      await firestorePatchDoc(`live_comments/${commentId}`, {
+        streamId,
+        userId: caller.uid,
+        username: typeof user?.username === 'string' ? user.username : null,
+        displayName: displayName === null ? null : String(displayName),
+        avatar,
+        userAvatar: avatar,
+        content,
+        isPinned: false,
+        isDeleted: false,
+        createdAt: now,
+        updatedAt: now,
+      }, { useAdmin: true, exists: false });
+      return jsonResponse({
+        success: true,
+        id: commentId,
+        streamId,
+        userId: caller.uid,
+        displayName: displayName === null ? null : String(displayName),
+        avatar,
+        content,
+        createdAt: now.toISOString(),
+      }, 200, req);
     }
 
     if (rpc === 'getCallHistory') {
@@ -1943,11 +2301,14 @@ Deno.serve(async (req: Request) => {
     // Social, Discovery, Search, AI Studio & Account Deletion
     // ------------------------------------------------------------------
     if (rpc === 'publishVibe') return jsonResponse(await handlePublishVibe(supabase, caller, body), 200, req);
+    if (rpc === 'getQuiz') return jsonResponse(await handleGetQuiz(supabase, caller, body), 200, req);
+    if (rpc === 'answerQuiz') return jsonResponse(await handleAnswerQuiz(supabase, caller, body), 200, req);
     if (rpc === 'personalizeFeed') return jsonResponse(await handlePersonalizeFeed(supabase, caller, body), 200, req);
     if (rpc === 'getPersonalizedFeedML') return jsonResponse(await handleGetPersonalizedFeedML(supabase, caller, body), 200, req);
     if (rpc === 'generateFriendRecommendations') return jsonResponse(await handleGenerateFriendRecommendations(supabase, caller, body), 200, req);
     if (rpc === 'searchGlobalUsers') return jsonResponse(await handleSearchGlobalUsers(supabase, caller, body), 200, req);
     if (rpc === 'searchMessages') return jsonResponse(await handleSearchMessages(supabase, caller, body), 200, req);
+    if (rpc === 'getRelationshipList') return jsonResponse(await handleGetRelationshipList(supabase, caller, body), 200, req);
     if (rpc === 'deleteUserData') return jsonResponse(await handleDeleteUserData(supabase, caller, body), 200, req);
     if (rpc === 'generateCaptionForImage') return jsonResponse(await handleGenerateCaptionForImage(supabase, caller, body), 200, req);
     if (rpc === 'generateAIContent') return jsonResponse(await handleGenerateAIContent(supabase, caller, body), 200, req);

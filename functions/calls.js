@@ -785,6 +785,18 @@ function toMillisSafe(ts) {
   return 0;
 }
 
+exports.getRoomIceConfiguration = functions.https.onCall(callableOptions(), async (data, context) => {
+  try {
+    const uid = getUserIdFromContext(context);
+    await safeRateLimit(uid, 'getRoomIceConfiguration', 30, 60000);
+    return getIceConfiguration(uid);
+  } catch (err) {
+    if (err instanceof functions.https.HttpsError) throw err;
+    logger.error('[calls] getRoomIceConfiguration failed', { error: err?.message || String(err) });
+    throw httpError('unavailable', 'Could not load relay configuration right now.');
+  }
+});
+
 exports.getCallHistory = functions.https.onCall(callableOptions(), async (data, context) => {
   try {
     const uid = getUserIdFromContext(context);

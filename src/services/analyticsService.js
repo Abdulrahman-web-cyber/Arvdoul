@@ -557,19 +557,19 @@ class UltimateAnalyticsService {
         await countersManager.applyAll({
           items: topPosts,
           collection: 'posts',
-          fields: ['likes', 'comments', 'shares'],
+          fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue'],
           scope: 'stats',
           maxSyncItems: 10,
           skipDeferred: true,
         });
         topPosts.forEach((p, idx) => {
           if (!hadStats[idx]) {
-            const hasPositiveShard = (p.stats?.likes || 0) > 0 || (p.stats?.comments || 0) > 0 || (p.stats?.shares || 0) > 0;
+            const hasPositiveShard = (p.stats?.likes || 0) > 0 || (p.stats?.comments || 0) > 0 || (p.stats?.saves || 0) > 0 || (p.stats?.shares || 0) > 0 || (p.stats?.gifts || 0) > 0 || (p.stats?.giftValue || 0) > 0;
             if (!hasPositiveShard) {
               p.stats = origStats[idx] || undefined;
             }
           } else if (origStats[idx]) {
-            for (const f of ['likes', 'comments', 'shares']) {
+            for (const f of ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue']) {
               if (origStats[idx][f] == null && p.stats[f] === 0) {
                 delete p.stats[f];
               }
@@ -818,12 +818,8 @@ class UltimateAnalyticsService {
       return snap.data().demographics;
     } catch (error) {
       logger.error('Get audience demographics failed', { error: error.message });
-      return {
-        ageGroups: {},
-        gender: {},
-        locations: {},
-        interests: {},
-      };
+      // Empty demographics is a real answer; a failed read is not.
+      throw error;
     }
   }
 
@@ -870,7 +866,8 @@ class UltimateAnalyticsService {
       return [];
     } catch (error) {
       logger.error('Get follower growth failed', { error: error.message, userId });
-      return [];
+      // A failed read is not "no growth snapshots". Let the screen render unknown.
+      throw error;
     }
   }
 
@@ -926,7 +923,8 @@ class UltimateAnalyticsService {
       }));
     } catch (error) {
       logger.error('Get engagement trends failed', { error: error.message, userId });
-      return [];
+      // A failed read is not an empty trend. Let the caller render unavailable.
+      throw error;
     }
   }
 
@@ -972,7 +970,8 @@ class UltimateAnalyticsService {
     } catch (error) {
       if (error?.errorCode) throw error;
       logger.error('Get coin earning history failed', { error: error.message, userId });
-      return [];
+      // A failed read is not an empty ledger. Callers must render unknown.
+      throw error;
     }
   }
 
@@ -1019,7 +1018,8 @@ class UltimateAnalyticsService {
     } catch (error) {
       if (error?.errorCode) throw error;
       logger.error('Get coin earning history page failed', { error: error.message, userId });
-      return { items: [], hasMore: false, nextCursor: null };
+      // A failed page read must not look like the end of the ledger.
+      throw error;
     }
   }
 
@@ -1062,7 +1062,8 @@ class UltimateAnalyticsService {
     } catch (error) {
       if (error?.errorCode) throw error;
       logger.error('Get coin spending history failed', { error: error.message, userId });
-      return [];
+      // A failed read is not an empty spending ledger.
+      throw error;
     }
   }
 
@@ -1109,7 +1110,8 @@ class UltimateAnalyticsService {
     } catch (error) {
       if (error?.errorCode) throw error;
       logger.error('Get coin spending history page failed', { error: error.message, userId });
-      return { items: [], hasMore: false, nextCursor: null };
+      // A failed page read must not look like the end of the ledger.
+      throw error;
     }
   }
 

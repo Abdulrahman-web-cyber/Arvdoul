@@ -941,10 +941,6 @@ class UltimateStoryService {
         const { pollId, ...pollData } = pollSticker;
         subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'polls', pollId), pollData));
       }
-      if (quizSticker) {
-        const { quizId, ...quizData } = quizSticker;
-        subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'quizzes', quizId), quizData));
-      }
       if (emojiSliderSticker) {
         const { sliderId, ...sliderData } = emojiSliderSticker;
         subdocWrites.push(this.fs.setDoc(this.fs.doc(this.firestore, 'stories', story.id, 'emoji_sliders', sliderId), sliderData));
@@ -1034,6 +1030,11 @@ class UltimateStoryService {
     { pollSticker, quizSticker, emojiSliderSticker, countdownSticker, shouldAutoArchive = false } = {}
   ) {
     if (!story?.id || !story?.userId) return { success: false };
+    if (quizSticker) {
+      const quizErr = new Error('Quiz publishing requires the server. Please retry.');
+      quizErr.code = 'publishing-unavailable';
+      throw quizErr;
+    }
     const storyRef = this.fs.doc(this.firestore, 'stories', story.id);
     const storyPayload = {
       ...story,
@@ -1069,12 +1070,6 @@ class UltimateStoryService {
         const ref = this.fs.doc(this.firestore, 'stories', story.id, 'polls', pollId);
         if (batchOrNull) batchOrNull.set(ref, pollData);
         else ops.push(this.fs.setDoc(ref, pollData));
-      }
-      if (quizSticker) {
-        const { quizId, ...quizData } = quizSticker;
-        const ref = this.fs.doc(this.firestore, 'stories', story.id, 'quizzes', quizId);
-        if (batchOrNull) batchOrNull.set(ref, quizData);
-        else ops.push(this.fs.setDoc(ref, quizData));
       }
       if (emojiSliderSticker) {
         const { sliderId, ...sliderData } = emojiSliderSticker;
@@ -1189,7 +1184,7 @@ class UltimateStoryService {
           const cached = this.feedCache.get(cacheKey);
           if (cached && now - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
             this.metrics.cacheHits++;
-            span.setOutcome('hit');
+            span?.setOutcome?.('hit');
             return { ...cached.data, cached: true };
           }
           if (canonicalFirstKey) {
@@ -1200,13 +1195,13 @@ class UltimateStoryService {
               ((canonicalCached.limit || 0) >= feedLimit || !canonicalCached.data?.hasMore)
             ) {
               this.metrics.cacheHits++;
-              span.setOutcome('hit');
+              span?.setOutcome?.('hit');
               return { ...canonicalCached.data, cached: true };
             }
           }
           const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
           if (inflight) {
-            span.setOutcome('coalesced');
+            span?.setOutcome?.('coalesced');
             return inflight;
           }
         }
@@ -1555,7 +1550,9 @@ class UltimateStoryService {
       // `userId` is bound to a single literal id per query.
       const runAudienceChunks = async (ids, visibilityValue, perPeerLimit) => {
         if (!ids.length) return [];
-        const cappedIds = ids.slice(0, isTargeted ? 30 : 25);
+        // Cover the whole bounded peer pool (300). The old 25/30 cap hid
+        // every mutual friend past it (N-beyond-window).
+        const cappedIds = ids.slice(0, isTargeted ? 30 : 300);
         const rows = [];
         const CONCURRENCY = 10;
         const skipOrdered = hasSparkIndexHint('story_peer_order');
@@ -2715,61 +2712,39 @@ class UltimateStoryService {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
-    const viewer = viewerId || currentUser.uid;
-    try {
-      const snap = await this.fs.getDoc(this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId));
-      if (!snap.exists()) return { success: true, quiz: null, answered: null };
-      const quiz = snap.data();
-      return {
-        success: true,
-        quiz: {
-          id: quizId,
-          question: quiz.question,
-          options: quiz.options || [],
-          answers: quiz.answers || {},
-          correctOption: quiz.correctOption ?? 0,
-        },
-        answered: quiz.userAnswers?.[viewer] ?? null,
-      };
-    } catch (err) {
-      if (this._isDeniedError(err)) {
-        throw enhanceError(err, 'You do not have access to this quiz');
-      }
-      if (this._isNotFoundError(err)) {
-        return { success: true, quiz: null, answered: null, unavailable: true };
-      }
-      throw err;
+    if (viewerId && viewerId !== currentUser.uid) {
+      throw enhanceError({ code: 'permission-denied' }, 'Quiz answers are viewer-scoped');
     }
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const res = await callFunction(FUNCTIONS.GET_QUIZ, { storyId, quizId });
+    const quiz = res?.quiz
+      ? {
+        id: res.quiz.id || quizId,
+        question: res.quiz.question || '',
+        options: Array.isArray(res.quiz.options) ? res.quiz.options : [],
+        answers: res.quiz.answers || {},
+        correctOption: res.quiz.correctOption ?? null,
+      }
+      : null;
+    const answered = res?.quiz?.answered != null
+      ? { option: Number(res.quiz.answered), isCorrect: res.quiz.isCorrect === true }
+      : null;
+    return { success: true, quiz, answered };
   }
 
   async answerQuiz(storyId, quizId, optionIndex) {
     await this.ensureInitialized();
     const currentUser = this.auth.currentUser;
     if (!currentUser) throw enhanceError({ code: 'unauthenticated' }, 'Auth required');
-    const quizRef = this.fs.doc(this.firestore, 'stories', storyId, 'quizzes', quizId);
-    let isCorrect = false;
-    let correctOption = 0;
-    let updatedAnswers = {};
-    await this.fs.runTransaction(this.firestore, async (transaction) => {
-      const snap = await transaction.get(quizRef);
-      if (!snap.exists()) throw new Error('Quiz not found');
-      const quiz = snap.data();
-      if (quiz.userAnswers?.[currentUser.uid]) throw new Error('Already answered');
-      correctOption = quiz.correctOption ?? 0;
-      isCorrect = (correctOption === optionIndex);
-      updatedAnswers = {
-        ...(quiz.answers || {}),
-        [optionIndex]: (Number(quiz.answers?.[optionIndex]) || 0) + 1,
-      };
-      transaction.update(quizRef, {
-        [`answers.${optionIndex}`]: increment(1),
-        [`userAnswers.${currentUser.uid}`]: { option: optionIndex, isCorrect },
-        updatedAt: serverTimestamp(),
-      });
-    });
-    // Quizzes are progression, not a coin faucet. The answer result and any
-    // XP award are returned; no coin balance is credited.
-    return { success: true, reward: 0, isCorrect, correctOption, answers: updatedAnswers };
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const res = await callFunction(FUNCTIONS.ANSWER_QUIZ, { storyId, quizId, optionIndex });
+    return {
+      success: true,
+      reward: 0,
+      isCorrect: res?.isCorrect === true,
+      correctOption: Number(res?.correctOption ?? 0),
+      answers: res?.answers || {},
+    };
   }
 
   async updateCountdown(storyId, countdownId) {
@@ -3437,7 +3412,8 @@ class UltimateStoryService {
       return ownSorted.map((s) => ({ ...s, seen: Boolean(ownSeenMap[s.id]) }));
     } catch (err) {
       logger.warn('[StoryService] getUserStories error', err);
-      return [];
+      // A failed profile-Vibes read is not "this user has no Vibes".
+      throw err;
     }
   }
 

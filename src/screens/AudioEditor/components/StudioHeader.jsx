@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import {
-  X, Undo2, Redo2, Download, ChevronDown, Check, Send, Pencil
+  X, Undo2, Redo2, Download, ChevronDown, Send, Pencil
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../../../lib/utils';

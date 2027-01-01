@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useAuth } from "@context/AuthContext";
 import { useTheme } from "@context/ThemeContext";
 import { getOnboardingSession, clearOnboardingRequired } from "../utils/profileCompletion.js";
+import { safeJsonParse } from "../utils/safeJson.js";
 import { tokens } from "../design-system/tokens.js";
 import { AUTH_GRADIENT as GRADIENT, AUTH_THEMES as THEMES } from "./authTheme.js";
 
@@ -545,7 +546,7 @@ export default function EmailVerification() {
       clearOnboardingRequired();
     }
     toast.success(goToSetup ? "Email verified! Let's finish your profile." : "Email verified! Welcome back.");
-    const step1Data = location.state?.step1Data || JSON.parse(sessionStorage.getItem('signup_step1') || localStorage.getItem('signup_data') || '{}');
+    const step1Data = location.state?.step1Data || safeJsonParse(sessionStorage.getItem('signup_step1') || localStorage.getItem('signup_data'), {});
     setTimeout(() => {
       if (goToSetup) {
         navigate("/setup-profile", {

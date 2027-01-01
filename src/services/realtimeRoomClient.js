@@ -18,13 +18,18 @@ import { unrefTimer } from '../utils/timerHandle.js';
 // space-reaction, speaking-level).
 
 import { getAuthInstance } from '../firebase/firebase.js';
+import { callFunction, FUNCTIONS } from './callableService.js';
 
-const ICE_CONFIG = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+const ICE_REFRESH_MS = 5 * 60 * 1000;
+const ROOM_EVENT_TYPES = new Set([
+  'stream-media-state', 'live-comment', 'live-pinned-comment',
+  'live-comment-deleted', 'live-gift', 'live-tip', 'live-reaction',
+  'speaking', 'space-reaction',
+]);
 
 export function createRealtimeRoomClient() {
   let ws = null;
@@ -34,7 +39,13 @@ export function createRealtimeRoomClient() {
   let localMediaStream = null;
   let pingTimer = null;
   let authRefreshTimer = null;
+  let iceRefreshTimer = null;
+  let iceServers = DEFAULT_ICE_SERVERS;
+  let iceExpiresAt = 0;
   const peers = new Map(); // remotePeerId -> RTCPeerConnection
+  const pendingIce = new Map(); // remotePeerId -> RTCIceCandidateInit[]
+  const makingOffer = new Map(); // remotePeerId -> boolean
+  const seenSignalIds = new Set();
   const listeners = new Set();
 
   const emit = (event) => {
@@ -48,6 +59,39 @@ export function createRealtimeRoomClient() {
   };
 
   let transport = null;
+
+  const applyIceServers = () => {
+    for (const pc of peers.values()) {
+      try {
+        pc.setConfiguration({ iceServers });
+      } catch (error) {
+        logIgnored('src/services/realtimeRoomClient.js:ice-config')(error);
+      }
+    }
+  };
+
+  const loadIceServers = async () => {
+    try {
+      const res = await callFunction(FUNCTIONS.GET_ROOM_ICE_CONFIGURATION, {});
+      if (Array.isArray(res?.iceServers) && res.iceServers.length > 0) {
+        iceServers = res.iceServers;
+        iceExpiresAt = Number(res.turnExpiresAt) || 0;
+        applyIceServers();
+      }
+    } catch (error) {
+      logIgnored('src/services/realtimeRoomClient.js:ice-load')(error);
+    }
+  };
+
+  const startIceRefresh = () => {
+    if (iceRefreshTimer) clearInterval(iceRefreshTimer);
+    iceRefreshTimer = unrefTimer(setInterval(() => {
+      if (!activeRoomId) return;
+      if (iceExpiresAt && Date.now() > iceExpiresAt - 2 * 60 * 1000) {
+        void loadIceServers();
+      }
+    }, ICE_REFRESH_MS));
+  };
 
   const sendJson = (payload) => {
     if (!transport) return false;
@@ -63,6 +107,8 @@ export function createRealtimeRoomClient() {
         // noop
       }
       peers.delete(remotePeerId);
+      pendingIce.delete(remotePeerId);
+      makingOffer.delete(remotePeerId);
     }
   };
 
@@ -76,7 +122,7 @@ export function createRealtimeRoomClient() {
     if (peers.has(remotePeerId)) return peers.get(remotePeerId);
     if (typeof RTCPeerConnection === 'undefined') return null;
 
-    const pc = new RTCPeerConnection(ICE_CONFIG);
+    const pc = new RTCPeerConnection({ iceServers });
     peers.set(remotePeerId, pc);
 
     if (localMediaStream) {
@@ -103,7 +149,15 @@ export function createRealtimeRoomClient() {
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      if (pc.connectionState === 'failed') {
+        // A failed ICE pair is often a stale TURN credential, not a dead peer.
+        // Refresh and restart instead of tearing the call down on first failure.
+        void loadIceServers().then(() => {
+          if (peers.get(remotePeerId) === pc && pc.connectionState === 'failed') {
+            pc.restartIce?.();
+          }
+        });
+      } else if (pc.connectionState === 'closed') {
         closePeer(remotePeerId);
       }
     };
@@ -116,6 +170,7 @@ export function createRealtimeRoomClient() {
     const pc = getOrCreatePeer(remotePeerId);
     if (!pc) return;
     try {
+      makingOffer.set(remotePeerId, true);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       sendJson({
@@ -125,12 +180,36 @@ export function createRealtimeRoomClient() {
       });
     } catch (error) { logIgnored('src/services/realtimeRoomClient.js:124')(error);
       // peer may have disconnected mid-negotiation
+    } finally {
+      makingOffer.set(remotePeerId, false);
+    }
+  };
+
+  const flushPendingIce = async (remotePeerId, pc) => {
+    const queued = pendingIce.get(remotePeerId);
+    if (!queued || queued.length === 0) return;
+    pendingIce.delete(remotePeerId);
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (error) {
+        logIgnored('src/services/realtimeRoomClient.js:ice-flush')(error);
+      }
     }
   };
 
   const handleMessage = async (msg) => {
     if (!msg || typeof msg !== 'object') return;
     const type = msg.type;
+    const signalId = msg.id || msg.signalId || msg.eventId;
+    if (signalId) {
+      if (seenSignalIds.has(signalId)) return;
+      seenSignalIds.add(signalId);
+      if (seenSignalIds.size > 1000) {
+        const oldest = seenSignalIds.values().next().value;
+        if (oldest) seenSignalIds.delete(oldest);
+      }
+    }
 
     if (type === 'joined') {
       localPeerId = msg.peerId || localPeerId;
@@ -167,7 +246,15 @@ export function createRealtimeRoomClient() {
       const pc = getOrCreatePeer(msg.fromPeerId);
       if (!pc) return;
       try {
+        const collision = makingOffer.get(msg.fromPeerId) || pc.signalingState !== 'stable';
+        if (collision) {
+          // Deterministic polite/impolite roles stop both sides rolling back.
+          const polite = String(localPeerId) < String(msg.fromPeerId);
+          if (!polite) return;
+          try { await pc.setLocalDescription({ type: 'rollback' }); } catch (error) { logIgnored('src/services/realtimeRoomClient.js:offer-rollback')(error); }
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        await flushPendingIce(msg.fromPeerId, pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         sendJson({
@@ -187,6 +274,7 @@ export function createRealtimeRoomClient() {
       try {
         if (pc.signalingState === 'have-local-offer') {
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushPendingIce(msg.fromPeerId, pc);
         }
       } catch (error) { logIgnored('src/services/realtimeRoomClient.js:189')(error);
         // ignore duplicate answer
@@ -196,7 +284,12 @@ export function createRealtimeRoomClient() {
 
     if (type === 'rtc-ice' && msg.fromPeerId && msg.candidate) {
       const pc = peers.get(msg.fromPeerId);
-      if (!pc) return;
+      if (!pc || !pc.remoteDescription) {
+        const queued = pendingIce.get(msg.fromPeerId) || [];
+        queued.push(msg.candidate);
+        pendingIce.set(msg.fromPeerId, queued);
+        return;
+      }
       try {
         await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
       } catch (error) { logIgnored('src/services/realtimeRoomClient.js:200')(error);
@@ -209,19 +302,20 @@ export function createRealtimeRoomClient() {
   };
 
   /**
-   * Firestore signaling transport. The room document is `live_streams/{roomId}`;
-   * presence and signaling live in subcollections so the rules can prove that a
-   * write belongs to the caller.
+   * Firestore signaling transport. Live streams and Spaces use separate room
+   * collections so the rules can resolve the right parent document without
+   * parsing a prefixed id.
    *
-   *   live_rooms/{roomId}/participants/{peerId}  { uid, peerId, role, lastSeenMs, updatedAt }
-   *   live_rooms/{roomId}/signals/{signalId}     { type, fromPeerId, fromUid, toPeerId, sdp|candidate }
-   *   live_rooms/{roomId}/room_events/{eventId}  { type, payload, fromPeerId, fromUid }
+   *   live_rooms/{streamId}/participants/{peerId}  { uid, peerId, role, lastSeenMs, updatedAt }
+   *   live_rooms/{streamId}/signals/{signalId}     { type, fromPeerId, fromUid, toPeerId, sdp|candidate }
+   *   live_rooms/{streamId}/room_events/{eventId}  { type, payload, fromPeerId, fromUid }
+   *   space_rooms/{spaceId}/...                     same shape, parent `spaces/{spaceId}`
    *
    * Presence is a 25 s heartbeat; a peer whose heartbeat is older than 90 s is
    * dropped from the roster. That bounds a crash to one roster cycle instead of
    * leaving a ghost tile that can never complete negotiation.
    */
-  function createFirestoreTransport({ roomId, peerId, userId, displayName, role, onMessage, onStatus }) {
+  function createFirestoreTransport({ roomId, roomCollection = 'live_rooms', peerId, userId, displayName, role, onMessage, onStatus }) {
     const STALE_MS = 90000;
     let closed = false;
     let started = false;
@@ -250,7 +344,7 @@ export function createRealtimeRoomClient() {
       } = fsmod;
       if (closed) return;
 
-      roomRef = doc(db, 'live_rooms', roomId);
+      roomRef = doc(db, roomCollection, roomId);
       const partsCol = collection(roomRef, 'participants');
       meRef = doc(partsCol, peerId);
 
@@ -300,7 +394,7 @@ export function createRealtimeRoomClient() {
         snap.docChanges().forEach((change) => {
           if (change.type !== 'added') return;
           const signal = change.doc.data() || {};
-          const message = { type: signal.type, fromPeerId: signal.fromPeerId };
+          const message = { id: change.doc.id, type: signal.type, fromPeerId: signal.fromPeerId };
           if (signal.sdp) message.sdp = signal.sdp;
           if (signal.candidate) message.candidate = signal.candidate;
           deleteDoc(change.doc.ref).catch(logIgnored('src/services/realtimeRoomClient.js:signal-ack'));
@@ -320,7 +414,7 @@ export function createRealtimeRoomClient() {
           if (change.type !== 'added') return;
           const event = change.doc.data() || {};
           if (!event.fromPeerId || event.fromPeerId === peerId) return;
-          onMessage({ type: event.type, ...(event.payload || {}), fromPeerId: event.fromPeerId });
+          onMessage({ id: change.doc.id, type: event.type, ...(event.payload || {}), fromPeerId: event.fromPeerId });
         });
       }, (error) => {
         onStatus('error', { code: 'room-events-unavailable', error });
@@ -396,7 +490,13 @@ export function createRealtimeRoomClient() {
   }
 
   return {
-    async joinRoom(roomId, { userId = '', displayName = 'Participant', role = 'listener', stream = null } = {}) {
+    async joinRoom(roomId, {
+      userId = '',
+      displayName = 'Participant',
+      role = 'listener',
+      stream = null,
+      roomKind = 'live',
+    } = {}) {
       if (typeof window === 'undefined' || !roomId) return;
 
       this.leaveRoom();
@@ -404,6 +504,16 @@ export function createRealtimeRoomClient() {
       localRole = role;
       localMediaStream = stream;
       localPeerId = `peer_${userId || 'anon'}_${Date.now().toString(36)}`;
+      const roomCollection = roomKind === 'space' ? 'space_rooms' : 'live_rooms';
+      await Promise.race([
+        loadIceServers(),
+        new Promise((resolve) => {
+          const timer = setTimeout(resolve, 2000);
+          if (typeof timer?.unref === 'function') timer.unref();
+        }),
+      ]);
+      if (!activeRoomId || activeRoomId !== roomId) return;
+      startIceRefresh();
 
       const wsUrl = import.meta.env?.VITE_REALTIME_WS_URL || '';
       const onInbound = (msg) => { handleMessage(msg); };
@@ -427,6 +537,7 @@ export function createRealtimeRoomClient() {
           sendJson({
             type: 'join',
             roomId: activeRoomId,
+            roomKind,
             peerId: localPeerId,
             userId,
             displayName,
@@ -476,6 +587,7 @@ export function createRealtimeRoomClient() {
 
       transport = createFirestoreTransport({
         roomId,
+        roomCollection,
         peerId: localPeerId,
         userId,
         displayName,
@@ -506,6 +618,7 @@ export function createRealtimeRoomClient() {
     },
 
     broadcast(eventType, data = {}) {
+      if (!ROOM_EVENT_TYPES.has(eventType)) return false;
       return sendJson({ type: eventType, ...data });
     },
 
@@ -522,6 +635,10 @@ export function createRealtimeRoomClient() {
       if (authRefreshTimer) {
         clearInterval(authRefreshTimer);
         authRefreshTimer = null;
+      }
+      if (iceRefreshTimer) {
+        clearInterval(iceRefreshTimer);
+        iceRefreshTimer = null;
       }
       closeAllPeers();
       if (transport) {

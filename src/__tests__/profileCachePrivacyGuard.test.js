@@ -13,6 +13,8 @@ const preview = read('src/screens/Profile/ProfilePreviewScreen.jsx');
 const about = read('src/screens/Profile/AboutScreen.jsx');
 const creatorDashboard = read('src/screens/Profile/CreatorDashboardScreen.jsx');
 const analyticsStore = read('src/store/analyticsStore.js');
+const socialGraph = read('src/services/socialGraphService.js');
+const accountDeletion = read('functions/user.js');
 
 describe('profile cache and unknown-value isolation', () => {
   test('device-local optimistic posts never widen a visitor profile query', () => {
@@ -45,6 +47,21 @@ describe('profile cache and unknown-value isolation', () => {
     expect(store).toContain("if ((state.profile?.uid || state.profile?.id) !== followingId) return");
   });
 
+  test('store optimistic profile update deep-merges privacy scopes', () => {
+    expect(store).toContain('privacy: { ...(state.profile.privacy || {}), ...updates.privacy }');
+  });
+
+  test('updating one privacy scope merges onto the stored privacy map', () => {
+    expect(userService).toContain('validateProfileUpdate(updates, { partialPrivacy: true })');
+    expect(userService).toContain('...(storedProfile?.privacy || {})');
+  });
+
+  test('a missing account is a not-found state, never a fabricated shell profile', () => {
+    expect(store).toContain('if (!profile && !isOwner)');
+    expect(store).toContain('This profile is unavailable or may have been deleted.');
+    expect(store).toContain('state.profile = isOwner ? fallbackProfile : null');
+  });
+
   test('public profile follow controls never trust denormalized profile flags', () => {
     expect(publicProfile).toContain('relationship?.isFollowing ?? storeFollowStatus?.isFollowing ?? false');
     expect(publicProfile).not.toContain('profileData?.isFollowing');
@@ -67,6 +84,81 @@ describe('profile cache and unknown-value isolation', () => {
     for (const key of ['posts', 'highlights', 'saved', 'shop', 'stories', 'level', 'balance', 'position', 'followStatus', 'mutualFriends']) {
       expect(loader).toContain("'" + key + "'");
     }
+  });
+
+  test('suggestions exclude the full followed set and pending friend requests', () => {
+    expect(socialGraph).toContain("_collectEdgesBounded(userId, 'following', 5000)");
+    expect(socialGraph).toContain("col(this.firestore, 'friend_requests')");
+    expect(socialGraph).toContain('for (const snap of [pendingReqSnap, pendingFriendSnap])');
+  });
+
+  test('recommendation cache is limit-scoped and never caches a failure', () => {
+    expect(userService).toContain('const recommendationCacheKey = `${userId}_${size}`');
+    expect(userService).toContain('this.recommendationCache.set(recommendationCacheKey');
+    expect(userService).not.toContain('this.recommendationCache.set(userId,');
+    expect(userService).toContain('success: res?.success !== false');
+  });
+
+  test('account deletion removes previous username redirect rows', () => {
+    expect(accountDeletion).toContain("deleteByField('previous_usernames', 'userId')");
+  });
+
+  test('a block sweeps a follow that commits during the transaction', () => {
+    expect(userService).toContain('post-block follow sweep failed');
+    expect(userService).toContain('block-residual-follow');
+  });
+
+  test('suggestions exclude the paged following set or withhold', () => {
+    expect(socialGraph).toContain("_collectEdgesBounded(userId, 'following', 5000)");
+    expect(socialGraph).toContain('following exclusion scan incomplete; suggestions withheld');
+  });
+
+  test('a rename invalidates the old username cache and claims the new one', () => {
+    expect(userService).toContain('if (oldUsername) this.usernameCache.delete(oldUsername);');
+    expect(userService).toContain('this.usernameCache.set(newUsername, { available: false, userId, timestamp: Date.now() });');
+  });
+
+  test('a denied mutual-friends read is unresolved, not an empty list', () => {
+    expect(store).toContain("if (result?.success === false || result?.permissionDenied)");
+    expect(store).toContain('if (mutualResult?.success !== false && !mutualResult?.permissionDenied)');
+  });
+
+  test('graph mutations drop the cached profile projection', () => {
+    expect(userService).toContain('invalidateProfileCache?.(userId)');
+    expect(userService).toContain("invalidate-profile-swr");
+  });
+
+  test('graph mutations clear every limit-scoped recommendation entry', () => {
+    expect(userService).toContain("key.startsWith(`${userId}_`)");
+    expect(userService).not.toContain('this.recommendationCache.delete(userId);');
+  });
+
+  test('block closes pending friend requests and unmute/unblock remove legacy edge ids', () => {
+    expect(userService).toContain('_deletePairEdgeDocs');
+    expect(userService).toContain("_deletePairEdgeDocs('blocks'");
+    expect(userService).toContain("_deletePairEdgeDocs('mutes'");
+    expect(userService).toContain("_deletePairEdgeDocs('restricts'");
+    expect(userService).toContain("transaction.update(friendReqA, { status: 'cancelled'");
+    expect(userService).toContain("transaction.update(friendReqB, { status: 'blocked'");
+  });
+
+  test('follower/following/friend lists enforce the target list scope', () => {
+    expect(userService).toContain('_connectionListGate(targetUid, viewerId');
+    expect(userService).toContain("'canViewFollowersList'");
+    expect(userService).toContain("'canViewFollowingList'");
+    expect(userService).toContain("'canViewFriendsList'");
+    expect(userService).toContain("_connectionListGate(otherUserId, userId, 'canViewFriendsList')");
+  });
+
+  test('a partial friend page is never written as the total', () => {
+    expect(connections).toContain('if (hasMoreFriends) return;');
+    expect(connections).not.toContain('Math.max(existing, loadedFriends.length)');
+  });
+
+  test('mutual connections filter hidden authors through the resolved viewer', () => {
+    expect(socialGraph).toContain('const canReadSafety = Boolean(effectiveViewerId');
+    expect(socialGraph).toContain('this.getHiddenAuthorIds(effectiveViewerId)');
+    expect(socialGraph).toContain('id !== effectiveViewerId && !hidden.has(id)');
   });
 
   test('profile store viewer identity comes from AuthContext parameters, not persisted UID mirrors', () => {

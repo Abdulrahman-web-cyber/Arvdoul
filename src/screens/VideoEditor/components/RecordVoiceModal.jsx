@@ -20,6 +20,7 @@ export default function RecordVoiceModal({
   const [isRecording, setIsRecording] = useState(false);
   const [recordDuration, setRecordDuration] = useState(0);
   const [recordedBlobUrl, setRecordedBlobUrl] = useState(null);
+  const [recordedDuration, setRecordedDuration] = useState(0);
   const [mediaStream, setMediaStream] = useState(null);
   const [permissionError, setPermissionError] = useState(null);
 
@@ -39,6 +40,7 @@ export default function RecordVoiceModal({
   const audioCtxRef = useRef(null);
   const analyserRef = useRef(null);
   const meterRafRef = useRef(null);
+  const aliveRef = useRef(true);
 
   const revokeUnappliedRecording = useCallback(() => {
     if (recordedBlobUrlRef.current && !appliedUrlRef.current) {
@@ -94,6 +96,7 @@ export default function RecordVoiceModal({
 
   useEffect(() => {
     let active = true;
+    aliveRef.current = true;
     const startCameraStream = async () => {
       setPermissionError(null);
       try {
@@ -131,6 +134,7 @@ export default function RecordVoiceModal({
     }
     return () => {
       active = false;
+      aliveRef.current = false;
       stopCameraStream();
       revokeUnappliedRecording();
     };
@@ -181,6 +185,7 @@ export default function RecordVoiceModal({
         setPermissionError('Recording error occurred on this device/browser.');
       };
       recorder.onstop = () => {
+        if (!aliveRef.current) return;
         if (chunksRef.current.length === 0) {
           setPermissionError('Recording produced no media data. Try again.');
           return;
@@ -192,6 +197,17 @@ export default function RecordVoiceModal({
         recordedBlobUrlRef.current = url;
         appliedUrlRef.current = false;
         setRecordedBlobUrl(url);
+        const probe = document.createElement(mode === 'record' ? 'video' : 'audio');
+        const settle = () => {
+          const duration = Number(probe.duration);
+          setRecordedDuration(Number.isFinite(duration) && duration > 0 ? duration : 0);
+          probe.removeAttribute('src');
+          probe.load?.();
+        };
+        probe.preload = 'metadata';
+        probe.onloadedmetadata = settle;
+        probe.onerror = settle;
+        probe.src = url;
       };
 
       recorder.start();
@@ -217,8 +233,15 @@ export default function RecordVoiceModal({
       timerRef.current = null;
     }
 
+    // Stop the recorder before releasing the tracks: releasing the stream first
+    // can drop the final dataavailable event and produce an empty blob.
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+      setMediaStream(null);
     }
   };
 
@@ -231,7 +254,7 @@ export default function RecordVoiceModal({
     onAddRecordedClip?.({
       type: mode === 'record' ? 'video' : 'audio',
       url: recordedBlobUrl,
-      duration: Math.max(1, recordDuration),
+      duration: Math.max(0.5, recordedDuration || recordDuration),
       title: mode === 'record' ? 'Camera Recording' : 'Voiceover Track',
     });
     onClose();

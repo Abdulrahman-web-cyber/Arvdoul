@@ -38,6 +38,7 @@ export const MAX_VERSIONS_PER_DRAFT = 15;
 // and update rules, which is what actually enforces it (a modified client can
 // ignore the input's maxLength).
 export const MAX_CAPTION_LENGTH = 2200;
+export const MAX_ALT_TEXT_LENGTH = 200;
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MiB (Supabase Free single-object ceiling)
 
 export const INPUT_CLASS =

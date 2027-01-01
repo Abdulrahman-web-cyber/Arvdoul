@@ -276,6 +276,7 @@ describe('Comments multi-target & CountersManager cache', () => {
     svc.initialized = true;
     svc.firestore = {};
     svc.firestoreMethods = mockFs;
+    const origGetComment = svc.getComment;
     svc.getComment = async () => ({
       success: true,
       comment: { id: 'c_story', postId: 'story_1', userId: 'viewer_1', targetType: 'story' },
@@ -287,7 +288,86 @@ describe('Comments multi-target & CountersManager cache', () => {
       const res = await svc.deleteComment('c_story', 'viewer_1', false, { targetType: 'story' });
       expect(res.success).toBe(true);
     } finally {
+      svc.getComment = origGetComment;
       mockFs.updateDoc = origUpdateDoc;
+    }
+  });
+
+  test('getComment hides a deleted row unless includeDeleted is requested', async () => {
+    docsStore.set('comments/c_hidden_deleted', {
+      userId: 'viewer_1', postId: 'post_1', content: '[deleted]', isDeleted: true,
+    });
+    const svc = getCommentService();
+    svc.initialized = true;
+    svc.firestore = {};
+    svc.firestoreMethods = mockFs;
+    svc.cache?.clear?.();
+
+    const normal = await svc.getComment('c_hidden_deleted', { cacheFirst: false });
+    expect(normal.success).toBe(false);
+
+    const forDelete = await svc.getComment('c_hidden_deleted', { cacheFirst: false, includeDeleted: true });
+    expect(forDelete.success).toBe(true);
+    expect(forDelete.comment.isDeleted).toBe(true);
+  });
+
+  test('deleteComment is idempotent when a retry sees an already-deleted comment', async () => {
+    const svc = getCommentService();
+    svc.initialized = true;
+    svc.firestore = {};
+    svc.firestoreMethods = mockFs;
+    const origGetComment = svc.getComment;
+    svc.getComment = async () => ({
+      success: true,
+      comment: { id: 'c_deleted', postId: 'post_1', userId: 'viewer_1', isDeleted: true },
+    });
+
+    let updated = false;
+    const origUpdateDoc = mockFs.updateDoc;
+    mockFs.updateDoc = async () => { updated = true; };
+    try {
+      const res = await svc.deleteComment('c_deleted', 'viewer_1', false, { targetType: 'post' });
+      expect(res).toMatchObject({ success: true, alreadyDeleted: true });
+      expect(updated).toBe(false);
+    } finally {
+      svc.getComment = origGetComment;
+      mockFs.updateDoc = origUpdateDoc;
+    }
+  });
+
+  test('updateComment refuses to edit a deleted comment', async () => {
+    const svc = getCommentService();
+    svc.initialized = true;
+    svc.firestore = {};
+    svc.firestoreMethods = mockFs;
+    const origGetComment = svc.getComment;
+    svc.getComment = async () => ({
+      success: true,
+      comment: { id: 'c_deleted', postId: 'post_1', userId: 'viewer_1', isDeleted: true, content: 'old' },
+    });
+    try {
+      await expect(svc.updateComment('c_deleted', 'viewer_1', { content: 'new text' }))
+        .rejects.toThrow(/deleted/i);
+    } finally {
+      svc.getComment = origGetComment;
+    }
+  });
+
+  test('updateComment rejects an empty edit instead of writing a blank comment', async () => {
+    const svc = getCommentService();
+    svc.initialized = true;
+    svc.firestore = {};
+    svc.firestoreMethods = mockFs;
+    const origGetComment = svc.getComment;
+    svc.getComment = async () => ({
+      success: true,
+      comment: { id: 'c_edit', postId: 'post_1', userId: 'viewer_1', isDeleted: false, content: 'old' },
+    });
+    try {
+      await expect(svc.updateComment('c_edit', 'viewer_1', { content: '   ' }))
+        .rejects.toThrow(/empty/i);
+    } finally {
+      svc.getComment = origGetComment;
     }
   });
 

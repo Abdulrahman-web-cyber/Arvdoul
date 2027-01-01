@@ -297,7 +297,7 @@ describe('master directive media cleanup, playback, and boost safety guards', ()
     expect(body).toMatch(/isFlagEnabled\(['"]ads\.campaign_delivery['"]\)/);
     expect(body).toMatch(/boostPostData\.isDeleted === true \|\| boostPostData\.status === ['"]deleted['"]/);
     expect(body).toMatch(/\(boostPostData\.visibility \|\| ['"]public['"]\) !== ['"]public['"]/);
-    expect(body).toMatch(/boostPostData\.authorIsPrivate === true/);
+    expect(body).toMatch(/boostPostData\.authorIsPrivate !== false/);
     const deleteGuardIdx = body.indexOf('Deleted posts cannot be boosted.');
     const privateGuardIdx = body.indexOf('Only public posts can be boosted.');
     const authorPrivateGuardIdx = body.indexOf('Posts from private accounts cannot be promoted.');

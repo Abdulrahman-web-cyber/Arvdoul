@@ -236,6 +236,17 @@ export function SchedulingPanel({ defaultOpen = false }) {
   const isInvalidPast = Boolean(
     state.scheduledTime && new Date(state.scheduledTime).getTime() <= Date.now()
   );
+  const applySchedulePreset = (date) => {
+    if (!date) return;
+    dispatch({ type: 'SET_SCHEDULED_TIME', payload: date.toISOString() });
+    setShowPicker(true);
+  };
+  const tomorrowMorning = () => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    date.setHours(9, 0, 0, 0);
+    return date;
+  };
 
   return (
     <Panel icon={Clock} title="Publish Schedule" defaultOpen={defaultOpen}>
@@ -260,6 +271,37 @@ export function SchedulingPanel({ defaultOpen = false }) {
             Publish now instead
           </button>
         )}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            const date = new Date(Date.now() + 60 * 60 * 1000);
+            date.setSeconds(0, 0);
+            applySchedulePreset(date);
+          }}
+          className="min-h-[36px] rounded-lg border border-arv-line bg-arv-surface-inset px-2.5 text-[11px] font-semibold text-arv-ink-secondary hover:text-arv-ink"
+        >
+          In 1 hour
+        </button>
+        <button
+          type="button"
+          onClick={() => applySchedulePreset(tomorrowMorning())}
+          className="min-h-[36px] rounded-lg border border-arv-line bg-arv-surface-inset px-2.5 text-[11px] font-semibold text-arv-ink-secondary hover:text-arv-ink"
+        >
+          Tomorrow 9:00
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+            date.setSeconds(0, 0);
+            applySchedulePreset(date);
+          }}
+          className="min-h-[36px] rounded-lg border border-arv-line bg-arv-surface-inset px-2.5 text-[11px] font-semibold text-arv-ink-secondary hover:text-arv-ink"
+        >
+          In 1 week
+        </button>
       </div>
       {showPicker && (
         <Suspense
@@ -621,6 +663,9 @@ export function PostPreview() {
 export function ReviewSummary() {
   const { state, dispatch } = useCreatePostState();
   const { saveDraft, saveAsTemplate } = useCreatePostServices();
+  const mediaMissingAlt = (state.mediaItems || []).filter(
+    (item) => ['image', 'video'].includes(item?.type) && !String(item?.alt || '').trim()
+  ).length;
 
   return (
     <div className={`${SURFACE_GLASS_CLASS} p-4 sm:p-5 space-y-4`}>
@@ -680,6 +725,16 @@ export function ReviewSummary() {
           </span>
         </div>
       </div>
+
+      {mediaMissingAlt > 0 && (
+        <p
+          role="status"
+          className="text-xs text-arv-ink-secondary dark:text-arv-ink-secondary rounded-xl border border-arv-line dark:border-white/10 px-3 py-2"
+        >
+          {mediaMissingAlt} {mediaMissingAlt === 1 ? 'item has' : 'items have'} no alt text. Adding a
+          description improves accessibility before you publish.
+        </p>
+      )}
 
       {state.error && (
         <div

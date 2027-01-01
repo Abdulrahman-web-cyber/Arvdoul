@@ -184,7 +184,7 @@ export default function ReelsScreen() {
     if (!targetId || unlockingReel) return;
     setUnlockingReel(true);
     try {
-      await videoService.purchaseVideoAccess(targetId);
+      await videoService.purchaseVideoAccess(targetId, reelPaywall?.price);
       toast.success('Spark unlocked');
       setReelPaywall(null);
       await hls.refreshPlaybackUrl();

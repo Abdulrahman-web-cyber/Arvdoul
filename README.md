@@ -18,15 +18,16 @@ current CI**.
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 4,200 unit/integration/a11y tests across 432 suites
+npm test             # 4,592 unit/integration/a11y tests across 473 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)
 ```
 
 Legacy Cloud Functions live in [`functions/`](functions/); they are not part of
-the current deploy. 99 UI-called callables still have no Supabase Edge route
-(`scripts/callableRoutingBaseline.json`).
+the current deploy. The callable routing baseline is empty: every client-used
+callable is registered to Supabase Edge (`scripts/callableRoutingBaseline.json`).
+Firebase Functions is not a production fallback.
 
 ## What's inside
 
@@ -57,6 +58,7 @@ the current deploy. 99 UI-called callables still have no Supabase Edge route
 ## Docs
 
 - [Production Readiness 2026-12-22](docs/PRODUCTION_READINESS_2026-12-22.md)
+- [Fifty-bug hardening round 2026-12-28](docs/audits/FIFTY_BUG_ROUND_2026-12-28.md)
 - [Environment contract](docs/ENVIRONMENT.md)
 - [Engineering Readiness & roadmap](docs/ENGINEERING_READINESS.md)
 - [Observability stack (Prometheus/Grafana)](docs/OBSERVABILITY.md)

@@ -479,6 +479,15 @@ export async function getTemplateForOwner(db, templateId, ownerUid) {
   return ownedBy(tpl, ownerUid) ? tpl : null;
 }
 
+export async function deleteTemplateRecord(db, templateId, ownerUid) {
+  if (!db || !templateId) return false;
+  const uid = assertUid(ownerUid);
+  const existing = await db.get(TEMPLATES_STORE, templateId);
+  if (existing && !ownedBy(existing, uid)) return false;
+  await db.delete(TEMPLATES_STORE, templateId);
+  return true;
+}
+
 export async function listOfflineQueueForOwner(db, ownerUid) {
   if (!db || !ownerUid) return [];
   const all = await db.getAll(OFFLINE_QUEUE_STORE);

@@ -7,7 +7,7 @@ import { logIgnored } from '../../utils/logIgnored.js';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Radio, Mic, MicOff, Hand, Users, Coins, Plus, X, Crown, CheckCircle, Headphones } from 'lucide-react';
+import { Radio, Mic, MicOff, Hand, Users, Coins, Plus, X, Crown, CheckCircle, Headphones, UserMinus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -41,6 +41,9 @@ export default function SpacesScreen() {
   const [activeSpace, setActiveSpace] = useState(() => warmSpaces?.[0] || null);
   const [loading, setLoading] = useState(() => !warmSpaces);
   const [spacesError, setSpacesError] = useState(null);
+  const spacesRef = useRef([]);
+  const loadRequestRef = useRef(0);
+  spacesRef.current = spaces;
 
   // In-room state
   const [isHandRaised, setIsHandRaised] = useState(false);
@@ -65,22 +68,25 @@ export default function SpacesScreen() {
 
 
   const loadSpaces = useCallback(async ({ hasWarm = false } = {}) => {
+    const requestId = ++loadRequestRef.current;
     setLoading(!hasWarm);
     setSpacesError(null);
     try {
       const data = await spacesService.getActiveSpaces(selectedCategory, user?.uid);
+      if (requestId !== loadRequestRef.current) return;
       setSpaces(data);
       setActiveSpace((prev) => data.find((space) => space.id === prev?.id) || data[0] || null);
       writeWarmSpaces(user?.uid, selectedCategory, data);
     } catch (err) {
-      if (!hasWarm && spaces.length === 0) {
+      if (requestId !== loadRequestRef.current) return;
+      if (!hasWarm && spacesRef.current.length === 0) {
         setSpacesError(err?.message || 'Unable to load active audio spaces.');
       }
       toast.error(hasWarm ? 'Showing cached spaces; refresh failed.' : 'Failed to load spaces');
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestRef.current) setLoading(false);
     }
-  }, [selectedCategory, spaces.length, user?.uid]);
+  }, [selectedCategory, user?.uid]);
 
   useEffect(() => {
     const cached = readWarmSpaces(user?.uid, selectedCategory);
@@ -92,6 +98,16 @@ export default function SpacesScreen() {
     }
     loadSpaces();
   }, [loadSpaces, selectedCategory, user?.uid]);
+
+  const refreshActiveSpace = useCallback(async (spaceId = activeSpace?.id) => {
+    if (!spaceId) return;
+    try {
+      const updated = await spacesService.getSpaceById(spaceId, user?.uid);
+      if (updated) setActiveSpace(updated);
+    } catch (err) {
+      __log.warn('[Spaces] active room refresh failed', err?.message);
+    }
+  }, [activeSpace?.id, user?.uid]);
 
   // Connect WebSocket signaling room for live reactions, voice activity, and remote P2P audio
   useEffect(() => {
@@ -121,10 +137,11 @@ export default function SpacesScreen() {
       }
     });
 
-    client.joinRoom(`space:${activeSpace.id}`, {
+    client.joinRoom(activeSpace.id, {
       userId: user.uid,
       displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: activeSpace.host?.id === user.uid ? 'speaker' : 'listener',
+      roomKind: 'space',
     });
 
     return () => {
@@ -170,6 +187,7 @@ export default function SpacesScreen() {
     const res = await spacesService.joinSpace(space.id, user);
     if (res?.success) {
       toast.success(`Joined "${space.title}"`);
+      await refreshActiveSpace(space.id);
       loadSpaces();
     } else {
       toast.error(res?.error || 'Could not join this space.');
@@ -192,9 +210,42 @@ export default function SpacesScreen() {
     toast.info(raising ? 'Hand raised' : 'Hand lowered');
   };
 
+  const isSpaceHost = activeSpace?.host?.id === user?.uid;
+  const canPublishAudio = isSpaceHost ||
+    (activeSpace?.speakerIds || []).includes(user?.uid) ||
+    (activeSpace?.speakers || []).some((sp) => sp?.id === user?.uid);
+
+  const handlePromoteSpeaker = async (hand) => {
+    if (!isSpaceHost || !hand?.id) return;
+    const result = await spacesService.promoteSpeaker(activeSpace.id, user.uid, {
+      uid: hand.id,
+      displayName: hand.name,
+      photoURL: hand.avatar,
+    });
+    if (!result?.success) toast.error(result?.error || 'Could not invite that speaker.');
+    else {
+      toast.success(`${hand.name || 'Listener'} can now speak`);
+      await refreshActiveSpace();
+    }
+  };
+
+  const handleDemoteSpeaker = async (speaker) => {
+    if (!isSpaceHost || !speaker?.id || speaker.id === user?.uid) return;
+    const result = await spacesService.demoteSpeaker(activeSpace.id, user.uid, speaker.id);
+    if (!result?.success) toast.error(result?.error || 'Could not remove that speaker.');
+    else {
+      toast.success(`${speaker.name || 'Speaker'} moved to the audience`);
+      await refreshActiveSpace();
+    }
+  };
+
   const handleToggleMic = async () => {
     if (!activeSpace?.id || !user?.uid) {
       toast.error('Join a space to speak.');
+      return;
+    }
+    if (!isMicLive && !canPublishAudio) {
+      toast.info('Raise your hand. The host must invite you to speak.');
       return;
     }
     if (isMicLive) {
@@ -208,9 +259,8 @@ export default function SpacesScreen() {
     }
     setMicBusy(true);
     try {
-      const isHost = activeSpace.host?.id === user.uid;
       const stream = await spacesService.startAudio(activeSpace.id, user, {
-        isHost,
+        isHost: isSpaceHost,
         onRemoteTrack: (remote) => {
           remoteStreamRef.current = remote;
           if (remoteAudioRef.current) {
@@ -249,7 +299,7 @@ export default function SpacesScreen() {
       }
 
       setIsMicLive(true);
-      toast.success(isHost ? 'You are live on stage' : 'Microphone connected');
+      toast.success(isSpaceHost ? 'You are live on stage' : 'Microphone connected');
     } catch (err) {
       toast.error(err?.message || 'Could not start your microphone.');
     } finally {
@@ -371,9 +421,7 @@ export default function SpacesScreen() {
               'min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
               selectedCategory === cat
                 ? 'bg-arvdoul-purple text-onmedia'
-                : isDark
-                ? 'bg-arv-surface-raised text-arv-ink-muted border border-white/10 hover:text-onmedia'
-                : 'bg-white text-arv-ink border border-arv-line hover:text-arv-ink'
+                : 'arv-glass-c text-arv-ink-muted hover:text-arv-ink'
             )}
           >
             {cat}
@@ -386,10 +434,7 @@ export default function SpacesScreen() {
         <div className="lg:col-span-8">
           {activeSpace ? (
             <div
-              className={cn(
-                'relative overflow-hidden rounded-2xl border p-6 sm:p-8',
-                isDark ? 'bg-arv-surface-raised border-white/10 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
-              )}
+              className="arv-glass-f relative overflow-hidden rounded-2xl p-6 sm:p-8 text-arv-ink"
             >
               {/* Floating Emojis */}
               {motionEnabled && (
@@ -505,10 +550,40 @@ export default function SpacesScreen() {
                       >
                         <Coins className="w-3 h-3" /> Tip Coins
                       </button>
+                      {isSpaceHost && sp.id !== user?.uid && (
+                        <button
+                          type="button"
+                          onClick={() => handleDemoteSpeaker(sp)}
+                          aria-label={`Move ${sp.name || 'speaker'} to the audience`}
+                          className="mt-1 min-h-[32px] px-2 py-1 text-arv-ink-secondary hover:text-[var(--arv-error)] rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        >
+                          <UserMinus className="w-3 h-3" /> Audience
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
               </div>
+
+              {isSpaceHost && (activeSpace.raisedHands || []).length > 0 && (
+                <div className="pt-4 border-t border-arv-line dark:border-white/10">
+                  <span className="text-xs font-semibold text-arv-ink-secondary flex items-center gap-1.5 mb-3">
+                    <Hand className="w-4 h-4 text-[var(--arv-warning)]" /> Raised Hands ({activeSpace.raisedHands.length})
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {activeSpace.raisedHands.map((hand) => (
+                      <button
+                        key={hand.id}
+                        type="button"
+                        onClick={() => handlePromoteSpeaker(hand)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--arv-warning)_15%,transparent)] text-[var(--arv-warning)] text-[11px] font-semibold flex items-center gap-1"
+                      >
+                        <Mic className="w-3 h-3" /> Invite {hand.name || 'listener'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* AUDIENCE LISTENERS */}
               <div className="pt-4 border-t border-arv-line dark:border-white/10">

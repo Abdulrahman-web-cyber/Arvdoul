@@ -22,10 +22,20 @@ describe('friend acceptance edge and counter integrity', () => {
     const start = userService.indexOf('async acceptFriendRequest(');
     const end = userService.indexOf('async declineFriendRequest(', start);
     const method = userService.slice(start, end);
-    expect(method).toContain('const createForward = !f1Snap.exists()');
-    expect(method).toContain('const createReverse = !f2Snap.exists()');
+    // The decision is delegated to a pure, unit-tested helper and the counter
+    // writes are guarded by the net delta (not merely by edge existence), so a
+    // legacy duplicate is folded without double-counting and a removed duplicate
+    // decrements exactly once.
+    expect(method).toContain('this._resolveFriendAcceptancePlan({');
+    expect(method).toContain('forwardExists: f1Snap.exists()');
+    expect(method).toContain('reverseExists: f2Snap.exists()');
     expect(method).toContain('if (createForward)');
     expect(method).toContain('if (createReverse)');
-    expect(method).toContain('createdForward: createForward, createdReverse: createReverse');
+    expect(method).toContain('if (forwardDelta !== 0)');
+    expect(method).toContain('if (reverseDelta !== 0)');
+    expect(method).toContain('createdForward: createForward');
+    expect(method).toContain('createdReverse: createReverse');
+    expect(method).toContain('deltaForward: forwardDelta');
+    expect(method).toContain('deltaReverse: reverseDelta');
   });
 });

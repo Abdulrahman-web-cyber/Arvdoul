@@ -14,6 +14,7 @@ describe('live-room signaling is swept', () => {
     for (const sub of ['signals', 'participants', 'room_events']) {
       expect(source).toContain(`'${sub}'`);
     }
+    expect(source).toContain("['live_rooms', 'space_rooms']");
   });
 
   test('presence is swept on the server-written updatedAt, not a client clock', () => {
@@ -35,6 +36,8 @@ describe('live-room signaling is swept', () => {
     expect(rules).toMatch(/stream\.visibility == 'public'/);
     expect(rules).toMatch(/stream\.userId == uid\(\)/);
     expect(rules).toMatch(/documents\/follows\/\$\(uid\(\) \+ '_' \+ stream\.userId\)/);
+    expect(rules).toMatch(/function spaceRoomJoinable\(\)/);
+    expect(rules).toMatch(/documents\/spaces\/\$\(roomId\)/);
   });
 
   test('a client cannot speak for another peer', () => {

@@ -33,6 +33,7 @@ import {
   SURFACE_GLASS_CLASS,
   SURFACE_WELL_CLASS,
   MAX_CAPTION_LENGTH,
+  MAX_ALT_TEXT_LENGTH,
 } from './createPostConstants.js';
 import {
   generateVideoThumbnailBlob,
@@ -830,6 +831,43 @@ export default function CreateVideo() {
               isDark={isDark}
               searchUsers={searchUsers}
             />
+
+            {activeMedia && (
+              <div className={`rounded-2xl border p-3.5 space-y-2 ${SURFACE_WELL_CLASS}`}>
+                <label
+                  htmlFor="video-alt-text"
+                  className="text-xs font-semibold text-arv-ink dark:text-arv-ink"
+                >
+                  Video description (alt text)
+                </label>
+                <textarea
+                  id="video-alt-text"
+                  value={activeMedia.alt || ''}
+                  maxLength={MAX_ALT_TEXT_LENGTH}
+                  onChange={(e) =>
+                    dispatch({
+                      type: 'UPDATE_MEDIA_ITEM',
+                      payload: {
+                        id: activeMedia.id,
+                        updates: { alt: e.target.value.slice(0, MAX_ALT_TEXT_LENGTH) },
+                      },
+                    })
+                  }
+                  aria-describedby="video-alt-text-help"
+                  placeholder="Describe what happens in this clip for people who cannot see it."
+                  rows={2}
+                  className="w-full resize-none rounded-xl border border-arv-line dark:border-white/15 bg-white dark:bg-arv-surface-raised px-3 py-2.5 text-sm text-arv-ink dark:text-arv-ink placeholder:text-arv-ink-muted focus:outline-none focus:ring-2 focus:ring-arvdoul-purple"
+                />
+                <div className="flex items-start justify-between gap-3">
+                  <p id="video-alt-text-help" className="text-[11px] text-arv-ink-muted">
+                    Alt text is stored with the video and read by assistive technology.
+                  </p>
+                  <span className="text-[11px] tabular-nums text-arv-ink-muted shrink-0">
+                    {(activeMedia.alt || '').length}/{MAX_ALT_TEXT_LENGTH}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Spark Format & Remix Controls */}
             <div

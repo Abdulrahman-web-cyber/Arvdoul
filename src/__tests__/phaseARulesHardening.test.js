@@ -24,6 +24,7 @@ function block(startMarker, endMarker) {
 }
 
 describe('live_rooms access control', () => {
+  const spaceRooms = block('match /space_rooms/{roomId}', '// ==================== COMMUNITIES');
   const liveRooms = block('match /live_rooms/{roomId}', '// ==================== COMMUNITIES');
 
   it('gates the room, participants, signals and room_events reads on joinability', () => {
@@ -34,6 +35,12 @@ describe('live_rooms access control', () => {
   it('gates signaling writes on joinability', () => {
     expect(liveRooms).toMatch(/match \/signals\/\{signalId\}[\s\S]*allow create: if liveRoomJoinable\(\)/);
     expect(liveRooms).toMatch(/match \/room_events\/\{eventId\}[\s\S]*allow create: if liveRoomJoinable\(\)/);
+  });
+
+  it('gates space rooms on a live parent space', () => {
+    expect(spaceRooms).toContain('allow read: if spaceRoomJoinable();');
+    expect(spaceRooms).toMatch(/documents\/spaces\/\$\(roomId\)/);
+    expect(spaceRooms).toMatch(/match \/signals\/\{signalId\}[\s\S]*allow create: if spaceRoomJoinable\(\)/);
   });
 });
 

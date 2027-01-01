@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     directMessages: true,
     groupMessages: true,
     mentions: true,
+    likes: true,
+    followers: true,
     communityAnnouncements: true,
     communityActivity: true,
     callNotifications: true,

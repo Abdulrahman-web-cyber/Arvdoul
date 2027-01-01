@@ -36,7 +36,6 @@ import { callFunction, FUNCTIONS, fetchAdminStatus } from '../../services/callab
 import { featureFlagService } from '../../services/featureFlagService.js';
 import { formatCoinsAsUsd, COMMISSION_POLICIES } from '../../shared/levelConfig.cjs';
 import {
-  evaluateReconciliationFindings,
   DEFAULT_SIMULATION_INPUTS,
   SIMULATION_POLICY_PRESETS,
   simulateFinancialScenarios,
@@ -110,6 +109,7 @@ const AdminEconomyScreen = () => {
   const [reconError, setReconError] = useState(null);
 
   const [payouts, setPayouts] = useState([]);
+  const [processingPayoutId, setProcessingPayoutId] = useState(null);
   const [legacyPayouts, setLegacyPayouts] = useState([]);
   const [payoutsError, setPayoutsError] = useState(null);
   const [transactions, setTransactions] = useState([]);
@@ -294,6 +294,8 @@ const AdminEconomyScreen = () => {
   };
 
   const handleApprovePayout = async (payoutId) => {
+    if (processingPayoutId) return;
+    setProcessingPayoutId(payoutId);
     try {
       const payout = payouts.find((p) => p.id === payoutId);
       if (!payout) return;
@@ -309,10 +311,13 @@ const AdminEconomyScreen = () => {
       loadData();
     } catch (err) {
       toast.error(err?.message || 'Failed to approve payout request');
+    } finally {
+      setProcessingPayoutId(null);
     }
   };
 
   const handleRejectPayout = async (payoutId) => {
+    if (processingPayoutId) return;
     const reason = await prompt({
       title: 'Rejection reason',
       description: 'This reason is sent to the creator.',
@@ -321,6 +326,7 @@ const AdminEconomyScreen = () => {
     });
     if (!reason) return;
 
+    setProcessingPayoutId(payoutId);
     try {
       const result = await callFunction(FUNCTIONS.REJECT_CREATOR_PAYOUT, {
         payoutId,
@@ -335,11 +341,15 @@ const AdminEconomyScreen = () => {
       loadData();
     } catch (err) {
       toast.error(err?.message || 'Failed to reject payout');
+    } finally {
+      setProcessingPayoutId(null);
     }
   };
 
   const isAwaitingReview = (status) => status === 'pending' || status === 'pending_review';
   const handleLegacyDecision = async (withdrawalId, action) => {
+    if (processingPayoutId) return;
+    setProcessingPayoutId(withdrawalId);
     try {
       const reason = action === 'reject'
         ? await prompt({
@@ -356,6 +366,8 @@ const AdminEconomyScreen = () => {
       loadData();
     } catch (err) {
       toast.error(err?.message || 'Could not settle the legacy withdrawal.');
+    } finally {
+      setProcessingPayoutId(null);
     }
   };
 
@@ -496,8 +508,12 @@ const AdminEconomyScreen = () => {
   });
 
   const callerRoles = Array.isArray(healthReport?.callerRoles) ? healthReport.callerRoles : [];
-  const canOperateControls = !callerRoles.length || callerRoles.some((r) => ['payout_reviewer', 'financial_admin', 'super_admin'].includes(r));
-  const canAdjustCoins = !callerRoles.length || callerRoles.some((r) => ['financial_admin', 'super_admin'].includes(r));
+  // Missing roles are not evidence of authority. Server checks still decide,
+  // but the UI must not enable money controls from an unreadable report.
+  const canOperateControls = callerRoles.length > 0
+    && callerRoles.some((r) => ['payout_reviewer', 'financial_admin', 'super_admin'].includes(r));
+  const canAdjustCoins = callerRoles.length > 0
+    && callerRoles.some((r) => ['financial_admin', 'super_admin'].includes(r));
   const pnl = healthReport?.pnl || null;
   const historicalRollup = healthReport?.historicalRollup || null;
   const cumulativePnl = historicalRollup?.cumulativePnl || null;
@@ -508,24 +524,10 @@ const AdminEconomyScreen = () => {
   const risk = healthReport?.risk || null;
   const killSwitches = Array.isArray(healthReport?.killSwitches) ? healthReport.killSwitches : [];
   const simulation = simulateFinancialScenarios(simInputs, { policyPreset: simPolicyPreset });
-  const latestRecon = healthReport?.latestReconciliation || reconciliations[0] || (
-    liabilities
-      ? {
-          id: 'live_snapshot',
-          triggeredBy: 'live_preview',
-          ...evaluateReconciliationFindings({
-            systemCoinSupplyCoins: liabilities.systemCoinSupplyCoins ?? 0,
-            totalWalletCoins: liabilities.totalWalletCoins ?? 0,
-            totalAllocatedCoins: liabilities.unspentAllocatedCoins ?? 0,
-            totalAllocatedRemainingMinor: liabilities.unspentCoinBackingMinor ?? 0,
-            openPaymentReconciliationCount: risk?.openPaymentExceptions ?? 0,
-            negativeMarginRowCount: pnl?.negativeMarginRowCount ?? 0,
-            adReservationMismatchCount: liabilities.adReservationMismatchCount ?? 0,
-            staleProcessingPayoutCount: risk?.staleProcessingPayoutCount ?? 0,
-          }),
-        }
-      : null
-  );
+  // Only a real server reconciliation run is evidence. A client-computed
+  // snapshot has no negative-balance/payout-hold counts and must never render
+  // as an automated "no anomalies" result.
+  const latestRecon = healthReport?.latestReconciliation || reconciliations[0] || null;
   const latestAnomalies = Array.isArray(latestRecon?.anomalies) ? latestRecon.anomalies : [];
   const pendingPayoutCount = payouts.filter((p) => isAwaitingReview(p.status)).length;
 
@@ -1309,6 +1311,12 @@ const AdminEconomyScreen = () => {
                 <p className="text-xs text-[var(--arv-error)]">{reconError}</p>
               )}
 
+              {!latestRecon && !reconError && (
+                <p className="text-xs text-arv-ink-secondary">
+                  No automated reconciliation run is available. Use “Run Check Now” and do not treat the ledger as verified until it returns a result.
+                </p>
+              )}
+
               {latestRecon ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1586,14 +1594,16 @@ const AdminEconomyScreen = () => {
                               <button
                                 type="button"
                                 onClick={() => handleApprovePayout(payout.id)}
-                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer"
+                                disabled={Boolean(processingPayoutId)}
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 Approve
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRejectPayout(payout.id)}
-                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer"
+                                disabled={Boolean(processingPayoutId)}
+                                className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                               >
                                 Reject
                               </button>
@@ -1626,14 +1636,16 @@ const AdminEconomyScreen = () => {
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'approve')}
-                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer"
+                          disabled={Boolean(processingPayoutId)}
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-[var(--arv-success)] hover:bg-[var(--arv-success)] text-onmedia rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           Approve
                         </button>
                         <button
                           type="button"
                           onClick={() => handleLegacyDecision(row.id, 'reject')}
-                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer"
+                          disabled={Boolean(processingPayoutId)}
+                          className="min-h-[36px] px-3 py-1 text-xs font-semibold bg-arv-surface-inset hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-arv-ink-secondary hover:text-[var(--arv-error)] dark:bg-arv-surface-inset dark:hover:bg-[color-mix(in_srgb,var(--arv-error)_50%,transparent)] dark:text-arv-ink-secondary rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           Reject
                         </button>

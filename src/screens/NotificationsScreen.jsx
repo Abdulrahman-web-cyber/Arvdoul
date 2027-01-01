@@ -57,6 +57,7 @@ import { readWarmNotifications, writeWarmNotifications } from '../utils/localCon
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 
 const FILTERS = [
   { id: 'All', label: 'All' },
@@ -95,7 +96,7 @@ export default function NotificationsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { hasTopAppBar } = useLayoutChrome();
-  const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
+  const { motionEnabled } = useAdaptiveMaterial();
   const isDark = typeof ctxIsDark === 'boolean'
     ? ctxIsDark
     : (theme === 'dark' || theme === 'midnight' || (theme === 'system' && (resolvedTheme === 'dark' || resolvedTheme === 'midnight')));
@@ -939,8 +940,18 @@ export default function NotificationsScreen() {
     const mergeNotifications = (incoming, snapshotIdSet = null) => {
       setNotifications((prev) => {
         const byId = new Map();
+        // A reconnect's first snapshot covers page 1 only. Keep notifications
+        // older than that window so an already-loaded older page survives;
+        // entries inside the window that are absent were deleted.
+        const snapshotOldestMs = snapshotIdSet && incoming.length
+          ? Math.min(...incoming.map((n) => (Number.isFinite(n.createdAtMs) ? n.createdAtMs : 0)))
+          : null;
         prev.forEach((n) => {
-          if (!snapshotIdSet || snapshotIdSet.has(n.id)) {
+          if (!snapshotIdSet) {
+            byId.set(n.id, n);
+          } else if (snapshotIdSet.has(n.id)) {
+            byId.set(n.id, n);
+          } else if (snapshotOldestMs !== null && (n.createdAtMs || 0) < snapshotOldestMs) {
             byId.set(n.id, n);
           }
         });
@@ -984,7 +995,7 @@ export default function NotificationsScreen() {
     const safetyTimer = setTimeout(() => {
       if (cancelled || initialSnapDone) return;
       runOneShotFallback('Taking longer than expected to reach notifications. Retry or check connection.');
-    }, 2400);
+    }, adaptiveTimeoutMs(2400));
     let initialSnapDone = false;
     try {
       unsub = notificationsService.subscribeToUserNotifications(user.uid, (payload) => {
@@ -1815,11 +1826,7 @@ export default function NotificationsScreen() {
           <div
             role="tablist"
             aria-label="Notification sections"
-            className={cn(
-              "p-1 rounded-2xl border flex items-center gap-1",
-              "bg-arv-surface-inset border-arv-line",
-              blurEnabled && "backdrop-blur"
-            )}
+            className="arv-glass-c p-1 rounded-2xl flex items-center gap-1"
           >
             <button
               type="button"
@@ -1883,11 +1890,7 @@ export default function NotificationsScreen() {
                   transition={motionEnabled ? undefined : { duration: 0 }}
                   className="pt-3 overflow-hidden"
                 >
-                  <div className={cn(
-                    "flex items-center gap-2 px-3.5 min-h-[44px] rounded-xl border",
-                    "bg-arv-surface-raised border-arv-line",
-                    blurEnabled && "backdrop-blur"
-                  )}>
+                  <div className="arv-glass-c flex items-center gap-2 px-3.5 min-h-[44px] rounded-xl">
                     <Search className="w-4 h-4 text-arv-ink-muted shrink-0" />
                     <input
                       aria-label="Search in notifications..."
@@ -2531,6 +2534,13 @@ export default function NotificationsScreen() {
                                 : "bg-arv-surface-raised border-arv-line hover:border-[var(--arv-text-muted)]"
                             )}
                           >
+                            {item.unread && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-1 top-3.5 bottom-3.5 w-[3px] rounded-full"
+                                style={{ background: BRAND_GRADIENT }}
+                              />
+                            )}
                             {/* Avatar with type emblem and Stories Ring */}
                             <div className="relative shrink-0">
                               <ProfileAvatar
@@ -2614,7 +2624,7 @@ export default function NotificationsScreen() {
                                 )}
                               </div>
 
-                              <p className={cn("text-xs mt-0.5", "text-arv-ink-secondary")}>
+                              <p className={cn("text-xs mt-0.5 leading-relaxed break-words line-clamp-3", "text-arv-ink-secondary")}>
                                 {item.message}
                               </p>
 

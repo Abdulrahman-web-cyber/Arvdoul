@@ -103,10 +103,17 @@ export default function SoundsScreen() {
   };
 
   const handleToggleSave = async (sndId) => {
-    const userId = user?.uid || 'anon-user';
-    const res = await soundService.toggleSaveSound(sndId, userId);
-    setSavedIds(new Set(res.saved ? [...savedIds, sndId] : [...savedIds].filter(id => id !== sndId)));
-    toast.success(res.saved ? 'Saved to your sound library! 🎧' : 'Removed from saved sounds');
+    if (!user?.uid) {
+      toast.error('Sign in to save sounds');
+      return;
+    }
+    try {
+      const res = await soundService.toggleSaveSound(sndId, user.uid);
+      setSavedIds(new Set(res.saved ? [...savedIds, sndId] : [...savedIds].filter(id => id !== sndId)));
+      toast.success(res.saved ? 'Saved to your sound library! 🎧' : 'Removed from saved sounds');
+    } catch (err) {
+      toast.error(err?.message || 'Could not update saved sounds');
+    }
   };
 
   const handleUseInSpark = (snd) => {

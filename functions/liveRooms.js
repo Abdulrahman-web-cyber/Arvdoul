@@ -1,8 +1,9 @@
 // functions/liveRooms.js
 //
 // Scheduled janitor for ephemeral WebRTC signaling & presence transport stored
-// under `live_rooms/{roomId}` (`participants`, `signals`, `room_events`).
-// Leaves parent `live_streams` and `spaces` documents untouched.
+// under `live_rooms/{streamId}` and `space_rooms/{spaceId}` (`participants`,
+// `signals`, `room_events`). Leaves parent `live_streams` and `spaces`
+// documents untouched.
 
 const admin = require('firebase-admin');
 const functions = require('firebase-functions');
@@ -51,41 +52,43 @@ exports.sweepLiveRoomTransport = functions.pubsub
 
     let roomsScanned = 0;
     let rowsDeleted = 0;
-    let cursor = null;
 
-    for (let page = 0; page < 5; page += 1) {
-      let query = db.collection('live_rooms').orderBy('__name__').limit(ROOM_PAGE_LIMIT);
-      if (cursor) query = query.startAfter(cursor);
-      const roomSnap = await query.get();
-      if (roomSnap.empty) break;
+    for (const collectionName of ['live_rooms', 'space_rooms']) {
+      let cursor = null;
+      for (let page = 0; page < 5; page += 1) {
+        let query = db.collection(collectionName).orderBy('__name__').limit(ROOM_PAGE_LIMIT);
+        if (cursor) query = query.startAfter(cursor);
+        const roomSnap = await query.get();
+        if (roomSnap.empty) break;
 
-      roomsScanned += roomSnap.size;
-      cursor = roomSnap.docs[roomSnap.docs.length - 1];
+        roomsScanned += roomSnap.size;
+        cursor = roomSnap.docs[roomSnap.docs.length - 1];
 
-      const counts = await mapWithConcurrency(roomSnap.docs, 6, async (roomDoc) => {
-        try {
-          const [sigDel, partDel, evtDel] = await Promise.all([
-            sweepSubcollectionExpired(roomDoc.ref, 'signals', 'createdAt', signalCutoff),
-            sweepSubcollectionExpired(roomDoc.ref, 'participants', 'updatedAt', participantCutoff),
-            sweepSubcollectionExpired(roomDoc.ref, 'room_events', 'createdAt', eventCutoff),
-          ]);
-          const roomData = roomDoc.data() || {};
-          const updatedAtDate = roomData.updatedAt?.toDate?.() || roomData.createdAt?.toDate?.() || null;
-          if (updatedAtDate && updatedAtDate.getTime() < emptyRoomCutoff) {
-            const remaining = await roomDoc.ref.collection('participants').limit(1).get();
-            if (remaining.empty) {
-              await roomDoc.ref.delete().catch(() => null);
+        const counts = await mapWithConcurrency(roomSnap.docs, 6, async (roomDoc) => {
+          try {
+            const [sigDel, partDel, evtDel] = await Promise.all([
+              sweepSubcollectionExpired(roomDoc.ref, 'signals', 'createdAt', signalCutoff),
+              sweepSubcollectionExpired(roomDoc.ref, 'participants', 'updatedAt', participantCutoff),
+              sweepSubcollectionExpired(roomDoc.ref, 'room_events', 'createdAt', eventCutoff),
+            ]);
+            const roomData = roomDoc.data() || {};
+            const updatedAtDate = roomData.updatedAt?.toDate?.() || roomData.createdAt?.toDate?.() || null;
+            if (updatedAtDate && updatedAtDate.getTime() < emptyRoomCutoff) {
+              const remaining = await roomDoc.ref.collection('participants').limit(1).get();
+              if (remaining.empty) {
+                await roomDoc.ref.delete().catch(() => null);
+              }
             }
+            return sigDel + partDel + evtDel;
+          } catch (err) {
+            logger.warn('liveRooms sweep skipped room', { collection: collectionName, roomId: roomDoc.id, error: err?.message });
+            return 0;
           }
-          return sigDel + partDel + evtDel;
-        } catch (err) {
-          logger.warn('liveRooms sweep skipped room', { roomId: roomDoc.id, error: err?.message });
-          return 0;
-        }
-      });
+        });
 
-      rowsDeleted += counts.reduce((acc, n) => acc + n, 0);
-      if (roomSnap.size < ROOM_PAGE_LIMIT) break;
+        rowsDeleted += counts.reduce((acc, n) => acc + n, 0);
+        if (roomSnap.size < ROOM_PAGE_LIMIT) break;
+      }
     }
 
     if (rowsDeleted > 0) {

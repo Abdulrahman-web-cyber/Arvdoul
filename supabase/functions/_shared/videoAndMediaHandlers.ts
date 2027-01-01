@@ -20,6 +20,8 @@ import {
   getGoogleAccessToken,
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
+import { releaseUploadQuota, reserveUploadQuota } from './uploadQuota.ts';
+import videoConfig from './videoConfig.cjs';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -28,8 +30,8 @@ import {
   type VerifiedCaller,
 } from './supabaseClient.ts';
 
-const MAX_DURATION_SEC = 180;
-const MAX_VIDEO_FILE_BYTES = 500 * 1024 * 1024;
+const MAX_DURATION_SEC = videoConfig.MAX_DURATION_SEC;
+const MAX_VIDEO_FILE_BYTES = videoConfig.MAX_FILE_SIZE_BYTES;
 const ALLOWED_MIME_PREFIXES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v', 'video/3gpp'];
 const ALLOWED_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'm4v', '3gp']);
 const COUNTER_SHARD_COUNT = 10;
@@ -395,70 +397,16 @@ export async function handleCreateMuxUpload(
   await enforceRateLimit(supabase, `mux_upload:${caller.uid}`, 15, 60);
 
   const userDoc = (await firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true }).catch(() => null)) || {};
-  const DAILY_LIMITS: Record<string, number> = {
-    standard: 15,
-    creator: 30,
-    advanced: 50,
-    professional: 75,
-    elite: 100,
-    partner: 150,
-    verified: 100,
-  };
-  const SUBSCRIPTION_LIMITS: Record<string, number> = {
-    basic: DAILY_LIMITS.creator,
-    pro: DAILY_LIMITS.advanced,
-    premium: DAILY_LIMITS.professional,
-  };
-  const readMs = (v: unknown): number => {
-    if (typeof v === 'number' && Number.isFinite(v)) return v;
-    if (v && typeof v === 'object') {
-      const rec = v as { _seconds?: number; seconds?: number };
-      if (typeof rec._seconds === 'number') return rec._seconds * 1000;
-      if (typeof rec.seconds === 'number') return rec.seconds * 1000;
-    }
-    const parsed = v ? Date.parse(String(v)) : NaN;
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-  const subObj = (userDoc.subscription && typeof userDoc.subscription === 'object')
-    ? (userDoc.subscription as Record<string, unknown>)
-    : null;
-  const rawSubTier = String(subObj?.tier || userDoc.subscriptionTier || '').toLowerCase();
-  const subStatus = String(subObj?.status || userDoc.subscriptionStatus || '').toLowerCase();
-  const nowMs = Date.now();
-  const subActive = Boolean(rawSubTier) && (
-    !subStatus ||
-    ((subStatus === 'active' || subStatus === 'trialing') && (
-      !readMs(subObj?.currentPeriodEnd || userDoc.subscriptionCurrentPeriodEnd) ||
-      readMs(subObj?.currentPeriodEnd || userDoc.subscriptionCurrentPeriodEnd) > nowMs
-    )) ||
-    (subStatus === 'past_due' && (
-      readMs(subObj?.gracePeriodEndsAt) ||
-      (readMs(subObj?.lastPaymentFailedAt) ? readMs(subObj?.lastPaymentFailedAt) + 72 * 3600 * 1000 : 0)
-    ) > nowMs)
-  );
-  const subscriptionLimit = subActive ? (SUBSCRIPTION_LIMITS[rawSubTier] || 0) : 0;
-  const rawCreatorTier = String(userDoc.creatorTier || '').toLowerCase();
-  let dailyLimit = subscriptionLimit || DAILY_LIMITS.standard;
-  if (userDoc.role === 'admin' || userDoc.isAdmin) {
-    dailyLimit = DAILY_LIMITS.partner;
-  } else if (rawCreatorTier && DAILY_LIMITS[rawCreatorTier]) {
-    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS[rawCreatorTier]);
-  } else if (userDoc.isVerified || userDoc.verified) {
-    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS.verified);
-  } else if (userDoc.isCreator || userDoc.creatorStatus === 'approved') {
-    dailyLimit = Math.max(subscriptionLimit, DAILY_LIMITS.creator);
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  const quotaPath = `daily_upload_counters/${caller.uid}_${today}`;
-  const quotaDoc = await firestoreGetDoc(quotaPath, { useAdmin: true }).catch(() => null);
-  const currentCount = Number(quotaDoc?.count) || 0;
-  if (currentCount >= dailyLimit) {
-    throw new GatewayHttpError(429, 'functions/resource-exhausted', `Daily Spark upload limit (${dailyLimit}) reached for your tier.`);
-  }
+  const quota = await reserveUploadQuota(caller.uid, userDoc, {
+    bucket: 'videos',
+    claimKey: crypto.randomUUID(),
+  });
 
   const postId = crypto.randomUUID().replace(/-/g, '').slice(0, 20);
   const authHeader = `Basic ${btoa(`${muxTokenId}:${muxTokenSecret}`)}`;
-  const muxRes = await fetch('https://api.mux.com/video/v1/uploads', {
+  let muxRes: Response;
+  try {
+    muxRes = await fetch('https://api.mux.com/video/v1/uploads', {
     method: 'POST',
     headers: {
       Authorization: authHeader,
@@ -473,14 +421,20 @@ export async function handleCreateMuxUpload(
       },
     }),
   });
+  } catch (err) {
+    await releaseUploadQuota(caller.uid, quota.date, { bucket: quota.bucket, claimId: quota.claimId }).catch(() => null);
+    throw err;
+  }
   if (!muxRes.ok) {
     const text = await muxRes.text().catch(() => '');
+    await releaseUploadQuota(caller.uid, quota.date, { bucket: quota.bucket, claimId: quota.claimId }).catch(() => null);
     throw new GatewayHttpError(502, 'functions/unavailable', `Mux upload reservation failed (${muxRes.status}): ${text.slice(0, 140)}`);
   }
   const muxJson = (await muxRes.json()) as { data?: { id?: string; url?: string } };
   const uploadId = muxJson.data?.id || null;
   const uploadUrl = muxJson.data?.url || null;
   if (!uploadUrl) {
+    await releaseUploadQuota(caller.uid, quota.date, { bucket: quota.bucket, claimId: quota.claimId }).catch(() => null);
     throw new GatewayHttpError(502, 'functions/unavailable', 'Mux did not return an upload URL.');
   }
 
@@ -526,20 +480,8 @@ export async function handleCreateMuxUpload(
     tags: cleanTags,
   });
 
-  await firestoreCommitWrites([
-    {
-      update: {
-        name: fullFirestoreDocResourceName(quotaPath),
-        fields: encodeFirestoreFields({
-          userId: caller.uid,
-          date: today,
-          count: currentCount + 1,
-          limit: dailyLimit,
-          updatedAt: now,
-          expireAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
-        }),
-      },
-    },
+  try {
+    await firestoreCommitWrites([
     {
       update: {
         name: fullFirestoreDocResourceName(`posts/${postId}`),
@@ -633,7 +575,11 @@ export async function handleCreateMuxUpload(
         }),
       },
     },
-  ]);
+    ]);
+  } catch (err) {
+    await releaseUploadQuota(caller.uid, quota.date, { bucket: quota.bucket, claimId: quota.claimId }).catch(() => null);
+    throw err;
+  }
 
   return {
     uploadUrl,
@@ -1330,11 +1276,15 @@ async function readHiddenAuthorsFailClosed(uid: string): Promise<Set<string>> {
 }
 
 export async function handleGetVideoRecommendations(
-  _supabase: SupabaseClient,
+  supabase: SupabaseClient,
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
   requireAdminDb();
+  // Read-amplification guard: the recommendations rail is the most expensive
+  // per-call read path; cap a single account (fail-open: a limiter blip must
+  // not hide the rail).
+  await enforceRateLimit(supabase, `video_recs:${caller.uid}`, 60, 60, false);
   const targetId = cleanStr(body.postId || body.videoId, 120);
   if (!targetId) throw new GatewayHttpError(400, 'functions/invalid-argument', 'videoId required.');
 
@@ -1447,11 +1397,12 @@ export async function handleGetVideoRecommendations(
 // 11. processVideoEvent
 // ---------------------------------------------------------------------------
 export async function handleProcessVideoEvent(
-  _supabase: SupabaseClient,
+  supabase: SupabaseClient,
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ) {
   requireAdminDb();
+  await enforceRateLimit(supabase, `video_event:${caller.uid}`, 120, 60, false);
   const eventType = cleanStr(body.eventType, 60);
   const videoId = cleanStr(body.videoId, 120);
   const payload = (body.payload && typeof body.payload === 'object') ? (body.payload as Record<string, unknown>) : {};

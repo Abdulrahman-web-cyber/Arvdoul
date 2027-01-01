@@ -1,6 +1,7 @@
 // src/screens/HomeScreen.jsx
 
 import { logIgnored } from '../utils/logIgnored.js';
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 import { logger as __log } from '../utils/Logger.js';
 import React, { Suspense, useState, useEffect, useCallback, useRef, useReducer, useContext, createContext, useMemo } from 'react';
 import {
@@ -1141,12 +1142,6 @@ export default function HomeScreen() {
   useEffect(() => {
     feedRuntimeRef.current.seenIds = new Set(feedState.order);
   }, [feedState.order]);
-  useEffect(() => {
-    // only rebuild set when length changes significantly
-    const len = feedState.order.length;
-    if (len === 0) return;
-    feedRuntimeRef.current.seenIds = new Set(feedState.order);
-  }, [feedState.order]);
 
   const [status, setStatus] = useState(() => (feedState.order.length > 0 ? STATUS.SUCCESS : STATUS.LOADING));
   const [error, setError] = useState(null);
@@ -1156,6 +1151,7 @@ export default function HomeScreen() {
   useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
   const [initialNetworkSyncDone, setInitialNetworkSyncDone] = useState(false);
   const nextCursorRef = useRef(null);
+  const feedLiveErrorShownRef = useRef(false);
 
   const preloadLockRef = useRef(false);
   const preloadPromiseRef = useRef(null);
@@ -1497,7 +1493,7 @@ export default function HomeScreen() {
             setError('Loading more posts timed out. Tap to retry.');
             setStatus(STATUS.ERROR);
           }
-        }, SAFETY_TIMEOUT_MS);
+        }, adaptiveTimeoutMs(SAFETY_TIMEOUT_MS));
       }
 
       if (reset) {
@@ -1664,9 +1660,16 @@ export default function HomeScreen() {
                 isLoadingRef.current = false;
                 return null;
               }
-              setError('You are offline and no cached feed is available.');
-              setStatus(feedRef.current.length > 0 ? STATUS.ERROR : STATUS.ERROR);
-              setFallbackMode(false);
+              if (feedRef.current.length > 0) {
+                setError(null);
+                setStatus(STATUS.SUCCESS);
+                setFallbackMode(true);
+                toast.info('Showing your saved feed while offline.');
+              } else {
+                setError('You are offline and no cached feed is available.');
+                setStatus(STATUS.ERROR);
+                setFallbackMode(false);
+              }
             } else if (retryCountRef.current < RETRY_MAX) {
               retryCountRef.current++;
               const delay = getRetryDelay(retryCountRef.current);
@@ -1677,6 +1680,15 @@ export default function HomeScreen() {
               }, delay);
               retryTimersRef.current.push(timer);
               return null;
+            } else if (feedRef.current.length > 0) {
+              // A refresh failed, but the feed on screen is still valid. Do not
+              // switch to the load-more footer: its retry fetches page 2, not
+              // the refresh the viewer asked for.
+              setError(null);
+              setStatus(STATUS.SUCCESS);
+              setFallbackMode(true);
+              retryCountRef.current = 0;
+              toast.error('Could not refresh the feed. Showing what you already have.');
             } else {
               setError(err.message || 'Something went wrong');
               setStatus(STATUS.ERROR);
@@ -1770,11 +1782,22 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!user?.uid || !isOnline) return;
     if (unsubscribeRef.current) unsubscribeRef.current();
+    feedLiveErrorShownRef.current = false;
 
     const unsub = feedService.subscribeToFeedUpdates(user.uid, (event) => {
       if (!mountedRef.current) return;
+      if (event.type === 'error') {
+        if (!feedLiveErrorShownRef.current) {
+          feedLiveErrorShownRef.current = true;
+          toast.error('Live feed updates are paused. Pull to refresh.');
+        }
+        return;
+      }
       if (event.type === 'feed_updated' && event.feed?.length) {
-        const uniqueNew = event.feed.filter(p => !feedRuntimeRef.current.insertedIds.has(p.id));
+        const uniqueNew = event.feed.filter((p) => (
+          !feedRuntimeRef.current.insertedIds.has(p.id)
+          && !feedRuntimeRef.current.seenIds.has(p.id)
+        ));
         if (uniqueNew.length === 0) return;
         const now = Date.now();
         for (const p of uniqueNew) {

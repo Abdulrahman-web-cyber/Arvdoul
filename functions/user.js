@@ -298,6 +298,14 @@ const deleteUserDataHandler = async (data, context) => {
         if (totalDeleted >= MAX_DIRECT_DELETIONS) return false;
       }
     };
+    // Previous handles are a redirect index keyed by old username; leaving
+    // rows behind keeps a deleted account's PII reachable through the index.
+    if (!(await deleteByField('previous_usernames', 'userId'))) {
+      remaining.push('previous_usernames');
+      await enqueueDeletionTask(userId, remaining, cursors);
+      return { success: true, status: 'partial_with_offload', message: 'Cleanup continues in background.' };
+    }
+
     const deleteCollectionGroupByField = async (group, field, onDocs = null) => {
       for (;;) {
         const snap = await db.collectionGroup(group).where(field, '==', userId).limit(400).get();

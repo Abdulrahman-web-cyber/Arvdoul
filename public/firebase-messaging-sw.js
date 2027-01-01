@@ -72,27 +72,29 @@ self.addEventListener('push', (event) => {
     renotify: !!data.renotify,
   };
 
-  event.waitUntil(
-    Promise.allSettled([
-      self.registration.showNotification(title, options),
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-        for (const client of clients) {
-          try {
-            client.postMessage({
-              type: 'PUSH_RECEIVED',
-              title,
-              body: options.body,
-              pushType: data.data?.type || data.type || 'notification',
-              conversationId: data.data?.conversationId || null,
-              data: data.data || {},
-            });
-          } catch {
-            /* client unavailable */
-          }
-        }
-      }),
-    ])
-  );
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // A visible tab announces this in-app; showing an OS banner as well would
+    // double-alert the user. A hidden/closed tab still gets the system banner.
+    const hasVisibleClient = clients.some((client) => client.visibilityState === 'visible');
+    const jobs = [];
+    if (!hasVisibleClient) jobs.push(self.registration.showNotification(title, options));
+    jobs.push(Promise.allSettled(clients.map((client) => {
+      try {
+        client.postMessage({
+          type: 'PUSH_RECEIVED',
+          title,
+          body: options.body,
+          pushType: data.data?.type || data.type || 'notification',
+          conversationId: data.data?.conversationId || null,
+          data: data.data || {},
+        });
+      } catch (err) {
+        /* client disappeared between matchAll and postMessage */
+      }
+    })));
+    await Promise.all(jobs);
+  })());
 });
 
 self.addEventListener('notificationclick', (event) => {

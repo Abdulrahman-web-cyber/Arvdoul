@@ -74,7 +74,7 @@ describe('notification in-app routing', () => {
       }),
     ].join('\n');
     expect(serverSources).not.toMatch(/actionUrl: `\/vibes\//);
-    expect(serverSources).toMatch(/actionUrl: `\/stories\?vibeId=\$\{storyId\}`/);
+    expect(serverSources).toMatch(/actionUrl: `\/stories\?vibeId=\$\{(?:storyId|vibeId)\}`/);
     const routes = read('src/routes/AppRoutes.jsx');
     for (const pathname of ['/polls', '/settings', '/subscription', '/achievements', '/titles', '/progress', '/stories', '/sparks/:videoId', '/messages/:conversationId', '/post/:postId']) {
       expect(routes).toContain(`path="${pathname}"`);
@@ -84,8 +84,12 @@ describe('notification in-app routing', () => {
   test('the Supabase inbox pages every unread row and decrements by delta', () => {
     const gateway = read('supabase/functions/notify-gateway/index.ts');
     expect(gateway).toMatch(/for \(let page = 0; page < 20; page \+= 1\)/);
-    expect(gateway).toMatch(/startAfter: startAtClause/);
-    expect(gateway).not.toMatch(/startAt: startAtClause/);
+    // Firestore REST StructuredQuery has startAt/endAt (no `startAfter`); an
+    // exclusive "start after" is startAt + Cursor{before:false}. Pinning a
+    // `startAfter` field would send an invalid query and 400 the inbox.
+    expect(gateway).toMatch(/startAt: startAtClause/);
+    expect(gateway).not.toMatch(/startAfter: startAtClause/);
+    expect(gateway).toMatch(/before: false/);
     expect(gateway).toMatch(/increment: \{ integerValue: String\(-take\) \}/);
     expect(gateway).toMatch(/unread_decrement_conflict/);
   });

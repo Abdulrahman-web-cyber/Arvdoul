@@ -38,7 +38,8 @@ describe('Interactive features parity (Polls, Q&A, Events, Communities, Reports)
     const usedFns = new Set();
     for (const [rpcName, target] of Object.entries(SUPABASE_EDGE_ROUTES)) {
       usedFns.add(target.fn);
-      expect(target.path).toBe(`/rpc/${rpcName}`);
+      const expectedPath = rpcName === 'sendTestPush' ? '/rpc/push/test' : `/rpc/${rpcName}`;
+      expect(target.path).toBe(expectedPath);
       const fnSrc = sourceByFn[target.fn];
       expect(fnSrc).toBeDefined();
       expect(fnSrc.includes(rpcName)).toBe(true);

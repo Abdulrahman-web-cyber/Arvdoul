@@ -1,0 +1,8 @@
+{
+  "_README": "Fill each value from the provider's official pricing page, set source + retrievedAt, then verified:true. The calculator refuses to print money until every required rate is verified.",
+  "firestore_read_usd": { "value": null, "unit": "per document read", "verified": false, "source": "", "retrievedAt": "" },
+  "firestore_write_usd": { "value": null, "unit": "per document write", "verified": false, "source": "", "retrievedAt": "" },
+  "edge_invocation_usd": { "value": null, "unit": "per Edge Function invocation", "verified": false, "source": "", "retrievedAt": "" },
+  "storage_gb_month_usd": { "value": null, "unit": "per GB-month stored", "verified": false, "source": "", "retrievedAt": "" },
+  "egress_gb_usd": { "value": null, "unit": "per GB egress", "verified": false, "source": "", "retrievedAt": "" }
+}

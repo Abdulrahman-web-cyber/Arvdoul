@@ -363,7 +363,7 @@ describe('Firebase Functions to Supabase migration guards', () => {
     expect(jobs).toContain('export async function updateVideoRankingScores');
     expect(jobs).toContain('export async function cleanupOldShareEvents');
     expect(jobs).toContain('Math.max(storedViews, viewShards)');
-    expect(jobs).toContain('Math.max(storedLikes, likeShards)');
+    expect(jobs).toContain('if (likeShards !== storedLikes) patch.likes = likeShards;');
     expect(jobs).toContain('video_metrics_cursor');
     expect(jobs).toContain('video_ranking_cursor');
     expect(migration).toContain("('video_metrics_aggregation', '*/5 * * * *'");

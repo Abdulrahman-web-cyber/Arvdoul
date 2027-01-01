@@ -67,13 +67,14 @@ describe('messaging browser-support gate', () => {
 
   test('notificationsService treats FCM as best-effort, not a prerequisite', () => {
     const src = read('src/services/notificationsService.js');
-    const callAt = src.indexOf('await getMessagingInstance()');
+    const callAt = src.indexOf('getMessagingInstance()');
     expect(callAt).toBeGreaterThan(-1);
     // The call must sit inside a try block whose catch keeps init alive.
-    const before = src.slice(Math.max(0, callAt - 400), callAt);
+    const before = src.slice(Math.max(0, callAt - 500), callAt);
     expect(before).toMatch(/try\s*\{/);
-    const after = src.slice(callAt, callAt + 400);
-    expect(after).toMatch(/catch\s*\(/);
+    // FCM is best-effort: the instance promise carries its own catch.
+    const after = src.slice(callAt, callAt + 220);
+    expect(after).toMatch(/\.catch\s*\(/);
   });
 });
 

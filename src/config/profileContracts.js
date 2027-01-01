@@ -348,9 +348,13 @@ export function sanitizeProfileUrl(urlString) {
  * @param {Object} rawUpdates
  * @returns {{ valid: boolean, sanitized: Object, errors: string[] }}
  */
-export function validateProfileUpdate(rawUpdates = {}) {
+export function validateProfileUpdate(rawUpdates = {}, options = {}) {
   const errors = [];
   const sanitized = {};
+  // A profile *update* must only carry the scopes the caller supplied;
+  // seeding defaults here made a one-scope change reset every other scope to
+  // its default (widening privacy). Creation keeps the full default map.
+  const partialPrivacy = options.partialPrivacy === true;
 
   if (!rawUpdates || typeof rawUpdates !== 'object') {
     return { valid: false, sanitized: {}, errors: ['Invalid update payload'] };
@@ -516,7 +520,7 @@ export function validateProfileUpdate(rawUpdates = {}) {
 
       case 'privacy': {
         if (val && typeof val === 'object') {
-          const mergedPrivacy = { ...DEFAULT_PROFILE_PRIVACY };
+          const mergedPrivacy = partialPrivacy ? {} : { ...DEFAULT_PROFILE_PRIVACY };
           const keyMappings = {
             profileVisibility: 'profileInfo',
             onlinePresence: 'presence',

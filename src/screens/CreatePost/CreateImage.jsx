@@ -31,6 +31,8 @@ import {
   SURFACE_GLASS_CLASS,
   SURFACE_WELL_CLASS,
   MAX_CAPTION_LENGTH,
+  MAX_ALT_TEXT_LENGTH,
+  INPUT_CLASS,
 } from './createPostConstants.js';
 import {
   enqueueMediaUpload,
@@ -1351,6 +1353,10 @@ export default function CreateImage() {
   const caption = state?.content ?? '';
 
   const [selectedId, setSelectedId] = useState(null);
+  const selectedMedia = useMemo(
+    () => mediaItems.find((item) => item.id === selectedId) || mediaItems[0] || null,
+    [mediaItems, selectedId]
+  );
   const [editingId, setEditingId] = useState(null);
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [showCollage, setShowCollage] = useState(false);
@@ -1898,6 +1904,7 @@ export default function CreateImage() {
         },
       });
       setEditingId(null);
+      return true;
     },
     [editingId, mediaItems, storage, uploadManager, dispatch]
   );
@@ -1914,12 +1921,13 @@ export default function CreateImage() {
       if (mediaItems.length >= MAX_IMAGES) {
         toast.error(`Maximum ${MAX_IMAGES} photos reached — remove one before adding a collage`);
         setShowCollage(false);
-        return;
+        return false;
       }
       if (collageResult?.file) {
         handleFiles([normalizeImageFile(collageResult.file)]);
       }
       setShowCollage(false);
+      return true;
     },
     [handleFiles, mediaItems.length]
   );
@@ -2104,6 +2112,43 @@ export default function CreateImage() {
               maxLength={MAX_CAPTION_LENGTH}
               searchUsers={searchUsers}
             />
+
+            {selectedMedia && (
+              <div className="rounded-2xl border border-arv-line bg-arv-surface-inset p-3 space-y-1.5">
+                <label
+                  htmlFor="selected-media-alt"
+                  className="block text-xs font-semibold text-arv-ink"
+                >
+                  Alt text for selected photo
+                </label>
+                <input
+                  id="selected-media-alt"
+                  type="text"
+                  value={selectedMedia.alt || ''}
+                  onChange={(e) =>
+                    dispatch({
+                      type: 'UPDATE_MEDIA_ITEM',
+                      payload: {
+                        id: selectedMedia.id,
+                        updates: { alt: e.target.value.slice(0, MAX_ALT_TEXT_LENGTH) },
+                      },
+                    })
+                  }
+                  maxLength={MAX_ALT_TEXT_LENGTH}
+                  aria-describedby="selected-media-alt-help"
+                  placeholder="Describe the photo for people using screen readers"
+                  className={INPUT_CLASS}
+                />
+                <div className="flex items-start justify-between gap-2">
+                  <p id="selected-media-alt-help" className="text-[11px] text-arv-ink-muted">
+                    Describe what matters in the photo, not the file name.
+                  </p>
+                  <span className="text-[10px] tabular-nums text-arv-ink-muted shrink-0">
+                    {(selectedMedia.alt || '').length}/{MAX_ALT_TEXT_LENGTH}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {mediaItems.some((m) => m.state === UPLOAD_STATES.ERROR) && (
               <div className="rounded-2xl border border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_8%,transparent)] p-3 space-y-2.5">

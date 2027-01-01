@@ -68,6 +68,8 @@ const VideoCard = memo(({
   const [paywallInfo, setPaywallInfo] = useState(null);
   const [unlocking, setUnlocking] = useState(false);
   const [autoplayBlockedMute, setAutoplayBlockedMute] = useState(false);
+  const [playbackError, setPlaybackError] = useState(null);
+  const userPausedRef = useRef(false);
 
   useEffect(() => {
     setIsFollowing(Boolean(followedByViewer));
@@ -155,6 +157,7 @@ const VideoCard = memo(({
     enabled: Boolean(video && isActive),
   });
 
+  const streamError = hls.error || playbackError;
   const isAccessDeniedError = Boolean(
     hls.error && (
       /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
@@ -187,7 +190,7 @@ const VideoCard = memo(({
     setUnlocking(true);
     try {
       const { getVideoService } = await import('../../services/videoService.js');
-      await getVideoService().purchaseVideoAccess(canonicalId);
+      await getVideoService().purchaseVideoAccess(canonicalId, paywallInfo?.price);
       setPaywallInfo(null);
       toast.success('Spark unlocked');
       await hls.refreshPlaybackUrl();
@@ -209,21 +212,21 @@ const VideoCard = memo(({
     const el = videoRef.current;
     if (!el) return;
 
-    if (isActive && autoPlay && hls.src) {
-      el.muted = Boolean(isMuted);
-      el.volume = isMuted ? 0 : volume;
+    if (isActive && autoPlay && hls.src && !playbackError) {
+      userPausedRef.current = false;
       setAutoplayBlockedMute(false);
       const playPromise = el.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => setIsPlaying(true))
-          .catch(() => {
-            if (videoRef.current) {
-              setAutoplayBlockedMute(true);
-              videoRef.current.muted = true;
-              videoRef.current.volume = 0;
-              videoRef.current.play().then(() => setIsPlaying(true)).catch(() => { /* ignore autoplay policy lock */ });
-            }
+          .catch((error) => {
+            // A scrolled-away card aborts its play promise; retrying then
+            // starts an off-screen video with sound and a data cost.
+            if (!isActive || !videoRef.current || error?.name === 'AbortError') return;
+            setAutoplayBlockedMute(true);
+            videoRef.current.muted = true;
+            videoRef.current.volume = 0;
+            videoRef.current.play().then(() => setIsPlaying(true)).catch(logIgnored('src/components/Videos/VideoCard.jsx:autoplay-lock'));
           });
       }
     } else if (!isActive) {
@@ -235,7 +238,7 @@ const VideoCard = memo(({
       setShowQualityMenu(false);
       setShowSpeedMenu(false);
     }
-  }, [isActive, autoPlay, hls.src, isMuted, volume]);
+  }, [isActive, autoPlay, hls.src, playbackError]);
 
   // Auto-unlock audio on the viewer's first pointer/key gesture when browser autoplay blocked sound
   useEffect(() => {
@@ -272,7 +275,7 @@ const VideoCard = memo(({
         }
         return;
       }
-      if (pausedByHide && isActive && autoPlay && hls.src) {
+      if (pausedByHide && isActive && hls.src && !userPausedRef.current && !playbackError) {
         pausedByHide = false;
         el.play()
           .then(() => setIsPlaying(true))
@@ -281,7 +284,7 @@ const VideoCard = memo(({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [isActive, autoPlay, hls.src]);
+  }, [isActive, hls.src, playbackError]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -301,9 +304,6 @@ const VideoCard = memo(({
       if (el) {
         el.muted = false;
         el.volume = volume > 0 ? volume : 0.8;
-        if (el.paused) {
-          el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoCard:play'));
-        }
       }
       return;
     }
@@ -319,8 +319,10 @@ const VideoCard = memo(({
     if (!videoRef.current) return;
 
     if (videoRef.current.paused) {
-      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => { /* playback deferred until ready */ });
+      userPausedRef.current = false;
+      videoRef.current.play().then(() => setIsPlaying(true)).catch(logIgnored('src/components/Videos/VideoCard.jsx:play-deferred'));
     } else {
+      userPausedRef.current = true;
       videoRef.current.pause();
       setIsPlaying(false);
     }
@@ -357,9 +359,9 @@ const VideoCard = memo(({
     likeTimeoutRef.current = setTimeout(() => setShowLikeAnimation(false), 900);
 
     if (!video?.isLiked) {
-      onLike?.();
+      onLike?.(video);
     }
-  }, [onLike, video?.isLiked]);
+  }, [onLike, video]);
 
   const { onClick: detectDoubleTap } = useDoubleTap(handleDoubleTap);
 
@@ -382,7 +384,7 @@ const VideoCard = memo(({
     const nextTime = Math.max(0, Number(timeSec));
     videoRef.current.currentTime = nextTime;
     if (videoRef.current.paused) {
-      videoRef.current.play().then(() => setIsPlaying(true)).catch(() => { /* playback deferred until ready */ });
+      videoRef.current.play().then(() => setIsPlaying(true)).catch(logIgnored('src/components/Videos/VideoCard.jsx:play-deferred'));
     }
   }, []);
 
@@ -435,7 +437,7 @@ const VideoCard = memo(({
         },
       });
       if (finalState && onFollow) {
-        onFollow(video?.creator, finalState);
+        onFollow(video, finalState);
       }
     } finally {
       setFollowBusy(false);
@@ -493,7 +495,7 @@ const VideoCard = memo(({
           muted={effectiveMuted}
           loop={isLooping}
           onLoadedMetadata={handleLoadedMetadata}
-          onLoadedData={() => setIsLoading(false)}
+          onLoadedData={() => { setPlaybackError(null); setIsLoading(false); }}
           onPlay={() => { setIsLoading(false); setIsPlaying(true); }}
           onPlaying={() => { setIsLoading(false); setIsPlaying(true); }}
           onPause={() => setIsPlaying(false)}
@@ -503,6 +505,12 @@ const VideoCard = memo(({
           onSeeked={() => setIsLoading(false)}
           onCanPlay={() => setIsLoading(false)}
           onEnded={handleEnded}
+          onError={() => {
+            // Native progressive sources do not go through hls.js, so this is
+            // the only signal for an expired/404/broken MP4.
+            setPlaybackError('This Spark could not be played.');
+            setIsLoading(false);
+          }}
         />
 
         {/* Top-Right TikTok-Style Sound Unlock Pill */}
@@ -515,9 +523,7 @@ const VideoCard = memo(({
               exit={motionEnabled ? { opacity: 0, y: -6, scale: 0.94 } : undefined}
               onClick={handleToggleSound}
               aria-label="Tap to unmute Spark"
-              className={`absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full border border-white/25 text-onmedia text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95 ${
-                blurEnabled ? 'bg-black/60 backdrop-blur hover:bg-black/75' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] hover:bg-arv-surface-raised'
-              }`}
+              className="arv-glass-d absolute top-16 sm:top-4 right-3 sm:right-4 z-30 min-h-[38px] px-3 py-1.5 rounded-full text-arv-ink text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95"
             >
               <VolumeX className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" />
               <span>{autoplayBlockedMute ? 'Tap for sound' : 'Sound off'}</span>
@@ -540,13 +546,11 @@ const VideoCard = memo(({
         )}
 
         {/* Inline PPV Paywall or Stream Error Overlay */}
-        {hls.error && (
+        {streamError && (
           isAccessDeniedError ? (
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`absolute inset-x-6 top-1/2 -translate-y-1/2 z-30 rounded-3xl border border-white/15 p-5 text-center text-onmedia shadow-2xl ${
-                blurEnabled ? 'bg-black/80 backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)]'
-              }`}
+              className="arv-glass-f absolute inset-x-6 top-1/2 -translate-y-1/2 z-30 rounded-3xl p-5 text-center text-arv-ink"
             >
               <div className="w-11 h-11 rounded-2xl mx-auto mb-3 flex items-center justify-center" style={{ background: BRAND_GRADIENT }}>
                 <Lock className="w-5 h-5 text-onmedia" />
@@ -592,11 +596,11 @@ const VideoCard = memo(({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setPlaybackError(null);
+                setIsLoading(true);
                 hls.refreshPlaybackUrl();
               }}
-              className={`absolute top-1/2 -translate-y-1/2 z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-onmedia text-xs font-semibold cursor-pointer shadow-xl ${
-                blurEnabled ? 'bg-black/75 backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)]'
-              }`}
+              className="arv-glass-d absolute top-1/2 -translate-y-1/2 z-30 min-h-[44px] px-4 py-2.5 rounded-full border border-[color-mix(in_srgb,var(--arv-error)_40%,transparent)] text-arv-ink text-xs font-semibold cursor-pointer"
             >
               Stream interrupted — Tap to retry
             </button>
@@ -605,16 +609,14 @@ const VideoCard = memo(({
 
         {/* Ambient Buffer Indicator */}
         <AnimatePresence>
-          {isActive && (isLoading || hls.isBuffering) && !hls.error && Boolean(hls.src || video?.muxPlaybackId || video?.videoUrl || video?.url) && (
+          {isActive && (isLoading || hls.isBuffering) && !streamError && Boolean(hls.src || video?.muxPlaybackId || video?.videoUrl || video?.url) && (
             <motion.div
               initial={motionEnabled ? { opacity: 0, scale: 0.8 } : false}
               animate={{ opacity: 1, scale: 1 }}
               exit={motionEnabled ? { opacity: 0, scale: 0.8 } : undefined}
               className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
             >
-              <div className={`w-12 h-12 rounded-full border border-white/20 flex items-center justify-center shadow-2xl ${
-                blurEnabled ? 'bg-black/45 backdrop-blur' : 'bg-black/80'
-              }`}>
+              <div className="arv-glass-d w-12 h-12 rounded-full flex items-center justify-center">
                 <div className="w-6 h-6 rounded-full border-2 border-[var(--arv-brand-violet)] border-t-transparent animate-spin" />
               </div>
             </motion.div>
@@ -631,9 +633,7 @@ const VideoCard = memo(({
               transition={motionEnabled ? { duration: 0.4, ease: 'easeOut' } : { duration: 0 }}
               className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
             >
-              <div className={`p-6 rounded-full border border-white/20 shadow-2xl ${
-                blurEnabled ? 'bg-black/50 backdrop-blur' : 'bg-black/85'
-              }`}>
+              <div className="arv-glass-d p-6 rounded-full">
                 {isPlaying ? (
                   <Play className="w-12 h-12 text-onmedia fill-white translate-x-0.5" />
                 ) : (
@@ -676,11 +676,7 @@ const VideoCard = memo(({
                   e.stopPropagation();
                   if (ownerId) navigate(`/profile/${ownerId}/friends`);
                 }}
-                className={`absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-full border shadow-lg transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-                  isDark
-                    ? (blurEnabled ? 'bg-black/45 backdrop-blur border-white/20 hover:bg-black/60 text-onmedia' : 'bg-arv-surface-raised border-white/20 text-onmedia')
-                    : (blurEnabled ? 'bg-white/90 backdrop-blur border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] hover:bg-white text-arv-ink shadow-[0_8px_24px_rgba(15,23,42,0.12)]' : 'bg-white border-arv-line text-arv-ink shadow-lg')
-                }`}
+                className="arv-glass-d absolute top-4 left-3 sm:left-5 z-20 pointer-events-auto cursor-pointer flex items-center gap-2 px-3 py-1.5 min-h-[44px] rounded-full text-arv-ink transition-all group focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
               >
                 <div className="flex -space-x-1.5 overflow-hidden">
                   {video.mutualFriends.slice(0, 3).map((friend, i) => {
@@ -726,7 +722,7 @@ const VideoCard = memo(({
                   whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onLike?.();
+                    onLike?.(video);
                   }}
                   aria-label="Like Spark"
                   className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all shadow-lg ${
@@ -760,7 +756,7 @@ const VideoCard = memo(({
                   whileHover={motionEnabled ? { scale: 1.1 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onComment?.();
+                    onComment?.(video);
                   }}
                   aria-label={commentsDisabled ? 'Comments disabled by creator' : 'Comments'}
                   className={`relative w-12 h-12 rounded-full border flex items-center justify-center text-onmedia transition-all shadow-lg shadow-black/30 ${
@@ -789,7 +785,7 @@ const VideoCard = memo(({
                   whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onShare?.();
+                    onShare?.(video);
                   }}
                   aria-label="Share Spark"
                   className={`w-12 h-12 rounded-full border flex items-center justify-center text-onmedia transition-all shadow-lg shadow-black/30 ${
@@ -813,7 +809,7 @@ const VideoCard = memo(({
                   whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onSave?.();
+                    onSave?.(video);
                   }}
                   aria-label="Save Spark"
                   className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all shadow-lg ${
@@ -846,7 +842,7 @@ const VideoCard = memo(({
                     whileHover={motionEnabled ? { scale: 1.06 } : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onGift?.();
+                      onGift?.(video);
                     }}
                     className="w-12 h-12 rounded-full border border-white/30 flex items-center justify-center text-onmedia shadow-xl"
                     style={{ background: BRAND_GRADIENT }}
@@ -872,9 +868,7 @@ const VideoCard = memo(({
                     setShowQualityMenu(false);
                     setShowSpeedMenu(false);
                   }}
-                  className={`w-11 h-11 rounded-full border flex items-center justify-center text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] hover:text-onmedia transition-all shadow-md ${
-                    blurEnabled ? 'bg-black/45 backdrop-blur border-white/15' : 'bg-black/85 border-white/20'
-                  }`}
+                  className="w-11 h-11 rounded-full bg-arv-surface-inset border border-arv-line flex items-center justify-center text-arv-ink hover:bg-[var(--arv-surface-hover)] transition-all"
                   title="More Options"
                   aria-label="More Options"
                 >
@@ -1008,7 +1002,7 @@ const VideoCard = memo(({
                         type="button"
                         onClick={() => {
                           setShowSettings(false);
-                          onReport?.();
+                          onReport?.(video);
                         }}
                         className={`min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-sm font-medium transition-colors ${
                           isDark ? 'hover:bg-white/10 text-[var(--arv-error)]' : 'hover:bg-[var(--arv-surface-hover)] text-[var(--arv-error)]'
@@ -1095,9 +1089,9 @@ const VideoCard = memo(({
                     onClick={handleFollowClick}
                     className={`min-h-[40px] px-3.5 rounded-full text-xs font-bold shadow-md transition-all whitespace-nowrap shrink-0 border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
                       isFollowing
-                        ? 'bg-white/15 hover:bg-white/25 border-white/25 text-onmedia backdrop-blur'
+                        ? 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                         : isRequested
-                          ? 'bg-white/15 hover:bg-white/25 border-white/25 text-[color-mix(in_srgb,var(--arv-text-on-media)_90%,transparent)] backdrop-blur'
+                          ? 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink-secondary'
                           : 'text-onmedia border-transparent hover:opacity-95'
                     }`}
                     style={isFollowing || isRequested ? undefined : { background: BRAND_GRADIENT }}
@@ -1170,7 +1164,7 @@ const VideoCard = memo(({
                         key={`${sec}-${idx}`}
                         type="button"
                         onClick={(e) => handleChapterJump(sec, e)}
-                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-black/45 hover:bg-black/65 backdrop-blur border border-white/15 text-[11px] font-semibold text-[color-mix(in_srgb,var(--arv-text-on-media)_95%,transparent)] whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-arv-surface-inset border border-arv-line text-[11px] font-semibold text-arv-ink whitespace-nowrap shrink-0 cursor-pointer transition-colors tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                       >
                         {formatDuration(sec)} · {ch?.title || `Ch ${idx + 1}`}
                       </button>
@@ -1227,7 +1221,6 @@ const VideoCard = memo(({
                 muted={effectiveMuted}
                 onTogglePlay={togglePlayPause}
                 onToggleSound={handleToggleSound}
-                blurEnabled={blurEnabled}
               />
             </div>
           </>
@@ -1245,7 +1238,6 @@ const VideoProgressScrubber = memo(function VideoProgressScrubber({
   muted = true,
   onTogglePlay,
   onToggleSound,
-  blurEnabled = false,
 }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [progress, setProgress] = useState(0);
@@ -1369,9 +1361,7 @@ const VideoProgressScrubber = memo(function VideoProgressScrubber({
       <button
         type="button"
         onClick={onToggleSound}
-        className={`min-w-[40px] min-h-[40px] rounded-full border border-white/20 text-onmedia hover:bg-white/20 flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-          blurEnabled ? 'bg-black/45 backdrop-blur' : 'bg-black/80'
-        }`}
+        className="min-w-[40px] min-h-[40px] rounded-full bg-arv-surface-inset border border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)] flex items-center justify-center cursor-pointer transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
         title={muted ? 'Unmute' : 'Mute'}
         aria-label={muted ? 'Unmute' : 'Mute'}
       >

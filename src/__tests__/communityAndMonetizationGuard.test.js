@@ -83,7 +83,7 @@ describe('N630 · a paid Spark can actually be unlocked', () => {
     const screen = read('src/screens/VideoDetailScreen.jsx');
     expect(screen).toMatch(/err\?\.code === 'video\/access-denied'/);
     expect(screen).toMatch(/getVideoPaywallInfo\(videoId\)/);
-    expect(screen).toMatch(/purchaseVideoAccess\(paywall\.id\)/);
+    expect(screen).toMatch(/purchaseVideoAccess\(paywall\.id, paywall\.price\)/);
     expect(screen).toMatch(/Unlock for \$\{paywall\.price\} coins/);
   });
 });
@@ -167,7 +167,8 @@ describe('N680 · a channel shows messages from other members without a reload',
 
   test('the service exposes a bounded, read-only channel subscription', () => {
     expect(service).toMatch(/async subscribeToChannelMessages\(communityId, channelId/);
-    expect(service).toMatch(/orderBy\('createdAt', 'desc'\), limit\(pageSize\)/);
+    expect(service).toMatch(/const bounded = Math\.min\(100, Math\.max\(1, Number\(pageSize\) \|\| 40\)\);/);
+    expect(service).toMatch(/orderBy\('createdAt', 'desc'\), limit\(bounded\)/);
     expect(service).toMatch(/onSnapshot\(\s*liveQuery/);
   });
 

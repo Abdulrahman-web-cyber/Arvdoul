@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 // src/services/storageService.js
 
 import { logIgnored } from '../utils/logIgnored.js';
@@ -1090,7 +1091,7 @@ class EnterpriseStorageService {
       if (firebase.authPersistenceReady) {
         await Promise.race([
           Promise.resolve(firebase.authPersistenceReady).catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 2500)),
+          new Promise((resolve) => setTimeout(resolve, adaptiveTimeoutMs(15000))),
         ]);
       }
 
@@ -1110,7 +1111,7 @@ class EnterpriseStorageService {
       if (expectedUserId && authInstance && typeof authInstance.authStateReady === 'function') {
         await Promise.race([
           authInstance.authStateReady().catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, 1500)),
+          new Promise((resolve) => setTimeout(resolve, adaptiveTimeoutMs(15000))),
         ]);
       }
       if (expectedUserId && !authInstance?.currentUser?.uid) {
@@ -1121,7 +1122,7 @@ class EnterpriseStorageService {
       if (typeof authInstance?.currentUser?.getIdToken === 'function') {
         const token = await Promise.race([
           authInstance.currentUser.getIdToken(false).catch(() => ''),
-          new Promise((resolve) => setTimeout(() => resolve(''), 2000)),
+          new Promise((resolve) => setTimeout(() => resolve(''), adaptiveTimeoutMs(15000))),
         ]);
         return token || '';
       }

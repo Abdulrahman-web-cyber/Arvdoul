@@ -1204,7 +1204,7 @@ export default function LoginScreen() {
     }
 
     try {
-      const result = await signInWithEmailPassword(email, password);
+      const result = await signInWithEmailPassword(email, password, { remember: rememberMe });
       if (result?.requiresMFA) {
         setMfaChallenge({ resolver: result.resolver, hints: result.hints || [] });
         setMfaCode("");

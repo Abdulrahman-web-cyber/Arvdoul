@@ -484,10 +484,11 @@ export default function LiveScreen() {
       }
     });
 
-    client.joinRoom(`live:${streamId}`, {
+    client.joinRoom(streamId, {
       userId: user.uid,
       displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: 'broadcaster',
+      roomKind: 'live',
       stream: capturedStream,
     });
 
@@ -807,8 +808,17 @@ export default function LiveScreen() {
 
   // Unmount while LIVE: stop the stream server-side and clear timers + tracks
   useEffect(() => {
+    const endOnPageHide = () => {
+      if (myStreamRef.current && user?.uid) {
+        svc().endLiveStream(myStreamRef.current.id, user.uid).catch((e) => {
+          __log.warn('[Live] end-stream on pagehide failed', e?.message);
+        });
+      }
+    };
+    window.addEventListener('pagehide', endOnPageHide);
     return () => {
-        if (viewerPollRef.current) clearInterval(viewerPollRef.current);
+      window.removeEventListener('pagehide', endOnPageHide);
+      if (viewerPollRef.current) clearInterval(viewerPollRef.current);
       if (hostCommentPollRef.current) clearInterval(hostCommentPollRef.current);
       if (previewStreamRef.current) {
         previewStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -1014,10 +1024,11 @@ export default function LiveScreen() {
       }
     });
 
-    watchClient.joinRoom(`live:${watchStreamId}`, {
+    watchClient.joinRoom(watchStreamId, {
       userId: user.uid,
       displayName: resolveActorName([user.displayName, user.username], user.uid),
       role: 'viewer',
+      roomKind: 'live',
     });
 
     const loadComments = async () => {
@@ -1323,7 +1334,7 @@ export default function LiveScreen() {
                       <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                       LIVE · <LiveElapsed startedAt={myStream?.startedAt} />
                     </span>
-                    <span className={`px-2.5 py-1 rounded-md border border-white/10 text-onmedia text-xs font-medium flex items-center gap-1.5 tabular-nums ${blurEnabled ? 'bg-black/70 backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}>
+                    <span className="arv-glass-c px-2.5 py-1 rounded-md text-onmedia text-xs font-medium flex items-center gap-1.5 tabular-nums">
                       <Eye className="w-3.5 h-3.5" aria-hidden="true" /> {viewerCount ?? '—'} viewers
                     </span>
                   </div>
@@ -1336,7 +1347,7 @@ export default function LiveScreen() {
                         animate={{ y: 0, opacity: 1 }}
                         exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
                         transition={motionEnabled ? undefined : { duration: 0 }}
-                        className={`absolute bottom-3 left-3 right-3 p-3 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_40%,transparent)] flex items-center gap-3 shadow-xl ${blurEnabled ? 'bg-black/90 backdrop-blur' : 'bg-black'}`}
+                        className="arv-glass-f absolute bottom-3 left-3 right-3 p-3 rounded-2xl flex items-center gap-3 text-onmedia"
                       >
                         <span className="text-2xl leading-none" aria-hidden="true">{hostCelebration.emoji}</span>
                         <div className="min-w-0 flex-1">
@@ -1629,7 +1640,7 @@ export default function LiveScreen() {
             className="fixed inset-0 z-50 bg-black text-onmedia flex flex-col"
           >
             {/* Top Theater Bar */}
-            <div className={`flex items-center justify-between gap-2 px-3 py-2.5 border-b border-white/10 ${blurEnabled ? 'bg-black/75 backdrop-blur' : 'bg-black'}`}>
+            <div className="arv-glass-d flex items-center justify-between gap-2 px-3 py-2.5 text-onmedia">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
@@ -1804,7 +1815,7 @@ export default function LiveScreen() {
                     animate={{ y: 0, opacity: 1, scale: 1 }}
                     exit={motionEnabled ? { y: -12, opacity: 0 } : undefined}
                     transition={motionEnabled ? undefined : { duration: 0 }}
-                    className={`absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl border border-[color-mix(in_srgb,var(--arv-warning)_45%,transparent)] flex items-center gap-3 shadow-2xl ${blurEnabled ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_95%,transparent)] backdrop-blur' : 'bg-[var(--arv-bg-dark-glass)]'}`}
+                    className="arv-glass-f absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-20 p-3.5 rounded-2xl flex items-center gap-3 text-onmedia"
                   >
                     <span className="text-3xl leading-none" aria-hidden="true">{watchCelebration.emoji}</span>
                     <div className="min-w-0 flex-1">

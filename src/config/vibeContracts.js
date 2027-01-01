@@ -330,7 +330,7 @@ export function validateVibeEvent(eventData = {}) {
   const location = String(eventData?.location || '').trim().slice(0, 140);
   const ctaText = String(eventData?.ctaText || '').trim().slice(0, 40) || 'RSVP / Details';
   const rawCtaUrl = String(eventData?.ctaUrl || '').trim().slice(0, 500);
-  if (rawCtaUrl && !/^https?:\/\//i.test(rawCtaUrl) && !rawCtaUrl.startsWith('/')) {
+  if (rawCtaUrl && !/^https?:\/\//i.test(rawCtaUrl) && !/^\/(?!\/)/.test(rawCtaUrl)) {
     return { valid: false, eventData: null, error: 'Event link must start with https://, http://, or /.' };
   }
   const description = String(eventData?.description || '').trim().slice(0, 300);
@@ -361,6 +361,188 @@ export function validateVibeText(content) {
     };
   }
   return { valid: true, trimmed, error: null };
+}
+
+export const VIBE_STICKER_LIMITS = Object.freeze({
+  POLL_QUESTION_MAX: 120,
+  POLL_OPTION_MAX: 80,
+  QUIZ_QUESTION_MAX: 120,
+  QUIZ_OPTION_MAX: 80,
+  LINK_URL_MAX: 500,
+  LOCATION_MAX: 140,
+  COUNTDOWN_TITLE_MAX: 80,
+  COUNTDOWN_MAX_SEC: 86400,
+  SLIDER_PROMPT_MAX: 120,
+  QUESTION_PROMPT_MAX: 140,
+  MENTION_HANDLE_MAX: 50,
+});
+
+function normalizeStickerText(value) {
+  return String(value || '').trim();
+}
+
+export function validateVibeCaption(content) {
+  const trimmed = normalizeStickerText(content);
+  if (trimmed.length > VIBE_LIMITS.TEXT_MAX_LENGTH) {
+    return {
+      valid: false,
+      caption: trimmed.slice(0, VIBE_LIMITS.TEXT_MAX_LENGTH),
+      error: `Vibe captions can be up to ${VIBE_LIMITS.TEXT_MAX_LENGTH} characters.`,
+    };
+  }
+  return { valid: true, caption: trimmed, error: null };
+}
+
+export function validateVibePoll(poll = {}) {
+  const question = normalizeStickerText(poll?.question);
+  const options = (Array.isArray(poll?.options) ? poll.options : [])
+    .map(normalizeStickerText)
+    .filter(Boolean);
+  if (!question && options.length === 0) {
+    return { valid: true, applicable: false, poll: null, error: null };
+  }
+  if (!question) {
+    return { valid: false, applicable: true, poll: null, error: 'Enter a poll question.' };
+  }
+  if (question.length > VIBE_STICKER_LIMITS.POLL_QUESTION_MAX) {
+    return { valid: false, applicable: true, poll: null, error: `Poll questions can be up to ${VIBE_STICKER_LIMITS.POLL_QUESTION_MAX} characters.` };
+  }
+  if (options.length < 2) {
+    return { valid: false, applicable: true, poll: null, error: 'A poll needs at least two options.' };
+  }
+  if (options.some((option) => option.length > VIBE_STICKER_LIMITS.POLL_OPTION_MAX)) {
+    return { valid: false, applicable: true, poll: null, error: `Poll options can be up to ${VIBE_STICKER_LIMITS.POLL_OPTION_MAX} characters.` };
+  }
+  if (new Set(options.map((option) => option.toLowerCase())).size !== options.length) {
+    return { valid: false, applicable: true, poll: null, error: 'Poll options must be different.' };
+  }
+  return {
+    valid: true,
+    applicable: true,
+    poll: { question, options: options.slice(0, 4) },
+    error: null,
+  };
+}
+
+export function validateVibeQuiz(quiz = {}) {
+  const question = normalizeStickerText(quiz?.question);
+  const options = (Array.isArray(quiz?.options) ? quiz.options : [])
+    .map(normalizeStickerText)
+    .filter(Boolean);
+  if (!question && options.length === 0) {
+    return { valid: true, applicable: false, quiz: null, error: null };
+  }
+  if (!question) {
+    return { valid: false, applicable: true, quiz: null, error: 'Enter a quiz question.' };
+  }
+  if (question.length > VIBE_STICKER_LIMITS.QUIZ_QUESTION_MAX) {
+    return { valid: false, applicable: true, quiz: null, error: `Quiz questions can be up to ${VIBE_STICKER_LIMITS.QUIZ_QUESTION_MAX} characters.` };
+  }
+  if (options.length < 2 || options.length > 4) {
+    return { valid: false, applicable: true, quiz: null, error: 'A quiz needs two to four options.' };
+  }
+  if (options.some((option) => option.length > VIBE_STICKER_LIMITS.QUIZ_OPTION_MAX)) {
+    return { valid: false, applicable: true, quiz: null, error: `Quiz options can be up to ${VIBE_STICKER_LIMITS.QUIZ_OPTION_MAX} characters.` };
+  }
+  if (new Set(options.map((option) => option.toLowerCase())).size !== options.length) {
+    return { valid: false, applicable: true, quiz: null, error: 'Quiz options must be different.' };
+  }
+  const requestedCorrect = Math.trunc(Number(quiz?.correctOption) || 0);
+  return {
+    valid: true,
+    applicable: true,
+    quiz: {
+      question,
+      options,
+      correctOption: Math.max(0, Math.min(options.length - 1, requestedCorrect)),
+    },
+    error: null,
+  };
+}
+
+export function validateVibeLink(url) {
+  const trimmed = normalizeStickerText(url);
+  if (!trimmed) return { valid: true, applicable: false, link: null, error: null };
+  if (trimmed.length > VIBE_STICKER_LIMITS.LINK_URL_MAX) {
+    return { valid: false, applicable: true, link: null, error: `Links can be up to ${VIBE_STICKER_LIMITS.LINK_URL_MAX} characters.` };
+  }
+  if (!/^https?:\/\//i.test(trimmed) && !/^\/(?!\/)/.test(trimmed)) {
+    return { valid: false, applicable: true, link: null, error: 'Vibe links must start with https://, http://, or /.' };
+  }
+  return { valid: true, applicable: true, link: trimmed, error: null };
+}
+
+export function validateVibeLocation(location) {
+  const trimmed = normalizeStickerText(location);
+  if (!trimmed) return { valid: true, applicable: false, location: null, error: null };
+  if (trimmed.length > VIBE_STICKER_LIMITS.LOCATION_MAX) {
+    return { valid: false, applicable: true, location: null, error: `Locations can be up to ${VIBE_STICKER_LIMITS.LOCATION_MAX} characters.` };
+  }
+  return { valid: true, applicable: true, location: trimmed, error: null };
+}
+
+export function validateVibePrompt(value, { label = 'Prompt', max = VIBE_STICKER_LIMITS.QUESTION_PROMPT_MAX } = {}) {
+  const trimmed = normalizeStickerText(value);
+  if (!trimmed) return { valid: true, applicable: false, prompt: '', error: null };
+  if (trimmed.length > max) {
+    return {
+      valid: false,
+      applicable: true,
+      prompt: '',
+      error: `${label} can be up to ${max} characters.`,
+    };
+  }
+  return { valid: true, applicable: true, prompt: trimmed, error: null };
+}
+
+export function validateVibeCountdown(countdown = {}) {
+  const title = normalizeStickerText(countdown?.title);
+  const seconds = Math.round(Number(countdown?.seconds) || 0);
+  if (!title && seconds <= 0) {
+    return { valid: true, applicable: false, countdown: null, error: null };
+  }
+  if (seconds <= 0) {
+    return { valid: false, applicable: true, countdown: null, error: 'Choose a countdown duration greater than zero.' };
+  }
+  if (seconds > VIBE_STICKER_LIMITS.COUNTDOWN_MAX_SEC) {
+    return { valid: false, applicable: true, countdown: null, error: 'Countdowns can be at most 24 hours.' };
+  }
+  if (title.length > VIBE_STICKER_LIMITS.COUNTDOWN_TITLE_MAX) {
+    return { valid: false, applicable: true, countdown: null, error: `Countdown titles can be up to ${VIBE_STICKER_LIMITS.COUNTDOWN_TITLE_MAX} characters.` };
+  }
+  return {
+    valid: true,
+    applicable: true,
+    countdown: { title: title || 'Countdown', seconds, endsAt: Date.now() + seconds * 1000 },
+    error: null,
+  };
+}
+
+export function validateVibeStickerSet({
+  poll = null,
+  quiz = null,
+  link = '',
+  location = '',
+  countdown = null,
+} = {}) {
+  const checks = [
+    validateVibePoll(poll),
+    validateVibeQuiz(quiz),
+    validateVibeLink(link),
+    validateVibeLocation(location),
+    validateVibeCountdown(countdown),
+  ];
+  const failed = checks.find((check) => !check.valid);
+  if (failed) return { valid: false, error: failed.error };
+  return {
+    valid: true,
+    error: null,
+    poll: checks[0].poll,
+    quiz: checks[1].quiz,
+    link: checks[2].link,
+    location: checks[3].location,
+    countdown: checks[4].countdown,
+  };
 }
 
 export function validateAudienceSelection(audience, selectedUserIds = []) {
@@ -707,6 +889,13 @@ export default {
   validateVibeMedia,
   validateVibeEvent,
   validateVibeText,
+  validateVibeCaption,
+  validateVibePoll,
+  validateVibeQuiz,
+  validateVibeLink,
+  validateVibeLocation,
+  validateVibeCountdown,
+  validateVibeStickerSet,
   validateAudienceSelection,
   clampOverlayPosition,
   sanitizeTextOverlays,

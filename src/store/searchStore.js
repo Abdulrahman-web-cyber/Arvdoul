@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-const DEFAULT_FILTERS = {
+export const DEFAULT_FILTERS = {
   contentType: 'all',
   date: 'any',
   sortBy: 'relevance',
@@ -19,6 +19,7 @@ export const useSearchStore = create(
       suggestions: [],
       trending: { hashtags: [], creators: [] },
       recent: [],
+      saved: [],
       filters: DEFAULT_FILTERS,
       loading: false,
       hasMore: true,
@@ -33,7 +34,9 @@ export const useSearchStore = create(
       // Actions
       setQuery: (query) => set({ query }),
       
-      setResults: (results) => set({ results }),
+      setResults: (results) => set((state) => ({
+        results: typeof results === 'function' ? results(state.results) : results,
+      })),
       
       appendResults: (newResults) => set((state) => {
         const seen = new Set(
@@ -49,9 +52,13 @@ export const useSearchStore = create(
         return { results: [...state.results, ...unique] };
       }),
       
-      setSuggestions: (suggestions) => set({ suggestions }),
+      setSuggestions: (suggestions) => set((state) => ({
+        suggestions: typeof suggestions === 'function' ? suggestions(state.suggestions) : suggestions,
+      })),
       
-      setTrending: (trending) => set({ trending }),
+      setTrending: (trending) => set((state) => ({
+        trending: typeof trending === 'function' ? trending(state.trending) : trending,
+      })),
       
       addRecent: (query) => set((state) => {
         const entry = typeof query === 'string' ? query.trim() : '';
@@ -67,6 +74,20 @@ export const useSearchStore = create(
       })),
       
       clearRecent: () => set({ recent: [] }),
+
+      saveSearch: (query) => set((state) => {
+        const entry = typeof query === 'string' ? query.trim() : '';
+        if (!entry) return { saved: state.saved };
+        const needle = entry.toLowerCase();
+        if (state.saved.some((q) => q.toLowerCase() === needle)) return { saved: state.saved };
+        return { saved: [entry, ...state.saved].slice(0, 10) };
+      }),
+
+      removeSavedSearch: (query) => set((state) => ({
+        saved: state.saved.filter((q) => q.toLowerCase() !== String(query || '').trim().toLowerCase())
+      })),
+
+      clearSavedSearches: () => set({ saved: [] }),
       
       setFilters: (filters) => set((state) => ({
         filters: { ...state.filters, ...filters }
@@ -107,6 +128,7 @@ export const useSearchStore = create(
         suggestions: [],
         trending: { hashtags: [], creators: [] },
         recent: [],
+        saved: [],
         filters: DEFAULT_FILTERS,
         loading: false,
         hasMore: true,
@@ -121,6 +143,7 @@ export const useSearchStore = create(
       name: 'arvdoul-search-store',
       partialize: (state) => ({
         recent: state.recent,
+        saved: state.saved,
         filters: state.filters,
       }),
     }

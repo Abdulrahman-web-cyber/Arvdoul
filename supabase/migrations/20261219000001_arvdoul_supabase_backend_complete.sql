@@ -284,12 +284,12 @@ CREATE TRIGGER trg_financial_ledger_immutable
 
 CREATE TABLE IF NOT EXISTS public.payment_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  provider text NOT NULL CHECK (provider IN ('stripe', 'manual', 'internal')),
+  provider text NOT NULL CHECK (provider IN ('stripe', 'paystack', 'manual', 'internal')),
   provider_event_id text NOT NULL,
   event_type text NOT NULL,
   signature_verified boolean NOT NULL DEFAULT false,
   status text NOT NULL DEFAULT 'received' CHECK (
-    status IN ('received', 'processed', 'ignored', 'failed', 'disputed')
+    status IN ('initialized', 'received', 'processed', 'ignored', 'failed', 'disputed')
   ),
   firebase_uid text,
   amount_minor bigint,
