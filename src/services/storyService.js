@@ -1303,6 +1303,10 @@ class UltimateStoryService {
             peerVibesPromise.then((list) => {
               clearTimeout(timer);
               resolve(list);
+            }).catch((err) => {
+              clearTimeout(timer);
+              logger.warn('[Story] peer audience Vibes failed', { error: err?.message });
+              resolve([]);
             });
           })
         : Promise.resolve([]);
@@ -1461,6 +1465,10 @@ class UltimateStoryService {
         callablePromise.then((feed) => {
           clearTimeout(timer);
           resolve(feed);
+        }).catch((err) => {
+          clearTimeout(timer);
+          logger.warn('[Story] personalized Vibes failed', { error: err?.message });
+          resolve([]);
         });
       });
       callablePromise.then((lateCallableFeed) => {
@@ -3291,22 +3299,9 @@ class UltimateStoryService {
             logger.debug('[StoryService] target user pull fallback unavailable', { error: pullErr?.message });
           }
         }
-        const sorted = Array.from(byId.values())
-          .filter((s) => (
-            s &&
-            s.isDeleted !== true &&
-            s.status !== 'expired' &&
-            s.status !== 'removed' &&
-            s.moderationStatus !== 'rejected' &&
-            s.moderationStatus !== 'removed' &&
-            !this._isStoryExpired(s)
-          ))
-          .sort((a, b) => {
-            const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
-            const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
-            return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-          })
-          .slice(0, limitCount);
+        const sorted = this._sortStoriesNewestFirst(
+          Array.from(byId.values()).filter((s) => this._isActiveStory(s)),
+        ).slice(0, limitCount);
         await this._hydrateStoriesMediaUrls(sorted).catch(logIgnored('storyService:hydrate-user-media'));
         const seenMap = sorted.length > 0 && viewerUid
           ? await this._getSeenStatus(viewerUid, sorted.map((s) => s.id)).catch(() => ({}))
@@ -3339,22 +3334,9 @@ class UltimateStoryService {
           snap = await this.fs.getDocs(ownFallbackQ);
         }
       }
-      const ownSorted = snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter(s => (
-          s &&
-          s.status !== 'expired' &&
-          s.status !== 'removed' &&
-          s.moderationStatus !== 'rejected' &&
-          s.moderationStatus !== 'removed' &&
-          !this._isStoryExpired(s)
-        ))
-        .sort((a, b) => {
-          const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
-          const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
-          return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
-        })
-        .slice(0, limitCount);
+      const ownSorted = this._sortStoriesNewestFirst(
+        snap.docs.map(d => ({ id: d.id, ...d.data() })).filter((s) => this._isActiveStory(s)),
+      ).slice(0, limitCount);
       await this._hydrateStoriesMediaUrls(ownSorted).catch(logIgnored('storyService:hydrate-own-media'));
       const ownViewerUid = viewerUid || userId;
       const ownSeenMap = ownSorted.length > 0 && ownViewerUid
@@ -4622,6 +4604,24 @@ class UltimateStoryService {
     } catch (err) {
       logger.warn('Story tag notification failed', { storyId, error: err?.message });
     }
+  }
+
+  _isActiveStory(story) {
+    return Boolean(story)
+      && story.isDeleted !== true
+      && story.status !== 'expired'
+      && story.status !== 'removed'
+      && story.moderationStatus !== 'rejected'
+      && story.moderationStatus !== 'removed'
+      && !this._isStoryExpired(story);
+  }
+
+  _sortStoriesNewestFirst(stories) {
+    return [...stories].sort((a, b) => {
+      const ta = a.createdAt?.toMillis?.() ?? new Date(a.createdAt || 0).getTime();
+      const tb = b.createdAt?.toMillis?.() ?? new Date(b.createdAt || 0).getTime();
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
   }
 
   _validateStory(data) {
