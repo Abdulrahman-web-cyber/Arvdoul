@@ -1777,6 +1777,11 @@ class UltimateVideoService {
     return dedupeRequest(`like_${videoId}`, async () => {
       const res = await this.fns.likeVideo({ videoId, postId: videoId });
       this.cache.invalidateVideo(videoId);
+      if (res?.data?.action === 'liked') {
+        import('./productAnalyticsService.js')
+          .then(({ recordProductEvent }) => recordProductEvent('creator_interaction', { targetId: res.data.postId || videoId }))
+          .catch((err) => logger.debug('Product video-like event skipped', { videoId, error: err?.message }));
+      }
       return res.data;
     });
   }
@@ -2050,6 +2055,11 @@ class UltimateVideoService {
     this.cache.invalidateVideo(canonicalId);
     removeWarmSaved(userId);
     const serverSaidNoop = serverResult?.data?.action === 'noop';
+    if (!alreadySaved && !serverSaidNoop) {
+      import('./productAnalyticsService.js')
+        .then(({ recordProductEvent }) => recordProductEvent('content_saved', { targetId: canonicalId }))
+        .catch((err) => logger.debug('Product video-save event skipped', { canonicalId, error: err?.message }));
+    }
     return {
       success: true,
       saved: true,

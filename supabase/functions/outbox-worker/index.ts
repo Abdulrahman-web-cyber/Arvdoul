@@ -45,6 +45,7 @@ import {
   aggregateVideoMetrics,
   updateVideoRankingScores,
   cleanupOldShareEvents,
+  cleanupOldUserEvents,
   updateFeedRankingScores,
   cleanupExpiredRateLimitDocuments,
   cleanupExpiredAiUsage,
@@ -1304,6 +1305,47 @@ Deno.serve(async (req: Request) => {
       shareEventRetentionClaim,
       shareEventRetention.failed > 0 || shareEventRetention.remainingLikely ? 'partial' : 'ok',
       shareEventRetention,
+    );
+  }
+
+  const userEventRetentionClaim = await claimScheduledJob(supabase, 'user_event_retention');
+  let userEventRetention = { scanned: 0, deleted: 0, failed: 0, remainingLikely: false };
+  if (userEventRetentionClaim) {
+    userEventRetention = await cleanupOldUserEvents().catch((err) => {
+      warnings.push(`user event retention failed: ${err instanceof Error ? err.message : String(err)}`);
+      return { scanned: 0, deleted: 0, failed: 1, remainingLikely: true };
+    });
+    await completeScheduledJob(
+      supabase,
+      userEventRetentionClaim,
+      userEventRetention.failed > 0 || userEventRetention.remainingLikely ? 'partial' : 'ok',
+      userEventRetention,
+    );
+  }
+
+  const productAnalyticsClaim = await claimScheduledJob(supabase, 'product_analytics_aggregation');
+  const productAnalytics = { daily: 0, lifecycle: 0, cohorts: 0, metrics: 0, failed: 0 };
+  if (productAnalyticsClaim) {
+    const steps = [
+      ['daily', 'arvdoul_refresh_product_daily', { p_days: 30 }],
+      ['lifecycle', 'arvdoul_refresh_product_lifecycle', { p_days: 400 }],
+      ['cohorts', 'arvdoul_refresh_product_cohorts', { p_days: 90 }],
+      ['metrics', 'arvdoul_refresh_product_metrics', { p_days: 90 }],
+    ] as const;
+    for (const [key, fn, args] of steps) {
+      const { data, error } = await supabase.rpc(fn, args);
+      if (error) {
+        productAnalytics.failed += 1;
+        warnings.push(`product analytics ${key} failed: ${error.message.slice(0, 200)}`);
+      } else {
+        productAnalytics[key] = Number(data) || 0;
+      }
+    }
+    await completeScheduledJob(
+      supabase,
+      productAnalyticsClaim,
+      productAnalytics.failed > 0 ? 'partial' : 'ok',
+      productAnalytics,
     );
   }
 

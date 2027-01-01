@@ -131,6 +131,12 @@ class EnterpriseFirestoreService {
       .catch((err) => logger.debug('User event write skipped', { type, error: err?.message }));
   }
 
+  _recordProductEvent(type, data) {
+    import('./productAnalyticsService.js')
+      .then(({ recordProductEvent }) => recordProductEvent(type, data))
+      .catch((err) => logger.debug('Product event write skipped', { type, error: err?.message }));
+  }
+
   async initialize() {
     if (this.initialized && this.firestore) return this.firestore;
     try {
@@ -641,6 +647,7 @@ class EnterpriseFirestoreService {
           authorId: postData.authorId,
           topics: mergedHashtags,
         });
+        this._recordProductEvent('post_created', { targetId: postId });
       }
 
       return {
@@ -1571,6 +1578,7 @@ class EnterpriseFirestoreService {
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
         this._recordUserEvent('save', { postId, authorId: savedAuthorId, topics: savedHashtags });
+        this._recordProductEvent('content_saved', { targetId: postId });
       }
       return { success: true, alreadySaved };
     } catch (error) { throw enhanceError(error, 'Failed to save post'); }
@@ -1817,6 +1825,7 @@ class EnterpriseFirestoreService {
       if (!alreadyLiked) {
         this._emitPostMutation({ type: 'liked', postId, viewerId: userId });
         this._recordUserEvent('like', { postId, authorId, topics: postHashtags });
+        this._recordProductEvent('creator_interaction', { targetId: postId });
       }
 
       return { success: true, alreadyLiked };

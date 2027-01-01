@@ -1469,6 +1469,9 @@ class UltimateMessagingService {
       this.conversationsCache.set(conversationId, conversationData);
     }
     this._invalidateUserConversationsCache(currentUser.uid);
+    import('./productAnalyticsService.js')
+      .then(({ recordProductEvent }) => recordProductEvent('conversation_started', { targetId: conversationId }))
+      .catch((err) => logger.debug('Product conversation event skipped', { conversationId, error: err?.message }));
     return { success: true, conversation: conversationData };
   }
 
@@ -2078,6 +2081,17 @@ class UltimateMessagingService {
           })
         )
         .catch((err) => logger.warn('[messagesService] mention notification skipped', { error: err?.message }));
+    }
+
+    const meaningfulMessage = (typeof message.content === 'string' && message.content.trim().length >= 2)
+      || Boolean(message.mediaUrl || message.fileUrl || message.audioUrl);
+    if (meaningfulMessage) {
+      import('./productAnalyticsService.js')
+        .then(({ recordProductEvent }) => recordProductEvent('meaningful_message_sent', {
+          targetId: idempotencyKey,
+          parentId: conversationId,
+        }))
+        .catch((err) => logger.debug('Product message event skipped', { conversationId, error: err?.message }));
     }
 
     return {

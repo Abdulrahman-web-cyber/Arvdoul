@@ -19,6 +19,16 @@ import {
 import { deriveCollapseKey, isDndActive } from './notificationPipeline.ts';
 import { buildTurnCredentials, DEFAULT_TURN_TTL_MS } from './turnCredentials.ts';
 import { computeCivicStanding, computeLevelInfo } from './progressionHandlers.ts';
+import {
+  PRODUCT_EVENT_TYPES,
+  SERVER_ONLY_PRODUCT_EVENT_TYPES,
+  addDaysToDateKey,
+  buildProductEventKey,
+  isCohortObserved,
+  isMeaningfulProductEvent,
+  lagosDateKey,
+  retentionRate,
+} from './productAnalytics.ts';
 
 Deno.test('Firestore REST codec round-trips primitives, maps, arrays and dates', () => {
   const fields = encodeFirestoreFields({
@@ -211,4 +221,33 @@ Deno.test('Paystack NGN amount conversion is server-side and fails closed withou
   let threw = false;
   try { paystackAmountKobo(1000, 0); } catch { threw = true; }
   equal(threw, true);
+});
+
+
+Deno.test('product analytics uses a Lagos calendar day and observes cohorts on the exact day', () => {
+  equal(lagosDateKey(new Date('2026-01-01T22:30:00.000Z')), '2026-01-01');
+  equal(lagosDateKey(new Date('2026-01-01T23:30:00.000Z')), '2026-01-02');
+  equal(addDaysToDateKey('2026-01-31', 1), '2026-02-01');
+  equal(isCohortObserved('2026-01-01', 7, '2026-01-08'), true);
+  equal(isCohortObserved('2026-01-01', 7, '2026-01-07'), false);
+  equal(isCohortObserved('2026-01-01', 30, '2026-01-30'), false);
+});
+
+Deno.test('retention never fabricates a rate for an unobserved or empty cohort', () => {
+  equal(retentionRate(5, 10, false), null);
+  equal(retentionRate(5, 0, true), null);
+  equal(retentionRate(5, 10, true), 50);
+});
+
+Deno.test('product event keys are deterministic, bounded and event-classified', () => {
+  equal(
+    buildProductEventKey('post_created', 'user-1', { targetType: 'post', targetId: 'post-1' }),
+    'post_created:user-1:post:post-1:',
+  );
+  ok(buildProductEventKey('post_created', 'x'.repeat(500), { targetId: 'y'.repeat(500) }).length <= 300);
+  equal(isMeaningfulProductEvent('post_created'), true);
+  equal(isMeaningfulProductEvent('registration_completed'), false);
+  equal(PRODUCT_EVENT_TYPES.includes('referral_attributed'), true);
+  equal(SERVER_ONLY_PRODUCT_EVENT_TYPES.has('referral_attributed'), true);
+  equal(SERVER_ONLY_PRODUCT_EVENT_TYPES.has('post_created'), false);
 });

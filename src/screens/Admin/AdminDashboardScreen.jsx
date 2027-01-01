@@ -321,6 +321,13 @@ const AdminDashboardScreen = () => {
               color="bg-[color-mix(in_srgb,var(--arv-warning)_10%,transparent)] text-[var(--arv-warning)] dark:bg-[color-mix(in_srgb,var(--arv-warning)_60%,transparent)] dark:text-[var(--arv-warning)]"
             />
             <QuickAction
+              title="Growth & Retention"
+              description="Activation, cohorts, DAU/MAU and referral conversion"
+              icon={TrendingUp}
+              route="/admin/growth"
+              color="bg-[color-mix(in_srgb,var(--arv-info)_12%,transparent)] text-[var(--arv-info)] dark:bg-[color-mix(in_srgb,var(--arv-info)_60%,transparent)] dark:text-[var(--arv-info)]"
+            />
+            <QuickAction
               title="System Health"
               description="Observability, SLOs, and diagnostics"
               icon={Activity}

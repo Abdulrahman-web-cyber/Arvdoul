@@ -873,6 +873,16 @@ export default function MenuScreen() {
               badge: "Admin",
             },
             {
+              id: "admin-growth",
+              category: "system",
+              icon: TrendingUp,
+              label: "Growth & Retention",
+              description: "Activation, cohorts, DAU/MAU and referral conversion",
+              color: tokens.color.semantic.info,
+              path: "/admin/growth",
+              badge: null,
+            },
+            {
               id: "admin-access",
               category: "system",
               icon: Shield,

@@ -106,6 +106,12 @@ class AdminService {
   listVerificationApplications(max = 50) {
     return this._readCollection('creator_verifications', { orderField: 'submittedAt', max });
   }
+
+  /** Server-authoritative growth report. The Edge handler re-checks admins/{uid}. */
+  async getGrowthReport(days = 30) {
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    return callFunction(FUNCTIONS.GET_GROWTH_REPORT, { days });
+  }
 }
 
 let _instance = null;

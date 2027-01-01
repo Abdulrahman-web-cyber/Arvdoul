@@ -42,12 +42,14 @@ export function getPassportUrl(profile) {
 }
 
 /** Builds the canonical signup referral URL for a profile or user id. */
-export function getReferralUrl(profile, { origin = PROFILE_ORIGIN } = {}) {
+export function getReferralUrl(profile, { origin = PROFILE_ORIGIN, code = null } = {}) {
   const id = typeof profile === 'string'
     ? profile.trim()
     : String(profile?.uid || profile?.id || '').trim();
-  if (!id) throw new Error('A referrer id is required');
-  return `${origin}/signup/step1?ref=${encodeURIComponent(id)}`;
+  const referralCode = String(code || (typeof profile === 'object' ? profile?.referralCode : '') || '').trim();
+  const value = referralCode || id;
+  if (!value) throw new Error('A referrer id or code is required');
+  return `${origin}/signup/step1?ref=${encodeURIComponent(value)}`;
 }
 
 /**

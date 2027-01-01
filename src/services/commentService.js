@@ -395,6 +395,9 @@ class UltimateCommentService {
           topics: postHashtags,
         }))
         .catch((err) => logger.debug('Comment event write skipped', { commentId, error: err?.message }));
+      import('./productAnalyticsService.js')
+        .then(({ recordProductEvent }) => recordProductEvent('comment_created', { targetId: commentId }))
+        .catch((err) => logger.debug('Product comment event skipped', { commentId, error: err?.message }));
 
       return {
         success: true,

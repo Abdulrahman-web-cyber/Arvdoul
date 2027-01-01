@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 import { shareProfile, getProfileUrl, copyToClipboard, shareUrl } from '../../utils/shareUtils.js';
-import { buildReferralLink } from '../../services/referralService.js';
+import { buildReferralLink, ensureReferralCode } from '../../services/referralService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
@@ -214,7 +214,9 @@ const ProfileOptionsMenu = ({
 
   const handleInvite = useCallback(async () => {
     try {
-      const res = await shareUrl(buildReferralLink(profile || { uid: userId }), {
+      const target = profile?.uid ? profile : { uid: userId };
+      const code = await ensureReferralCode(userId || target.uid);
+      const res = await shareUrl(buildReferralLink(target, { code }), {
         title: 'Join me on Arvdoul',
         text: 'Create your Arvdoul account with my invite link.',
       });

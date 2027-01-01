@@ -349,6 +349,10 @@ export const FUNCTIONS = {
   GET_PERSONALIZED_FEED_ML: 'getPersonalizedFeedML',
   SEARCH_GLOBAL_USERS: 'searchGlobalUsers',
   RECORD_REFERRAL: 'recordReferral',
+  GET_REFERRAL_CODE: 'getReferralCode',
+  GET_REFERRAL_SUMMARY: 'getReferralSummary',
+  RECORD_PRODUCT_EVENT: 'recordProductEvent',
+  GET_GROWTH_REPORT: 'getGrowthReport',
 
   // Monetization / ads / wallet
   ADD_COINS: 'addCoins',
