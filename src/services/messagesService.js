@@ -1308,7 +1308,7 @@ class UltimateMessagingService {
     const userId = looksLikeReqIdFirst ? arg2 : arg1;
     return us.declineFriendRequest(requestId, userId);
   }
-  async removeFriend(uid, fid) { const us = await this._getUserService(); return us.unfollowUser(uid, fid); }
+  async removeFriend(uid, fid) { const us = await this._getUserService(); return us.removeFriend(uid, fid); }
 
 
   _isOfflineDocError(err) {

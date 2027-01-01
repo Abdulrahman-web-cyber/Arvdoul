@@ -4,12 +4,12 @@
     "src/components",
     "src/layouts"
   ],
-  "total": 277,
+  "total": 278,
   "counts": {
     "component": 79,
     "overlay": 34,
     "layout": 1,
-    "screen": 163
+    "screen": 164
   },
   "note": "Every screen, layout, component and overlay module is listed. Status advances only with code + test + rendered verification evidence.",
   "items": [
@@ -34,21 +34,6 @@
       "status": "assessed"
     },
     {
-      "file": "src/components/auth/AppleIcon.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/common/PWAInstallBanner.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/common/SWUpdateBanner.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
       "file": "src/components/Community/CommunityChannels.jsx",
       "kind": "component",
       "status": "assessed"
@@ -69,202 +54,7 @@
       "status": "assessed"
     },
     {
-      "file": "src/components/feed/InFeedStoriesModule.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/live/LiveDiscoveryCard.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/live/LiveMonetizationSheet.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/live/LiveStudioControlsModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/messaging/AddGroupMembersModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/messaging/EmojiDrawer.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/messaging/MessageBubble.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/messaging/MessageInput.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
       "file": "src/components/Navigation/RouteProgressBar.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/AvatarUploadModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/FollowButton.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/LevelNumeralBadge.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileAbout.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileAvatar.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileCitizenshipCard.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileCreatorDashboard.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileFeaturedSection.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileFeedGrid.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileHeroSection.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileHighlightsSection.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileLocationModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileMetricsGrid.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileMutualFriends.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileOptionsMenu.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfilePerspectiveModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfilePinnedPosts.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileProgression.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileQRCodeModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileQRScannerModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileSocialContext.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileSystemRoadmapModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileTabsBar.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileTipModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileVerificationModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/profile/ProfileViewAsBanner.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/search/CreatorCarousel.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/search/SearchFilters.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/search/SearchResults.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/search/SearchSuggestions.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/search/TrendingSection.jsx",
       "kind": "component",
       "status": "assessed"
     },
@@ -434,46 +224,6 @@
       "status": "assessed"
     },
     {
-      "file": "src/components/vibes/studio/VibeAudienceModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/studio/VibeDrawingCanvas.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/studio/VibeMediaEditorPanel.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/studio/VibePreviewAndPublishModals.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/studio/VibeTextOverlayEditor.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/VibeArchiveModal.jsx",
-      "kind": "overlay",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/vibes/VibeRenderer.jsx",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
-      "file": "src/components/Videos/index.js",
-      "kind": "component",
-      "status": "assessed"
-    },
-    {
       "file": "src/components/Videos/SparkModals.jsx",
       "kind": "overlay",
       "status": "assessed"
@@ -539,8 +289,268 @@
       "status": "assessed"
     },
     {
+      "file": "src/components/Videos/index.js",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/auth/AppleIcon.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/common/PWAInstallBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/common/SWUpdateBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/feed/InFeedStoriesModule.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveDiscoveryCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveMonetizationSheet.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/live/LiveStudioControlsModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/AddGroupMembersModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/EmojiDrawer.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/MessageBubble.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/messaging/MessageInput.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/AvatarUploadModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/FollowButton.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/LevelNumeralBadge.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileAbout.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileAvatar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileCitizenshipCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileCreatorDashboard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileFeaturedSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileFeedGrid.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileHeroSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileHighlightsSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileLocationModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileMetricsGrid.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileMutualFriends.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileOptionsMenu.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfilePerspectiveModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfilePinnedPosts.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileProgression.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileQRCodeModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileQRScannerModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileSocialContext.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileSystemRoadmapModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileTabsBar.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileTipModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileVerificationModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/profile/ProfileViewAsBanner.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/CreatorCarousel.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchFilters.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchResults.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/SearchSuggestions.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/search/TrendingSection.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/VibeArchiveModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/VibeRenderer.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeAudienceModal.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeDrawingCanvas.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeMediaEditorPanel.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibePreviewAndPublishModals.jsx",
+      "kind": "overlay",
+      "status": "assessed"
+    },
+    {
+      "file": "src/components/vibes/studio/VibeTextOverlayEditor.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
       "file": "src/layouts/MainLayout.jsx",
       "kind": "layout",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AIStudio/AIStudioScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/AccountStatusScreen.jsx",
+      "kind": "screen",
       "status": "assessed"
     },
     {
@@ -634,11 +644,6 @@
       "status": "assessed"
     },
     {
-      "file": "src/screens/AIStudio/AIStudioScreen.jsx",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
       "file": "src/screens/AudioEditor/AudioEditorScreen.jsx",
       "kind": "screen",
       "status": "assessed"
@@ -682,11 +687,6 @@
       "file": "src/screens/AudioEditor/components/TransportBar.jsx",
       "kind": "screen",
       "status": "assessed"
-    },
-    {
-      "file": "src/screens/authTheme.js",
-      "kind": "component",
-      "status": "implemented"
     },
     {
       "file": "src/screens/BlockedAccountsScreen.jsx",
@@ -799,27 +799,7 @@
       "status": "assessed"
     },
     {
-      "file": "src/screens/CreatePost/createPostConstants.js",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
       "file": "src/screens/CreatePost/CreatePostContext.jsx",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
-      "file": "src/screens/CreatePost/createPostIcons.jsx",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
-      "file": "src/screens/CreatePost/createPostReducer.js",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
-      "file": "src/screens/CreatePost/createPostStorage.js",
       "kind": "screen",
       "status": "assessed"
     },
@@ -844,17 +824,37 @@
       "status": "assessed"
     },
     {
-      "file": "src/screens/CreatePost/editorConstants.js",
-      "kind": "screen",
-      "status": "assessed"
-    },
-    {
       "file": "src/screens/CreatePost/EditPostLoader.jsx",
       "kind": "screen",
       "status": "assessed"
     },
     {
       "file": "src/screens/CreatePost/ImageEditor.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostConstants.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostIcons.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostReducer.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/createPostStorage.js",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/CreatePost/editorConstants.js",
       "kind": "screen",
       "status": "assessed"
     },
@@ -1324,6 +1324,11 @@
       "status": "assessed"
     },
     {
+      "file": "src/screens/VideoEditor/VideoEditorScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
       "file": "src/screens/VideoEditor/components/ActionRibbon.jsx",
       "kind": "screen",
       "status": "assessed"
@@ -1389,14 +1394,14 @@
       "status": "assessed"
     },
     {
-      "file": "src/screens/VideoEditor/VideoEditorScreen.jsx",
+      "file": "src/screens/VideosScreen.jsx",
       "kind": "screen",
       "status": "assessed"
     },
     {
-      "file": "src/screens/VideosScreen.jsx",
-      "kind": "screen",
-      "status": "assessed"
+      "file": "src/screens/authTheme.js",
+      "kind": "component",
+      "status": "implemented"
     }
   ]
 }

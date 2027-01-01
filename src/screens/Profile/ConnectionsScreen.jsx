@@ -26,6 +26,7 @@ import {
   Check,
   Clock,
   Inbox,
+  UserX,
 } from "lucide-react";
 import FollowButton from '../../components/profile/FollowButton';
 import ProfileAvatar from '../../components/profile/ProfileAvatar.jsx';
@@ -50,6 +51,7 @@ import { getUserService } from '../../services/userService.js';
 import { socialGraphService } from '../../services/socialGraphService.js';
 import { getStoryService } from '../../services/storyService.js';
 import SponsoredPostCard from '../../components/Ads/SponsoredPostCard.jsx';
+import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 
 const PAGE_SIZE = 30;
 
@@ -65,6 +67,7 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
   const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
 
+  const confirm = useConfirm();
   const { user: authUser, userProfile, authInitialized } = useAuth();
   // AuthContext is the sole identity authority; persisted store data cannot
   // turn a signed-out viewer into an authenticated graph actor.
@@ -1481,6 +1484,58 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     }
   }, [currentUserId, friendBusyIds, sentFriendIds]);
 
+  const handleRemoveFriend = useCallback(async (targetId) => {
+    if (!currentUserId || !targetId || friendBusyIds.has(targetId)) return;
+    const row = listsRef.current.friends.find((u) => (u.id || u.uid) === targetId) || null;
+    const rowName = resolveActorName([row?.displayName, row?.username], targetId);
+    const ok = await confirm({
+      title: 'Remove friend?',
+      description: `This removes your mutual friendship with ${rowName}. You can send a new friend request later.`,
+      confirmText: 'Remove friend',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    lastSelfMutationAtRef.current = Date.now();
+    setFriendBusyIds((prev) => new Set(prev).add(targetId));
+    try {
+      const svc = getUserService();
+      const result = await svc.removeFriend(currentUserId, targetId);
+      const filterOut = (list) => list.filter((u) => (u.id || u.uid) !== targetId);
+      const latest = listsRef.current;
+      const nextFollowers = filterOut(latest.followers);
+      const nextFollowing = filterOut(latest.following);
+      const nextFriends = filterOut(latest.friends);
+      setFollowers(nextFollowers);
+      setFollowing(nextFollowing);
+      setFriends(nextFriends);
+      persistWarmPatch({
+        followers: nextFollowers,
+        following: nextFollowing,
+        friends: nextFriends,
+        suggestions: latest.suggestions,
+        receivedFriendRequests: latest.receivedFriendRequests,
+        followRequests: latest.followRequests,
+      }, currentUserId);
+      applyOwnerCountDeltas({
+        followerDelta: -(Number(result?.removedReverse) || 0),
+        followingDelta: -(Number(result?.removedForward) || 0),
+        friendDelta: (Number(result?.removedForward) || Number(result?.removedReverse)) ? -1 : 0,
+      });
+      window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
+        detail: { targetUid: targetId, action: 'removed' },
+      }));
+      toast.success(`Removed ${rowName} from friends`);
+    } catch (err) {
+      toast.error(err?.message || 'Could not remove this friend');
+    } finally {
+      setFriendBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
+    }
+  }, [currentUserId, friendBusyIds, confirm, persistWarmPatch, applyOwnerCountDeltas]);
+
   const handleRespondFriendRequest = useCallback(async (requestId, accept) => {
     if (!currentUserId || !requestId || requestBusyIds.has(requestId)) return;
     lastSelfMutationAtRef.current = Date.now();
@@ -2561,6 +2616,24 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
                             <span>Add Friend</span>
                           </>
                         )}
+                      </button>
+                    )}
+
+                    {!isSelf && isOwner && activeTab === 'friends' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFriend(rowId)}
+                        disabled={isFriendBusy}
+                        aria-label={`Remove ${rowName} from friends`}
+                        title="Remove friend"
+                        className={cn(
+                          "min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-60",
+                          isDark
+                            ? "bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_25%,transparent)] text-[var(--arv-error)]"
+                            : "bg-[color-mix(in_srgb,var(--arv-error)_5%,transparent)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)]"
+                        )}
+                      >
+                        {isFriendBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserX className="w-4 h-4" aria-hidden="true" />}
                       </button>
                     )}
 

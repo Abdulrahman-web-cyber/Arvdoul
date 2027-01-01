@@ -267,6 +267,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   searchGlobalUsers: { fn: 'social-gateway', path: '/rpc/searchGlobalUsers' },
   searchMessages: { fn: 'social-gateway', path: '/rpc/searchMessages' },
   getRelationshipList: { fn: 'social-gateway', path: '/rpc/getRelationshipList' },
+  resolveProfileIdentity: { fn: 'social-gateway', path: '/rpc/resolveProfileIdentity' },
   migrateMessageShards: { fn: 'social-gateway', path: '/rpc/migrateMessageShards' },
   addCommunitySpace: { fn: 'community-events-gateway', path: '/rpc/addCommunitySpace' },
   removeCommunitySpace: { fn: 'community-events-gateway', path: '/rpc/removeCommunitySpace' },

@@ -34,6 +34,7 @@ import { countersManager } from "../utils/CountersManager.js";
 import { settingsService } from "../services/settingsService.js";
 import { purgeMessageDraftsForOwner } from "../config/messagingContracts.js";
 import { markAppMilestone, startLoadSpan } from "../utils/devLoadDiagnostics.js";
+import { setAccountRestriction, clearAccountRestriction } from "../utils/accountRestriction.js";
 
 const _attemptedDailyLogin = new Set();
 const _attemptedDeviceReg = new Set();
@@ -1040,6 +1041,7 @@ export function AuthProvider({ children }) {
 
             const status = profile.accountStatus;
             if (status === 'banned' || status === 'suspended') {
+              setAccountRestriction(status, '', uid);
               setAuthState(status === 'banned' ? AuthState.BANNED : AuthState.SUSPENDED);
               debouncedToast(
                 status === 'banned'
@@ -1056,6 +1058,7 @@ export function AuthProvider({ children }) {
               }
               return;
             }
+            clearAccountRestriction();
 
             const isDocComplete = profile.isProfileComplete === true || !!profile.profileCompletedAt;
 

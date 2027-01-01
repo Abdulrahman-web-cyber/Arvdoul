@@ -139,6 +139,7 @@ const ProfileOptionsMenu = ({
   onFriendRequestToggle,
   onCancelFriendRequest,
   onDeclineFriendRequest,
+  onRemoveFriend,
   onOpenTipModal,
   onOpenLocationSetup,
 }) => {
@@ -541,6 +542,21 @@ const ProfileOptionsMenu = ({
                   onClick={() => {
                     onClose?.();
                     onDeclineFriendRequest();
+                  }}
+                  isDark={isDark}
+                  trailing={false}
+                />
+              )}
+              {friendshipStatus === 'friends' && onRemoveFriend && (
+                <ActionRow
+                  icon={UserX}
+                  label="Remove Friend"
+                  busy={friendRequestLoading}
+                  disabled={friendRequestLoading}
+                  tone="danger"
+                  onClick={() => {
+                    onClose?.();
+                    onRemoveFriend();
                   }}
                   isDark={isDark}
                   trailing={false}

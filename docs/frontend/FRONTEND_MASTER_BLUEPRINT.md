@@ -106,7 +106,7 @@ stronger status. Component modules are scanned under `src/screens`, `src/compone
 - Performance floor: route-level lazy chunks, optional-chunk boundaries, local warm caches,
   bounded list rendering and `firebaseCostGuard`.
 
-## 4. Aether Glass design decisions
+## 4. Aether Liquid design decisions
 
 The canonical palette is already defined in `src/design-system/tokens.js`:
 
@@ -156,7 +156,7 @@ Requirements:
 | Workstream | Scope | Status |
 | --- | --- | --- |
 | Frontend architecture and inventory | routes, modules, guards, blueprint | implemented (inventory + guards); visual matrix pending |
-| Design tokens and Aether Glass | surfaces, typography, motion, theme | in-implementation (surface migration done; editor palettes remain) |
+| Design tokens and Aether Liquid | surfaces, typography, motion, theme | in-implementation (surface migration done; editor palettes remain) |
 | Shared components | primitives, cards, overlays, feedback | assessed |
 | Application shell and navigation | seven destinations, rails, top bar, deep links | assessed; public intro/login visually inspected |
 | Home and social feed | post types, engagement, pagination, states | assessed |

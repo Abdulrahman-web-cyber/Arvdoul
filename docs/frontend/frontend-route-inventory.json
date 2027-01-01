@@ -1,50 +1,10 @@
 {
   "generatedFrom": "src/routes/AppRoutes.jsx",
-  "total": 180,
+  "total": 181,
   "routes": [
     {
-      "path": ":conversationId",
-      "line": 529,
-      "component": "ChatScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": ":conversationId/info",
-      "line": 536,
-      "component": "GroupInfoScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": ":conversationId/settings",
-      "line": 543,
-      "component": "ConversationSettingsScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "*",
-      "line": 1560,
-      "component": "NotFoundScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
       "path": "/",
-      "line": 348,
+      "line": 357,
       "component": "SplashScreen",
       "access": "public",
       "redirectTo": null,
@@ -53,788 +13,8 @@
       "layout": "app"
     },
     {
-      "path": "/404",
-      "line": 1551,
-      "component": "NotFoundScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/about",
-      "line": 440,
-      "component": "PublicAboutScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/achievements",
-      "line": 1238,
-      "component": "AchievementsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/admin",
-      "line": 1053,
-      "component": "AdminDashboardScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/access",
-      "line": 1145,
-      "component": "AdminAccessScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "app"
-    },
-    {
-      "path": "/admin/audit-logs",
-      "line": 1117,
-      "component": "AdminAuditLogsScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/communities",
-      "line": 1133,
-      "component": "AdminCommunityManagementScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/content",
-      "line": 1069,
-      "component": "AdminContentManagementScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/economy",
-      "line": 1085,
-      "component": "AdminEconomyScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/flags",
-      "line": 1101,
-      "component": "AdminFeatureFlagsScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/health",
-      "line": 1109,
-      "component": "AdminSystemHealthScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/moderation",
-      "line": 1077,
-      "component": "AdminModerationQueueScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/tickets",
-      "line": 1125,
-      "component": "AdminSupportTicketsScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/users",
-      "line": 1061,
-      "component": "AdminUserManagementScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/admin/verification",
-      "line": 1093,
-      "component": "AdminVerificationScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "admin",
-      "layout": "admin"
-    },
-    {
-      "path": "/ads",
-      "line": 1349,
-      "component": "AdvertisingDashboardScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/ads/analytics",
-      "line": 1377,
-      "component": "AdAnalyticsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/ads/billing",
-      "line": 1370,
-      "component": "AdBillingScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/ads/campaigns",
-      "line": 1356,
-      "component": "AdvertisingDashboardScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/ads/create",
-      "line": 1363,
-      "component": "CampaignBuilderScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/ads/review",
-      "line": 1384,
-      "component": "AdReviewQueueScreen",
-      "access": "admin",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "admin"
-    },
-    {
-      "path": "/ai",
-      "line": 1451,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/ai-studio",
-      "status": "assessed-redirect",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/ai-studio",
-      "line": 1442,
-      "component": "AIStudioScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "ads",
-      "layout": "app"
-    },
-    {
-      "path": "/analytics",
-      "line": 1547,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/profile/analytics",
-      "status": "assessed-redirect",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/audio-editor",
-      "line": 1164,
-      "component": "AudioEditorScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/audio-library",
-      "line": 1473,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/sounds",
-      "status": "assessed-redirect",
-      "feature": "liveSpaces",
-      "layout": "app"
-    },
-    {
-      "path": "/audio-spaces",
-      "line": 1462,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/spaces",
-      "status": "assessed-redirect",
-      "feature": "liveSpaces",
-      "layout": "app"
-    },
-    {
-      "path": "/auth",
-      "line": 1548,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/login",
-      "status": "assessed-redirect",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/badges",
-      "line": 1190,
-      "component": "AchievementsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/call/:conversationId",
-      "line": 944,
-      "component": "CallScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/challenges",
-      "line": 1524,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/rankings",
-      "status": "assessed-redirect",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/change-password",
-      "line": 1525,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/settings",
-      "status": "assessed-redirect",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/chat",
-      "line": 1509,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/messages",
-      "status": "assessed-redirect",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/chat/:conversationId",
-      "line": 1510,
-      "component": "RedirectChatToMessages",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/citizen",
-      "line": 1273,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/passport",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/citizen/:userId",
-      "line": 1275,
-      "component": "PassportScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/citizenship",
-      "line": 1274,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/passport",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/citizenship/:userId",
-      "line": 1282,
-      "component": "PassportScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/coins",
-      "line": 597,
-      "component": "CoinsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/collaboration",
-      "line": 1332,
-      "component": "ProjectDashboardScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/collaboration/:projectId",
-      "line": 1340,
-      "component": "ProjectDetailScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/collections",
-      "line": 893,
-      "component": "CollectionsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/community",
-      "line": 986,
-      "component": "CommunityDirectoryScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "communities",
-      "layout": "app"
-    },
-    {
-      "path": "/community/:communityId",
-      "line": 1002,
-      "component": "CommunityDetailScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "communities",
-      "layout": "app"
-    },
-    {
-      "path": "/community/:communityId/settings",
-      "line": 1010,
-      "component": "CommunitySettingsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "communities",
-      "layout": "app"
-    },
-    {
-      "path": "/community/create",
-      "line": 994,
-      "component": "CreateCommunityScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "communities",
-      "layout": "app"
-    },
-    {
-      "path": "/conflicts",
-      "line": 1411,
-      "component": "ConflictResolutionScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/connections",
-      "line": 802,
-      "component": "ConnectionsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/contact",
-      "line": 472,
-      "component": "PublicContactScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/cookies",
-      "line": 464,
-      "component": "PublicLegalDocumentScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/create",
-      "line": 590,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/create-post",
-      "status": "assessed-redirect",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/create_post",
-      "line": 591,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/create-post",
-      "status": "assessed-redirect",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/create-highlight",
-      "line": 1526,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/profile/highlights",
-      "status": "assessed-redirect",
-      "feature": "vibes",
-      "layout": "app"
-    },
-    {
-      "path": "/create-post",
-      "line": 581,
-      "component": "CreatePost",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/create-story",
-      "line": 621,
-      "component": "CreateStory",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "vibes",
-      "layout": "app"
-    },
-    {
-      "path": "/creator-payout",
-      "line": 1430,
-      "component": "CreatorPayoutScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/creator-payouts",
-      "line": 1438,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/creator-payout",
-      "status": "assessed-redirect",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/creator/dashboard",
-      "line": 1298,
-      "component": "CreatorDashboardScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/creator/onboarding",
-      "line": 1291,
-      "component": "CreatorOnboardingScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/discover",
-      "line": 1536,
-      "component": "ExploreScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "discovery",
-      "layout": "app"
-    },
-    {
-      "path": "/dm",
-      "line": 1512,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/messages",
-      "status": "assessed-redirect",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/edit/:postId",
-      "line": 960,
-      "component": "CreatePost",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/editor",
-      "line": 1154,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/video-editor",
-      "status": "assessed-redirect",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/email-verification",
-      "line": 1546,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/verify-email",
-      "status": "assessed-redirect",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/event",
-      "line": 1019,
-      "component": "EventDiscoveryScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "events",
-      "layout": "app"
-    },
-    {
-      "path": "/event/:eventId",
-      "line": 1035,
-      "component": "EventDetailScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "events",
-      "layout": "app"
-    },
-    {
-      "path": "/event/:eventId/edit",
-      "line": 1043,
-      "component": "CreateEventScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "events",
-      "layout": "app"
-    },
-    {
-      "path": "/event/create",
-      "line": 1027,
-      "component": "CreateEventScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "events",
-      "layout": "app"
-    },
-    {
-      "path": "/explore",
-      "line": 1527,
-      "component": "ExploreScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "discovery",
-      "layout": "app"
-    },
-    {
-      "path": "/followers",
-      "line": 733,
-      "component": "FollowersScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/following",
-      "line": 756,
-      "component": "FollowingScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/forgot-password",
-      "line": 424,
-      "component": "ForgotPasswordScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/friends",
-      "line": 779,
-      "component": "FriendsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/gift/:userId",
-      "line": 951,
-      "component": "GiftScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/help",
-      "line": 1421,
-      "component": "HelpCenterScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/highlight/:highlightId",
-      "line": 644,
-      "component": "StoriesScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "vibes",
-      "layout": "app"
-    },
-    {
-      "path": "/home",
-      "line": 483,
-      "component": "HomeScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "home",
-      "layout": "app"
-    },
-    {
-      "path": "/inbox",
-      "line": 1511,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/messages",
-      "status": "assessed-redirect",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
       "path": "/intro",
-      "line": 374,
+      "line": 383,
       "component": "IntroScreen",
       "access": "public",
       "redirectTo": null,
@@ -843,38 +23,18 @@
       "layout": "public"
     },
     {
-      "path": "/join-group",
-      "line": 919,
-      "component": "JoinGroupScreen",
+      "path": "/account-status",
+      "line": 391,
+      "component": "AccountStatusScreen",
       "access": "public",
       "redirectTo": null,
       "status": "assessed",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/levels",
-      "line": 1209,
-      "component": "LevelRoadmapScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/live",
-      "line": 901,
-      "component": "LiveScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "liveSpaces",
-      "layout": "app"
+      "feature": "auth",
+      "layout": "public"
     },
     {
       "path": "/login",
-      "line": 382,
+      "line": 397,
       "component": "LoginScreen",
       "access": "public",
       "redirectTo": null,
@@ -883,648 +43,8 @@
       "layout": "public"
     },
     {
-      "path": "/marketplace",
-      "line": 1476,
-      "component": "MarketplaceScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/menu",
-      "line": 1393,
-      "component": "MenuScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/message",
-      "line": 1508,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/messages",
-      "status": "assessed-redirect",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/messages",
-      "line": 505,
-      "component": "MessagingScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/music",
-      "line": 1472,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/sounds",
-      "status": "assessed-redirect",
-      "feature": "liveSpaces",
-      "layout": "app"
-    },
-    {
-      "path": "/network",
-      "line": 593,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/connections",
-      "status": "assessed-redirect",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/notifications",
-      "line": 613,
-      "component": "NotificationsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/offline",
-      "line": 1402,
-      "component": "OfflineStatusScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/onboarding",
-      "line": 1507,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/setup-profile",
-      "status": "assessed-redirect",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/otp-verification",
-      "line": 408,
-      "component": "OtpVerification",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/passport",
-      "line": 1258,
-      "component": "PassportScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/passport/:userId",
-      "line": 1265,
-      "component": "PassportScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/payouts",
-      "line": 1437,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/creator-payout",
-      "status": "assessed-redirect",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/perks",
-      "line": 1226,
-      "component": "PerksRewardsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/polls",
-      "line": 1487,
-      "component": "PollsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/post/:postId",
-      "line": 571,
-      "component": "PostDetails",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/post/:postId/analytics",
-      "line": 969,
-      "component": "PostAnalyticsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/posts",
-      "line": 594,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/home",
-      "status": "assessed-redirect",
-      "feature": "home",
-      "layout": "app"
-    },
-    {
-      "path": "/predictions",
-      "line": 1494,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/polls",
-      "status": "assessed-redirect",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/privacy",
-      "line": 448,
-      "component": "PublicLegalDocumentScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/profile",
-      "line": 662,
-      "component": "ProfileMyScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId",
-      "line": 695,
-      "component": "ProfileScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/about",
-      "line": 832,
-      "component": "AboutScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/connections",
-      "line": 816,
-      "component": "ConnectionsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/followers",
-      "line": 747,
-      "component": "FollowersScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/following",
-      "line": 770,
-      "component": "FollowingScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/friends",
-      "line": 793,
-      "component": "FriendsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/:userId/posts",
-      "line": 595,
-      "component": "RedirectProfilePosts",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/about",
-      "line": 825,
-      "component": "AboutScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/achievements",
-      "line": 1245,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/achievements",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/analytics",
-      "line": 715,
-      "component": "CreatorDashboardScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/connections",
-      "line": 809,
-      "component": "ConnectionsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/edit",
-      "line": 706,
-      "component": "EditProfile",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/followers",
-      "line": 740,
-      "component": "FollowersScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/following",
-      "line": 763,
-      "component": "FollowingScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/friends",
-      "line": 786,
-      "component": "FriendsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/highlights",
-      "line": 724,
-      "component": "HighlightsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/levels",
-      "line": 1216,
-      "component": "LevelRoadmapScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/me",
-      "line": 673,
-      "component": "ProfileMyScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/passport",
-      "line": 1272,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/passport",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/perks",
-      "line": 1234,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/perks",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/preview",
-      "line": 841,
-      "component": "ProfilePreviewScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/progress",
-      "line": 1206,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/progress",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/public/:userId",
-      "line": 684,
-      "component": "ProfilePublicScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/rewards",
-      "line": 1235,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/perks",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/settings",
-      "line": 850,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/settings",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/titles",
-      "line": 1255,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/titles",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/profile/wallet",
-      "line": 1314,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/wallet",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/progress",
-      "line": 1199,
-      "component": "ProgressScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/rankings",
-      "line": 1182,
-      "component": "RankingsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/reels",
-      "line": 910,
-      "component": "ReelsRedirect",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "sparks",
-      "layout": "app"
-    },
-    {
-      "path": "/reputation",
-      "line": 1316,
-      "component": "ReputationScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/reputation/:userId",
-      "line": 1323,
-      "component": "ReputationScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/requests",
-      "line": 1513,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/messages?tab=requests",
-      "status": "assessed-redirect",
-      "feature": "chat",
-      "layout": "app"
-    },
-    {
-      "path": "/reset-password",
-      "line": 432,
-      "component": "ResetPasswordScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/rewards",
-      "line": 1233,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/perks",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/roadmap",
-      "line": 1223,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/levels",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/saved",
-      "line": 885,
-      "component": "SavedScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/search",
-      "line": 877,
-      "component": "SearchScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "discovery",
-      "layout": "app"
-    },
-    {
-      "path": "/settings",
-      "line": 853,
-      "component": "SettingsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/settings/blocked",
-      "line": 869,
-      "component": "BlockedAccountsScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/settings/data-usage",
-      "line": 861,
-      "component": "DataUsageScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "other",
-      "layout": "app"
-    },
-    {
-      "path": "/setup-profile",
-      "line": 1498,
-      "component": "SetupProfile",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/shop",
-      "line": 1484,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/marketplace",
-      "status": "assessed-redirect",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
       "path": "/signup",
-      "line": 390,
+      "line": 405,
       "component": "Navigate",
       "access": "redirect",
       "redirectTo": "/signup/step1",
@@ -1534,7 +54,7 @@
     },
     {
       "path": "/signup/step1",
-      "line": 392,
+      "line": 407,
       "component": "SignupStep1Personal",
       "access": "public",
       "redirectTo": null,
@@ -1544,7 +64,7 @@
     },
     {
       "path": "/signup/step2",
-      "line": 400,
+      "line": 415,
       "component": "SignupStep2VerifyContact",
       "access": "public",
       "redirectTo": null,
@@ -1553,29 +73,109 @@
       "layout": "public"
     },
     {
-      "path": "/sounds",
-      "line": 1465,
-      "component": "SoundsScreen",
+      "path": "/otp-verification",
+      "line": 423,
+      "component": "OtpVerification",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/verify-email",
+      "line": 431,
+      "component": "VerifyEmailScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/forgot-password",
+      "line": 439,
+      "component": "ForgotPasswordScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/reset-password",
+      "line": 447,
+      "component": "ResetPasswordScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/about",
+      "line": 455,
+      "component": "PublicAboutScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "/privacy",
+      "line": 463,
+      "component": "PublicLegalDocumentScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "/terms",
+      "line": 471,
+      "component": "PublicLegalDocumentScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "/cookies",
+      "line": 479,
+      "component": "PublicLegalDocumentScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "/contact",
+      "line": 487,
+      "component": "PublicContactScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "/home",
+      "line": 498,
+      "component": "HomeScreen",
       "access": "protected",
       "redirectTo": null,
       "status": "assessed",
-      "feature": "liveSpaces",
+      "feature": "home",
       "layout": "app"
     },
     {
-      "path": "/spaces",
-      "line": 1454,
-      "component": "SpacesScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "liveSpaces",
-      "layout": "app"
-    },
-    {
-      "path": "/sparks",
-      "line": 1514,
-      "component": "SparksRoute",
+      "path": "/videos",
+      "line": 508,
+      "component": "VideosScreen",
       "access": "protected",
       "redirectTo": null,
       "status": "assessed",
@@ -1583,28 +183,168 @@
       "layout": "app"
     },
     {
-      "path": "/sparks/:videoId",
-      "line": 926,
-      "component": "VideoDetailScreen",
-      "access": "protected",
+      "path": "/messages",
+      "line": 520,
+      "component": "MessagingScreen",
+      "access": "public",
       "redirectTo": null,
       "status": "assessed",
-      "feature": "sparks",
+      "feature": "chat",
       "layout": "app"
     },
     {
-      "path": "/store",
-      "line": 1483,
+      "path": "new",
+      "line": 537,
+      "component": "NewConversationScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": ":conversationId",
+      "line": 544,
+      "component": "ChatScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": ":conversationId/info",
+      "line": 551,
+      "component": "GroupInfoScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": ":conversationId/settings",
+      "line": 558,
+      "component": "ConversationSettingsScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/post/:postId",
+      "line": 586,
+      "component": "PostDetails",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/create-post",
+      "line": 596,
+      "component": "CreatePost",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/create",
+      "line": 605,
       "component": "Navigate",
       "access": "redirect",
-      "redirectTo": "/marketplace",
+      "redirectTo": "/create-post",
       "status": "assessed-redirect",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/create_post",
+      "line": 606,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/create-post",
+      "status": "assessed-redirect",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/network",
+      "line": 608,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/connections",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/posts",
+      "line": 609,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/home",
+      "status": "assessed-redirect",
+      "feature": "home",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/posts",
+      "line": 610,
+      "component": "RedirectProfilePosts",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/coins",
+      "line": 612,
+      "component": "CoinsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
       "feature": "finance",
       "layout": "app"
     },
     {
+      "path": "/subscription",
+      "line": 620,
+      "component": "SubscriptionScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/notifications",
+      "line": 628,
+      "component": "NotificationsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/create-story",
+      "line": 636,
+      "component": "CreateStory",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "vibes",
+      "layout": "app"
+    },
+    {
       "path": "/stories",
-      "line": 629,
+      "line": 644,
       "component": "StoriesScreen",
       "access": "protected",
       "redirectTo": null,
@@ -1614,106 +354,6 @@
     },
     {
       "path": "/story/:storyId",
-      "line": 637,
-      "component": "StoriesScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "vibes",
-      "layout": "app"
-    },
-    {
-      "path": "/subscription",
-      "line": 605,
-      "component": "SubscriptionScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "finance",
-      "layout": "app"
-    },
-    {
-      "path": "/sync-conflicts",
-      "line": 1418,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/conflicts",
-      "status": "assessed-redirect",
-      "feature": "system",
-      "layout": "app"
-    },
-    {
-      "path": "/terms",
-      "line": 456,
-      "component": "PublicLegalDocumentScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "public",
-      "layout": "public"
-    },
-    {
-      "path": "/thumbnail-designer",
-      "line": 1173,
-      "component": "ThumbnailDesignerScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "creation",
-      "layout": "app"
-    },
-    {
-      "path": "/titles",
-      "line": 1248,
-      "component": "TitlesScreen",
-      "access": "protected",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/trending",
-      "line": 1545,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/home?tab=trending",
-      "status": "assessed-redirect",
-      "feature": "discovery",
-      "layout": "app"
-    },
-    {
-      "path": "/u/:userId/*",
-      "line": 671,
-      "component": "LegacyProfileAlias",
-      "access": "redirect",
-      "redirectTo": "/profile/:userId",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/user/:userId/*",
-      "line": 670,
-      "component": "LegacyProfileAlias",
-      "access": "redirect",
-      "redirectTo": "/profile/:userId",
-      "status": "assessed-redirect",
-      "feature": "profile",
-      "layout": "app"
-    },
-    {
-      "path": "/verify-email",
-      "line": 416,
-      "component": "VerifyEmailScreen",
-      "access": "public",
-      "redirectTo": null,
-      "status": "assessed",
-      "feature": "auth",
-      "layout": "public"
-    },
-    {
-      "path": "/vibes",
       "line": 652,
       "component": "StoriesScreen",
       "access": "protected",
@@ -1723,9 +363,349 @@
       "layout": "app"
     },
     {
-      "path": "/video-analytics",
-      "line": 977,
-      "component": "VideoAnalyticsScreen",
+      "path": "/highlight/:highlightId",
+      "line": 659,
+      "component": "StoriesScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "vibes",
+      "layout": "app"
+    },
+    {
+      "path": "/vibes",
+      "line": 667,
+      "component": "StoriesScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "vibes",
+      "layout": "app"
+    },
+    {
+      "path": "/user/:userId/*",
+      "line": 676,
+      "component": "LegacyProfileAlias",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/u/:userId/*",
+      "line": 677,
+      "component": "LegacyProfileAlias",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile",
+      "line": 680,
+      "component": "ProfileMyScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/me",
+      "line": 691,
+      "component": "ProfileMyScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/public/:userId",
+      "line": 702,
+      "component": "ProfilePublicScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId",
+      "line": 713,
+      "component": "ProfileScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/edit",
+      "line": 724,
+      "component": "EditProfile",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/analytics",
+      "line": 733,
+      "component": "CreatorDashboardScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/highlights",
+      "line": 742,
+      "component": "HighlightsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/followers",
+      "line": 751,
+      "component": "FollowersScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/followers",
+      "line": 758,
+      "component": "FollowersScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/followers",
+      "line": 765,
+      "component": "FollowersScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/following",
+      "line": 774,
+      "component": "FollowingScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/following",
+      "line": 781,
+      "component": "FollowingScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/following",
+      "line": 788,
+      "component": "FollowingScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/friends",
+      "line": 797,
+      "component": "FriendsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/friends",
+      "line": 804,
+      "component": "FriendsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/friends",
+      "line": 811,
+      "component": "FriendsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/connections",
+      "line": 820,
+      "component": "ConnectionsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/connections",
+      "line": 827,
+      "component": "ConnectionsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/connections",
+      "line": 834,
+      "component": "ConnectionsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/about",
+      "line": 843,
+      "component": "AboutScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/:userId/about",
+      "line": 850,
+      "component": "AboutScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/preview",
+      "line": 859,
+      "component": "ProfilePreviewScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/settings",
+      "line": 868,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/settings",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/settings",
+      "line": 871,
+      "component": "SettingsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/settings/data-usage",
+      "line": 879,
+      "component": "DataUsageScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/settings/blocked",
+      "line": 887,
+      "component": "BlockedAccountsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/search",
+      "line": 895,
+      "component": "SearchScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "discovery",
+      "layout": "app"
+    },
+    {
+      "path": "/saved",
+      "line": 903,
+      "component": "SavedScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/collections",
+      "line": 911,
+      "component": "CollectionsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/live",
+      "line": 919,
+      "component": "LiveScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/reels",
+      "line": 928,
+      "component": "ReelsRedirect",
       "access": "protected",
       "redirectTo": null,
       "status": "assessed",
@@ -1733,18 +713,18 @@
       "layout": "app"
     },
     {
-      "path": "/video-editor",
-      "line": 1155,
-      "component": "VideoEditorScreen",
-      "access": "protected",
+      "path": "/join-group",
+      "line": 937,
+      "component": "JoinGroupScreen",
+      "access": "public",
       "redirectTo": null,
       "status": "assessed",
-      "feature": "creation",
+      "feature": "chat",
       "layout": "app"
     },
     {
-      "path": "/video/:videoId",
-      "line": 935,
+      "path": "/sparks/:videoId",
+      "line": 944,
       "component": "VideoDetailScreen",
       "access": "protected",
       "redirectTo": null,
@@ -1753,9 +733,9 @@
       "layout": "app"
     },
     {
-      "path": "/videos",
-      "line": 493,
-      "component": "VideosScreen",
+      "path": "/video/:videoId",
+      "line": 953,
+      "component": "VideoDetailScreen",
       "access": "protected",
       "redirectTo": null,
       "status": "assessed",
@@ -1763,28 +743,538 @@
       "layout": "app"
     },
     {
-      "path": "/voice",
-      "line": 1461,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/spaces",
-      "status": "assessed-redirect",
-      "feature": "liveSpaces",
+      "path": "/call/:conversationId",
+      "line": 962,
+      "component": "CallScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "chat",
       "layout": "app"
     },
     {
-      "path": "/vote",
-      "line": 1495,
-      "component": "Navigate",
-      "access": "redirect",
-      "redirectTo": "/polls",
-      "status": "assessed-redirect",
+      "path": "/gift/:userId",
+      "line": 969,
+      "component": "GiftScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
       "feature": "other",
       "layout": "app"
     },
     {
+      "path": "/edit/:postId",
+      "line": 978,
+      "component": "CreatePost",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/post/:postId/analytics",
+      "line": 987,
+      "component": "PostAnalyticsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/video-analytics",
+      "line": 995,
+      "component": "VideoAnalyticsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "sparks",
+      "layout": "app"
+    },
+    {
+      "path": "/community",
+      "line": 1004,
+      "component": "CommunityDirectoryScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "communities",
+      "layout": "app"
+    },
+    {
+      "path": "/community/create",
+      "line": 1012,
+      "component": "CreateCommunityScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "communities",
+      "layout": "app"
+    },
+    {
+      "path": "/community/:communityId",
+      "line": 1020,
+      "component": "CommunityDetailScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "communities",
+      "layout": "app"
+    },
+    {
+      "path": "/community/:communityId/settings",
+      "line": 1028,
+      "component": "CommunitySettingsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "communities",
+      "layout": "app"
+    },
+    {
+      "path": "/event",
+      "line": 1037,
+      "component": "EventDiscoveryScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "events",
+      "layout": "app"
+    },
+    {
+      "path": "/event/create",
+      "line": 1045,
+      "component": "CreateEventScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "events",
+      "layout": "app"
+    },
+    {
+      "path": "/event/:eventId",
+      "line": 1053,
+      "component": "EventDetailScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "events",
+      "layout": "app"
+    },
+    {
+      "path": "/event/:eventId/edit",
+      "line": 1061,
+      "component": "CreateEventScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "events",
+      "layout": "app"
+    },
+    {
+      "path": "/admin",
+      "line": 1071,
+      "component": "AdminDashboardScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/users",
+      "line": 1079,
+      "component": "AdminUserManagementScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/content",
+      "line": 1087,
+      "component": "AdminContentManagementScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/moderation",
+      "line": 1095,
+      "component": "AdminModerationQueueScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/economy",
+      "line": 1103,
+      "component": "AdminEconomyScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/verification",
+      "line": 1111,
+      "component": "AdminVerificationScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/flags",
+      "line": 1119,
+      "component": "AdminFeatureFlagsScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/health",
+      "line": 1127,
+      "component": "AdminSystemHealthScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/audit-logs",
+      "line": 1135,
+      "component": "AdminAuditLogsScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/tickets",
+      "line": 1143,
+      "component": "AdminSupportTicketsScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/communities",
+      "line": 1151,
+      "component": "AdminCommunityManagementScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "admin"
+    },
+    {
+      "path": "/admin/access",
+      "line": 1163,
+      "component": "AdminAccessScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "admin",
+      "layout": "app"
+    },
+    {
+      "path": "/editor",
+      "line": 1172,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/video-editor",
+      "status": "assessed-redirect",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/video-editor",
+      "line": 1173,
+      "component": "VideoEditorScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/audio-editor",
+      "line": 1182,
+      "component": "AudioEditorScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/thumbnail-designer",
+      "line": 1191,
+      "component": "ThumbnailDesignerScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "creation",
+      "layout": "app"
+    },
+    {
+      "path": "/rankings",
+      "line": 1200,
+      "component": "RankingsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/badges",
+      "line": 1208,
+      "component": "AchievementsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/progress",
+      "line": 1217,
+      "component": "ProgressScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/progress",
+      "line": 1224,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/progress",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/levels",
+      "line": 1227,
+      "component": "LevelRoadmapScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/levels",
+      "line": 1234,
+      "component": "LevelRoadmapScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/roadmap",
+      "line": 1241,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/levels",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/perks",
+      "line": 1244,
+      "component": "PerksRewardsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/rewards",
+      "line": 1251,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/perks",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/perks",
+      "line": 1252,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/perks",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/rewards",
+      "line": 1253,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/perks",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/achievements",
+      "line": 1256,
+      "component": "AchievementsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/achievements",
+      "line": 1263,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/achievements",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/titles",
+      "line": 1266,
+      "component": "TitlesScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/titles",
+      "line": 1273,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/titles",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/passport",
+      "line": 1276,
+      "component": "PassportScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/passport/:userId",
+      "line": 1283,
+      "component": "PassportScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/profile/passport",
+      "line": 1290,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/passport",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/citizen",
+      "line": 1291,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/passport",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/citizenship",
+      "line": 1292,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/passport",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/citizen/:userId",
+      "line": 1293,
+      "component": "PassportScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/citizenship/:userId",
+      "line": 1300,
+      "component": "PassportScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/creator/onboarding",
+      "line": 1309,
+      "component": "CreatorOnboardingScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/creator/dashboard",
+      "line": 1316,
+      "component": "CreatorDashboardScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
       "path": "/wallet",
-      "line": 1307,
+      "line": 1325,
       "component": "WalletScreen",
       "access": "protected",
       "redirectTo": null,
@@ -1793,9 +1283,529 @@
       "layout": "app"
     },
     {
-      "path": "new",
-      "line": 522,
-      "component": "NewConversationScreen",
+      "path": "/profile/wallet",
+      "line": 1332,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/wallet",
+      "status": "assessed-redirect",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/reputation",
+      "line": 1334,
+      "component": "ReputationScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/reputation/:userId",
+      "line": 1341,
+      "component": "ReputationScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "profile",
+      "layout": "app"
+    },
+    {
+      "path": "/collaboration",
+      "line": 1350,
+      "component": "ProjectDashboardScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/collaboration/:projectId",
+      "line": 1358,
+      "component": "ProjectDetailScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/ads",
+      "line": 1367,
+      "component": "AdvertisingDashboardScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ads/campaigns",
+      "line": 1374,
+      "component": "AdvertisingDashboardScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ads/create",
+      "line": 1381,
+      "component": "CampaignBuilderScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ads/billing",
+      "line": 1388,
+      "component": "AdBillingScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ads/analytics",
+      "line": 1395,
+      "component": "AdAnalyticsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ads/review",
+      "line": 1402,
+      "component": "AdReviewQueueScreen",
+      "access": "admin",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "admin"
+    },
+    {
+      "path": "/menu",
+      "line": 1411,
+      "component": "MenuScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/offline",
+      "line": 1420,
+      "component": "OfflineStatusScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/conflicts",
+      "line": 1429,
+      "component": "ConflictResolutionScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/sync-conflicts",
+      "line": 1436,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/conflicts",
+      "status": "assessed-redirect",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/help",
+      "line": 1439,
+      "component": "HelpCenterScreen",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/creator-payout",
+      "line": 1448,
+      "component": "CreatorPayoutScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/payouts",
+      "line": 1455,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/creator-payout",
+      "status": "assessed-redirect",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/creator-payouts",
+      "line": 1456,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/creator-payout",
+      "status": "assessed-redirect",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/ai-studio",
+      "line": 1460,
+      "component": "AIStudioScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "ads",
+      "layout": "app"
+    },
+    {
+      "path": "/ai",
+      "line": 1469,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/ai-studio",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/spaces",
+      "line": 1472,
+      "component": "SpacesScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/voice",
+      "line": 1479,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/spaces",
+      "status": "assessed-redirect",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/audio-spaces",
+      "line": 1480,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/spaces",
+      "status": "assessed-redirect",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/sounds",
+      "line": 1483,
+      "component": "SoundsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/music",
+      "line": 1490,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/sounds",
+      "status": "assessed-redirect",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/audio-library",
+      "line": 1491,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/sounds",
+      "status": "assessed-redirect",
+      "feature": "liveSpaces",
+      "layout": "app"
+    },
+    {
+      "path": "/marketplace",
+      "line": 1494,
+      "component": "MarketplaceScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/store",
+      "line": 1501,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/marketplace",
+      "status": "assessed-redirect",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/shop",
+      "line": 1502,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/marketplace",
+      "status": "assessed-redirect",
+      "feature": "finance",
+      "layout": "app"
+    },
+    {
+      "path": "/polls",
+      "line": 1505,
+      "component": "PollsScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/predictions",
+      "line": 1512,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/polls",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/vote",
+      "line": 1513,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/polls",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/setup-profile",
+      "line": 1516,
+      "component": "SetupProfile",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/onboarding",
+      "line": 1525,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/setup-profile",
+      "status": "assessed-redirect",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/message",
+      "line": 1526,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/messages",
+      "status": "assessed-redirect",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/chat",
+      "line": 1527,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/messages",
+      "status": "assessed-redirect",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/chat/:conversationId",
+      "line": 1528,
+      "component": "RedirectChatToMessages",
+      "access": "public",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/inbox",
+      "line": 1529,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/messages",
+      "status": "assessed-redirect",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/dm",
+      "line": 1530,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/messages",
+      "status": "assessed-redirect",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/requests",
+      "line": 1531,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/messages?tab=requests",
+      "status": "assessed-redirect",
+      "feature": "chat",
+      "layout": "app"
+    },
+    {
+      "path": "/sparks",
+      "line": 1532,
+      "component": "SparksRoute",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "sparks",
+      "layout": "app"
+    },
+    {
+      "path": "/challenges",
+      "line": 1542,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/rankings",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/change-password",
+      "line": 1543,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/settings",
+      "status": "assessed-redirect",
+      "feature": "other",
+      "layout": "app"
+    },
+    {
+      "path": "/create-highlight",
+      "line": 1544,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/profile/highlights",
+      "status": "assessed-redirect",
+      "feature": "vibes",
+      "layout": "app"
+    },
+    {
+      "path": "/explore",
+      "line": 1545,
+      "component": "ExploreScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "discovery",
+      "layout": "app"
+    },
+    {
+      "path": "/discover",
+      "line": 1554,
+      "component": "ExploreScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "discovery",
+      "layout": "app"
+    },
+    {
+      "path": "/trending",
+      "line": 1563,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/home?tab=trending",
+      "status": "assessed-redirect",
+      "feature": "discovery",
+      "layout": "app"
+    },
+    {
+      "path": "/email-verification",
+      "line": 1564,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/verify-email",
+      "status": "assessed-redirect",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/analytics",
+      "line": 1565,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/profile/analytics",
+      "status": "assessed-redirect",
+      "feature": "system",
+      "layout": "app"
+    },
+    {
+      "path": "/auth",
+      "line": 1566,
+      "component": "Navigate",
+      "access": "redirect",
+      "redirectTo": "/login",
+      "status": "assessed-redirect",
+      "feature": "auth",
+      "layout": "public"
+    },
+    {
+      "path": "/404",
+      "line": 1569,
+      "component": "NotFoundScreen",
+      "access": "protected",
+      "redirectTo": null,
+      "status": "assessed",
+      "feature": "public",
+      "layout": "public"
+    },
+    {
+      "path": "*",
+      "line": 1578,
+      "component": "NotFoundScreen",
       "access": "public",
       "redirectTo": null,
       "status": "assessed",
@@ -1803,6 +1813,6 @@
       "layout": "app"
     }
   ],
-  "updatedAt": "2026-12-23T19:24:16.812Z",
+  "updatedAt": "2027-01-01T14:27:21.235Z",
   "note": "Generated from the AppRoutes.jsx AST. Status is authored evidence and is preserved by the sync script."
 }

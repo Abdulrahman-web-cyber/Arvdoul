@@ -219,7 +219,18 @@ export function deriveProfileIdentity(profile = {}, opts = {}) {
   }
   if (!handle) handle = handleFallback;
 
-  const resolvedDisplayName = pickDisplayName(displayCandidates, { fallback: displayFallback });
+  // The two-name identity editor stores `firstName`/`lastName`; when a legacy
+  // document has no `displayName`, compose the same public identifier instead
+  // of falling straight through to the uid prefix. `displayName` still wins so
+  // an explicitly chosen public name is never overwritten.
+  const composedName = [profile.firstName, profile.lastName]
+    .map((part) => (typeof part === 'string' ? part.trim() : ''))
+    .filter(Boolean)
+    .join(' ');
+  const resolvedDisplayName = pickDisplayName(
+    composedName ? [...displayCandidates, composedName] : displayCandidates,
+    { fallback: displayFallback }
+  );
   const displayName = resolvedDisplayName || (resolvedId ? `user ${String(resolvedId).slice(0, 6)}` : '—');
   const level = resolveLevelValue(...levelCandidates);
   // Viewer-side fallbacks only describe the owner. Using the signed-in viewer's

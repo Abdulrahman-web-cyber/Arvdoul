@@ -155,7 +155,7 @@ const MOTTO_MAX = 120;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const FORM_KEYS = [
-  'displayName', 'username', 'bio', 'tagline', 'location', 'locationPrivacy', 'website', 'pronouns',
+  'displayName', 'firstName', 'lastName', 'username', 'bio', 'tagline', 'location', 'locationPrivacy', 'website', 'pronouns',
   'profession', 'education', 'gender', 'profileType', 'isPrivate', 'links', 'privacy',
   'creatorCategory', 'inquiriesEmail', 'tipMessage', 'heraldicMotto',
   'showLevel', 'showReputation', 'showStreak', 'defaultTab',
@@ -294,6 +294,8 @@ function profileToForm(src, ctx = {}) {
 
   return {
     displayName: typeof s.displayName === 'string' ? s.displayName : '',
+    firstName: typeof s.firstName === 'string' ? s.firstName : '',
+    lastName: typeof s.lastName === 'string' ? s.lastName : '',
     username,
     bio: typeof s.bio === 'string' ? s.bio : '',
     tagline: typeof s.tagline === 'string' ? s.tagline : '',
@@ -376,6 +378,8 @@ function prepareUpdates(form, opts) {
 
   const raw = {
     displayName,
+    firstName: singleLine(form.firstName),
+    lastName: singleLine(form.lastName),
     username,
     bio: multiLine(form.bio),
     tagline: singleLine(form.tagline),
@@ -435,7 +439,7 @@ function prepareUpdates(form, opts) {
 }
 
 const FIELD_KEYWORDS = [
-  ['displayName', ['display name', 'displayname']], ['username', ['username', 'handle']],
+  ['displayName', ['display name', 'displayname']], ['firstName', ['first name']], ['lastName', ['last name']], ['username', ['username', 'handle']],
   ['bio', ['bio']], ['tagline', ['tagline', 'status']], ['website', ['website']],
   ['inquiriesEmail', ['email']], ['links', ['link']], ['location', ['location']],
   ['pronouns', ['pronoun']], ['profession', ['profession']], ['education', ['education']],
@@ -1217,7 +1221,7 @@ const usernameStatusText = (status) => (USERNAME_STATUS_VIEW[status] ? USERNAME_
 
 const IdentitySection = memo(function IdentitySection({
   baseId, avatarSrc, avatarFallback, hasRemoteAvatar, hasStaged, avatarError, onOpenAvatar, onRemoveAvatar, removing,
-  displayName, username, usernameStatus, generating, onGenerate, onCopyUsername, onChange, onUsernameChange,
+  displayName, firstName, lastName, username, usernameStatus, generating, onGenerate, onCopyUsername, onChange, onUsernameChange,
   errors, hasUsernameService, canGenerate,
 }) {
   const unameId = `${baseId}-username`;
@@ -1337,6 +1341,33 @@ const IdentitySection = memo(function IdentitySection({
         autoComplete="name"
         placeholder="Citizen name"
       />
+      <div className="epf-grid2">
+        <TextField
+          id={`${baseId}-firstName`}
+          name="firstName"
+          label="First name"
+          optional
+          value={firstName}
+          onChange={onChange}
+          error={errors.firstName}
+          maxLength={50}
+          autoComplete="given-name"
+          placeholder="First name"
+        />
+        <TextField
+          id={`${baseId}-lastName`}
+          name="lastName"
+          label="Last name"
+          optional
+          value={lastName}
+          onChange={onChange}
+          error={errors.lastName}
+          maxLength={50}
+          autoComplete="family-name"
+          placeholder="Last name"
+        />
+      </div>
+      <p className="epf-hint">First and last name live behind your profile-info privacy scope. Your display name is the public identity used across Arvdoul.</p>
     </Card>
   );
 });
@@ -1777,7 +1808,7 @@ const SECTION_NAV = [
   ['creator', 'Creator', 'creator'], ['civic', 'Civic'], ['privacy', 'Privacy'], ['interaction', 'Interaction'],
 ];
 const FIELD_LABELS = {
-  displayName: 'display name', username: 'username', bio: 'bio', tagline: 'tagline', location: 'location',
+  displayName: 'display name', firstName: 'first name', lastName: 'last name', username: 'username', bio: 'bio', tagline: 'tagline', location: 'location',
   locationPrivacy: 'location visibility', website: 'website', pronouns: 'pronouns', profession: 'profession',
   education: 'education', gender: 'gender', profileType: 'account type', isPrivate: 'private account',
   links: 'links', privacy: 'privacy settings', creatorCategory: 'creator category', inquiriesEmail: 'business email',
@@ -2267,6 +2298,8 @@ function EditProfileEditor({ authUid, profile, user, theme, navigate, updateUser
             onRemoveAvatar={requestRemoveAvatar}
             removing={removing}
             displayName={form.displayName}
+            firstName={form.firstName}
+            lastName={form.lastName}
             username={form.username}
             usernameStatus={uname.status}
             generating={uname.generating}

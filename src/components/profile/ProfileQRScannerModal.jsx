@@ -100,9 +100,26 @@ const ProfileQRScannerModal = memo(({
       const userService = getUserService();
       let targetProfile = null;
 
-      targetProfile = await userService.getUserProfile(targetIdOrUsername, viewerId).catch(() => null);
+      // Resolve the address server-side first: a QR payload is not proof that
+      // the profile is visible, and a client-side lookup must not be the only
+      // block/privacy check.
+      const resolved = await userService.resolveQrIdentity(targetIdOrUsername);
+      if (!resolved?.available) {
+        const reason = String(resolved?.reason || 'unavailable');
+        const messages = {
+          private: 'This profile is private. Follow the citizen to view their profile.',
+          blocked: 'This profile is unavailable.',
+          unavailable: 'This profile is unavailable.',
+          invalid: 'That QR code does not contain a valid Arvdoul identity.',
+        };
+        const message = messages[reason] || 'This profile is unavailable.';
+        toast.error(message, { id: loadingToastId });
+        setLookupError(message);
+        return;
+      }
+      targetProfile = await userService.getUserProfile(resolved.id, viewerId).catch(() => null);
       if (!targetProfile) {
-        targetProfile = await userService.getUserByUsername(targetIdOrUsername, viewerId).catch(() => null);
+        targetProfile = await userService.getUserByUsername(resolved.username || targetIdOrUsername, viewerId).catch(() => null);
       }
 
       if (!targetProfile) {
