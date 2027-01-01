@@ -82,21 +82,33 @@ let coalescedCount = 0;
 let cachedSnapshot = EMPTY_SNAPSHOT;
 let snapshotDirty = true;
 
-function classifyBottleneckHint(category, reason, durationMs, cacheStatus) {
+function classifyBottleneckHint(category, reason, durationMs, cacheStatus, error = null) {
   if (cacheStatus === 'hit' || cacheStatus === 'coalesced') return null;
-  if (reason && /index/i.test(reason)) {
-    return 'Spark missing-index unordered fallback scan active.';
+  // These are inferred hints, never observed facts. Keep the wording explicit
+  // so a developer does not read a guess as a measurement. In particular, do
+  // not infer a Firestore missing-index scan from the string "IndexedDB" in an
+  // auth reason: that was the source of the false Auth persistence diagnosis.
+  const infer = (text) => `Inferred: ${text}`;
+  const errorCode = String(error?.code || '').toLowerCase();
+  if (errorCode.includes('permission-denied') || errorCode.includes('unauthenticated')) {
+    return infer('the server rejected the operation; check auth/rules rather than network speed.');
+  }
+  if (errorCode.includes('missing-index') || /missing[ -]index/i.test(String(reason || ''))) {
+    return infer('Firestore may require a composite index; verify the query and index definition.');
+  }
+  if (errorCode.includes('deadline') || errorCode.includes('timeout')) {
+    return infer('the operation exceeded its deadline; inspect the slow stage instead of raising the timeout.');
   }
   if (category === 'chunk' && durationMs > 400) {
-    return 'Vite dev compiling heavy unbundled ESM imports for this route for the first time.';
+    return infer('Vite dev is compiling unbundled ESM for this route; this is not production bundle time.');
   }
   if (category === 'edge' && durationMs > 800) {
-    return 'Supabase Edge cold start or network RTT (subsequent calls share warm worker).';
+    return infer('remote Edge RPC time: cold start, token exchange, database work or network RTT.');
   }
   if (category === 'auth' && durationMs > 300) {
-    return 'Firebase Auth IndexedDB persistence lock or token refresh in progress.';
+    return infer('Auth persistence or token refresh is in progress; correlate with the auth stage spans.');
   }
-  return BOTTLENECK_HINTS[category] || 'Waiting on asynchronous operation to settle.';
+  return BOTTLENECK_HINTS[category] ? infer(BOTTLENECK_HINTS[category]) : infer('Waiting on an asynchronous operation to settle.');
 }
 
 function buildPrimaryWaitReason(activeList) {
@@ -178,7 +190,7 @@ export function getDevLoadSnapshot() {
           : elapsedMs >= SLOW_SPAN_THRESHOLD_MS
             ? 'slow'
             : 'active',
-        bottleneckHint: entry.bottleneckHint || classifyBottleneckHint(entry.category, entry.reason, elapsedMs, entry.cacheStatus),
+        bottleneckHint: entry.bottleneckHint || classifyBottleneckHint(entry.category, entry.reason, elapsedMs, entry.cacheStatus, entry.error),
       };
     })
     .sort((a, b) => b.elapsedMs - a.elapsedMs);
@@ -319,7 +331,7 @@ export function startLoadSpan({
           : isSlow
             ? 'slow'
             : 'done',
-      bottleneckHint: classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus),
+      bottleneckHint: classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus, finishMeta.error),
       error: errorMsg,
       finishedAtAbs: absNowMs(),
     });
@@ -338,6 +350,7 @@ export async function trackLoadSpan(meta, asyncFn) {
       markCacheHit: () => {},
       markCoalesced: () => {},
       setReason: () => {},
+      setTarget: () => {},
       setOutcome: () => {},
     });
   }

@@ -112,6 +112,9 @@ const initialState = {
   viewerUid: null,
   loading: false,
   error: null,
+  errorCode: null,
+  errorReason: null,
+  errorRetryable: false,
   isOwner: false,
   
   // Follow status
@@ -625,6 +628,9 @@ export const useProfileStore = create(
         state.isOwner = true;
         state.loading = false;
         state.error = null;
+        state.errorCode = null;
+        state.errorReason = null;
+        state.errorRetryable = false;
         if (typeof authProfile.level === 'number' && Number.isFinite(authProfile.level)) {
           state.level = authProfile.level;
         } else if (typeof warmOwner?.level === 'number' && Number.isFinite(warmOwner.level)) {
@@ -786,6 +792,9 @@ export const useProfileStore = create(
           }
           state.loading = true;
           state.error = null;
+          state.errorCode = null;
+          state.errorReason = null;
+          state.errorRetryable = false;
           // A new profile load invalidates any prior mutual-friends result.
           state.mutualFriends = [];
           state.mutualFriendsResolved = false;
@@ -843,6 +852,9 @@ export const useProfileStore = create(
             state.profile = null;
             state.loading = false;
             state.error = 'This profile is unavailable or may have been deleted.';
+            state.errorCode = 'profile/not-found';
+            state.errorReason = 'not-found';
+            state.errorRetryable = false;
             state.isOwner = false;
             state.friendCount = null;
             state.balance = null;
@@ -958,6 +970,9 @@ export const useProfileStore = create(
           state.profile = baseResolvedProfile;
           state.loading = false;
           state.error = null;
+          state.errorCode = null;
+          state.errorReason = null;
+          state.errorRetryable = false;
           state.isOwner = isOwner;
           state.followStatusTargetId = resolvedUid || userId;
           if (initialFriendCount !== null) state.friendCount = initialFriendCount;
@@ -1197,7 +1212,14 @@ export const useProfileStore = create(
           __log.warn('Background profile revalidation failed:', error?.message);
           return;
         }
-        __log.warn('Load profile handled gracefully with fallback:', error?.message);
+        __log.warn('Load profile handled gracefully with fallback', {
+          userId: String(userId || '').slice(0, 14),
+          code: error?.code || null,
+          reason: error?.reason || null,
+          stage: error?.stage || null,
+          retryable: error?.retryable !== false,
+          message: error?.message || null,
+        });
         const effectiveUid = currentUserId || null;
         const isOwner = Boolean(currentUserId && (!userId || userId === effectiveUid));
         const appStoreUser = useAppStore.getState().currentUser;
@@ -1240,6 +1262,9 @@ export const useProfileStore = create(
           state.profile = isOwner ? fallbackProfile : null;
           state.loading = false;
           state.error = error?.message || 'Profile unavailable';
+          state.errorCode = error?.code || 'profile/unknown';
+          state.errorReason = error?.reason || null;
+          state.errorRetryable = error?.retryable !== false;
           state.isOwner = isOwner;
           state.friendCount = null;
           state.balance = null;

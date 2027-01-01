@@ -1124,6 +1124,7 @@ exports.personalizeFeed = functions.https.onCall(callableOptions(), async (data,
   }
 
   const authorPrivacyCache = new Map();
+  const closeCircleCache = new Map();
   async function authorIsPrivate(authorId) {
     if (!authorId) return false;
     if (authorPrivacyCache.has(authorId)) return authorPrivacyCache.get(authorId);
@@ -1138,6 +1139,21 @@ exports.personalizeFeed = functions.https.onCall(callableOptions(), async (data,
     }
     authorPrivacyCache.set(authorId, isPrivate);
     return isPrivate;
+  }
+
+  async function isCloseCircleMember(ownerId) {
+    if (!ownerId) return false;
+    if (closeCircleCache.has(ownerId)) return closeCircleCache.get(ownerId);
+    let member = false;
+    try {
+      const snap = await db.collection('users').doc(ownerId).collection('close_circle').doc(userId).get();
+      member = snap.exists;
+    } catch (err) {
+      log('warn', 'Vibe close-circle read failed; withholding row', { ownerId, error: err.message });
+      member = false;
+    }
+    closeCircleCache.set(ownerId, member);
+    return member;
   }
 
   async function canViewerSeeStory(docData) {
@@ -1167,8 +1183,7 @@ exports.personalizeFeed = functions.https.onCall(callableOptions(), async (data,
       return Array.isArray(docData.selectedUserIds) && docData.selectedUserIds.includes(userId);
     }
     if (vis === 'close_circle') {
-      const memberSnap = await db.collection('users').doc(docData.userId).collection('close_circle').doc(userId).get();
-      return memberSnap.exists;
+      return isCloseCircleMember(docData.userId);
     }
     return false;
   }
@@ -1182,11 +1197,47 @@ exports.personalizeFeed = functions.https.onCall(callableOptions(), async (data,
       log('warn', 'Ordered stories query failed; using unordered fallback', { error: err.message });
       snap = await fallbackQuery.limit(limitCount).get();
     }
+    const docs = snap.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
+    // Legacy Vibes may predate `authorIsPrivate`; resolve every missing author
+    // in one batched getAll instead of one sequential users read per row.
+    const missingPrivacyAuthorIds = [...new Set(docs
+      .filter(({ data }) => data?.visibility !== 'private'
+        && data?.userId !== userId
+        && data?.authorIsPrivate === undefined)
+      .map(({ data }) => data.userId)
+      .filter(Boolean))];
+    if (missingPrivacyAuthorIds.length > 0) {
+      try {
+        const userSnaps = await db.getAll(...missingPrivacyAuthorIds.map((authorId) => db.collection('users').doc(authorId)));
+        userSnaps.forEach((userSnap) => {
+          if (!userSnap?.id) return;
+          authorPrivacyCache.set(userSnap.id, userSnap.exists && userSnap.data()?.isPrivate === true);
+        });
+      } catch (err) {
+        log('warn', 'Vibe author privacy batch read failed; resolving per row', { error: err.message });
+      }
+    }
+    const closeCircleOwnerIds = [...new Set(docs
+      .filter(({ data }) => data?.visibility === 'close_circle' && data?.userId !== userId)
+      .map(({ data }) => data.userId)
+      .filter(Boolean))];
+    if (closeCircleOwnerIds.length > 0) {
+      try {
+        const memberSnaps = await db.getAll(...closeCircleOwnerIds.map((ownerId) =>
+          db.collection('users').doc(ownerId).collection('close_circle').doc(userId)));
+        memberSnaps.forEach((memberSnap, index) => {
+          if (!memberSnap) return;
+          const ownerId = closeCircleOwnerIds[index];
+          if (ownerId) closeCircleCache.set(ownerId, memberSnap.exists === true);
+        });
+      } catch (err) {
+        log('warn', 'Vibe close-circle batch read failed; resolving per row', { error: err.message });
+      }
+    }
     const result = [];
-    for (const doc of snap.docs) {
-      const data = doc.data();
+    for (const { id, data } of docs) {
       if (await canViewerSeeStory(data)) {
-        result.push({ id: doc.id, ...data });
+        result.push({ id, ...data });
       }
     }
     return result.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));

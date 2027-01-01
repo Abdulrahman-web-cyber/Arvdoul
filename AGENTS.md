@@ -2613,3 +2613,46 @@ its create **and** update path, pin every foreign key, and add the row to this s
   failure, dual-edge unfriend, restricted-session routing and scoped name
   fields. Add a Phase 2 surface change to that suite rather than relying on a
   manual screenshot.
+
+## Startup, auth and data-loading reliability (Phase 3)
+
+- **Auth must not wait for the user module.** `AuthContext.initServices` publishes and
+  initializes the auth service after `_eagerAuthModulePromise`; the much larger
+  `userService` module is awaited separately. The auth listener attaches as soon as auth
+  is ready, and profile hydration starts when `userService` lands. Do not put the two
+  imports behind one `Promise.all` again; a slow profile chunk must not delay Firebase
+  auth restoration.
+- **One auth listener, one profile listener.** `AuthContext` owns the canonical Firebase
+  `onAuthStateChanged`; it dispatches `arvdoul:auth_changed`. `AppBootstrap` consumes that
+  event for offline-queue draining instead of opening a second observer.
+  `profileSubscriptionUidRef` prevents repeated callbacks for the same uid from tearing
+  down and recreating the profile snapshot. A terminal snapshot error releases that
+  ownership, and a transient listener-setup failure retries at most twice per account.
+  `authResolutionMilestoneRef` records only the first resolution; later callbacks do not
+  overwrite it.
+- **Diagnostics label guesses as guesses.** `classifyBottleneckHint` prefixes inferred
+  causes with `Inferred:` and never turns the word `IndexedDB` in an auth reason into a
+  Firestore missing-index claim. Observed `error.code` values are the only source that can
+  select a permission/deadline hint. The production tracker exposes every method services
+  call (`setOutcome`, `setTarget`, etc.).
+- **Profile reads fail with a classified error.** A mandatory `users/{uid}` failure is
+  thrown as `profile/read-failed` with `reason` (`timeout`, `permission-denied`,
+  `unavailable`, `read-failed`), `stage`, and `retryable`; `profileStore` preserves those
+  fields. Username/previous-username fallbacks are bounded, and a UID-shaped target does
+  not run them. Do not collapse every failure back into one generic message.
+- **Vibes first paint is coalesced and bounded.** Every Vibes surface shares one canonical
+  first-page request (`fetchLimit >= 30`) keyed by uid, not by the 12/24/30 display limit;
+  forced refreshes join an in-flight read. Empty results are cached briefly (15 s) so six
+  mounted strips do not repeat the scan. The optional personalized/peer legs have a 6 s
+  first-paint budget; the work continues and a `arvdoul:vibes_updated` event refreshes from
+  the completed cache. The peer fallback paints the newest 20 per category and runs the
+  complete 300-peer scan on idle, preserving the beyond-window friend coverage.
+- **Edge callables share the Firebase contract.** `social-gateway` `personalizeFeed`
+  reads `pageSize`/`lastStoryId` and returns `feed`/`hasMore`; `getPersonalizedFeedML`
+  reads `limit`/`lastPostId` and returns `feed`/`nextCursor`/`hasMore`. Edge discovery
+  batch-resolves legacy missing `authorIsPrivate` and fails closed for an unknown author;
+  the ML query constrains `visibility == 'public'` and `authorIsPrivate == false`.
+- **Edge read coalescing is account-scoped.** `supabaseEdgeClient` and account-switch
+  caches include the signed-in uid; an unknown uid skips coalescing rather than sharing an
+  `anonymous` bucket.
+- `src/__tests__/startupAndDataLoadingReliability.test.js` pins these shapes.

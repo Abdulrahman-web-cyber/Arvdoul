@@ -601,6 +601,19 @@ export function AuthProvider({ children }) {
   const unsubscribeIdTokenRef = useRef(null);
   const broadcastRef = useRef(null);
   const storageEventHandlerRef = useRef(null);
+  const userServiceRef = useRef(null);
+  const authServiceRef = useRef(null);
+  // The uid that currently owns the single profile snapshot listener. Set
+  // before the listener exists so concurrent auth callbacks cannot start a
+  // second setup for the same account.
+  const profileSubscriptionUidRef = useRef(null);
+  // A bounded retry for a transient (timeout/unavailable) profile-listener
+  // setup failure. Without it the auth fallback resolved and the listener was
+  // never attempted again on the same session.
+  const profileSetupRetryRef = useRef(new Map());
+  // Milestones describe the first auth resolution, not every later token or
+  // account callback. Overwriting it made a short restore look like 125 s.
+  const authResolutionMilestoneRef = useRef(false);
   
   // Guard to prevent loading flicker after initial profile load
   const initialProfileLoaded = useRef(false);
@@ -665,6 +678,7 @@ export function AuthProvider({ children }) {
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
+      profileSubscriptionUidRef.current = null;
       useProfileStore.getState().clear();
       useAnalyticsStore.getState().clear();
       logger.debug('auth context cleanup completed');
@@ -684,10 +698,11 @@ export function AuthProvider({ children }) {
       });
       try {
         logger.debug('initializing auth services');
-        const [authModule, userModule] = await Promise.all([
-          _eagerAuthModulePromise,
-          _eagerUserModulePromise,
-        ]);
+        // Auth must not wait for the much larger user/profile service module.
+        // Keep the imports parallel, but publish and start auth as soon as its
+        // module resolves. Profile hydration can start when userService lands;
+        // Firebase auth readiness must not inherit that dependency.
+        const authModule = await _eagerAuthModulePromise;
         if (!mounted || abortController.signal.aborted) {
           finishInitSpan();
           return;
@@ -697,14 +712,20 @@ export function AuthProvider({ children }) {
           ? authModule.getAuthService()
           : (typeof authModule.default === 'function' ? authModule.default() : authModule.default);
 
-        const resolvedUserService = userModule.getUserService
-          ? userModule.getUserService()
-          : (typeof userModule.default === 'function' ? userModule.default() : userModule.default);
-
         // Start Firebase auth persistence check immediately instead of waiting for next render effect
         resolvedAuthService?.initialize?.().catch((err) => logIgnored('src/context/AuthContext.jsx:701')(err));
 
         setAuthService(resolvedAuthService);
+
+        const userModule = await _eagerUserModulePromise;
+        if (!mounted || abortController.signal.aborted) {
+          finishInitSpan();
+          return;
+        }
+        const resolvedUserService = userModule.getUserService
+          ? userModule.getUserService()
+          : (typeof userModule.default === 'function' ? userModule.default() : userModule.default);
+
         setUserService(resolvedUserService);
         setSecurityChecks(prev => ({ ...prev, servicesLoaded: true }));
         finishInitSpan();
@@ -732,7 +753,18 @@ export function AuthProvider({ children }) {
   }, []);
 
   const setupRealtimeProfile = useCallback(async (uid, firebaseUser) => {
-    if (!userService || !uid || !firebaseUser) return;
+    const activeUserService = userServiceRef.current;
+    const activeAuthService = authServiceRef.current;
+    if (!activeUserService || !uid || !firebaseUser) return;
+
+    // One account, one profile listener. Auth callbacks can repeat for the same
+    // uid (token/provider updates, StrictMode remounts); each repeat used to
+    // tear down and recreate the snapshot listener. That produced six
+    // simultaneous "Attach realtime profile snapshot" spans for one document.
+    if (profileSubscriptionUidRef.current === uid && unsubscribeProfileRef.current) {
+      return;
+    }
+    profileSubscriptionUidRef.current = uid;
 
     // Invalidate any in-flight setup and tear down the current listener BEFORE
     // awaiting, so a concurrent sign-in cannot resurrect a stale subscription.
@@ -774,13 +806,13 @@ export function AuthProvider({ children }) {
       });
       // Ensure Firestore is initialized (bounded so IndexedDB locks cannot stall boot)
       await Promise.race([
-        userService.initialize(),
+        activeUserService.initialize(),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error('UserService Firestore initialization timeout')), 2500)
         ),
       ]);
       const { doc, onSnapshot } = await import('firebase/firestore');
-      const firestore = userService.firestore;
+      const firestore = activeUserService.firestore;
       if (!firestore) throw new Error('Firestore not ready');
 
       // A newer setup started while we were awaiting - abandon this one.
@@ -797,6 +829,7 @@ export function AuthProvider({ children }) {
         (snap) => {
           if (!firstSnapRecorded) {
             firstSnapRecorded = true;
+            profileSetupRetryRef.current.delete(uid);
             finishProfileSubSpan({
               cacheStatus: snap?.metadata?.fromCache ? 'hit' : 'network',
               reason: snap?.metadata?.fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
@@ -899,9 +932,9 @@ export function AuthProvider({ children }) {
               // identity fields (bio, tagline, website, links, location, etc.) are
               // dual-written to users/{uid}/profile_info/details. Merge both async.
               Promise.all([
-                userService.getPrivateProfile(uid).catch(() => null),
-                typeof userService.getIdentityInfo === 'function'
-                  ? userService.getIdentityInfo(uid).catch(() => null)
+                activeUserService.getPrivateProfile(uid).catch(() => null),
+                typeof activeUserService.getIdentityInfo === 'function'
+                  ? activeUserService.getIdentityInfo(uid).catch(() => null)
                   : Promise.resolve(null),
               ]).then(([privateData, identityData]) => {
                 if (generation !== profileListenerGenerationRef.current) return;
@@ -946,7 +979,7 @@ export function AuthProvider({ children }) {
               const today = new Date().toISOString().slice(0, 10);
               const dailyKey = `${uid}:${today}`;
               if (profile.lastActiveDay === today) {
-                userService._markRecordedActiveDay?.(uid, today);
+                activeUserService._markRecordedActiveDay?.(uid, today);
               }
               const hasAnyXp = (Number(profile.experience ?? profile.xp) || 0) > 0;
               let shouldCreditDailyLogin = (profile.lastActiveDay !== today || !hasAnyXp) && !_attemptedDailyLogin.has(dailyKey);
@@ -965,7 +998,7 @@ export function AuthProvider({ children }) {
                       levelSystemService.invalidate?.(uid);
                       if (!isMounted.current || generation !== profileListenerGenerationRef.current) return res;
                       if (res?.success) {
-                        userService._markRecordedActiveDay?.(uid, today);
+                        activeUserService._markRecordedActiveDay?.(uid, today);
                         const patch = {
                           ...(res.activeStreak != null ? { activeStreak: res.activeStreak } : {}),
                           ...(res.activeDaysCount != null ? { activeDaysCount: res.activeDaysCount } : {}),
@@ -1004,12 +1037,12 @@ export function AuthProvider({ children }) {
                   )
                   .catch((err) => {
                     _attemptedDailyLogin.delete(dailyKey);
-                    userService._clearRecordedActiveDay?.(uid, today);
+                    activeUserService._clearRecordedActiveDay?.(uid, today);
                     __log.warn('[Auth] daily-login XP not credited', err?.message);
                   });
               }
-              if (userService?.updateLastActive) {
-                userService.updateLastActive(uid, { skipActiveDay: true }).catch((err) =>
+              if (activeUserService?.updateLastActive) {
+                activeUserService.updateLastActive(uid, { skipActiveDay: true }).catch((err) =>
                   __log.warn('[Auth] last-active update failed', err?.message));
               }
               const deviceId = getOrCreateDeviceId();
@@ -1049,7 +1082,7 @@ export function AuthProvider({ children }) {
                   : 'Your account is temporarily suspended.',
                 'error'
               );
-              if (status === 'banned' && authService?.signOut) authService.signOut();
+              if (status === 'banned' && activeAuthService?.signOut) activeAuthService.signOut();
               if (isFirstSnapshot || !initialProfileLoaded.current) {
                 isFirstSnapshot = false;
                 initialProfileLoaded.current = true;
@@ -1100,7 +1133,7 @@ export function AuthProvider({ children }) {
               profile.displayName = step1FullName;
               profile.firstName = step1Data.firstName || '';
               profile.lastName = step1Data.lastName || '';
-              userService.updateUserProfile(uid, {
+              activeUserService.updateUserProfile(uid, {
                 displayName: step1FullName,
                 firstName: step1Data.firstName || '',
                 lastName: step1Data.lastName || '',
@@ -1136,7 +1169,7 @@ export function AuthProvider({ children }) {
             }
 
             if (isComplete && !onboarding && profile.isProfileComplete !== true) {
-              userService.updateUserProfile(uid, { isProfileComplete: true }).catch((err) =>
+              activeUserService.updateUserProfile(uid, { isProfileComplete: true }).catch((err) =>
                 __log.warn('[Auth] could not flag profile complete', err?.message));
             }
             if (!onboarding) clearOnboardingRequired();
@@ -1160,7 +1193,7 @@ export function AuthProvider({ children }) {
               ? `${step1Data.firstName} ${step1Data.lastName}`.trim()
               : (step1Data?.firstName || step1Data?.lastName || '');
 
-            const pending = authService?._getPendingProfile?.(uid) || null;
+            const pending = activeAuthService?._getPendingProfile?.(uid) || null;
             const onboarding = pending?.isProfileComplete ? false : true;
             if (onboarding) {
               const fallbackMethod = isApple ? 'apple' : (isGoogle ? 'google' : 'phone');
@@ -1195,7 +1228,7 @@ export function AuthProvider({ children }) {
             setAuthState(onboarding ? AuthState.PROFILE_INCOMPLETE : AuthState.AUTHENTICATED);
 
             if (pending) {
-              userService.createUserProfile(uid, {
+              activeUserService.createUserProfile(uid, {
                 ...pending,
                 displayName: basicName,
                 username: fallbackUsername,
@@ -1205,7 +1238,7 @@ export function AuthProvider({ children }) {
                 emailVerified: Boolean(firebaseUser.emailVerified),
                 phoneVerified: Boolean(firebaseUser.phoneNumber),
               }).then(() => {
-                authService?._clearPendingProfile?.(uid);
+                activeAuthService?._clearPendingProfile?.(uid);
               }).catch((e) => __log.warn('Deferred pending profile recovery failed:', e?.message));
             }
           }
@@ -1220,6 +1253,13 @@ export function AuthProvider({ children }) {
         (err) => {
           __log.warn('Profile snapshot error:', err);
           if (fallbackTimer) clearTimeout(fallbackTimer);
+          // A terminal snapshot error leaves no live listener. Release ownership
+          // so a later auth/session effect can reattach instead of treating the
+          // dead unsubscribe handle as an active subscription.
+          if (generation === profileListenerGenerationRef.current) {
+            if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
+            if (unsubscribeProfileRef.current === unsubscribe) unsubscribeProfileRef.current = null;
+          }
           if (isFirstSnapshot && isMounted.current && !initialProfileLoaded.current) {
             const warmMatches = Boolean(
               prevProfileRef.current &&
@@ -1249,6 +1289,7 @@ export function AuthProvider({ children }) {
         fallbackTimer = null;
       }
       if (generation !== profileListenerGenerationRef.current) return;
+      if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
       __log.error('Failed to setup realtime profile:', err);
       if (!initialProfileLoaded.current) {
         const warmMatches = Boolean(
@@ -1264,6 +1305,35 @@ export function AuthProvider({ children }) {
         initialProfileLoaded.current = true;
         isFirstSnapshot = false;
       }
+      const retryable = !/permission-denied|unauthenticated|not-found|invalid/i.test(
+        String(err?.code || err?.message || '')
+      );
+      const retryCount = profileSetupRetryRef.current.get(uid) || 0;
+      if (retryable && retryCount < 2 && isMounted.current && lastProfileUidRef.current === uid) {
+        profileSetupRetryRef.current.set(uid, retryCount + 1);
+        setTimeout(() => {
+          if (!isMounted.current || lastProfileUidRef.current !== uid) return;
+          if (typeof window === 'undefined' || window._arvdoul_auth?.currentUser?.uid !== uid) return;
+          void setupRealtimeProfileRef.current(uid, window._arvdoul_auth.currentUser);
+        }, 2500 * (retryCount + 1));
+      }
+    }
+  }, []);
+
+  const setupRealtimeProfileRef = useRef(setupRealtimeProfile);
+  useEffect(() => {
+    setupRealtimeProfileRef.current = setupRealtimeProfile;
+  }, [setupRealtimeProfile]);
+
+  // Auth may resolve before userService finishes loading. Profile hydration is
+  // independent of auth readiness and starts as soon as the service exists.
+  useEffect(() => {
+    userServiceRef.current = userService;
+    authServiceRef.current = authService;
+    if (!userService || !lastProfileUidRef.current || profileSubscriptionUidRef.current) return;
+    const liveUser = typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser : null;
+    if (liveUser?.uid === lastProfileUidRef.current) {
+      void setupRealtimeProfileRef.current(liveUser.uid, liveUser);
     }
   }, [userService, authService]);
 
@@ -1365,8 +1435,19 @@ export function AuthProvider({ children }) {
           finishInitialAuthSpan({
             reason: firebaseUser ? 'Signed-in user restored' : 'Anonymous / signed-out state confirmed',
           });
-          markAppMilestone('authStateResolved', firebaseUser ? 'authenticated' : 'guest');
+          if (!authResolutionMilestoneRef.current) {
+            authResolutionMilestoneRef.current = true;
+            markAppMilestone('authStateResolved', firebaseUser ? 'authenticated' : 'guest');
+          }
           if (!isMounted.current) return;
+          if (typeof window !== 'undefined') {
+            // Canonical auth-session signal. AppBootstrap and other offline/queue
+            // consumers subscribe to this instead of attaching a second
+            // Firebase onAuthStateChanged listener.
+            window.dispatchEvent(new CustomEvent('arvdoul:auth_changed', {
+              detail: { uid: firebaseUser?.uid || null, signedIn: Boolean(firebaseUser) },
+            }));
+          }
           
           logger.debug('auth state changed', { signedIn: Boolean(firebaseUser) });
           navigationLock.current = true;
@@ -1495,7 +1576,7 @@ export function AuthProvider({ children }) {
               void syncVerificationClaim();
             }
 
-            await setupRealtimeProfile(firebaseUser.uid, firebaseUser);
+            await setupRealtimeProfileRef.current(firebaseUser.uid, firebaseUser);
             
           } else {
             isLoggingOutRef.current = true;
@@ -1519,6 +1600,8 @@ export function AuthProvider({ children }) {
             prevProfileRef.current = null;
             profileListenerGenerationRef.current++;
             if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
+            profileSubscriptionUidRef.current = null;
+            profileSetupRetryRef.current.delete(departingUid);
             clearSessionStores();
             AuthStorageManager.clearAll();
             clearOnboardingRequired();
@@ -1570,6 +1653,8 @@ export function AuthProvider({ children }) {
             setUserProfile(null);
             profileListenerGenerationRef.current++;
             if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
+            profileSubscriptionUidRef.current = null;
+            profileSetupRetryRef.current.delete(expiredUid);
             clearSessionStores();
             AuthStorageManager.clearAll();
             debouncedToast('Session expired. Please sign in again.', 'info');
@@ -1608,13 +1693,14 @@ export function AuthProvider({ children }) {
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
+      profileSubscriptionUidRef.current = null;
       unsubscribeAuthRef.current = null;
       unsubscribeIdTokenRef.current = null;
       unsubscribeProfileRef.current = null;
       listenerSetUp.current = false;
     };
     // `user` is NOT in dependencies – prevents re‑subscription on every profile change
-  }, [authService, navigate, setupRealtimeProfile, clearSessionStores]);
+  }, [authService, navigate, clearSessionStores]);
 
   const signUpWithEmailPassword = useCallback(async (email, password, profileData = {}) => {
     return runOnce(`signup_${email}`, async () => {
