@@ -105,16 +105,17 @@ export async function recordReferralIfEligible(newUserId, { force = false } = {}
   }
   writeStorage({ ...stored, attributionAttemptedAt: Date.now() });
   try {
-    const [{ callFunction, FUNCTIONS }] = await Promise.all([
-      import('./callableService.js'),
-    ]);
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
     const result = await callFunction(FUNCTIONS.RECORD_REFERRAL, {
       referrerId: stored.referrerId,
       source: stored.source,
     });
-    if (result?.success || result?.alreadyAttributed || result?.attributed) {
-      clearStoredReferral();
-    } else if (result?.reason === 'referrer_not_found') {
+    if (
+      result?.success ||
+      result?.alreadyAttributed ||
+      result?.attributed ||
+      result?.reason === 'referrer_not_found'
+    ) {
       clearStoredReferral();
     }
     return result;
