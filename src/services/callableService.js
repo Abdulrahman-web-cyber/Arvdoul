@@ -149,6 +149,7 @@ export function isSingleAuthorityMutation(_functionName) {
 export const FUNCTIONS = {
   GET_ADMIN_STATUS: 'getAdminStatus',
   GET_RELATIONSHIP_LIST: 'getRelationshipList',
+  RESOLVE_PROFILE_IDENTITY: 'resolveProfileIdentity',
   GENERATE_AI_CONTENT: 'generateAIContent',
   MIGRATE_MESSAGE_SHARDS: 'migrateMessageShards',
   BOOTSTRAP_OWNER: 'bootstrapOwner',

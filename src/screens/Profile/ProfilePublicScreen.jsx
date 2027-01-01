@@ -34,6 +34,7 @@ import { LEVEL_GATES } from '../../shared/levelConfig.cjs';
 import { unknownNumber } from '../../lib/unknownNumber';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
+import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 import { prefetchRoute } from '../../utils/routePrefetcher.js';
 
 // Modular Profile Components
@@ -75,6 +76,7 @@ export default function ProfilePublicScreen() {
     : (resolvedTheme || (ctxIsDark ? 'dark' : 'light'));
   const isDark = Boolean(ctxIsDark || theme === 'dark' || theme === 'midnight');
   const { blurEnabled } = useAdaptiveMaterial();
+  const confirm = useConfirm();
   const stateCardClass = 'arv-glass-c';
 
   // Read state authoritatively from Profile Store
@@ -570,6 +572,56 @@ export default function ProfilePublicScreen() {
       }
     }
   }, [currentUserId, isFollowing, requestStatus, relationship?.isFollower, profileData, routeUserId, navigate, reloadTargetPosts]);
+
+  const handleRemoveFriend = useCallback(async () => {
+    if (!currentUser?.uid) return;
+    const friendTargetUid = profileData?.id || profileData?.uid || routeUserId;
+    if (!friendTargetUid) return;
+    const targetLabel = profileData?.username ? `@${profileData.username}` : 'this citizen';
+    const ok = await confirm({
+      title: 'Remove friend?',
+      description: `This removes your mutual friendship with ${targetLabel}. You can send a new friend request later.`,
+      confirmText: 'Remove friend',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setFriendRequestLoading(true);
+    try {
+      const { getUserService } = await import('../../services/userService.js');
+      await getUserService().removeFriend(currentUser.uid, friendTargetUid);
+      setFriendshipStatus('none');
+      setPendingRequestId(null);
+      setRelationship((prev) => ({
+        ...(prev || {}),
+        isFollowing: false,
+        isFollower: false,
+        isMutualFriend: false,
+        requestStatus: null,
+      }));
+      useProfileStore.setState((s) => {
+        if (s.followStatusTargetId === friendTargetUid || (s.profile?.uid || s.profile?.id) === friendTargetUid) {
+          s.followStatus = {
+            ...(s.followStatus || {}),
+            isFollowing: false,
+            isFollower: false,
+            isMutualFriend: false,
+            requestStatus: null,
+          };
+        }
+      });
+      window.dispatchEvent(new CustomEvent('arvdoul:friend-request-changed', {
+        detail: { targetUid: friendTargetUid, action: 'removed' },
+      }));
+      toast.success(`Removed ${targetLabel} from friends`);
+      const store = useProfileStore.getState();
+      store.loadProfile(friendTargetUid, currentUser.uid, { force: true });
+    } catch (e) {
+      __log.error('Remove friend error:', e);
+      toast.error(e?.message || 'Could not remove this friend');
+    } finally {
+      setFriendRequestLoading(false);
+    }
+  }, [currentUser?.uid, profileData, routeUserId, confirm]);
 
   // Handle Friend Request Toggle (For Newcomer level 1-2 profiles)
   const handleFriendRequestToggle = useCallback(async () => {
@@ -1571,6 +1623,7 @@ export default function ProfilePublicScreen() {
               onFriendRequestToggle={handleFriendRequestToggle}
               onCancelFriendRequest={handleCancelFriendRequest}
               onDeclineFriendRequest={handleDeclineFriendRequest}
+              onRemoveFriend={handleRemoveFriend}
               onOpenTipModal={() => setShowTipModal(true)}
               onRelationshipChange={({ type, value }) => {
                 setRelationship((prev) => ({

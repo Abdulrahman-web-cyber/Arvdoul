@@ -2572,3 +2572,41 @@ its create **and** update path, pin every foreign key, and add the row to this s
   and coins are credited only from a server-verified reference priced by the canonical
   coin table with the server-only `PAYSTACK_NGN_PER_USD` rate. `payment_events` now
   admits `paystack` and the `initialized` status.
+
+## Identity, profile and social-graph Phase 2 invariants
+
+- **A restricted account gets an explanation, not a silent bounce.** A
+  `banned`/`suspended` profile stores `{status, reason, uid, at}` in
+  `sessionStorage` through `src/utils/accountRestriction.js` before
+  `AuthContext` signs the session out. `AppStateGuard` routes every restricted
+  session to `/account-status`; `AccountStatusScreen` reads the same record, so
+  the notice survives the sign-out purge. Do not clear the key in
+  `AuthStorageManager.clearAll()`; clear it when an active profile is restored
+  or the user dismisses the screen. Authorization remains server-owned — this
+  record is only explainability.
+- **A QR code is an address, not a credential.** `ProfileQRScannerModal` calls
+  `userService.resolveQrIdentity`, which routes to
+  `resolveProfileIdentity` (`supabase/functions/_shared/profileIdentityHandlers.ts`)
+  through the callable/Supabase edge map. The handler resolves the uid/handle
+  with Admin credentials, checks both block directions, hidden/banned/deleted
+  state and the target's privacy, and returns only the public identity card.
+  Do not restore a client-only `getUserProfile`/`getUserByUsername` lookup as the
+  visibility check; the ordinary profile read still runs after navigation so
+  `profile_info`/creator scopes stay enforced.
+- **A failed relationship read is not an empty edge.** `getRelationshipState`
+  throws `relationship/unresolved` instead of returning all-false flags; profile
+  surfaces must render a withheld/retry state. `removeFriend(uid, friendId)` is
+  the canonical mutual-unfriend path: it removes both directed edges and legacy
+  duplicate ids in one transaction, decrements each direction once, and is
+  exposed through `messagesService.removeFriend`. Never unfollow one side and
+  call the friendship gone.
+- **First and last name are scoped identity, display name is public.** The
+  editor writes `firstName`/`lastName` through the normal profile update;
+  `userService` keeps them in `profile_info/details`, and
+  `profileReadModel.deriveProfileIdentity` composes them only when no explicit
+  `displayName` exists. Never promote a legal name onto the public `users` doc.
+- `src/__tests__/phase2IdentityAndSocialGuards.test.js` pins the server
+  resolver, both-direction block/private handling, unresolved relationship
+  failure, dual-edge unfriend, restricted-session routing and scoped name
+  fields. Add a Phase 2 surface change to that suite rather than relying on a
+  manual screenshot.

@@ -1,18 +1,15 @@
 // src/app/AppStateGuard.jsx
 
 import { useEffect, useMemo } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import {
   resolvePostAuthDestination,
   safeReturnPath,
-  isGuestRoute,
-  isVerificationRoute,
-  isSetupRoute,
 } from "../utils/profileCompletion.js";
-import { hasStoredAuthSession } from "../utils/security.js";
 import { useTheme } from "../context/ThemeContext.jsx";
 import AuthPendingCanvas from "../components/Shared/AuthPendingCanvas.jsx";
+import { getAccountRestriction } from "../utils/accountRestriction.js";
 
 export default function AppStateGuard({ children }) {
   const location = useLocation();
@@ -20,12 +17,18 @@ export default function AppStateGuard({ children }) {
   const { isDark } = useTheme();
   const {
     user,
+    authState,
     loading: authLoading,
     isAuthenticated,
     authInitialized,
     profileResolved,
     needsOnboarding,
   } = useAuth();
+
+  const restriction = getAccountRestriction();
+  const restricted = authState === 'banned'
+    || authState === 'suspended'
+    || Boolean(restriction && (!user?.uid || !restriction.uid || restriction.uid === user.uid));
 
   const needsEmailVerification = useMemo(() => {
     if (!user) return false;
@@ -79,6 +82,10 @@ export default function AppStateGuard({ children }) {
     }
   }, [decision, navigate, user]);
 
+  if (restricted && location.pathname !== '/account-status') {
+    return <Navigate to="/account-status" replace />;
+  }
+
   // Warm returning sessions render cached screen content immediately on frame 1
   // instead of blocking behind an auth-pending overlay; unauthenticated
   // or first-time sessions still gate safely until auth state settles.
@@ -86,13 +93,9 @@ export default function AppStateGuard({ children }) {
     if (location.pathname === "/") {
       return children;
     }
-    const onSpecialAuthRoute =
-      isGuestRoute(location.pathname) ||
-      isVerificationRoute(location.pathname) ||
-      isSetupRoute(location.pathname);
-    if (!onSpecialAuthRoute && (isAuthenticated || hasStoredAuthSession())) {
-      return children;
-    }
+    // Warm sessions arrive through `initialWarmSession` as authenticated + profile
+    // resolved, so they do not take this branch. A bare localStorage session is
+    // not proof of auth and must never render privileged route children.
     return (
       <AuthPendingCanvas
         isDark={isDark}

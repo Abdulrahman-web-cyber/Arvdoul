@@ -6,6 +6,7 @@ import { Routes, Route, Navigate, Outlet, useParams, useLocation, useMatch } fro
 import AppStateGuard from "../app/AppStateGuard.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import SplashScreen from "../screens/SplashScreen.jsx";
+import AccountStatusScreen from "../screens/AccountStatusScreen.jsx";
 import logger from "../utils/Logger.js";
 import { lazyWithRetry } from "../utils/lazyWithRetry.js";
 
@@ -388,6 +389,12 @@ export default function AppRoutes() {
         </PublicRoute>
       } />
       
+      <Route path="/account-status" element={
+        <Suspense fallback={<PublicRouteFallback />}>
+          <AccountStatusScreen />
+        </Suspense>
+      } />
+
       <Route path="/login" element={
         <PublicRoute>
           <Suspense fallback={<PublicRouteFallback />}>

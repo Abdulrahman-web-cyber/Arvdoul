@@ -71,6 +71,7 @@ import {
   handleGetQuiz,
 } from '../_shared/quizHandlers.ts';
 import { handleGetRelationshipList } from '../_shared/relationshipHandlers.ts';
+import { handleResolveProfileIdentity } from '../_shared/profileIdentityHandlers.ts';
 import {
   handleGetVibeInsights,
   handleReactToVibe,
@@ -2309,6 +2310,7 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'searchGlobalUsers') return jsonResponse(await handleSearchGlobalUsers(supabase, caller, body), 200, req);
     if (rpc === 'searchMessages') return jsonResponse(await handleSearchMessages(supabase, caller, body), 200, req);
     if (rpc === 'getRelationshipList') return jsonResponse(await handleGetRelationshipList(supabase, caller, body), 200, req);
+    if (rpc === 'resolveProfileIdentity') return jsonResponse(await handleResolveProfileIdentity(supabase, caller, body), 200, req);
     if (rpc === 'deleteUserData') return jsonResponse(await handleDeleteUserData(supabase, caller, body), 200, req);
     if (rpc === 'generateCaptionForImage') return jsonResponse(await handleGenerateCaptionForImage(supabase, caller, body), 200, req);
     if (rpc === 'generateAIContent') return jsonResponse(await handleGenerateAIContent(supabase, caller, body), 200, req);

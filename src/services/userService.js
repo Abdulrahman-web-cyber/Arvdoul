@@ -682,6 +682,20 @@ class ProfessionalUserService {
     return null;
   }
 
+  /**
+   * Resolve a QR/deep-link target through the server before navigating. A QR
+   * code is an address, not a credential: the social-gateway resolves the
+   * uid/handle with Admin credentials and re-checks both block directions and
+   * the target's privacy state. The client never treats a parsed QR string as
+   * proof that a profile is visible.
+   */
+  async resolveQrIdentity(target) {
+    const cleaned = String(target || '').trim().replace(/^@+/, '').slice(0, 128);
+    if (!cleaned) return { success: false, available: false, reason: 'invalid' };
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    return callFunction(FUNCTIONS.RESOLVE_PROFILE_IDENTITY, { target: cleaned });
+  }
+
   async _raceTimeout(promise, ms, fallback = null) {
     let timerId;
     try {
@@ -2916,12 +2930,15 @@ class ProfessionalUserService {
         canViewPrivate: !edge.isBlocked && (edge.isMutualFriend || edge.isFollowing)
       };
     } catch (err) {
+      // A failed safety-graph read is not an empty relationship. Returning an
+      // all-false edge turns a rules denial or network failure into permission
+      // to render the profile, which is an authorization bypass. Callers must
+      // render an explicit unresolved state instead.
       logger.warn('[UserService] getRelationshipState failed', { userA, userB, error: err?.message });
-      return {
-        isOwner: false, isFollowing: false, isFollower: false, isMutualFriend: false,
-        isBlocking: false, isBlockedBy: false, isBlocked: false, isMuted: false,
-        isRestricted: false, canMessage: false, canViewPrivate: false
-      };
+      const unresolved = new Error('Relationship state could not be verified.');
+      unresolved.code = 'relationship/unresolved';
+      unresolved.cause = err;
+      throw unresolved;
     }
   }
 
@@ -3427,6 +3444,92 @@ class ProfessionalUserService {
       sent: sentData?.fromUserId === fromUserId && sentData?.toUserId === toUserId && sentData.status === 'pending' ? sentData : null,
       received: receivedData?.fromUserId === toUserId && receivedData?.toUserId === fromUserId && receivedData.status === 'pending' ? receivedData : null,
     };
+  }
+
+  /**
+   * Remove a friendship: both directed follow edges, including legacy
+   * arbitrary-id duplicates. A friendship is a mutual follow, so a one-sided
+   * `unfollow` would leave the other half of the relationship and its counters
+   * behind. The transaction removes every edge once and decrements each
+   * affected counter exactly once.
+   */
+  async removeFriend(userId, friendId) {
+    if (!userId || !friendId) throw new Error('A friend is required');
+    if (userId === friendId) throw new Error('Cannot remove yourself');
+    await this._ensureInitialized();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('Removing a friend requires a connection.');
+    }
+
+    const { doc, runTransaction } = await import('firebase/firestore');
+    const countersReady = countersManager._ensure?.() ?? Promise.resolve();
+    const [forward, reverse] = await Promise.all([
+      this._findFollowEdges(userId, friendId),
+      this._findFollowEdges(friendId, userId),
+    ]);
+    const forwardIds = new Set([`${userId}_${friendId}`, ...forward.map((edge) => edge.id)]);
+    const reverseIds = new Set([`${friendId}_${userId}`, ...reverse.map((edge) => edge.id)]);
+    const forwardRefs = [...forwardIds].map((id) => doc(this.firestore, 'follows', id));
+    const reverseRefs = [...reverseIds].map((id) => doc(this.firestore, 'follows', id));
+    await countersReady;
+
+    const result = await runTransaction(this.firestore, async (transaction) => {
+      const forwardSnaps = [];
+      for (const ref of forwardRefs) forwardSnaps.push(await transaction.get(ref));
+      const reverseSnaps = [];
+      for (const ref of reverseRefs) reverseSnaps.push(await transaction.get(ref));
+
+      let removedForward = 0;
+      let removedReverse = 0;
+      forwardSnaps.forEach((snap, index) => {
+        if (!snap.exists()) return;
+        transaction.delete(forwardRefs[index]);
+        removedForward += 1;
+      });
+      reverseSnaps.forEach((snap, index) => {
+        if (!snap.exists()) return;
+        transaction.delete(reverseRefs[index]);
+        removedReverse += 1;
+      });
+      if (removedForward === 0 && removedReverse === 0) {
+        return { success: true, alreadyNotFriends: true, removedForward: 0, removedReverse: 0 };
+      }
+      if (removedForward > 0) {
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${friendId}`, field: 'followerCount', amount: -removedForward });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${userId}`, field: 'followingCount', amount: -removedForward });
+      }
+      if (removedReverse > 0) {
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${userId}`, field: 'followerCount', amount: -removedReverse });
+        await countersManager.incrementInTransaction(transaction, { docPath: `users/${friendId}`, field: 'followingCount', amount: -removedReverse });
+      }
+      return { success: true, removedForward, removedReverse };
+    });
+
+    const removedForward = Number(result?.removedForward) || 0;
+    const removedReverse = Number(result?.removedReverse) || 0;
+    if (removedForward > 0) {
+      countersManager.invalidate({ docPath: `users/${friendId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedForward });
+      countersManager.invalidate({ docPath: `users/${userId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedForward });
+      socialGraphService.applyFollowMutation(userId, friendId, { isFollowing: false, requestStatus: null, deltaApplied: -removedForward });
+    }
+    if (removedReverse > 0) {
+      countersManager.invalidate({ docPath: `users/${userId}`, field: 'followerCount', preserveOptimistic: true, delta: -removedReverse });
+      countersManager.invalidate({ docPath: `users/${friendId}`, field: 'followingCount', preserveOptimistic: true, delta: -removedReverse });
+      socialGraphService.applyFollowMutation(friendId, userId, { isFollowing: false, requestStatus: null, deltaApplied: -removedReverse });
+    }
+    patchWarmConnectionsFollow(userId, friendId, { isFollowing: false, isMutualFriend: false, requestStatus: null });
+    patchWarmConnectionsFollow(friendId, userId, { isFollowing: false, isMutualFriend: false, requestStatus: null });
+    this._invalidateUserCache(userId, {
+      preserveSafety: true,
+      detail: { actorId: userId, targetId: friendId, action: 'unfriend' },
+    });
+    this._invalidateUserCache(friendId, {
+      preserveSafety: true,
+      detail: { actorId: userId, targetId: friendId, action: 'unfriend' },
+    });
+    this._emitFollowChanged(userId, friendId, 'none');
+    this._emitFollowChanged(friendId, userId, 'none');
+    return result;
   }
 
   async getFriendRequests(userId, type = 'received', options = {}) {
@@ -4151,6 +4254,7 @@ export const getSuggestions = (uid, limit) => getUserService().getSuggestions(ui
 export const sendFriendRequest = (from, to) => getUserService().sendFriendRequest(from, to);
 export const acceptFriendRequest = (reqId, uid) => getUserService().acceptFriendRequest(reqId, uid);
 export const declineFriendRequest = (reqId, uid) => getUserService().declineFriendRequest(reqId, uid);
+export const removeFriend = (uid, friendId) => getUserService().removeFriend(uid, friendId);
 export const cancelFriendRequest = (from, to) => getUserService().cancelFriendRequest(from, to);
 export const areFriends = (a, b) => getUserService().areFriends(a, b);
 export const getFriendRequests = (uid, type, opts) => getUserService().getFriendRequests(uid, type, opts);
@@ -4179,6 +4283,7 @@ export const deleteAccount = (uid) => getUserService().deleteAccount(uid);
 // Search
 export const searchUsers = (q, opts) => getUserService().searchUsers(q, opts);
 export const getUserByUsername = (username) => getUserService().getUserByUsername(username);
+export const resolveQrIdentity = (target) => getUserService().resolveQrIdentity(target);
 
 // Verification
 export const submitVerificationApplication = (uid, data) => getUserService().submitVerificationApplication(uid, data);
@@ -4228,6 +4333,7 @@ const userServiceExport = Object.assign(getUserService, {
   sendFriendRequest,
   acceptFriendRequest,
   declineFriendRequest,
+  removeFriend,
   cancelFriendRequest,
   areFriends,
   getFriendRequests,
