@@ -885,15 +885,14 @@ class UltimateNotificationsService {
             const result = await this.cfGetNotificationStats({ userId });
             let data = result.data;
             if (data?.stats && this._readUnreadAdjustment(userId)) {
-              const unread = await this._getTotalUnreadCount(userId, { force });
-              const total = Number(data.stats.total);
+              // Apply the local read-offset to the authoritative total instead of
+              // re-reading all shards. The old second pass cost another ten
+              // Firestore reads for the same integer.
               data = {
                 ...data,
                 stats: {
                   ...data.stats,
-                  unread,
-                  read: Number.isFinite(total) ? Math.max(0, total - unread) : data.stats.read,
-                  openRate: Number.isFinite(total) && total > 0 ? Math.max(0, total - unread) / total : data.stats.openRate,
+                  unread: this._applyUnreadAdjustment(userId, Math.max(0, Number(data.stats.unread) || 0)),
                 },
               };
             }
@@ -1860,6 +1859,28 @@ class UltimateNotificationsService {
     // put; shrinking it too would subtract the same read twice.
   }
 
+  _applyUnreadAdjustment(userId, total) {
+    const adj = this._readUnreadAdjustment(userId);
+    let resolved = Math.max(0, Number(total) || 0);
+    if (typeof adj?.baselineTotal === 'number') {
+      if (resolved < adj.baselineTotal) {
+        // Server-side reconciliation caught up; clear fallback offset.
+        this._writeUnreadAdjustment(userId, null);
+        resolved = Math.max(0, resolved);
+      } else {
+        // A client-only mark-all-read fallback never decrements the shard,
+        // so the baseline stays until the shard total drops below it.
+        resolved = Math.max(0, resolved - adj.baselineTotal - (adj.delta || 0));
+      }
+    } else if (adj?.delta > 0) {
+      resolved = Math.max(0, resolved - adj.delta);
+    } else if (adj?.zeroedAt) {
+      // Legacy adjustment shape without a baseline cannot be reconciled.
+      this._writeUnreadAdjustment(userId, null);
+    }
+    return resolved;
+  }
+
   async _getTotalUnreadCount(userId, { force = false } = {}) {
     await this.ensureInitialized();
     if (!userId) return 0;
@@ -1896,25 +1917,7 @@ class UltimateNotificationsService {
           // known badge instead of showing a fabricated lower number.
           throw new Error('Notification unread total is unavailable');
         }
-        const adj = this._readUnreadAdjustment(userId);
-        let resolved = Math.max(0, total);
-        if (typeof adj?.baselineTotal === 'number') {
-          if (total < adj.baselineTotal) {
-            // Server-side reconciliation caught up; clear fallback offset.
-            this._writeUnreadAdjustment(userId, null);
-            resolved = Math.max(0, total);
-          } else {
-            // A client-only mark-all-read fallback never decrements the shard,
-            // so the baseline must stay until the shard total drops below it.
-            // Expiring it after ten minutes made the cleared badge reappear.
-            resolved = Math.max(0, total - adj.baselineTotal - (adj.delta || 0));
-          }
-        } else if (adj?.delta > 0) {
-          resolved = Math.max(0, total - adj.delta);
-        } else if (adj?.zeroedAt) {
-          // Legacy adjustment shape without a baseline cannot be reconciled.
-          this._writeUnreadAdjustment(userId, null);
-        }
+        const resolved = this._applyUnreadAdjustment(userId, total);
         this._unreadTotalCache.set(userId, { value: resolved, ts: Date.now() });
         return resolved;
       } finally {

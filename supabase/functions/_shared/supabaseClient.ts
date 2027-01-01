@@ -63,11 +63,18 @@ export function createServiceSupabaseClient(): {
 }
 
 export function extractFunctionSubpath(reqUrl: string, functionName: string): string {
-  const pathname = new URL(reqUrl).pathname.replace(/\/+$/, '');
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(reqUrl).pathname);
+  } catch {
+    pathname = new URL(reqUrl).pathname;
+  }
+  pathname = pathname.replace(/\/+$/, '');
   const marker = `/${functionName}`;
   const idx = pathname.indexOf(marker);
   const sub = idx >= 0 ? pathname.slice(idx + marker.length) : pathname;
-  return sub || '/';
+  const normalized = sub.replace(/\/{2,}/g, '/');
+  return normalized.startsWith('/') ? (normalized || '/') : `/${normalized}`;
 }
 
 export function logStructured(

@@ -26,6 +26,6 @@ describe('midnight theme and dark skeleton surfaces', () => {
   it('dark skeletons use navy glass, not white overlays', () => {
     const src = read('src/components/UI/Skeleton.jsx');
     expect(src).not.toContain('bg-white/[');
-    expect(src).toContain('var(--arv-bg-dark-glass)');
+    expect(src).toContain('var(--arv-skeleton)');
   });
 });

@@ -54,7 +54,7 @@ import {
  * ----------------------------------------------------------------------------------------- */
 const STYLES = `
 .ppr-root{
-  --ppr-blur:blur(22px) saturate(200%);
+  --ppr-blur:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   position:relative;display:block;box-sizing:border-box;width:100%;min-width:0;
   container-type:inline-size;-webkit-text-size-adjust:100%;
 }

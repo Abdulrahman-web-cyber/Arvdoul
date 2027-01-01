@@ -147,7 +147,7 @@ describe('Track B — Liquid Glass Material A–F Tokens & Zero-Glow Sweep', () 
     expect(js).toContain('sheen:');
     expect(js).toContain('undershineDark:');
     expect(json.glass.sheen).toBe('rgba(255, 255, 255, 0.18)');
-    expect(json.glass.undershineDark).toBe('rgba(0, 0, 19, 0.28)');
+    expect(json.glass.undershineDark).toBe('rgba(4, 7, 26, 0.28)');
     expect(css).toContain('--arv-glass-sheen');
     expect(css).toContain('--arv-glass-sheen-soft');
     expect(css).toContain('--arv-glass-undershine');

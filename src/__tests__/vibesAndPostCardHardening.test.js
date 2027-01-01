@@ -70,6 +70,7 @@ describe('CountersManager Legacy/Fallback Count Preservation', () => {
 describe('Vibes Online Publishing, Offline Queue & Visibility', () => {
   test('storyService queues only when offline or network drops and uses direct fallback online', () => {
     const src = read('src/services/storyService.js');
+    const serverAudience = read('supabase/functions/_shared/socialDiscoveryHandlers.ts');
     expect(src).toContain('isNavigatorOffline');
     expect(src).toContain('this._publishStoryDirectFallback(story');
     expect(src).toContain('_fromOfflineQueue: true');
@@ -77,7 +78,10 @@ describe('Vibes Online Publishing, Offline Queue & Visibility', () => {
     expect(src).toContain('async getQueueStatus(');
     expect(src).toContain('async retryPendingUploads(');
     expect(src).toContain('_emitQueueChanged(');
-    expect(src).toContain("where('selectedUserIds', 'array-contains', viewerId)");
+    // Peer audience is resolved by the server handler; the client must not
+    // fan out one equality query per peer.
+    expect(serverAudience).toContain('selectedUserIds');
+    expect(serverAudience).toContain('handlePersonalizeFeed');
     expect(src).toContain('this._fetchPublicVibesPage(userId, pageSize)');
   });
 

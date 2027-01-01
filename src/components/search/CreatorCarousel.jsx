@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { CheckCircle2, Users, Loader2, ChevronLeft, ChevronRight, UserPlus, UserCheck, Clock, MapPin } from 'lucide-react';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn, formatCount } from '../../lib/searchUtils';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { pickHandle, resolveActorName, resolveVerifiedFlag } from '../../services/profileReadModel.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 
@@ -228,7 +228,7 @@ const CreatorCard = memo(({
           )}
           style={
             !creator.isFollowing && !isRequested
-              ? { background: BRAND_GRADIENT, boxShadow: `0 8px 18px -6px ${brandRgba(0.45)}` }
+              ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }
               : undefined
           }
         >

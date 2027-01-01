@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/storyService.js
 
@@ -1299,7 +1300,7 @@ class UltimateStoryService {
               });
               resolve([]);
             }, STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS);
-            void peerVibesPromise.then((list) => {
+            peerVibesPromise.then((list) => {
               clearTimeout(timer);
               resolve(list);
             });
@@ -1457,7 +1458,7 @@ class UltimateStoryService {
           });
           resolve([]);
         }, STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS);
-        void callablePromise.then((feed) => {
+        callablePromise.then((feed) => {
           clearTimeout(timer);
           resolve(feed);
         });
@@ -1555,16 +1556,12 @@ class UltimateStoryService {
     }
   }
 
-  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize: _pageSize = 24, targetUserIds = null, hiddenAuthors = null, scanLimit = null } = {}) {
+  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null, scanLimit = null } = {}) {
     const sessionUid = this._getSessionUid();
-    if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
-      return [];
-    }
+    if (!viewerId || (sessionUid && sessionUid !== viewerId)) return [];
+
     const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
-    let cacheKey = null;
-    if (!isTargeted) {
-      cacheKey = scanLimit ? `peer_${viewerId}_partial_${scanLimit}` : `peer_${viewerId}`;
-    }
+    const cacheKey = isTargeted ? null : (scanLimit ? `peer_${viewerId}_partial_${scanLimit}` : `peer_${viewerId}`);
     const cachedPeer = this._getCachedPeerAudience(cacheKey, viewerId, scanLimit);
     if (cachedPeer !== null) return cachedPeer;
     if (cacheKey) {
@@ -1572,213 +1569,50 @@ class UltimateStoryService {
       if (inflight) return inflight;
     }
 
-    const executePeerFallback = async () => {
+    const execute = async () => {
       try {
-
-      const { getSocialGraphService } = await import('./socialGraphService.js');
-      const sg = getSocialGraphService();
-      // The write-side fan-out is the primary Vibe delivery path, but it is a
-      // Cloud Function and does not exist on a Spark deployment. This pull leg
-      // must therefore resolve the whole viewer graph itself. Reading only the
-      // 60 most recent follows hid every friend beyond that window; use the
-      // bounded edge lists (300) and intersect them for mutual follows.
-      const [hiddenSet, friendPairParticipants, followingRes, followersRes, targetedEdges] = await Promise.all([
-        hiddenAuthors instanceof Set
-          ? Promise.resolve(hiddenAuthors)
-          : this._getHiddenAuthors(viewerId),
-        this._getFriendPairDocs(viewerId),
-        isTargeted
-          ? Promise.resolve({ ids: [] })
-          : sg.listEdges(viewerId, 'following', { limit: 300 }).catch(() => ({ ids: [] })),
-        isTargeted
-          ? Promise.resolve({ ids: [] })
-          : sg.listEdges(viewerId, 'followers', { limit: 300 }).catch(() => ({ ids: [] })),
-        isTargeted
-          ? sg.getEdgeSet(viewerId, targetUserIds, { include: ['follow'] }).catch(() => new Map())
-          : Promise.resolve(new Map()),
-      ]);
-
-      const hidden = hiddenSet instanceof Set ? hiddenSet : new Set(hiddenSet || []);
-      const targetFilter = isTargeted ? new Set(targetUserIds.filter((id) => id && id !== viewerId && !hidden.has(id))) : null;
-
-      const friendPairIds = new Set();
-      (friendPairParticipants || []).forEach((parts) => {
-        if (!Array.isArray(parts)) return;
-        parts.forEach((peerId) => {
-          if (!peerId || peerId === viewerId || hidden.has(peerId)) return;
-          if (!targetFilter || targetFilter.has(peerId)) {
-            friendPairIds.add(peerId);
-          }
-        });
-      });
-
-      const followingIds = new Set(
-        (Array.isArray(followingRes?.ids) ? followingRes.ids : [])
-          .filter((id) => id && id !== viewerId && !hidden.has(id))
-      );
-      const followerIds = new Set(
-        (Array.isArray(followersRes?.ids) ? followersRes.ids : [])
-          .filter((id) => id && id !== viewerId && !hidden.has(id))
-      );
-      if (isTargeted) {
-        targetedEdges.forEach((edge, peerId) => {
-          if (!peerId || hidden.has(peerId)) return;
-          if (edge?.isFollowing) followingIds.add(peerId);
-          if (edge?.isFollower) followerIds.add(peerId);
-        });
-      }
-
-      const basePeerPool = [
-        ...new Set([
-          ...friendPairIds,
-          ...followingIds,
-          ...(targetFilter ? [...targetFilter] : []),
-        ]),
-      ].slice(0, 300);
-
-      const confirmedPairConnections = [];
-      const legacyMutualConnections = [];
-      const followerEligibleIds = [];
-      for (const peerId of basePeerPool) {
-        if (targetFilter && !targetFilter.has(peerId)) continue;
-        const isPair = friendPairIds.has(peerId);
-        const isFollowing = followingIds.has(peerId);
-        const isMutualFollow = isFollowing && followerIds.has(peerId);
-        if (isPair) {
-          confirmedPairConnections.push(peerId);
-        } else if (isMutualFollow) {
-          legacyMutualConnections.push(peerId);
-        }
-        if (isFollowing) {
-          followerEligibleIds.push(peerId);
-        }
-      }
-
-      const storiesCol = this.fs.collection(this.firestore, 'stories');
-      // Issue bounded per-peer equality queries (`userId == peerId`) instead of
-      // `userId in [...]`: Firestore Security Rules can statically prove
-      // `followEdgeExists(uid(), peerId)` and `friend_pairs` checks only when
-      // `userId` is bound to a single literal id per query.
-      const runAudienceChunks = async (ids, visibilityValue, perPeerLimit) => {
-        if (!ids.length) return [];
-        // Cover the whole bounded peer pool (300). The old 25/30 cap hid
-        // every mutual friend past it (N-beyond-window).
-        const cappedIds = ids.slice(0, isTargeted ? 30 : (scanLimit || STORY_CONFIG.FEED.PEER_AUDIENCE_PAGE_LIMIT));
-        const rows = [];
-        const CONCURRENCY = STORY_CONFIG.FEED.PEER_AUDIENCE_CONCURRENCY;
-        const skipOrdered = hasSparkIndexHint('story_peer_order');
-        for (let i = 0; i < cappedIds.length; i += CONCURRENCY) {
-          const slice = cappedIds.slice(i, i + CONCURRENCY);
-          const snaps = await Promise.all(
-            slice.map(async (peerId) => {
-              const fallbackQ = this.fs.query(
-                storiesCol,
-                this.fs.where('userId', '==', peerId),
-                this.fs.where('visibility', '==', visibilityValue),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.limit(perPeerLimit)
-              );
-              if (skipOrdered || hasSparkIndexHint('story_peer_order')) {
-                return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
-              }
-              const orderedQ = this.fs.query(
-                storiesCol,
-                this.fs.where('userId', '==', peerId),
-                this.fs.where('visibility', '==', visibilityValue),
-                this.fs.where('isDeleted', '==', false),
-                this.fs.orderBy('createdAt', 'desc'),
-                this.fs.limit(perPeerLimit)
-              );
-              try {
-                return await this.fs.getDocs(orderedQ);
-              } catch (err) {
-                if (isMissingIndexError(err)) {
-                  markSparkIndexMissing('story_peer_order');
-                  return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
-                }
-                return this.fs.getDocs(fallbackQ).catch(() => ({ docs: [] }));
-              }
-            })
-          );
-          snaps.forEach((s) => {
-            (s?.docs || []).forEach((d) => rows.push({ id: d.id, ...d.data() }));
-          });
-        }
-        return rows;
-      };
-
-      const fetchSelected = async () => {
-        const selectedFallbackQ = this.fs.query(
-          storiesCol,
-          this.fs.where('selectedUserIds', 'array-contains', viewerId),
-          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.limit(20)
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const res = await raceWithTimeout(
+          callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize }),
+          6000,
+          { fallback: null },
         );
-        if (hasSparkIndexHint('story_selected_order')) {
-          return this.fs.getDocs(selectedFallbackQ).catch(() => ({ docs: [] }));
+        const rows = Array.isArray(res?.feed) ? res.feed : [];
+        const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
+        const targetFilter = isTargeted ? new Set(targetUserIds.filter(Boolean)) : null;
+        const list = rows.filter((story) => {
+          if (!story?.id) return false;
+          const ownerId = String(story.userId || story.ownerId || story.authorId || '');
+          if (!ownerId || ownerId === viewerId) return false;
+          if (targetFilter && !targetFilter.has(ownerId)) return false;
+          if (hidden.has(ownerId)) return false;
+          if (story.isDeleted || story.status === 'expired' || story.status === 'removed') return false;
+          if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') return false;
+          return !this._isStoryExpired(story);
+        });
+        if (cacheKey) {
+          const ttl = list.length > 0
+            ? STORY_CONFIG.FEED.CACHE_TTL
+            : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
+          this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() }, ttl);
         }
-        const selectedOrderedQ = this.fs.query(
-          storiesCol,
-          this.fs.where('selectedUserIds', 'array-contains', viewerId),
-          this.fs.where('visibility', '==', STORY_CONFIG.VISIBILITY.SELECTED),
-          this.fs.where('isDeleted', '==', false),
-          this.fs.orderBy('createdAt', 'desc'),
-          this.fs.limit(20)
-        );
-        try {
-          return await this.fs.getDocs(selectedOrderedQ);
-        } catch (err) {
-          if (isMissingIndexError(err)) {
-            markSparkIndexMissing('story_selected_order');
-          }
-          return this.fs.getDocs(selectedFallbackQ).catch(() => ({ docs: [] }));
-        }
-      };
-
-      const [pairConnStories, legacyConnStories, followerStories, selectedSnap] = await Promise.all([
-        runAudienceChunks(confirmedPairConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 8),
-        runAudienceChunks(legacyMutualConnections, STORY_CONFIG.VISIBILITY.CONNECTIONS, 3),
-        runAudienceChunks(followerEligibleIds, STORY_CONFIG.VISIBILITY.FOLLOWERS, 8),
-        fetchSelected(),
-      ]);
-
-      const selectedStories = (selectedSnap?.docs || []).map((d) => ({ id: d.id, ...d.data() }));
-      const byId = new Map();
-      for (const story of [...pairConnStories, ...legacyConnStories, ...followerStories, ...selectedStories]) {
-        if (!story?.id || story.userId === viewerId) continue;
-        if (targetFilter && !targetFilter.has(story.userId)) continue;
-        if (hidden.has(story.userId)) continue;
-        if (story.isDeleted || story.status === 'expired' || story.status === 'removed') continue;
-        if (story.moderationStatus === 'rejected' || story.moderationStatus === 'removed') continue;
-        if (this._isStoryExpired(story)) continue;
-        if (!byId.has(story.id)) byId.set(story.id, story);
+        return list;
+      } catch (err) {
+        // The server audience handler is the only peer-discovery authority.
+        // A failure must not fall back to hundreds of per-peer queries.
+        logger.warn('[Story] peer audience read unavailable', { error: err?.message });
+        return [];
       }
-
-      const list = Array.from(byId.values());
-      if (cacheKey) {
-        const ttl = list.length > 0
-          ? STORY_CONFIG.FEED.CACHE_TTL
-          : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
-        this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() }, ttl);
-      }
-      return list;
-    } catch (err) {
-      logger.warn('[Story] peer audience Vibes fallback unavailable', { error: err?.message });
-      return [];
-    }
     };
 
-    if (!cacheKey) {
-      return executePeerFallback();
-    }
-    const peerPromise = executePeerFallback().finally(() => {
-      if (this._inflightRequests.get(cacheKey) === peerPromise) {
+    if (!cacheKey) return execute();
+    const promise = execute().finally(() => {
+      if (this._inflightRequests.get(cacheKey) === promise) {
         this._inflightRequests.delete(cacheKey);
       }
     });
-    this._inflightRequests.set(cacheKey, peerPromise);
-    return peerPromise;
+    this._inflightRequests.set(cacheKey, promise);
+    return promise;
   }
 
   /**
@@ -4279,12 +4113,16 @@ class UltimateStoryService {
 
     try {
       const { advertisingService } = await import('./advertisingService.js');
-      let campRes = await advertisingService.getEligibleFeedAds('stories', 4).catch(() => null);
-      let campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
-      if (campaigns.length === 0) {
-        campRes = await advertisingService.getEligibleFeedAds('home', 3).catch(() => null);
-        campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
-      }
+      const adsPromise = (async () => {
+        let campRes = await advertisingService.getEligibleFeedAds('stories', 4).catch(() => null);
+        let campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+        if (campaigns.length === 0) {
+          campRes = await advertisingService.getEligibleFeedAds('home', 3).catch(() => null);
+          campaigns = Array.isArray(campRes?.ads) ? campRes.ads : [];
+        }
+        return campaigns;
+      })();
+      const campaigns = await raceWithTimeout(adsPromise, 600, { fallback: [] });
       campaigns.forEach((camp) => {
         if (!camp) return;
         const cid = camp.campaignId || camp.id;

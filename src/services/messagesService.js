@@ -5066,6 +5066,27 @@ class UltimateMessagingService {
     }
 
     const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.SHARD_COUNT;
+    if (ids.length > 5) {
+      try {
+        const { callFunction, FUNCTIONS } = await import('./callableService.js');
+        const res = await callFunction(FUNCTIONS.GET_CONVERSATION_UNREAD_COUNTS, {
+          conversationIds: ids,
+        });
+        const counts = res?.counts && typeof res.counts === 'object' ? res.counts : null;
+        if (counts) {
+          ids.forEach((cid) => {
+            const value = Math.max(0, Number(counts[cid]) || 0);
+            map.set(cid, value);
+            this._rememberUnreadCount(userId, cid, value, activityFor.get(cid));
+          });
+          return map;
+        }
+      } catch (err) {
+        // Fall through to the bounded per-conversation read. The batch route is
+        // the fast path, not a second source of truth.
+        logger.debug('[messagesService] batched unread route unavailable', { error: err?.message });
+      }
+    }
     await Promise.all(ids.map(async (conversationId) => {
       try {
         const snap = await this.fs.getDocs(

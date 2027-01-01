@@ -1164,8 +1164,8 @@ function BottomNav() {
                   : "0 22px 52px rgba(20,18,46,.1),inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(0,0,0,.03)",
               ...(blurEnabled && tier === "liquid"
                 ? {
-                    backdropFilter: "blur(35px) saturate(180%)",
-                    WebkitBackdropFilter: "blur(35px) saturate(180%)",
+                    backdropFilter: "blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))",
+                    WebkitBackdropFilter: "blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))",
                   }
                 : {}),
             }}

@@ -623,7 +623,7 @@ const ProfileQRScannerModal = memo(({
               type="submit"
               disabled={isProcessing || !manualInput.trim()}
               style={{ background: BRAND_GRADIENT }}
-              className="w-full py-2.5 rounded-2xl text-xs font-bold text-onmedia shadow-md shadow-arvdoul-purple/25 hover:opacity-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 rounded-2xl text-xs font-bold text-onmedia shadow-md hover:opacity-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               <UserCheck className="w-4 h-4" />
               <span>Find & Open Profile</span>

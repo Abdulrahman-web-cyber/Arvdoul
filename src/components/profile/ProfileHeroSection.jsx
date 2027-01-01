@@ -444,7 +444,7 @@ const PHS_CSS = `
   position:relative;isolation:isolate;border:1px solid var(--lg-bd);
   background:var(--lg-layers),var(--lg-base);background-origin:padding-box;background-clip:padding-box;
   box-shadow:var(--lg-shadow),var(--lg-inset);
-  -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 .phs-lg::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:48%;border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(255,255,255,var(--lg-gloss)),rgba(255,255,255,0))}
 .phs-lg[data-tier="subtle"]{--lg-v:.12;--lg-b:.16;--lg-spec:.18}

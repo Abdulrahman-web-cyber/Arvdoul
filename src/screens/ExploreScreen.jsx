@@ -670,7 +670,7 @@ export default function ExploreScreen() {
             <button
               type="submit"
               className="min-h-[44px] px-4 rounded-2xl text-xs font-bold text-onmedia whitespace-nowrap shrink-0 cursor-pointer shadow-md hover:brightness-105 transition-all"
-              style={{ background: BRAND_GRADIENT, boxShadow: `0 8px 20px -6px ${brandRgba(0.45)}` }}
+              style={{ background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }}
             >
               Search
             </button>
@@ -707,7 +707,7 @@ export default function ExploreScreen() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => handleScopeChange(tab.id)}
-                  style={active ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.42)}` } : undefined}
+                  style={active ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' } : undefined}
                   className={cn(
                     "min-h-[44px] px-3.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all",
                     active
@@ -885,7 +885,7 @@ export default function ExploreScreen() {
                               )}
                               style={
                                 state === "none" || state === "follow_back"
-                                  ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.4)}` }
+                                  ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }
                                   : undefined
                               }
                             >

@@ -14,7 +14,7 @@
  * trigger a visual regression review of the whole app.
  */
 
-export const TOKEN_VERSION = '2.2.0';
+export const TOKEN_VERSION = '2.3.0';
 
 export const tokens = {
   version: TOKEN_VERSION,
@@ -59,13 +59,13 @@ export const tokens = {
     reference: {
       source: 'Arvdoul product reference (light/dark surfaces and brand accents)',
       darkSurfaces: {
-        navy950: '#010220',
-        navy900: '#030633',
-        navy850: '#0B0F45',
-        navy800: '#161762',
-        indigo900: '#161762',
-        indigo850: '#191B76',
-        indigo800: '#191B76',
+        navy950: '#070B24',
+        navy900: '#0C1233',
+        navy850: '#10173D',
+        navy800: '#141B44',
+        indigo900: '#141B44',
+        indigo850: '#1B2452',
+        indigo800: '#1B2452',
       },
       lightSurfaces: {
         lavender100: '#E7E6FD',
@@ -77,11 +77,11 @@ export const tokens = {
       },
     },
     bg: {
-      dark: '#010220',
-      darkElevated: '#030633',
-      darkDeep: '#000013',
-      darkGlass: '#0B0F45',
-      darkAccent: '#191B76',
+      dark: '#070B24',
+      darkElevated: '#0C1233',
+      darkDeep: '#04071A',
+      darkGlass: '#10173D',
+      darkAccent: '#1B2452',
       light: '#E7E6FD',
       lightElevated: '#F4F2FF',
       lightDeep: '#BFC5F9',
@@ -121,24 +121,24 @@ export const tokens = {
       busy: '#D93B4A',
     },
     surface: {
-      glassDark: 'rgba(11, 15, 69, 0.72)',
+      glassDark: 'rgba(16, 23, 61, 0.72)',
       glassLight: 'rgba(213, 215, 252, 0.74)',
-      overlay: 'rgba(1, 2, 32, 0.78)',
+      overlay: 'rgba(7, 11, 36, 0.78)',
       borderDark: 'rgba(213, 215, 252, 0.14)',
       borderLight: 'rgba(20, 18, 46, 0.10)',
-      canvasDark: '#010220',
+      canvasDark: '#070B24',
       canvasLight: '#E7E6FD',
-      canvasElevatedDark: '#030633',
+      canvasElevatedDark: '#0C1233',
       canvasElevatedLight: '#F4F2FF',
-      raisedDark: '#161762',
+      raisedDark: '#141B44',
       raisedLight: '#F8F7FF',
-      secondaryDark: '#0B0F45',
+      secondaryDark: '#10173D',
       secondaryLight: '#BFC5F9',
-      insetDark: '#030633',
+      insetDark: '#0C1233',
       insetLight: '#D5D7FC',
-      accentDark: '#191B76',
+      accentDark: '#1B2452',
       accentLight: '#D5D7FC',
-      interactiveDark: 'rgba(22, 23, 98, 0.72)',
+      interactiveDark: 'rgba(20, 27, 68, 0.72)',
       interactiveLight: 'rgba(255, 255, 255, 0.76)',
       hoverDark: 'rgba(213, 215, 252, 0.07)',
       hoverLight: 'rgba(79, 25, 237, 0.06)',
@@ -146,17 +146,17 @@ export const tokens = {
       pressedLight: 'rgba(79, 25, 237, 0.10)',
       selectedDark: 'rgba(152, 44, 232, 0.24)',
       selectedLight: 'rgba(79, 25, 237, 0.12)',
-      overlayDark: 'rgba(1, 2, 32, 0.80)',
+      overlayDark: 'rgba(7, 11, 36, 0.80)',
       overlayLight: 'rgba(231, 230, 253, 0.88)',
       borderSubtleDark: 'rgba(213, 215, 252, 0.14)',
       borderSubtleLight: 'rgba(20, 18, 46, 0.10)',
       borderStrongDark: 'rgba(213, 215, 252, 0.24)',
       borderStrongLight: 'rgba(20, 18, 46, 0.18)',
-      inputDark: 'rgba(22, 23, 98, 0.56)',
+      inputDark: 'rgba(20, 27, 68, 0.56)',
       inputLight: 'rgba(255, 255, 255, 0.76)',
       skeletonDark: 'rgba(213, 215, 252, 0.10)',
       skeletonLight: 'rgba(20, 18, 46, 0.08)',
-      mediaOverlay: 'rgba(1, 2, 32, 0.55)',
+      mediaOverlay: 'rgba(7, 11, 36, 0.55)',
       selectionDark: 'rgba(152, 44, 232, 0.32)',
       selectionLight: 'rgba(79, 25, 237, 0.16)',
     },
@@ -260,13 +260,13 @@ export const tokens = {
 
   /** Zero-glow elevation + optical glass specular rims. */
   shadow: {
-    sm: '0 1px 2px rgba(1, 2, 32, 0.12)',
-    md: '0 4px 14px rgba(1, 2, 32, 0.18)',
-    lg: '0 12px 32px rgba(1, 2, 32, 0.24)',
-    dialog: '0 24px 64px rgba(1, 2, 32, 0.42)',
+    sm: '0 1px 2px rgba(7, 11, 36, 0.12)',
+    md: '0 4px 14px rgba(7, 11, 36, 0.18)',
+    lg: '0 12px 32px rgba(7, 11, 36, 0.24)',
+    dialog: '0 24px 64px rgba(7, 11, 36, 0.42)',
     // Kept for compatibility, but deliberately no coloured bloom.
-    glow: '0 6px 20px rgba(1, 2, 32, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
-    glowStrong: '0 10px 28px rgba(1, 2, 32, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
+    glow: '0 6px 20px rgba(7, 11, 36, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+    glowStrong: '0 10px 28px rgba(7, 11, 36, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.18)',
   },
 
   /** Glassmorphism backdrop blur. */
@@ -279,7 +279,7 @@ export const tokens = {
     sheen: 'rgba(255, 255, 255, 0.18)',
     sheenSoft: 'rgba(255, 255, 255, 0.05)',
     undershineLight: 'rgba(20, 18, 46, 0.06)',
-    undershineDark: 'rgba(0, 0, 19, 0.28)',
+    undershineDark: 'rgba(4, 7, 26, 0.28)',
   },
 
   /** Vibes/Stories ring geometry. One identity state, one ring. */
@@ -298,37 +298,37 @@ export const tokens = {
     A: {
       role: 'Shell & Top Bar',
       blur: '12px',
-      dark: { bg: 'rgba(1, 2, 32, 0.82)', border: 'rgba(213, 215, 252, 0.14)' },
+      dark: { bg: 'rgba(7, 11, 36, 0.82)', border: 'rgba(213, 215, 252, 0.14)' },
       light: { bg: 'rgba(231, 230, 253, 0.86)', border: 'rgba(20, 18, 46, 0.10)' },
     },
     B: {
       role: 'Primary Navigation Dock & Rail',
       blur: '12px',
-      dark: { bg: 'rgba(11, 15, 69, 0.82)', border: 'rgba(213, 215, 252, 0.16)' },
+      dark: { bg: 'rgba(16, 23, 61, 0.82)', border: 'rgba(213, 215, 252, 0.16)' },
       light: { bg: 'rgba(244, 242, 255, 0.88)', border: 'rgba(20, 18, 46, 0.10)' },
     },
     C: {
       role: 'Feature Panels & Feed Cards',
       blur: '8px',
-      dark: { bg: 'rgba(22, 23, 98, 0.68)', border: 'rgba(213, 215, 252, 0.14)' },
+      dark: { bg: 'rgba(20, 27, 68, 0.68)', border: 'rgba(213, 215, 252, 0.14)' },
       light: { bg: 'rgba(248, 247, 255, 0.90)', border: 'rgba(20, 18, 46, 0.10)' },
     },
     D: {
       role: 'Elevated Popovers & Menus',
       blur: '12px',
-      dark: { bg: 'rgba(25, 27, 118, 0.90)', border: 'rgba(213, 215, 252, 0.20)' },
+      dark: { bg: 'rgba(27, 36, 82, 0.90)', border: 'rgba(213, 215, 252, 0.20)' },
       light: { bg: 'rgba(255, 255, 255, 0.94)', border: 'rgba(20, 18, 46, 0.12)' },
     },
     E: {
       role: 'Media Scrims & Video/Story Overlays',
       blur: '8px',
-      dark: { bg: 'rgba(1, 2, 32, 0.58)', border: 'rgba(213, 215, 252, 0.16)' },
-      light: { bg: 'rgba(1, 2, 32, 0.56)', border: 'rgba(255, 255, 255, 0.20)' },
+      dark: { bg: 'rgba(7, 11, 36, 0.58)', border: 'rgba(213, 215, 252, 0.16)' },
+      light: { bg: 'rgba(7, 11, 36, 0.56)', border: 'rgba(255, 255, 255, 0.20)' },
     },
     F: {
       role: 'Modals, Dialogs & Bottom Sheets',
       blur: '16px',
-      dark: { bg: 'rgba(11, 15, 69, 0.94)', border: 'rgba(213, 215, 252, 0.18)' },
+      dark: { bg: 'rgba(16, 23, 61, 0.94)', border: 'rgba(213, 215, 252, 0.18)' },
       light: { bg: 'rgba(255, 255, 255, 0.96)', border: 'rgba(20, 18, 46, 0.12)' },
     },
   },
@@ -479,7 +479,7 @@ export const brandHexRgba = (hex, alpha) => {
 };
 
 /** Opacity of the restrained top brand wash on the canvas. */
-export const CANVAS_GLOW = Object.freeze({ dark: 0.022, light: 0.012 });
+export const CANVAS_GLOW = Object.freeze({ dark: 0.012, light: 0.008 });
 
 /**
  * The Arvdoul screen canvas: the base background colour with a very restrained brand-violet

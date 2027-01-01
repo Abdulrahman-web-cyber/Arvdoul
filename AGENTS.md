@@ -2656,3 +2656,23 @@ its create **and** update path, pin every foreign key, and add the row to this s
   caches include the signed-in uid; an unknown uid skips coalescing rather than sharing an
   `anonymous` bucket.
 - `src/__tests__/startupAndDataLoadingReliability.test.js` pins these shapes.
+
+## Phase 3 performance and visual-restraint pass (2026-12-28)
+- **Peer Vibes are server-resolved.** `storyService._fetchPeerAudienceVibesFallback` calls
+  `GET_PERSONALIZED_VIBES` (server audience handler) and filters its page; it must never
+  fan out `listEdges`/`followers` + one `array-contains` stories query per peer. A
+  gateway/client deploy skew is absorbed by `RPC_ALIASES` in `social-gateway` plus the
+  client route-alias retry on a 404. Do not restore the per-peer client fan-out.
+- **Inbox unread badges are batched.** `notify-gateway getNotificationStats` reads all
+  notification counter shards with one `firestoreBatchGetDocs`; `messagesService
+  ._fetchUnreadCounts` uses `getConversationUnreadCounts` for more than five conversations.
+  Both routes fall back to the existing bounded per-shard/per-conversation read; the batch
+  route is the fast path, not a second source of truth.
+- **A profile snapshot timeout resolves the shell and starts one bounded point read.**
+  `AuthContext` still keeps the live `users/{uid}` listener authoritative; the fallback
+  `getDoc` exists only so profile surfaces do not wait for a 75 s transport callback.
+- **Aether Liquid is deep navy, not a violet halo.** `TOKEN_VERSION` is 2.3.0; dark canvas
+  is `#070B24`, raised surfaces are `#141B44`, `--arv-ambient` is near zero, Tailwind's
+  default elevation utilities resolve through the token shadow scale, and glass blur is
+  capped at the heavy tier. Keep `index.html`, `manifest.json`, `tokens.js`, `tokens.css`
+  and `tokens.json` byte-aligned.

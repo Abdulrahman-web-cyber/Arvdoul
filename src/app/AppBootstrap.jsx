@@ -175,7 +175,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             // onAuthStateChanged observer.
             const onAuthChanged = (event) => {
               const uid = event?.detail?.uid;
-              if (uid) void triggerDrain(uid);
+              if (uid) triggerDrain(uid);
             };
             if (typeof window !== 'undefined') {
               window.addEventListener('arvdoul:auth_changed', onAuthChanged);

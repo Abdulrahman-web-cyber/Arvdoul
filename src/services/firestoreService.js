@@ -29,6 +29,8 @@ import {
 } from './supabaseMediaClient.js';
 
 
+const recordedPostViewDays = new Set();
+
 const CONFIG = {
   ALLOWED_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉', '👎', '👏', '🚀', '💯'],
   REACTIONS_SUBCOLLECTION: 'reactions',
@@ -2868,12 +2870,20 @@ class EnterpriseFirestoreService {
 
   async recordPostView(postId, _userId) {
     await this.ensureInitialized();
-    // Counting is server-authoritative: the per-(post,viewer,day) dedupe
-    // transaction, the daily stat and the sharded total are written by the
-    // `recordPostView` callable. The client no longer writes
-    // `posts/{id}/view_aggregate`, `/daily_stats` or `/view_shards` (rules deny
-    // those writes — the posts `{subcollection}` rule binds every child id to
-    // the caller's uid, so a direct write was always denied).
+    // Counting is server-authoritative. The client memo prevents a virtualized
+    // card remount / feed revisit from re-issuing the same Edge request all day;
+    // the server still enforces its own per-(post,viewer,day) idempotency.
+    const viewerId = _userId || this.auth?.currentUser?.uid || 'session';
+    const day = new Date().toISOString().slice(0, 10);
+    const memoKey = `${viewerId}:${postId}:${day}`;
+    if (recordedPostViewDays.has(memoKey)) {
+      return { success: true, counted: false, deduped: true };
+    }
+    recordedPostViewDays.add(memoKey);
+    if (recordedPostViewDays.size > 1000) {
+      const oldest = recordedPostViewDays.values().next().value;
+      if (oldest) recordedPostViewDays.delete(oldest);
+    }
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const result = await callFunction(FUNCTIONS.RECORD_POST_VIEW, { postId });
@@ -2882,6 +2892,7 @@ class EnterpriseFirestoreService {
       }
       return { success: true, counted: Boolean(result?.counted) };
     } catch (error) {
+      recordedPostViewDays.delete(memoKey);
       logger.warn('recordPostView failed', { postId, error: error.message });
       return { success: false, error: error.message };
     }

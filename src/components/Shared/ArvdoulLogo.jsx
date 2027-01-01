@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { LOGO, WORDMARK } from './ArvdoulBrandAssets.js';
-import { brandRgba } from '../../design-system/tokens.js';
+
 
 /**
  * ArvdoulEmblem - Brand Insignia using official light & dark high-resolution assets
@@ -53,14 +53,13 @@ export const ArvdoulEmblem = memo(({
       style={{
         width: s,
         height: s,
-        ...(showPlate && !isLight ? { boxShadow: `0 2px 16px ${brandRgba(0.3)}` } : {}),
+        ...(showPlate && !isLight ? { boxShadow: 'var(--arv-shadow-md)' } : {}),
       }}
     >
       <LazyImage
         src={logoSrc}
         alt={alt}
         className="w-full h-full object-contain block select-none pointer-events-none"
-        style={{ filter: `drop-shadow(0 2px 12px ${brandRgba(0.35)})` }}
         loading="eager"
         decoding="async"
       />

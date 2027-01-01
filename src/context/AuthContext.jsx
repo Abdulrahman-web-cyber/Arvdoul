@@ -791,9 +791,43 @@ export function AuthProvider({ children }) {
       setProfileResolved(true);
       initialProfileLoaded.current = true;
       isFirstSnapshot = false;
+      // The snapshot can be delayed by a locked IndexedDB or a stalled
+      // websocket. A bounded point read is a fallback for the profile data,
+      // not a second subscription: the live snapshot still wins when it
+      // arrives. Without it the shell resolved but profile surfaces could
+      // stay empty for the whole transport timeout.
+      void (async () => {
+        try {
+          const { doc, getDoc } = await import('firebase/firestore');
+          const firestore = activeUserService.firestore;
+          if (!firestore) return;
+          const snap = await Promise.race([
+            getDoc(doc(firestore, 'users', uid)),
+            new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+          ]);
+          if (!snap || !snap.exists?.()) return;
+          if (!isMounted.current || generation !== profileListenerGenerationRef.current) return;
+          if (prevProfileRef.current?.uid === uid && prevProfileRef.current?.isProfileComplete === true) return;
+          const profile = hydrateAndPreserveProfileCounts(
+            { id: snap.id, ...snap.data() },
+            uid,
+            useProfileStore.getState(),
+          );
+          prevProfileRef.current = profile;
+          setUserProfile(profile);
+          syncUserWithAppStore(firebaseUser, profile, setCurrentUserRef.current);
+          if (profile.isProfileComplete === true || profile.profileCompletedAt) writeWarmProfile(uid, profile);
+          markAppMilestone('profileFallbackFetched', 'Profile point-read after snapshot timeout');
+        } catch (err) {
+          __log.warn('[Auth] profile fallback read failed', err?.message);
+        }
+      })();
     };
 
     fallbackTimer = setTimeout(() => {
+      if (isMounted.current && generation === profileListenerGenerationRef.current) {
+        markAppMilestone('profileSnapshotTimeout', 'No cache/server snapshot within 2.5 s; UI resolved from warm/auth identity');
+      }
       resolveWithAuthFallback('Profile snapshot timeout – resolving with auth-only identity');
     }, 2500);
 
@@ -830,11 +864,19 @@ export function AuthProvider({ children }) {
           if (!firstSnapRecorded) {
             firstSnapRecorded = true;
             profileSetupRetryRef.current.delete(uid);
+            const fromCache = Boolean(snap?.metadata?.fromCache);
             finishProfileSubSpan({
-              cacheStatus: snap?.metadata?.fromCache ? 'hit' : 'network',
-              reason: snap?.metadata?.fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
+              cacheStatus: fromCache ? 'hit' : 'network',
+              reason: fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
             });
-            markAppMilestone('realtimeProfileAttached', snap?.metadata?.fromCache ? 'From cache' : 'From server');
+            markAppMilestone(
+              'profileSnapshotReceived',
+              fromCache ? 'First snapshot from cache' : 'First snapshot from server',
+            );
+            markAppMilestone(
+              fromCache ? 'cachedProfileSnapshotReceived' : 'serverProfileSnapshotReceived',
+              fromCache ? 'Cache snapshot arrived' : 'Server snapshot arrived',
+            );
           }
           // Ignore snapshots from a superseded listener (account switch).
           if (!isMounted.current || generation !== profileListenerGenerationRef.current) return;
@@ -976,6 +1018,7 @@ export function AuthProvider({ children }) {
             }
 
             if (isFirstSnapshot) {
+              markAppMilestone('profileHydrationCompleted', 'Profile document applied to app state');
               const today = new Date().toISOString().slice(0, 10);
               const dailyKey = `${uid}:${today}`;
               if (profile.lastActiveDay === today) {
@@ -1047,28 +1090,40 @@ export function AuthProvider({ children }) {
               }
               const deviceId = getOrCreateDeviceId();
               const deviceKey = `${uid}:${deviceId}`;
+              const deviceRegKey = `arvdoul_device_reg_${deviceKey}`;
               let shouldRegisterDevice = !_attemptedDeviceReg.has(deviceKey);
               if (shouldRegisterDevice) {
                 try {
-                  if (sessionStorage.getItem(`arvdoul_device_reg_${deviceKey}`) === '1') {
+                  if (sessionStorage.getItem(deviceRegKey) === '1') {
                     shouldRegisterDevice = false;
                   }
                 } catch (error) { logIgnored('src/context/AuthContext.jsx:981')(error); /* storage restricted */ }
               }
               if (shouldRegisterDevice) {
-                _attemptedDeviceReg.add(deviceKey);
-                import('../services/callableService.js')
-                  .then(({ callFunction, FUNCTIONS }) =>
-                    callFunction(FUNCTIONS.REGISTER_DEVICE_SESSION, {
-                      deviceId,
-                      label: getDeviceLabel(),
-                      platform: 'web',
+                // Registration is a non-critical side effect. Keep it off the
+                // profile-snapshot critical path so a slow Edge write cannot
+                // compete with first paint; failures re-arm for a later session.
+                const schedule = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+                  ? (fn) => window.requestIdleCallback(fn, { timeout: 5000 })
+                  : (fn) => setTimeout(fn, 3000);
+                schedule(() => {
+                  _attemptedDeviceReg.add(deviceKey);
+                  import('../services/callableService.js')
+                    .then(({ callFunction, FUNCTIONS }) =>
+                      callFunction(FUNCTIONS.REGISTER_DEVICE_SESSION, {
+                        deviceId,
+                        label: getDeviceLabel(),
+                        platform: 'web',
+                      })
+                    )
+                    .then(() => {
+                      try { sessionStorage.setItem(deviceRegKey, '1'); } catch (error) { logIgnored('src/context/AuthContext.jsx:994')(error); /* ignore */ }
                     })
-                  )
-                  .then(() => {
-                    try { sessionStorage.setItem(`arvdoul_device_reg_${deviceKey}`, '1'); } catch (error) { logIgnored('src/context/AuthContext.jsx:994')(error); /* ignore */ }
-                  })
-                  .catch((err) => __log.warn('[Auth] device session registration skipped', err?.message));
+                    .catch((err) => {
+                      _attemptedDeviceReg.delete(deviceKey);
+                      __log.warn('[Auth] device session registration skipped', err?.message);
+                    });
+                });
               }
             }
 
@@ -1277,6 +1332,7 @@ export function AuthProvider({ children }) {
       );
       
 
+      markAppMilestone('realtimeProfileAttached', 'Firestore profile listener registered');
       // Only the current generation may own the unsubscribe handle.
       if (generation === profileListenerGenerationRef.current) {
         unsubscribeProfileRef.current = unsubscribe;
@@ -1545,6 +1601,7 @@ export function AuthProvider({ children }) {
               setProfileResolved(true);
               initialProfileLoaded.current = true;
               markAppMilestone('warmProfileApplied', 'Instant frame-1 warm profile');
+              markAppMilestone('cachedProfileApplied', 'Warm profile rendered before Firestore snapshot');
             } else {
               if (!initialProfileLoaded.current) {
                 setLoading(true);

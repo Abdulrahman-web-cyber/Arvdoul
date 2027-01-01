@@ -221,7 +221,7 @@ export default function MarketplaceScreen() {
             onClick={() => setSelectedCategory(cat)}
             className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
               selectedCategory === cat
-                ? 'bg-arvdoul-gradient text-onmedia shadow-md shadow-arvdoul-purple/30'
+                ? 'bg-arvdoul-gradient text-onmedia shadow-md'
                 : isDark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-elevated)_80%,transparent)] text-arv-ink-muted hover:text-onmedia' : 'bg-white text-arv-ink shadow-sm'
             }`}
           >
@@ -346,7 +346,7 @@ export default function MarketplaceScreen() {
                 <button type="button"
                   onClick={() => handleBuyWithCoins(prod)}
                   disabled={!marketplaceEnabled || buyingId !== null || Number(prod.stock ?? 1) <= 0}
-                  className="px-4 py-2.5 bg-arvdoul-gradient text-onmedia rounded-xl text-xs font-bold shadow-lg shadow-arvdoul-purple/20 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-4 py-2.5 bg-arvdoul-gradient text-onmedia rounded-xl text-xs font-bold shadow-lg flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {!marketplaceEnabled
                     ? 'Paused'
@@ -457,7 +457,7 @@ export default function MarketplaceScreen() {
                     setSelectedProduct(null);
                   }}
                   disabled={!marketplaceEnabled || buyingId !== null}
-                  className="px-6 py-3 bg-arvdoul-gradient text-onmedia rounded-2xl text-sm font-bold shadow-xl shadow-arvdoul-purple/30 hover:scale-105 transition-transform flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-6 py-3 bg-arvdoul-gradient text-onmedia rounded-2xl text-sm font-bold shadow-xl hover:scale-105 transition-transform flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {!marketplaceEnabled ? 'Purchases Paused' : 'Confirm & Buy Now'}
                 </button>
@@ -512,7 +512,7 @@ export default function MarketplaceScreen() {
                     href={safeDownloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-onmedia shadow-xl shadow-arvdoul-purple/30 flex items-center justify-center gap-2 hover:opacity-95"
+                    className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-onmedia shadow-xl flex items-center justify-center gap-2 hover:opacity-95"
                   >
                     <Download className="w-5 h-5" /> Download Digital Asset Pack (.zip)
                   </a>
@@ -613,7 +613,7 @@ export default function MarketplaceScreen() {
 
                 <button
                   type="submit"
-                  className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-onmedia shadow-xl shadow-arvdoul-purple/25 hover:opacity-95"
+                  className="w-full py-4 rounded-2xl font-bold bg-arvdoul-gradient text-onmedia shadow-xl hover:opacity-95"
                 >
                   🚀 Publish to Marketplace
                 </button>

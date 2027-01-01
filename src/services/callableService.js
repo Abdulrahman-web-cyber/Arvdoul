@@ -330,6 +330,7 @@ export const FUNCTIONS = {
 
   // Stories / Vibes
   GET_PERSONALIZED_VIBES: 'personalizeFeed',
+  GET_CONVERSATION_UNREAD_COUNTS: 'getConversationUnreadCounts',
   GENERATE_CAPTION_FOR_IMAGE: 'generateCaptionForImage',
   PUBLISH_VIBE: 'publishVibe',
   GET_QUIZ: 'getQuiz',

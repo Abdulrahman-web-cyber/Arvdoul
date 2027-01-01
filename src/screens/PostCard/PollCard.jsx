@@ -28,7 +28,7 @@ const STYLES = `
   border:1px solid var(--plc-border);
   background:var(--plc-layers),var(--plc-base);background-origin:border-box;
   box-shadow:var(--plc-shadow),var(--plc-inset);
-  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 .plc[data-theme="light"]{
   --plc-tx:#111827;--plc-text2:rgba(15,23,42,0.66);
   --plc-base:rgba(255,255,255,0.74);--plc-solid:#FFFFFF;--plc-border:rgba(15,23,42,0.10);

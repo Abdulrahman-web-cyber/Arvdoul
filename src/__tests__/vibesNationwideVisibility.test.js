@@ -31,6 +31,8 @@ jest.unstable_mockModule('../utils/OfflineQueue.js', () => ({
 }));
 
 const hydrateProfiles = jest.fn(async (ids) => ids.map((id) => ({ id, isPrivate: false })));
+getEdgeSet.mockResolvedValue(new Map());
+listEdges.mockResolvedValue({ ids: [] });
 
 jest.unstable_mockModule('../services/socialGraphService.js', () => ({
   getSocialGraphService: () => ({
@@ -107,48 +109,42 @@ function makeFs(stories) {
   };
 }
 
-test('a mutual friend beyond the old 60/30 windows still contributes connections Vibes', async () => {
-  const following = Array.from({ length: 100 }, (_, i) => `friend${i}`);
-  const followers = [...following];
-  listEdges.mockImplementation(async (_uid, kind) => ({ ids: kind === 'following' ? following : followers }));
-  getEdgeSet.mockResolvedValue(new Map());
-
-  const stories = [
-    { id: 'vibe-friend0', data: () => ({ userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 1 }) },
-    { id: 'vibe-friend80', data: () => ({ userId: 'friend80', visibility: 'connections', isDeleted: false, createdAt: 2 }) },
-  ];
+test('peer Vibes are resolved by the server audience handler, not a per-peer client fan-out', async () => {
+  callFunction.mockResolvedValue({
+    feed: [
+      { id: 'vibe-friend0', userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 1 },
+      { id: 'vibe-friend80', userId: 'friend80', visibility: 'connections', isDeleted: false, createdAt: 2 },
+    ],
+  });
 
   const svc = getStoryService();
   svc.initialized = true;
   svc.firestore = {};
   svc.auth = { currentUser: { uid: 'viewer' } };
-  svc.fs = makeFs(stories);
+  svc.fs = makeFs([]);
   svc._getHiddenAuthors = async () => new Set();
   svc.feedCache.clear();
 
   const result = await svc._fetchPeerAudienceVibesFallback('viewer', { pageSize: 24 });
 
-  expect(listEdges).toHaveBeenCalledWith('viewer', 'following', { limit: 300 });
-  expect(listEdges).toHaveBeenCalledWith('viewer', 'followers', { limit: 300 });
-  // The old implementation resolved each peer through getEdgeSet, which capped
-  // the graph at the 60 recent follows it had already read.
+  expect(callFunction).toHaveBeenCalledWith('GET_PERSONALIZED_VIBES', { pageSize: 24 });
+  expect(listEdges).not.toHaveBeenCalled();
   expect(getEdgeSet).not.toHaveBeenCalled();
   expect(result.map((s) => s.id)).toEqual(expect.arrayContaining(['vibe-friend0', 'vibe-friend80']));
   svc.destroy();
 });
 
 test('a stale service auth object still reads peer Vibes from the live window session', async () => {
-  listEdges.mockResolvedValue({ ids: ['friend0'] });
-  getEdgeSet.mockResolvedValue(new Map());
+  callFunction.mockResolvedValue({
+    feed: [{ id: 'vibe-friend0', userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 1 }],
+  });
 
   const svc = getStoryService();
   svc.initialized = true;
   svc.firestore = {};
   svc.auth = null;
   global.window = { _arvdoul_auth: { currentUser: { uid: 'viewer' } } };
-  svc.fs = makeFs([
-    { id: 'vibe-friend0', data: () => ({ userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 1 }) },
-  ]);
+  svc.fs = makeFs([]);
   svc._getHiddenAuthors = async () => new Set();
   svc.feedCache.clear();
 
@@ -182,10 +178,11 @@ test('public Vibes still load when the service auth object has not caught up', a
 
 test('public discovery is merged even when the callable returns a following page', async () => {
   callFunction.mockResolvedValue({
-    feed: [{ id: 'vibe-following', userId: 'followed', visibility: 'public', isDeleted: false, createdAt: 3 }],
+    feed: [
+      { id: 'vibe-following', userId: 'followed', visibility: 'public', isDeleted: false, createdAt: 3 },
+      { id: 'vibe-friend0', userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 2 },
+    ],
   });
-  listEdges.mockImplementation(async (_uid, kind) => ({ ids: kind === 'following' ? ['friend0'] : ['friend0'] }));
-  getEdgeSet.mockResolvedValue(new Map());
 
   const stories = [
     { id: 'vibe-friend0', data: () => ({ userId: 'friend0', visibility: 'connections', isDeleted: false, createdAt: 2 }) },

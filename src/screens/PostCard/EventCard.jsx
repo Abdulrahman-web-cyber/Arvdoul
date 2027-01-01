@@ -91,7 +91,7 @@ const EVENT_CARD_CSS = `
     linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.01));
   position:relative;isolation:isolate;border:1px solid var(--ev-hair);border-radius:20px;
   background:var(--ev-layers),var(--ev-base);background-origin:border-box;box-shadow:var(--ev-shadow),var(--ev-inset);
-  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 @supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
   .ev-shell{border-color:transparent}
   .ev-shell::before{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;z-index:4;background:var(--ev-rim);

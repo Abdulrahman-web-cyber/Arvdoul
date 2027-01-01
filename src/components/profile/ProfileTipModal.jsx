@@ -236,7 +236,7 @@ export default function ProfileTipModal({
                         className={cn(
                           'flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl font-semibold text-sm transition-all border cursor-pointer',
                           isSelected
-                            ? 'text-onmedia border-transparent shadow-md shadow-arvdoul-purple/25'
+                            ? 'text-onmedia border-transparent shadow-md'
                             : 'bg-arv-canvas-elevated dark:bg-white/[0.05] text-arv-ink dark:text-arv-ink border-arv-line dark:border-white/10 hover:border-arvdoul-purple/60'
                         )}
                       >
@@ -318,7 +318,7 @@ export default function ProfileTipModal({
                     'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-bold text-sm text-onmedia transition-all shadow-md',
                     submitting || hasInsufficientBalance || effectiveAmount <= 0
                       ? 'bg-arv-surface-secondary dark:bg-white/10 text-arv-ink-secondary dark:text-arv-ink-secondary cursor-not-allowed opacity-70 shadow-none'
-                      : 'hover:opacity-95 shadow-arvdoul-purple/25 cursor-pointer'
+                      : 'hover:opacity-95 cursor-pointer'
                   )}
                 >
                   {submitting ? (

@@ -130,7 +130,7 @@ const revealInList = (list, el) => {
 const STYLES = `
 .ptb-wrap{container-type:inline-size;width:100%;min-width:0}
 .ptb-root{
-  --ptb-blur:blur(18px) saturate(165%);
+  --ptb-blur:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   position:relative;isolation:isolate;display:flex;align-items:stretch;box-sizing:border-box;
   width:100%;min-width:0;margin:0;padding:0;border-radius:18px;
   -webkit-backdrop-filter:var(--ptb-blur);backdrop-filter:var(--ptb-blur);

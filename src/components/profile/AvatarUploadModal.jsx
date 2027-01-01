@@ -293,7 +293,7 @@ const AvatarUploadModal = memo(({
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     style={{ background: BRAND_GRADIENT }}
-                    className="w-full py-3 min-h-[44px] px-4 rounded-2xl font-semibold text-sm text-onmedia hover:opacity-95 shadow-lg shadow-arvdoul-purple/25 transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    className="w-full py-3 min-h-[44px] px-4 rounded-2xl font-semibold text-sm text-onmedia hover:opacity-95 shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                   >
                     <Upload className="w-4 h-4" />
                     <span>Select from Device</span>
