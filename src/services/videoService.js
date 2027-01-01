@@ -1300,6 +1300,7 @@ class UltimateVideoService {
         category: 'sparks',
         label: `Load Sparks: ${options.feedType || 'sparks'}`,
         detail: options.cursor || options.lastDocSnapshot ? 'next page' : 'initial page',
+        signal: options.signal,
       },
       async () => {
         await this.ensureInitialized();

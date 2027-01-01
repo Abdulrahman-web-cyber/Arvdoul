@@ -517,9 +517,14 @@ const READ_ONLY_EDGE_RPCS = new Set([
 // Route aliases survive a gateway/client deploy skew where the client bundle is
 // newer than the deployed handler name. They resolve to the same handler.
 const EDGE_ROUTE_FALLBACKS = {
-  personalizeFeed: ['/rpc/getPersonalizedVibes', '/rpc/personalizedFeed'],
+  // Only aliases the social gateway explicitly maps are safe fallbacks. The
+  // `/rpc/personalizedFeed` path was not in older deployments and produced a
+  // second 404 that masked the real contract error. Keep the legacy alias that
+  // the gateway has supported since the first migration.
+  personalizeFeed: ['/rpc/getPersonalizedVibes'],
 };
 const _inflightReadRpcs = new Map();
+const _inflightReadRpcStarts = new Map();
 
 function stableRpcKey(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -575,11 +580,13 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     : null;
 
   if (dedupeKey && _inflightReadRpcs.has(dedupeKey)) {
+    const originalStart = _inflightReadRpcStarts.get(dedupeKey);
     return trackLoadSpan(
       {
         category: 'edge',
         label: `Edge: ${functionName}`,
         detail: `${route.fn}${route.path} (coalesced)`,
+        startedAtPerf: originalStart?.startedAtPerf,
       },
       (span) => {
         span?.setOutcome?.('coalesced');
@@ -689,12 +696,17 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     return executeRpc();
   }
 
+  const startedAtPerf = typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
   const rpcPromise = executeRpc().finally(() => {
     if (_inflightReadRpcs.get(dedupeKey) === rpcPromise) {
       _inflightReadRpcs.delete(dedupeKey);
+      _inflightReadRpcStarts.delete(dedupeKey);
     }
   });
   _inflightReadRpcs.set(dedupeKey, rpcPromise);
+  _inflightReadRpcStarts.set(dedupeKey, { startedAtPerf });
   return rpcPromise;
 }
 

@@ -2676,3 +2676,26 @@ its create **and** update path, pin every foreign key, and add the row to this s
   default elevation utilities resolve through the token shadow scale, and glass blur is
   capped at the heavy tier. Keep `index.html`, `manifest.json`, `tokens.js`, `tokens.css`
   and `tokens.json` byte-aligned.
+
+## Performance remediation invariants (2026-12-28)
+- Boot diagnostics use one monotonic clock. `devLoadDiagnostics` stores `startedAtPerf`
+  for active spans and `deltaMs` for milestone intervals; do not reintroduce
+  `Date.now()` into an elapsed calculation. `clearDevLoadDiagnostics` must clear active
+  spans/milestones and invalidate old epochs.
+- Profile listener setup is single-flight per uid. `profileSetupInFlightRef` covers the
+  window before `onSnapshot` returns, and every success/failure/teardown path clears it.
+  Mark `realtimeProfileAttached` before registering the listener; a cache snapshot can be
+  synchronous.
+- A timed-out surface must abort its read: `useSparksFeed` and `getStoriesFeed` accept an
+  `AbortSignal`, and `trackLoadSpan` closes the span on abort. Do not add a new feed loader
+  that ignores the signal.
+- Vibes discovery legs are optional. The public/peer/personalized legs use
+  `STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS` for first paint and refresh late results through
+  `arvdoul:vibes_updated`; do not await them unbounded.
+- Inbox last-message hydration is bounded-concurrency (four workers, ten ids per Firestore
+  request). The safety graph read is bounded and falls back to the warm both-direction
+  snapshot; if neither is available the inbox fails closed.
+- Edge routes: only retry aliases the checked-in gateway maps. `personalizeFeed` fallback is
+  `/rpc/getPersonalizedVibes`; the unsupported `/rpc/personalizedFeed` path must not return.
+- Post-commit poll notification/XP work runs after the response via
+  `EdgeRuntime.waitUntil` when available; never hold a committed vote for secondary work.

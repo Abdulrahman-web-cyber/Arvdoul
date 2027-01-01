@@ -33,7 +33,7 @@ import { purgeQueueForOwner } from "../offline/syncEngine.js";
 import { countersManager } from "../utils/CountersManager.js";
 import { settingsService } from "../services/settingsService.js";
 import { purgeMessageDraftsForOwner } from "../config/messagingContracts.js";
-import { markAppMilestone, startLoadSpan } from "../utils/devLoadDiagnostics.js";
+import { clearDevLoadDiagnostics, markAppMilestone, startLoadSpan } from "../utils/devLoadDiagnostics.js";
 import { setAccountRestriction, clearAccountRestriction } from "../utils/accountRestriction.js";
 
 const _attemptedDailyLogin = new Set();
@@ -607,6 +607,10 @@ export function AuthProvider({ children }) {
   // before the listener exists so concurrent auth callbacks cannot start a
   // second setup for the same account.
   const profileSubscriptionUidRef = useRef(null);
+  // The uid whose listener setup is currently awaiting Firestore init. The
+  // subscription ref is only populated after onSnapshot returns, so without
+  // this guard concurrent auth callbacks can start duplicate listeners.
+  const profileSetupInFlightRef = useRef(null);
   // A bounded retry for a transient (timeout/unavailable) profile-listener
   // setup failure. Without it the auth fallback resolved and the listener was
   // never attempted again on the same session.
@@ -679,6 +683,7 @@ export function AuthProvider({ children }) {
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
       profileSubscriptionUidRef.current = null;
+      profileSetupInFlightRef.current = null;
       useProfileStore.getState().clear();
       useAnalyticsStore.getState().clear();
       logger.debug('auth context cleanup completed');
@@ -732,6 +737,7 @@ export function AuthProvider({ children }) {
         markAppMilestone('authServicesReady', 'Auth & User services loaded');
         logger.debug('auth services initialized');
       } catch (error) {
+        finishInitSpan();
         if (!mounted || abortController.signal.aborted) return;
         __log.error('❌ Service initialization failed:', error);
         setError('Failed to initialize authentication services');
@@ -761,10 +767,14 @@ export function AuthProvider({ children }) {
     // uid (token/provider updates, StrictMode remounts); each repeat used to
     // tear down and recreate the snapshot listener. That produced six
     // simultaneous "Attach realtime profile snapshot" spans for one document.
-    if (profileSubscriptionUidRef.current === uid && unsubscribeProfileRef.current) {
+    if (
+      profileSubscriptionUidRef.current === uid
+      && (unsubscribeProfileRef.current || profileSetupInFlightRef.current === uid)
+    ) {
       return;
     }
     profileSubscriptionUidRef.current = uid;
+    profileSetupInFlightRef.current = uid;
 
     // Invalidate any in-flight setup and tear down the current listener BEFORE
     // awaiting, so a concurrent sign-in cannot resurrect a stale subscription.
@@ -776,10 +786,19 @@ export function AuthProvider({ children }) {
     // or Termux environments) can never trap loading=true / profileResolved=false.
     let isFirstSnapshot = true;
     let fallbackTimer = null;
+    // The span is created after this watchdog is armed. Keep its finish handle
+    // here so a snapshot timeout closes the operation instead of leaving an
+    // "Attach realtime profile snapshot" span active for the whole session.
+    let finishProfileSubSpan = null;
     const resolveWithAuthFallback = (reason) => {
       if (!isFirstSnapshot || !isMounted.current || initialProfileLoaded.current) return;
       if (generation !== profileListenerGenerationRef.current) return;
       __log.warn(reason);
+      finishProfileSubSpan?.({
+        cacheStatus: 'coalesced',
+        reason: 'Resolved from warm/auth identity before the snapshot arrived',
+      });
+      finishProfileSubSpan = null;
       const warmMatches = Boolean(
         prevProfileRef.current &&
         prevProfileRef.current.uid === uid &&
@@ -832,7 +851,7 @@ export function AuthProvider({ children }) {
     }, 2500);
 
     try {
-      const finishProfileSubSpan = startLoadSpan({
+      finishProfileSubSpan = startLoadSpan({
         category: 'profile',
         label: 'Attach realtime profile snapshot',
         reason: 'Initializing Firestore and awaiting initial users/{uid} document',
@@ -852,11 +871,16 @@ export function AuthProvider({ children }) {
       // A newer setup started while we were awaiting - abandon this one.
       if (generation !== profileListenerGenerationRef.current) {
         clearTimeout(fallbackTimer);
-        finishProfileSubSpan({ cacheStatus: 'coalesced' });
+        finishProfileSubSpan?.({ cacheStatus: 'coalesced' });
+        if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
         return;
       }
 
       const userDocRef = doc(firestore, 'users', uid);
+      // Mark the attach boundary before registering: a cache snapshot can be
+      // delivered synchronously, which previously made "snapshot received"
+      // appear earlier than "listener attached".
+      markAppMilestone('realtimeProfileAttached', 'Firestore profile listener registered');
 
       let firstSnapRecorded = false;
       const unsubscribe = onSnapshot(userDocRef,
@@ -865,10 +889,11 @@ export function AuthProvider({ children }) {
             firstSnapRecorded = true;
             profileSetupRetryRef.current.delete(uid);
             const fromCache = Boolean(snap?.metadata?.fromCache);
-            finishProfileSubSpan({
+            finishProfileSubSpan?.({
               cacheStatus: fromCache ? 'hit' : 'network',
               reason: fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
             });
+            finishProfileSubSpan = null;
             markAppMilestone(
               'profileSnapshotReceived',
               fromCache ? 'First snapshot from cache' : 'First snapshot from server',
@@ -1314,6 +1339,9 @@ export function AuthProvider({ children }) {
           if (generation === profileListenerGenerationRef.current) {
             if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
             if (unsubscribeProfileRef.current === unsubscribe) unsubscribeProfileRef.current = null;
+            if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
+            finishProfileSubSpan?.({ cacheStatus: 'network', reason: 'Profile snapshot listener failed', error: err });
+            finishProfileSubSpan = null;
           }
           if (isFirstSnapshot && isMounted.current && !initialProfileLoaded.current) {
             const warmMatches = Boolean(
@@ -1332,10 +1360,10 @@ export function AuthProvider({ children }) {
       );
       
 
-      markAppMilestone('realtimeProfileAttached', 'Firestore profile listener registered');
       // Only the current generation may own the unsubscribe handle.
       if (generation === profileListenerGenerationRef.current) {
         unsubscribeProfileRef.current = unsubscribe;
+        profileSetupInFlightRef.current = null;
       } else {
         unsubscribe();
       }
@@ -1344,8 +1372,11 @@ export function AuthProvider({ children }) {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
+      finishProfileSubSpan?.({ cacheStatus: 'network', reason: 'Profile listener setup failed', error: err });
+      finishProfileSubSpan = null;
       if (generation !== profileListenerGenerationRef.current) return;
       if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
+      if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
       __log.error('Failed to setup realtime profile:', err);
       if (!initialProfileLoaded.current) {
         const warmMatches = Boolean(
@@ -1439,7 +1470,12 @@ export function AuthProvider({ children }) {
       pendingAppleRedirect = false;
     }
     const pendingOAuthRedirect = pendingGoogleRedirect || pendingAppleRedirect;
+    let finishInitialAuthSpan = null;
     const authReadyTimer = setTimeout(() => {
+      finishInitialAuthSpan?.({
+        reason: 'Auth ready watchdog elapsed before the first onAuthStateChanged callback',
+      });
+      finishInitialAuthSpan = null;
       // OAuth redirect responses need a longer window for Firebase to consume
       // the provider callback. Do not release profile surfaces as anonymous
       // while that hand-off is still pending.
@@ -1454,7 +1490,7 @@ export function AuthProvider({ children }) {
       setAuthState((prev) => (prev === AuthState.BOOTING ? AuthState.UNAUTHENTICATED : prev));
     }, pendingOAuthRedirect ? 15000 : (storedSession ? 4500 : 2500));
     
-    const finishInitialAuthSpan = startLoadSpan({
+    finishInitialAuthSpan = startLoadSpan({
       category: 'auth',
       label: 'Resolve Firebase Auth session',
       reason: 'Awaiting authService.initialize() and initial onAuthStateChanged callback',
@@ -1488,9 +1524,10 @@ export function AuthProvider({ children }) {
 
         unsubscribeAuthRef.current = onAuthStateChanged(auth, async (firebaseUser) => {
           clearTimeout(authReadyTimer);
-          finishInitialAuthSpan({
+          finishInitialAuthSpan?.({
             reason: firebaseUser ? 'Signed-in user restored' : 'Anonymous / signed-out state confirmed',
           });
+          finishInitialAuthSpan = null;
           if (!authResolutionMilestoneRef.current) {
             authResolutionMilestoneRef.current = true;
             markAppMilestone('authStateResolved', firebaseUser ? 'authenticated' : 'guest');
@@ -1658,7 +1695,9 @@ export function AuthProvider({ children }) {
             profileListenerGenerationRef.current++;
             if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
             profileSubscriptionUidRef.current = null;
+            profileSetupInFlightRef.current = null;
             profileSetupRetryRef.current.delete(departingUid);
+            clearDevLoadDiagnostics();
             clearSessionStores();
             AuthStorageManager.clearAll();
             clearOnboardingRequired();
@@ -1711,7 +1750,9 @@ export function AuthProvider({ children }) {
             profileListenerGenerationRef.current++;
             if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
             profileSubscriptionUidRef.current = null;
+            profileSetupInFlightRef.current = null;
             profileSetupRetryRef.current.delete(expiredUid);
+            clearDevLoadDiagnostics();
             clearSessionStores();
             AuthStorageManager.clearAll();
             debouncedToast('Session expired. Please sign in again.', 'info');
@@ -1747,10 +1788,13 @@ export function AuthProvider({ children }) {
     return () => {
       abortController.abort();
       clearTimeout(authReadyTimer);
+      finishInitialAuthSpan?.({ reason: 'Auth listener effect torn down' });
+      finishInitialAuthSpan = null;
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
       profileSubscriptionUidRef.current = null;
+      profileSetupInFlightRef.current = null;
       unsubscribeAuthRef.current = null;
       unsubscribeIdTokenRef.current = null;
       unsubscribeProfileRef.current = null;

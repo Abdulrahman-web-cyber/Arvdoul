@@ -84,7 +84,7 @@ const STORY_CONFIG = {
     // resolved, the slow leg continues, and a Vibes update event refreshes the
     // surfaces from its cache. This is a bounded, observable degradation, not
     // a silent timeout: the cache and event still carry the late result.
-    OPTIONAL_LEG_WAIT_MS: 6000,
+    OPTIONAL_LEG_WAIT_MS: 1800,
     // The pull fallback resolves per-author visibility, so it can require one
     // bounded equality query per peer. The first paint uses OPTIONAL_LEG_WAIT_MS
     // and refreshes when the complete peer pass lands; do not reduce this to a
@@ -1173,6 +1173,7 @@ class UltimateStoryService {
         category: 'vibes',
         label: 'Load Vibes strip',
         detail: options?.lastDocId || options?.publicCursor ? 'next page' : 'feed',
+        signal: options?.signal,
       },
       async (span) => {
         await this.ensureInitialized();
@@ -1283,6 +1284,38 @@ class UltimateStoryService {
       const publicPagePromise = (isFirstPage || publicCursor)
         ? this._fetchPublicVibesPage(effectiveUid, fetchLimit, { cursor: publicCursor })
         : Promise.resolve({ stories: [], nextCursor: null, hasMore: false });
+      // Public discovery is an optional leg for first paint. A cold public scan
+      // must not hold the whole Vibes strip open; the late result invalidates
+      // the viewer page and raises the same refresh event the peer leg uses.
+      let publicLegTimedOut = false;
+      const publicPageForPage = new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          publicLegTimedOut = true;
+          logger.warn('[Story] public Vibes leg exceeded the first-page budget; continuing in background', {
+            budgetMs: STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS,
+          });
+          resolve({ stories: [], nextCursor: null, hasMore: false });
+        }, STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS);
+        publicPagePromise.then((page) => {
+          clearTimeout(timer);
+          resolve(page);
+        }).catch((err) => {
+          clearTimeout(timer);
+          logger.warn('[Story] public Vibes leg failed', { error: err?.message });
+          resolve({ stories: [], nextCursor: null, hasMore: false });
+        });
+      });
+      if (isFirstPage) {
+        publicPagePromise.then((latePublicPage) => {
+          if (!publicLegTimedOut || !Array.isArray(latePublicPage?.stories) || latePublicPage.stories.length === 0) return;
+          this._invalidateViewerFeedPages(effectiveUid);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+              detail: { action: 'refreshed', userId: effectiveUid, source: 'public-vibes-late' },
+            }));
+          }
+        }).catch((err) => logIgnored('src/services/storyService.js:public-late-refresh')(err));
+      }
 
       const peerVibesPromise = isFirstPage
         ? this._fetchPeerAudienceVibesFallback(effectiveUid, {
@@ -1339,9 +1372,9 @@ class UltimateStoryService {
         feedSnapPromise,
         batchedStoriesPromise,
         isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
-        isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, fetchLimit, { publicPage: publicPagePromise, peerPage: peerVibesForPage }) : Promise.resolve([]),
+        isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, fetchLimit, { publicPage: publicPageForPage, peerPage: peerVibesForPage }) : Promise.resolve([]),
         peerVibesForPage,
-        publicPagePromise,
+        publicPageForPage,
       ]);
 
       const stories = [];
