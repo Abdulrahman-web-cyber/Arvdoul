@@ -8,7 +8,7 @@
 // navigates, so profile_info/creator scopes remain enforced by their own rules.
 
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
-import { firestoreGetDoc, getFirebaseAdminAvailability } from './firebaseAdminRest.ts';
+import { firestoreGetDoc, firestoreRunQuery, getFirebaseAdminAvailability } from './firebaseAdminRest.ts';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -79,7 +79,30 @@ export async function handleResolveProfileIdentity(
 
   let isFollowing = false;
   if (uid !== caller.uid) {
+    // Follow edges are normally the canonical `{follower}_{following}` id, but
+    // pre-migration edges may carry an arbitrary id. Resolve both shapes; a
+    // failed lookup fails closed to "not following", never to "visible".
     isFollowing = Boolean(await firestoreGetDoc(`follows/${caller.uid}_${uid}`, { useAdmin: true }).catch(() => null));
+    if (!isFollowing) {
+      try {
+        const rows = await firestoreRunQuery('', {
+          from: [{ collectionId: 'follows' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'followerId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+                { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: uid } } },
+              ],
+            },
+          },
+          limit: 1,
+        }, { useAdmin: true });
+        isFollowing = rows.length > 0;
+      } catch {
+        isFollowing = false;
+      }
+    }
   }
   if (profile.isPrivate === true && uid !== caller.uid && !isFollowing) {
     return { success: true, available: false, reason: 'private' };

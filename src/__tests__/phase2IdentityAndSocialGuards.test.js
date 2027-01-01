@@ -46,6 +46,8 @@ describe('Phase 2 identity, profile and social graph contracts', () => {
     expect(handler).toContain('profile.isPrivate === true');
     expect(handler).toContain('available: false');
     expect(handler).toContain('users/${uid}');
+    expect(handler).toContain('firestoreRunQuery');
+    expect(handler).toContain("fieldPath: 'followingId'");
     expect(read('supabase/functions/social-gateway/index.ts')).toContain("rpc === 'resolveProfileIdentity'");
     expect(read('src/services/supabaseEdgeClient.js')).toContain("resolveProfileIdentity: { fn: 'social-gateway'");
     expect(read('src/components/profile/ProfileQRScannerModal.jsx')).toContain('await userService.resolveQrIdentity(');
