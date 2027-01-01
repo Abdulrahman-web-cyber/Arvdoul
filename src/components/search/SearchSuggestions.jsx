@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { Search, Clock, TrendingUp, User, Video, FileText, Hash, X, ArrowUpLeft } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { cn, highlightText } from '../../lib/searchUtils';
 
 /**
@@ -109,7 +109,7 @@ const SearchSuggestions = memo(({
       role="listbox"
       aria-label="Search suggestions"
       className="arv-glass-f absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl overflow-hidden"
-      style={isDark ? { boxShadow: `0 24px 64px -18px ${brandRgba(0.28)}` } : undefined}
+      style={isDark ? { boxShadow: 'var(--arv-shadow-md)' } : undefined}
     >
       {/* Recent Searches */}
       {visibleRecent.length > 0 && (

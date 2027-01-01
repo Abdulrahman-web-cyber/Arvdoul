@@ -62,9 +62,11 @@ import {
   handleGenerateFriendRecommendations,
   handleGetPersonalizedFeedML,
   handlePersonalizeFeed,
+  handleRecordReferral,
   handlePublishVibe,
   handleSearchGlobalUsers,
   handleSearchMessages,
+  handleGetConversationUnreadCounts,
 } from '../_shared/socialDiscoveryHandlers.ts';
 import {
   handleAnswerQuiz,
@@ -169,6 +171,14 @@ const MAX_GROUP_CALL_PARTICIPANTS = 6;
 const GROUP_MAX_PARTICIPANTS = 250;
 const GROUP_INVITE_BATCH_MAX = 50;
 const MAX_PENDING_JOIN_REQUESTS = 200;
+
+// Compatibility aliases for older client bundles / gateways during rollout.
+// They resolve to the same handlers below; they are not a second authority.
+const RPC_ALIASES: Record<string, string> = {
+  getPersonalizedVibes: 'personalizeFeed',
+  personalizedFeed: 'personalizeFeed',
+  getPersonalizedFeed: 'getPersonalizedFeedML',
+};
 
 function pendingJoinRequestCount(conv: Record<string, unknown>): number {
   const map = conv.joinRequests && typeof conv.joinRequests === 'object'
@@ -559,7 +569,8 @@ Deno.serve(async (req: Request) => {
     if (!(await verifyRequestAppCheck(req))) {
       return jsonResponse({ success: false, error: { code: 'functions/unauthenticated', message: 'Valid Firebase App Check attestation required.' } }, 401, req);
     }
-    const rpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
+    const rawRpc = route.startsWith('/rpc/') ? route.slice(5) : route.replace(/^\/+/, '');
+    const rpc = RPC_ALIASES[rawRpc] || rawRpc;
     const caller = await authenticateFirebaseRequest(req, { requireVerified: rpc !== 'deleteUserData' });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
     const callerDoc = await assertActiveFirestoreAccount(caller.uid, caller.token);
@@ -2305,6 +2316,8 @@ Deno.serve(async (req: Request) => {
     if (rpc === 'getQuiz') return jsonResponse(await handleGetQuiz(supabase, caller, body), 200, req);
     if (rpc === 'answerQuiz') return jsonResponse(await handleAnswerQuiz(supabase, caller, body), 200, req);
     if (rpc === 'personalizeFeed') return jsonResponse(await handlePersonalizeFeed(supabase, caller, body), 200, req);
+    if (rpc === 'recordReferral') return jsonResponse(await handleRecordReferral(supabase, caller, body), 200, req);
+    if (rpc === 'getConversationUnreadCounts') return jsonResponse(await handleGetConversationUnreadCounts(supabase, caller, body), 200, req);
     if (rpc === 'getPersonalizedFeedML') return jsonResponse(await handleGetPersonalizedFeedML(supabase, caller, body), 200, req);
     if (rpc === 'generateFriendRecommendations') return jsonResponse(await handleGenerateFriendRecommendations(supabase, caller, body), 200, req);
     if (rpc === 'searchGlobalUsers') return jsonResponse(await handleSearchGlobalUsers(supabase, caller, body), 200, req);

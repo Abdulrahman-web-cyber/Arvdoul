@@ -38,8 +38,8 @@ const QUESTION_CARD_STYLES = `
   background-origin: border-box;
   box-shadow: var(--qc-shadow), var(--qc-inset);
   color: var(--qc-tx);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
+  backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
 }
 .qc-shell[data-theme="light"] {
   --qc-tx: #111827;

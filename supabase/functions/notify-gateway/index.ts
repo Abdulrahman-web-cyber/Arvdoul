@@ -18,6 +18,7 @@ import { buildCorsHeaders, jsonResponse ,
 } from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
+  firestoreBatchGetDocs,
   firestoreCommitWrites,
   firestoreDeleteDoc,
   firestoreGetDoc,
@@ -515,16 +516,19 @@ Deno.serve(async (req: Request) => {
       if (targetUid !== caller.uid && !(await checkIsAdminCaller(caller))) {
         throw new GatewayHttpError(403, 'functions/permission-denied', 'Cannot read another user notification stats.');
       }
-      let unread = 0;
-      const reads = await Promise.allSettled(
-        Array.from({ length: NOTIFICATION_SHARDS }, (_, i) =>
-          firestoreGetDoc(`notification_counters/${targetUid}_shard_${i}`, { callerToken: caller.token, useAdmin: false }),
-        ),
+      // One Firestore :batchGet round trip instead of NOTIFICATION_SHARDS
+      // independent REST reads. The counters are server-owned accounting, so the
+      // admin credential is appropriate here; the route already proves the
+      // caller is the owner (or an admin).
+      const shardPaths = Array.from(
+        { length: NOTIFICATION_SHARDS },
+        (_, i) => `notification_counters/${targetUid}_shard_${i}`,
       );
-      for (const r of reads) {
-        if (r.status === 'fulfilled' && r.value) {
-          unread += Math.max(0, Number(r.value.count || 0));
-        }
+      const shardDocs = await firestoreBatchGetDocs(shardPaths, { callerToken: caller.token, useAdmin: false });
+      let unread = 0;
+      for (const path of shardPaths) {
+        const row = shardDocs[path];
+        if (row) unread += Math.max(0, Number(row.count || 0));
       }
       return jsonResponse({
         success: true,

@@ -138,7 +138,7 @@ describe('Top-10 Upgrade 3: Compact EventCard, Isolated PollCard, Liquid Glass &
   test('EventCard uses compact horizontal thumbnail layout without banned fabricated strings', () => {
     const evSrc = read('src/screens/PostCard/EventCard.jsx');
     expect(evSrc).toMatch(/\.ev-thumb/);
-    expect(evSrc).toMatch(/backdrop-filter:\s*blur\(22px\)\s*saturate\(180%\)/);
+    expect(evSrc).toMatch(/backdrop-filter:\s*blur\(var\(--arv-glass-blur-heavy\)\)\s*saturate\(var\(--arv-glass-saturate\)\)/);
     expect(evSrc).toMatch(/brandRgba/);
     expect(evSrc).not.toMatch(/['"]TBD['"]/);
     expect(evSrc).not.toMatch(/Unknown host/);

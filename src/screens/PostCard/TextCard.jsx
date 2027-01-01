@@ -84,7 +84,7 @@ const STYLES = `
   margin:12px 16px;padding:clamp(16px,4.2vw,26px);
   border-radius:22px;border:1px solid var(--tc-border);
   background:var(--tc-surface);box-shadow:var(--tc-shadow);
-  -webkit-backdrop-filter:blur(24px) saturate(140%);backdrop-filter:blur(24px) saturate(140%);
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   color:var(--tc-text);font-family:var(--tc-font);isolation:isolate;overflow:hidden;
   -webkit-text-size-adjust:100%;text-size-adjust:100%;
 }

@@ -3865,6 +3865,14 @@ service cloud.firestore {
       allow write: if false; // scheduled functions update
     }
 
+    // ==================== REFERRAL ATTRIBUTION ====================
+    match /referrals/{userId} {
+      // Server-only writes (social-gateway `recordReferral`). The new user may
+      // read their own attribution; admins may read the queue.
+      allow read: if isSignedIn() && (userId == uid() || isAdmin());
+      allow write: if false;
+    }
+
     // ==================== USER EVENTS (append-only analytics) ====================
     match /user_events/{eventId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());

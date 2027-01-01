@@ -28,7 +28,7 @@ import {
   Star,
 } from "lucide-react";
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
-import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { resolveActorName, pickHandle, resolveVerifiedFlag } from '../../services/profileReadModel.js';
 import { cn, formatCount } from "../../lib/searchUtils";
 import ProfileAvatar from '../profile/ProfileAvatar';
@@ -686,7 +686,7 @@ const UserResult = memo(({
           )}
           style={
             resolvedState === 'none' || resolvedState === 'follow_back'
-              ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` }
+              ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }
               : undefined
           }
         >

@@ -6,7 +6,7 @@ import { TrendingUp, Hash, Users, Eye, MessageCircle, CheckCircle2, ChevronRight
 import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { cn, formatCount } from '../../lib/searchUtils';
-import { BRAND_GRADIENT, brandRgba, tokens } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT, tokens } from '../../design-system/tokens.js';
 import { resolveActorName, pickHandle, resolveVerifiedFlag } from '../../services/profileReadModel.js';
 import ProfileAvatar from '../profile/ProfileAvatar';
 
@@ -64,7 +64,7 @@ const TrendingSection = memo(({
         animate={{ opacity: 1 }}
         transition={motionEnabled ? spring.card : { duration: 0 }}
         className="arv-glass-c rounded-2xl overflow-hidden"
-        style={isDark ? { boxShadow: `0 20px 56px -22px ${brandRgba(0.18)}` } : undefined}
+        style={isDark ? { boxShadow: 'var(--arv-shadow-md)' } : undefined}
       >
         {loading ? (
           <LoadingSkeleton type={type} />

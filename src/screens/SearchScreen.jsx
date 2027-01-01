@@ -29,7 +29,7 @@ import TrendingSection from '../components/search/TrendingSection';
 import CreatorCarousel from '../components/search/CreatorCarousel';
 import SearchFilters from '../components/search/SearchFilters';
 import SponsoredPostCard from '../components/Ads/SponsoredPostCard';
-import { BRAND_GRADIENT, brandRgba } from '../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import ErrorState from '../design-system/ErrorState.jsx';
 import { useFeatureFlag } from '../hooks/useFeatureFlag.js';
 import { prefetchRoute } from '../utils/routePrefetcher.js';
@@ -1065,7 +1065,7 @@ const SearchScreen = memo(() => {
                   key={cat.id}
                   onClick={() => handleCategoryClick(cat.id)}
                   aria-pressed={isSelected}
-                  style={isSelected ? { background: BRAND_GRADIENT, boxShadow: `0 6px 16px -6px ${brandRgba(0.45)}` } : undefined}
+                  style={isSelected ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' } : undefined}
                   className={cn(
                     "min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple",
                     isSelected
@@ -1333,8 +1333,8 @@ const SpotlightHubs = memo(({ onSelect, motionEnabled }) => {
               )}
               style={
                 isPrimaryTile
-                  ? { background: BRAND_GRADIENT, boxShadow: `0 16px 36px -14px ${brandRgba(0.45)}` }
-                  : { boxShadow: `0 16px 40px -22px ${brandRgba(0.18)}` }
+                  ? { background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }
+                  : { boxShadow: 'var(--arv-shadow-md)' }
               }
             >
               <div className="flex items-start justify-between gap-2 mb-5">

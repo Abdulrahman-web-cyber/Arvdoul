@@ -18,7 +18,8 @@ import {
   Coins, BarChart2, ChevronRight, Info, Video,
 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
-import { shareProfile, getProfileUrl, copyToClipboard } from '../../utils/shareUtils.js';
+import { shareProfile, getProfileUrl, copyToClipboard, shareUrl } from '../../utils/shareUtils.js';
+import { buildReferralLink } from '../../services/referralService.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
@@ -211,6 +212,20 @@ const ProfileOptionsMenu = ({
     }
   }, [profileUrl, onClose]);
 
+  const handleInvite = useCallback(async () => {
+    try {
+      const res = await shareUrl(buildReferralLink(profile || { uid: userId }), {
+        title: 'Join me on Arvdoul',
+        text: 'Create your Arvdoul account with my invite link.',
+      });
+      if (res?.copied) toast.success('Invite link copied to clipboard!');
+      onClose?.();
+    } catch (error) {
+      logIgnored('src/components/profile/ProfileOptionsMenu.jsx:invite')(error);
+      toast.error('Could not share invite link.');
+    }
+  }, [profile, userId, onClose]);
+
   const handleBlock = useCallback(async () => {
     if (!user?.uid || busy) return;
     setBusy('block');
@@ -394,6 +409,13 @@ const ProfileOptionsMenu = ({
             />
             {isOwner && (
               <>
+                <ActionRow
+                  icon={UserPlus}
+                  label="Invite Friends"
+                  subtitle="Share your referral link and grow your circle"
+                  onClick={handleInvite}
+                  isDark={isDark}
+                />
                 <ActionRow
                   icon={QrCode}
                   label="Identity QR Code"

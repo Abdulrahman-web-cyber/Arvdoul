@@ -12,9 +12,9 @@
     <link rel="icon" type="image/png" href="/icons/icon.png" />
     <link rel="apple-touch-icon" href="/icons/icon.png" />
     
-    <!-- Theme Color: matches the token canvas (#010220 dark). ThemeProvider
+    <!-- Theme Color: matches the token canvas (#070B24 dark). ThemeProvider
          syncs this at runtime so light mode updates the browser chrome too. -->
-    <meta name="theme-color" content="#010220" />
+    <meta name="theme-color" content="#070B24" />
 
     <!-- Self-hosted fonts: preload the two faces the shell paints with so the
          first text render does not wait on the CSS fetch. -->
@@ -108,7 +108,7 @@
           root.classList.add(isDark ? 'dark' : 'light');
           if (isMidnight) root.classList.add('midnight');
           root.setAttribute('data-theme', isMidnight ? 'midnight' : (isDark ? 'dark' : 'light'));
-          var bg = isDark ? '#010220' : '#E7E6FD';
+          var bg = isDark ? '#070B24' : '#E7E6FD';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
@@ -127,7 +127,7 @@
         font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       }
       html[data-theme="dark"], html[data-theme="dark"] body {
-        background: #010220;
+        background: #070B24;
       }
 
       #root {
@@ -162,7 +162,7 @@
       }
       html[data-theme="dark"] .app-loading,
       html.dark .app-loading {
-        background: #010220;
+        background: #070B24;
         color: #eceafd;
       }
       .app-loading__row {

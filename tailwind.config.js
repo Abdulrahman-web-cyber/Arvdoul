@@ -84,6 +84,15 @@ export default {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
       },
       boxShadow: {
+        // Default elevation utilities are the token scale, not Tailwind's
+        // stock blue-black bloom. Components that use `shadow-md`/`shadow-lg`
+        // therefore inherit the restrained Aether elevation automatically.
+        sm: shadow.sm,
+        DEFAULT: shadow.sm,
+        md: shadow.md,
+        lg: shadow.lg,
+        xl: shadow.lg,
+        '2xl': shadow.lg,
         'arvdoul-glass': shadow.md,
         'arvdoul-button': shadow.sm,
         'arvdoul-glow': shadow.glow,

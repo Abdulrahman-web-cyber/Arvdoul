@@ -389,7 +389,7 @@ describe('Splash boot, anti-blink guard, brand wordmark, unified progress & prof
 
     expect(html).not.toContain('.av-boot');
     expect(html).not.toContain('.av-boot-mark');
-    expect(html).toContain('#010220');
+    expect(html).toContain('#070B24');
     expect(html).toContain('#E7E6FD');
 
     expect(profileMy).toContain("arvdoul:sync_progress");

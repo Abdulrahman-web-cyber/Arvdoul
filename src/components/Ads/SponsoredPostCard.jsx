@@ -31,6 +31,7 @@ import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
+import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
 
 const adMediaUrl = (ad) => ad?.mediaUrl || ad?.imageUrl || ad?.thumbnailUrl || ad?.sourcePostSnapshot?.thumbnailUrl || null;
 const adClickUrl = (ad) => ad?.clickUrl || ad?.destinationUrl || ad?.link || ad?.url || null;
@@ -162,15 +163,19 @@ export default function SponsoredPostCard({
     setHasRecordedImpression(false);
     (async () => {
       try {
-        const picked = await selectAdForPlacement({
-          placement: campaignPlacement,
-          userId: user?.uid || null,
-          limit: 5,
-          allowLegacyFallback: Boolean(user?.uid),
-          requireMediaForLegacy: true,
-          allowGoogleAds: true,
-          allowHouseFallback: true,
-        });
+        const picked = await raceWithTimeout(
+          selectAdForPlacement({
+            placement: campaignPlacement,
+            userId: user?.uid || null,
+            limit: 5,
+            allowLegacyFallback: Boolean(user?.uid),
+            requireMediaForLegacy: true,
+            allowGoogleAds: true,
+            allowHouseFallback: true,
+          }),
+          600,
+          { fallback: null },
+        );
         if (!isMounted) return;
         if (picked) {
           setAd(normalizeAd(picked));

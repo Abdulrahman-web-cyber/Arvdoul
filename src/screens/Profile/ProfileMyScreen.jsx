@@ -322,7 +322,7 @@ const PMS_CSS = `
     linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));
   position:relative;isolation:isolate;border:1px solid var(--rim-bd);border-radius:24px;
   background:var(--layers),var(--base);background-origin:padding-box;background-clip:padding-box;box-shadow:var(--shadow),var(--inset);
-  -webkit-backdrop-filter:blur(var(--blur)) saturate(180%);backdrop-filter:blur(var(--blur)) saturate(180%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 .pms-glass::after{content:"";position:absolute;z-index:-1;left:0;right:0;top:0;height:56%;border-radius:inherit;pointer-events:none;
   background:radial-gradient(70% 100% at 50% 0%,rgba(255,255,255,var(--gloss)),rgba(255,255,255,0) 72%)}
 .pms-glass[data-tier="subtle"]{--blur:14px;--spec:.12;--cv:.07;--cb:.10;--gloss:.04;border-radius:22px}

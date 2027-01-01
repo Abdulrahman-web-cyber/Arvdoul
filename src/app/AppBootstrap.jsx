@@ -20,6 +20,7 @@ import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js'
 import { ConsentProvider } from '../context/ConsentContext.jsx';
 import { featureFlagService } from '../services/featureFlagService.js';
 import { markAppMilestone } from '../utils/devLoadDiagnostics.js';
+import { captureReferralFromLocation } from '../services/referralService.js';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
 const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
@@ -175,7 +176,9 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             // onAuthStateChanged observer.
             const onAuthChanged = (event) => {
               const uid = event?.detail?.uid;
-              if (uid) void triggerDrain(uid);
+              if (uid) {
+                triggerDrain(uid).catch((err) => __log.warn('Offline drain failed:', err.message));
+              }
             };
             if (typeof window !== 'undefined') {
               window.addEventListener('arvdoul:auth_changed', onAuthChanged);
@@ -332,6 +335,7 @@ export default function AppBootstrap() {
   const [liteMotion, setLiteMotion] = useState(() => getAdaptiveTuning().isLiteMode);
 
   useEffect(() => {
+    captureReferralFromLocation();
     const syncMotion = () => setLiteMotion(getAdaptiveTuning().isLiteMode);
     window.addEventListener('arvdoul-litemode-change', syncMotion);
     return () => window.removeEventListener('arvdoul-litemode-change', syncMotion);

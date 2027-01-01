@@ -7,7 +7,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 import { cn } from '../../lib/utils';
-import { BRAND_GRADIENT, brandRgba } from '../../design-system/tokens.js';
+import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 
 const DEFAULT_FILTER_STATE = {
   contentType: 'all',
@@ -83,7 +83,7 @@ const SearchFilters = memo(({
             )}
             style={{
               maxHeight: '85dvh',
-              boxShadow: isDark ? `0 25px 80px -15px ${brandRgba(0.28)}` : undefined,
+              boxShadow: isDark ? 'var(--arv-shadow-md)' : undefined,
             }}
           >
             {/* Mobile grab bar */}
@@ -229,7 +229,7 @@ const SearchFilters = memo(({
                 type="button"
                 onClick={handleApply}
                 className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl font-semibold text-sm text-onmedia shadow-lg hover:brightness-105 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                style={{ background: BRAND_GRADIENT, boxShadow: `0 8px 20px -6px ${brandRgba(0.45)}` }}
+                style={{ background: BRAND_GRADIENT, boxShadow: 'var(--arv-shadow-md)' }}
               >
                 Apply filters
               </button>

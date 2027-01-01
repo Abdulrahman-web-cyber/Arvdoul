@@ -86,7 +86,7 @@ const POSTCARD_CSS = `
 
 .pc-card{position:relative;width:100%;min-width:0;flex-shrink:0;box-sizing:border-box;overflow:hidden;margin:8px 0;border-radius:22px;border:1px solid var(--pc-border);background:var(--pc-card);
   box-shadow:var(--pc-inset),var(--pc-shadow);color:var(--pc-text);font-family:inherit;
-  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);-webkit-tap-highlight-color:transparent}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));-webkit-tap-highlight-color:transparent}
 @supports ((mask-composite:exclude) or (-webkit-mask-composite:xor)){
   .pc-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;z-index:0;
     background:linear-gradient(140deg,rgba(255,255,255,.42),rgba(255,255,255,.06) 32%,${brandRgba(0.36)});
@@ -239,7 +239,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-overlay-clear{background:transparent}
 .pc-sheet{position:relative;width:100%;max-width:420px;max-height:88vh;max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px));
   border-radius:26px 26px 0 0;border:1px solid var(--pc-border);border-bottom:0;background:var(--pc-sheet);box-shadow:var(--pc-inset),0 -16px 36px -24px rgba(0,0,0,.5);
-  -webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 @media (min-width:640px){.pc-sheet{border-radius:26px;border-bottom:1px solid var(--pc-border);padding-bottom:16px}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pc-sheet{background:var(--pc-solid)}}
 @media (prefers-reduced-transparency:reduce){.pc-sheet{-webkit-backdrop-filter:none;backdrop-filter:none;background:var(--pc-solid)}}
@@ -260,7 +260,7 @@ html.arvdoul-lite-mode .pc-pulse{animation:none}
 .pc-list-item:disabled{opacity:.5;cursor:not-allowed}
 .pc-reactions{position:fixed;z-index:1001;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:min(300px,calc(100vw - 24px));padding:10px;border-radius:22px;
   border:1px solid var(--pc-border);background:var(--pc-sheet);box-shadow:var(--pc-inset),0 14px 30px -18px rgba(0,0,0,.5);
-  -webkit-backdrop-filter:blur(26px) saturate(150%);backdrop-filter:blur(26px) saturate(150%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 .pc-reaction{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:60px;padding:6px 2px;border:0;border-radius:14px;background:none;font:inherit;font-size:24px;line-height:1.2;cursor:pointer}
 .pc-reaction small{font-size:10.5px;font-weight:600;color:var(--pc-text2)}
 @media (hover:hover){.pc-reaction:hover{background:var(--pc-surface-hover)}}

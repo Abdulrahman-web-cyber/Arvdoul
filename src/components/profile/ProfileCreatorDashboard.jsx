@@ -99,9 +99,9 @@ const PCD_CSS = `
     linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));
   position:relative;isolation:isolate;border:1px solid var(--pcd-edge);border-radius:24px;
   background:var(--pcd-layers),var(--pcd-base);background-origin:border-box;box-shadow:var(--pcd-shadow),var(--pcd-inset);
-  -webkit-backdrop-filter:blur(22px) saturate(190%);backdrop-filter:blur(22px) saturate(190%)}
+  -webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}
 .pcd-glass[data-folded="true"]{border-radius:22px}
-@media (max-width:639px){.pcd-glass{-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%)}}
+@media (max-width:639px){.pcd-glass{-webkit-backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));backdrop-filter:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate))}}
 @supports ((-webkit-mask-composite:xor) or (mask-composite:exclude)){
   .pcd-glass{border-color:transparent}
   .pcd-glass::before{content:"";position:absolute;inset:-1px;padding:1px;border-radius:inherit;pointer-events:none;z-index:3;background:var(--pcd-rim);

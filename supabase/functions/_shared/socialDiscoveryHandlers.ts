@@ -622,10 +622,6 @@ export async function handlePersonalizeFeed(
     }, { useAdmin: true }),
   ]);
 
-  const resolveStoryOwnerId = (story: Record<string, unknown>): string => {
-    const value = story.userId ?? story.ownerId ?? story.authorId;
-    return typeof value === 'string' ? value : '';
-  };
   const followersOfCallerSet = new Set<string>();
   for (const row of followerRows) {
     if (row.followerId) followersOfCallerSet.add(String(row.followerId));
@@ -649,8 +645,8 @@ export async function handlePersonalizeFeed(
   // private account's public Vibe leaks in the callable path.
   const missingPrivacyOwners = Array.from(new Set(
     stories
-      .filter((s) => s.authorIsPrivate === undefined && resolveStoryOwnerId(s) !== caller.uid)
-      .map((s) => resolveStoryOwnerId(s))
+      .filter((s) => s.authorIsPrivate === undefined && String(s.userId || s.ownerId || s.authorId || '') !== caller.uid)
+      .map((s) => String(s.userId || s.ownerId || s.authorId || ''))
       .filter(Boolean),
   ));
   const authorPrivacyDocs = missingPrivacyOwners.length > 0
@@ -809,7 +805,7 @@ export async function handleGetPersonalizedFeedML(
     feed,
     posts: feed,
     count: feed.length,
-    nextCursor: hasMore ? feed.at(-1)?.id || null : null,
+    nextCursor: hasMore ? feed[feed.length - 1]?.id || null : null,
     hasMore,
   };
 }
@@ -1398,4 +1394,111 @@ export async function handleGenerateAIContent(
   return { success: true, content, mode };
 }
 
+// ---------------------------------------------------------------------------
+// 12. Conversation unread counts (batched)
+// ---------------------------------------------------------------------------
+// Per-conversation inbox badges used to require one Firestore subcollection
+// query per row (up to 50 network round trips on a single inbox load). This
+// reads the fixed 10 shard documents for every conversation in one :batchGet
+// and returns only counters whose conversation the caller participates in.
+const CONVERSATION_UNREAD_SHARDS = 10;
+
+export async function handleGetConversationUnreadCounts(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireAdminCreds();
+  await enforceRateLimit(supabase, `unread_counts:${caller.uid}`, 120, 60, false);
+  const conversationIds = [...new Set(
+    (Array.isArray(body.conversationIds) ? body.conversationIds : [])
+      .map((id) => String(id || '').trim())
+      .filter((id) => id && id.length <= 200),
+  )].slice(0, 100);
+  if (conversationIds.length === 0) return { success: true, counts: {} };
+
+  const conversationDocs = await firestoreBatchGetDocs(
+    conversationIds.map((id) => `conversations/${id}`),
+    { useAdmin: true },
+  ).catch(() => ({} as Record<string, Record<string, unknown> | null>));
+  const allowed = conversationIds.filter((id) => {
+    const row = conversationDocs[`conversations/${id}`];
+    return Array.isArray(row?.participants) && row.participants.map(String).includes(caller.uid);
+  });
+  if (allowed.length === 0) return { success: true, counts: {} };
+
+  const shardPaths: string[] = [];
+  for (const id of allowed) {
+    for (let shard = 0; shard < CONVERSATION_UNREAD_SHARDS; shard += 1) {
+      shardPaths.push(`unread_counters/unread_${id}_${caller.uid}/shards/${shard}`);
+    }
+  }
+  const shardDocs = await firestoreBatchGetDocs(shardPaths, { useAdmin: true });
+  const counts: Record<string, number> = {};
+  for (const id of allowed) {
+    let total = 0;
+    for (let shard = 0; shard < CONVERSATION_UNREAD_SHARDS; shard += 1) {
+      const row = shardDocs[`unread_counters/unread_${id}_${caller.uid}/shards/${shard}`];
+      if (row) total += Math.max(0, Number(row.count || 0));
+    }
+    counts[id] = total;
+  }
+  return { success: true, counts };
+}
+
 export { firestoreBatchGetDocs };
+
+// ---------------------------------------------------------------------------
+// recordReferral — one-time, server-verified signup attribution
+// ---------------------------------------------------------------------------
+export async function handleRecordReferral(
+  supabase: SupabaseClient,
+  caller: VerifiedCaller,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  requireAdminCreds();
+  await enforceRateLimit(supabase, `referral:${caller.uid}`, 20, 3600, false);
+
+  const referrerId = cleanText(body.referrerId, 128);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(referrerId)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid referrerId is required.');
+  }
+  if (referrerId === caller.uid) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Self-referrals are not allowed.');
+  }
+
+  const existing = await firestoreGetDoc(`referrals/${caller.uid}`, { useAdmin: true })
+    .catch(() => null);
+  if (existing) {
+    return { success: true, attributed: false, alreadyAttributed: true };
+  }
+
+  const referrer = await firestoreGetDoc(`users/${referrerId}`, { useAdmin: true })
+    .catch(() => null);
+  if (!referrer) {
+    return { success: false, attributed: false, reason: 'referrer_not_found' };
+  }
+
+  const source = cleanText(body.source || 'link', 40) || 'link';
+  try {
+    await firestorePatchDoc(
+      `referrals/${caller.uid}`,
+      {
+        referrerId,
+        newUserId: caller.uid,
+        source,
+        status: 'attributed',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      { useAdmin: true, exists: false },
+    );
+  } catch (error) {
+    const raced = await firestoreGetDoc(`referrals/${caller.uid}`, { useAdmin: true })
+      .catch(() => null);
+    if (raced) return { success: true, attributed: false, alreadyAttributed: true };
+    throw error;
+  }
+
+  return { success: true, attributed: true };
+}

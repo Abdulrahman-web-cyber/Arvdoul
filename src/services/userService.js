@@ -836,7 +836,7 @@ class ProfessionalUserService {
         new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), adaptiveTimeoutMs(12000)))
       ]);
 
-      if (!snap?.exists() && !looksLikeUid) {
+      if ((!snap || !snap.exists()) && !looksLikeUid) {
         // A username lookup must be bounded like the mandatory user read. An
         // unbounded fallback here could leave the profile screen loading
         // forever after a missing/cached user document.
@@ -889,14 +889,14 @@ class ProfessionalUserService {
       const timedOut = causeMessage.includes('timeout') || causeCode.includes('deadline') || causeCode.includes('timeout');
       const denied = causeCode.includes('permission-denied') || causeCode.includes('unauthenticated');
       const offline = causeCode.includes('unavailable') || causeCode.includes('network') || causeMessage.includes('offline') || causeMessage.includes('failed to fetch');
-      let reason = 'read-failed';
-      if (timedOut) reason = 'timeout';
-      else if (denied) reason = 'permission-denied';
-      else if (offline) reason = 'unavailable';
-      let message = `Could not load this profile (${causeCode || 'unexpected response'}). Please retry.`;
-      if (denied) message = 'You do not have permission to view this profile.';
-      else if (timedOut) message = 'This profile took too long to load. Check your connection and try again.';
-      else if (offline) message = 'The profile service is unreachable. Check your connection and try again.';
+      const reason = timedOut ? 'timeout' : denied ? 'permission-denied' : offline ? 'unavailable' : 'read-failed';
+      const message = denied
+        ? 'You do not have permission to view this profile.'
+        : timedOut
+          ? 'This profile took too long to load. Check your connection and try again.'
+          : offline
+            ? 'The profile service is unreachable. Check your connection and try again.'
+            : `Could not load this profile (${causeCode || 'unexpected response'}). Please retry.`;
       logger.warn('Profile read failed', {
         userId: String(userId || '').slice(0, 14),
         stage: 'users/{uid}',
@@ -1528,6 +1528,13 @@ class ProfessionalUserService {
     } catch (e) {
       logger.warn('Profile store sync after create failed', { userId, error: e?.message });
     }
+
+      import('./referralService.js')
+        .then(({ recordReferralIfEligible }) => recordReferralIfEligible(userId))
+        .catch((e) => logger.debug('Referral attribution deferred', { userId, error: e?.message }));
+      import('./userEventService.js')
+        .then(({ getUserEventService }) => getUserEventService().record('account_created', { userId }))
+        .catch((e) => logger.debug('Account event write skipped', { userId, error: e?.message }));
 
       return {
         success: true,
@@ -2321,6 +2328,13 @@ class ProfessionalUserService {
       countersManager.invalidate({ docPath: `users/${followingId}`, field: 'followerCount', preserveOptimistic: true, delta: 1 });
       countersManager.invalidate({ docPath: `users/${followerId}`, field: 'followingCount', preserveOptimistic: true, delta: 1 });
       void auditLogger.log('social.follow', { userId: followerId, meta: { followingId } });
+      import('./userEventService.js')
+        .then(({ getUserEventService }) => getUserEventService().record('follow', {
+          userId: followerId,
+          targetId: followingId,
+          authorId: followingId,
+        }))
+        .catch((e) => logger.debug('Follow event write skipped', { followingId, error: e?.message }));
       this._recordFollowerSnapshotIfDue(followingId).catch((e) =>
         logger.warn('Follower snapshot failed', { followingId, error: e?.message }));
       // Non-blocking follow notification + XP award so the Follow button returns immediately.

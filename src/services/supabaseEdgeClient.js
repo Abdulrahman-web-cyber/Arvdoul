@@ -257,6 +257,8 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   backfillPostPrivacy: { fn: 'social-gateway', path: '/rpc/backfillPostPrivacy' },
   deleteUserData: { fn: 'social-gateway', path: '/rpc/deleteUserData' },
   personalizeFeed: { fn: 'social-gateway', path: '/rpc/personalizeFeed' },
+  recordReferral: { fn: 'social-gateway', path: '/rpc/recordReferral' },
+  getConversationUnreadCounts: { fn: 'social-gateway', path: '/rpc/getConversationUnreadCounts' },
   publishVibe: { fn: 'social-gateway', path: '/rpc/publishVibe' },
   getPersonalizedFeedML: { fn: 'social-gateway', path: '/rpc/getPersonalizedFeedML' },
   generateFriendRecommendations: { fn: 'social-gateway', path: '/rpc/generateFriendRecommendations' },
@@ -300,6 +302,10 @@ export function getSupabaseFunctionsBaseUrl() {
 
 export function resolveEdgeRoute(functionName) {
   return SUPABASE_EDGE_ROUTES[functionName] || null;
+}
+
+export function isEdgeReadOnlyRpc(functionName) {
+  return READ_ONLY_EDGE_RPCS.has(functionName);
 }
 
 export function isSupabaseEdgeRoutingEnabled() {
@@ -472,13 +478,13 @@ const MUTATION_TIMEOUT_RPCS = new Set([
   'adminResolveAdDispute',
   'generateCaptionForImage',
   'generateAIContent',
-  'personalizeFeed',
   'getPersonalizedFeedML',
   'scrapeLink',
 ]);
 
 const READ_ONLY_EDGE_RPCS = new Set([
   'getAdminStatus',
+  'getConversationUnreadCounts',
   'getUserNotifications',
   'getNotificationStats',
   'getEconomySummary',
@@ -497,10 +503,16 @@ const READ_ONLY_EDGE_RPCS = new Set([
   'adminReportSummary',
   'getMutualFriends',
   'searchGlobalUsers',
+  'personalizeFeed',
   'getFeedAdInsights',
   'getVibeInsights',
 ]);
 
+// Route aliases survive a gateway/client deploy skew where the client bundle is
+// newer than the deployed handler name. They resolve to the same handler.
+const EDGE_ROUTE_FALLBACKS = {
+  personalizeFeed: ['/rpc/getPersonalizedVibes', '/rpc/personalizedFeed'],
+};
 const _inflightReadRpcs = new Map();
 
 function stableRpcKey(value) {
@@ -578,7 +590,8 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
         detail: `${route.fn}${route.path}`,
       },
       async () => {
-        const endpoint = `${baseUrl}/${route.fn}${route.path}`;
+        let activePath = route.path;
+        const endpointFor = (pathValue) => `${baseUrl}/${route.fn}${pathValue}`;
         const [token, initialAppCheck] = await Promise.all([
           options.token ? Promise.resolve(options.token) : getCallerFirebaseIdToken(false),
           getCallerFirebaseAppCheckToken(false),
@@ -601,7 +614,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
               Authorization: `Bearer ${bearer}`,
             };
             if (attestation) headers['X-Firebase-AppCheck'] = attestation;
-            const res = await fetch(endpoint, {
+            const res = await fetch(endpointFor(activePath), {
               method: 'POST',
               headers,
               body: JSON.stringify(data || {}),
@@ -630,6 +643,12 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
               appCheckToken = refreshedAppCheck;
               ({ res, payload } = await perform(refreshed, refreshedAppCheck));
             }
+          }
+          const aliases = EDGE_ROUTE_FALLBACKS[functionName] || [];
+          for (const aliasPath of aliases) {
+            if (res.status !== 404) break;
+            activePath = aliasPath;
+            ({ res, payload } = await perform(token, appCheckToken));
           }
         } catch (netErr) {
           const isAbortTimeout = netErr?.name === 'AbortError' || netErr?.name === 'TimeoutError';

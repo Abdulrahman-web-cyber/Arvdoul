@@ -45,7 +45,7 @@ import { resolveCreatorFlag } from '../../services/profileReadModel.js';
  * ----------------------------------------------------------------------------------------- */
 const STYLES = `
 .pmg-root{
-  --pmg-blur:blur(22px) saturate(190%);
+  --pmg-blur:blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   position:relative;
   box-sizing:border-box;
   width:100%;

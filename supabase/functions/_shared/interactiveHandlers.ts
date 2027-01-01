@@ -23,6 +23,7 @@ import {
 } from './firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from './notificationPipeline.ts';
 import { awardXpSafeInternal } from './progressionHandlers.ts';
+import { hashString } from './progressionHandlers.ts';
 import {
   GatewayHttpError,
   checkBlockedPairServer,
@@ -885,8 +886,26 @@ export async function handleRecordPostView(
   if (!postId || postId.includes('/')) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'Valid postId is required.');
   }
+  const post = await firestoreGetDoc(`posts/${postId}`, { useAdmin: true }).catch(() => null);
+  if (!post) {
+    throw new GatewayHttpError(404, 'functions/not-found', 'Post not found.');
+  }
+  if (post.isDeleted === true || post.status === 'deleted' || post.moderationStatus === 'removed') {
+    throw new GatewayHttpError(404, 'functions/not-found', 'Post is unavailable.');
+  }
+  if (String(post.authorId || '') === caller.uid) {
+    return { success: true, counted: false, reason: 'self-view' };
+  }
+  if (await checkBlockedPairServer(caller.uid, String(post.authorId || ''), caller.token)) {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'Post is unavailable.');
+  }
   const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const viewPath = `posts/${postId}/views/${caller.uid}_${day}`;
+  // Shard allocation is stable for a viewer/day, so a retry lands on the same
+  // shard; Math.random() here was flagged as an insecure PRNG and gave no
+  // distribution benefit over a hash.
+  const shardIndex = parseInt(hashString(`${caller.uid}:${day}`), 36) % 10;
+  const shardPath = `counter_shards/${hashString(`posts/${postId}`)}__views__${shardIndex}`;
   try {
     await firestoreCommitWrites([
       {
@@ -903,6 +922,12 @@ export async function handleRecordPostView(
             { fieldPath: 'stats.views', increment: { integerValue: '1' } },
             { fieldPath: 'viewsCount', increment: { integerValue: '1' } },
           ],
+        },
+      },
+      {
+        transform: {
+          document: fullFirestoreDocResourceName(shardPath),
+          fieldTransforms: [{ fieldPath: 'value', increment: { integerValue: '1' } }],
         },
       },
     ]);

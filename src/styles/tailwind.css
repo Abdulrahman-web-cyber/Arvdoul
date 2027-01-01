@@ -14,7 +14,7 @@
  * (0,1,0) and still wins. Pointer clicks never match `:focus-visible`, so mouse
  * users see no ring. */
 :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--arv-brand-violet);
+  outline: 2px solid var(--arv-focus-ring);
   outline-offset: 2px;
   border-radius: inherit;
 }
@@ -303,9 +303,9 @@ body {
 .shimmer {
   background-image: linear-gradient(
     90deg,
-    rgba(148, 163, 184, 0.18) 0px,
-    rgba(148, 163, 184, 0.38) 120px,
-    rgba(148, 163, 184, 0.18) 240px
+    var(--arv-skeleton) 0px,
+    var(--arv-skeleton-shine) 120px,
+    var(--arv-skeleton) 240px
   );
   background-size: 960px 100%;
   animation: shimmer 1.5s ease-in-out infinite;
@@ -313,9 +313,9 @@ body {
 .dark .shimmer {
   background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.06) 0px,
-    rgba(255, 255, 255, 0.16) 120px,
-    rgba(255, 255, 255, 0.06) 240px
+    var(--arv-skeleton) 0px,
+    var(--arv-skeleton-shine) 120px,
+    var(--arv-skeleton) 240px
   );
 }
 
@@ -394,7 +394,7 @@ body {
     linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
     var(--arv-material-d-bg);
   border: 1px solid var(--arv-material-d-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--arv-shadow-md), inset 0 -1px 0 var(--arv-glass-undershine);
+  box-shadow: inset 0 1px 0 var(--arv-material-d-highlight), var(--arv-shadow-md), inset 0 -1px 0 var(--arv-glass-undershine);
   -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
 }
@@ -403,7 +403,7 @@ body {
     linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
     var(--arv-material-e-bg);
   border: 1px solid var(--arv-material-e-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 var(--arv-glass-undershine);
+  box-shadow: inset 0 1px 0 var(--arv-material-e-highlight), inset 0 -1px 0 var(--arv-glass-undershine);
   color: var(--arv-text-primary);
   -webkit-backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
   backdrop-filter: blur(var(--arv-glass-blur)) saturate(var(--arv-glass-saturate));
@@ -413,7 +413,7 @@ body {
     linear-gradient(135deg, var(--arv-glass-sheen) 0%, transparent 38%, transparent 70%, var(--arv-glass-sheen-soft) 100%),
     var(--arv-material-f-bg);
   border: 1px solid var(--arv-material-f-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), var(--arv-shadow-lg), inset 0 -1px 0 var(--arv-glass-undershine);
+  box-shadow: inset 0 1px 0 var(--arv-material-f-highlight), var(--arv-shadow-lg), inset 0 -1px 0 var(--arv-glass-undershine);
   -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
   backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate));
 }
@@ -537,8 +537,8 @@ html.arvdoul-lite-mode [data-sonner-toast].arvdoul-toast-light {
   gap: 10px !important;
   align-items: center !important;
   font-family: var(--arv-font-sans);
-  backdrop-filter: blur(20px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
+  backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--arv-glass-blur-heavy)) saturate(var(--arv-glass-saturate)) !important;
   overflow: hidden;
   transition: transform 200ms ease, opacity 200ms ease, box-shadow 200ms ease !important;
 }

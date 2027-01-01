@@ -29,6 +29,8 @@ import {
 } from './supabaseMediaClient.js';
 
 
+const recordedPostViewDays = new Set();
+
 const CONFIG = {
   ALLOWED_REACTIONS: ['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '🎉', '👎', '👏', '🚀', '💯'],
   REACTIONS_SUBCOLLECTION: 'reactions',
@@ -121,6 +123,12 @@ class EnterpriseFirestoreService {
       window.addEventListener('online', () => { this.isOnline = true; logger.warn('// Firestore: Back online'); });
       window.addEventListener('offline', () => { this.isOnline = false; logger.warn('// Firestore: Offline mode'); });
     }
+  }
+
+  _recordUserEvent(type, data) {
+    import('./userEventService.js')
+      .then(({ getUserEventService }) => getUserEventService().record(type, data))
+      .catch((err) => logger.debug('User event write skipped', { type, error: err?.message }));
   }
 
   async initialize() {
@@ -625,6 +633,14 @@ class EnterpriseFirestoreService {
         }
       } catch (e) {
         logger.warn('Post XP award failed', { postId, error: e?.message });
+      }
+
+      if (status === 'published') {
+        this._recordUserEvent('post_created', {
+          postId,
+          authorId: postData.authorId,
+          topics: mergedHashtags,
+        });
       }
 
       return {
@@ -1505,6 +1521,8 @@ class EnterpriseFirestoreService {
       const postRef = doc(this.firestore, 'posts', postId);
       const userSavedRef = doc(this.firestore, 'users', userId, 'saved_posts', postId);
       let alreadySaved;
+      let savedHashtags = [];
+      let savedAuthorId = null;
       await runTransaction(this.firestore, async (transaction) => {
         const postSnap = await transaction.get(postRef);
         if (!postSnap.exists()) throw new Error('Post not found');
@@ -1513,6 +1531,8 @@ class EnterpriseFirestoreService {
         if (!alreadySaved) {
           await countersManager.incrementInTransaction(transaction, { docPath: `posts/${postId}`, field: 'saves' });
           const postData = postSnap.data();
+          savedHashtags = Array.isArray(postData.hashtags) ? postData.hashtags : [];
+          savedAuthorId = postData.authorId || null;
           transaction.set(userSavedRef, {
             postId,
             savedAt: serverTimestamp(),
@@ -1550,6 +1570,7 @@ class EnterpriseFirestoreService {
       removeWarmSaved(userId);
       if (!alreadySaved) {
         this._emitPostMutation({ type: 'saved', postId, viewerId: userId });
+        this._recordUserEvent('save', { postId, authorId: savedAuthorId, topics: savedHashtags });
       }
       return { success: true, alreadySaved };
     } catch (error) { throw enhanceError(error, 'Failed to save post'); }
@@ -1702,6 +1723,7 @@ class EnterpriseFirestoreService {
       let alreadyLiked = false;
       let postExists = true;
       let authorId = null;
+      let postHashtags = [];
 
       const stripUndefined = (val) => {
         if (val === undefined) return null;
@@ -1727,6 +1749,7 @@ class EnterpriseFirestoreService {
         }
         const postData = postSnap.data() || {};
         authorId = postData.authorId || null;
+        postHashtags = Array.isArray(postData.hashtags) ? postData.hashtags : [];
         const likeSnap = await transaction.get(userLikeRef);
         alreadyLiked = likeSnap.exists();
         if (!alreadyLiked) {
@@ -1793,6 +1816,7 @@ class EnterpriseFirestoreService {
 
       if (!alreadyLiked) {
         this._emitPostMutation({ type: 'liked', postId, viewerId: userId });
+        this._recordUserEvent('like', { postId, authorId, topics: postHashtags });
       }
 
       return { success: true, alreadyLiked };
@@ -2183,6 +2207,11 @@ class EnterpriseFirestoreService {
                 postSnap.exists() ? (postSnap.data().authorId || postSnap.data().userId) : null
               );
           resolveAuthorId.then((authorId) => {
+            this._recordUserEvent('share', {
+              postId,
+              authorId,
+              topics: Array.isArray(cachedPost?.hashtags) ? cachedPost.hashtags : [],
+            });
             if (!authorId || authorId === userId) return;
             return import('./notificationsService.js').then(({ getNotificationsService }) =>
               getNotificationsService().sendNotification({
@@ -2868,12 +2897,20 @@ class EnterpriseFirestoreService {
 
   async recordPostView(postId, _userId) {
     await this.ensureInitialized();
-    // Counting is server-authoritative: the per-(post,viewer,day) dedupe
-    // transaction, the daily stat and the sharded total are written by the
-    // `recordPostView` callable. The client no longer writes
-    // `posts/{id}/view_aggregate`, `/daily_stats` or `/view_shards` (rules deny
-    // those writes — the posts `{subcollection}` rule binds every child id to
-    // the caller's uid, so a direct write was always denied).
+    // Counting is server-authoritative. The client memo prevents a virtualized
+    // card remount / feed revisit from re-issuing the same Edge request all day;
+    // the server still enforces its own per-(post,viewer,day) idempotency.
+    const viewerId = _userId || this.auth?.currentUser?.uid || 'session';
+    const day = new Date().toISOString().slice(0, 10);
+    const memoKey = `${viewerId}:${postId}:${day}`;
+    if (recordedPostViewDays.has(memoKey)) {
+      return { success: true, counted: false, deduped: true };
+    }
+    recordedPostViewDays.add(memoKey);
+    if (recordedPostViewDays.size > 1000) {
+      const oldest = recordedPostViewDays.values().next().value;
+      if (oldest) recordedPostViewDays.delete(oldest);
+    }
     try {
       const { callFunction, FUNCTIONS } = await import('./callableService.js');
       const result = await callFunction(FUNCTIONS.RECORD_POST_VIEW, { postId });
@@ -2882,6 +2919,7 @@ class EnterpriseFirestoreService {
       }
       return { success: true, counted: Boolean(result?.counted) };
     } catch (error) {
+      recordedPostViewDays.delete(memoKey);
       logger.warn('recordPostView failed', { postId, error: error.message });
       return { success: false, error: error.message };
     }

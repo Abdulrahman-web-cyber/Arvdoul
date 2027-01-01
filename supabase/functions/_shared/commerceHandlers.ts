@@ -794,7 +794,7 @@ export async function handleGetEligibleFeedAds(
 
   const { data, error } = await supabase
     .from('ad_campaigns')
-    .select('*')
+    .select('id, owner_uid, name, creative, targeting, objective, bid_cpm_minor, spent_minor, budget_total_minor, starts_at, ends_at')
     .eq('status', 'active')
     .order('bid_cpm_minor', { ascending: false })
     .limit(50);
@@ -871,11 +871,21 @@ export async function handleGetEligibleFeedAds(
     : {};
   if (sourcePosts === null) return { success: true, ads: [] };
 
+  const eligibleOwners = [...new Set(candidates
+    .filter((row) => {
+      const acc = accountByOwner.get(String(row.owner_uid));
+      return Boolean(acc && acc.status !== 'suspended' && acc.status !== 'restricted'
+        && Number(acc.balance_minor || 0) >= MIN_AD_IMPRESSION_CENTS);
+    })
+    .map((row) => String(row.owner_uid)))];
   let userProfiles: Record<string, Record<string, unknown> | null> = {};
-  if (ownerUids.length > 0) {
+  if (eligibleOwners.length > 0) {
+    // Only hydrate advertisers that can actually be served. Fetching profiles
+    // for all 50 candidates was one rule-authorized read per owner before the
+    // loop trimmed the list to `limitNum`.
     userProfiles = await firestoreBatchGetDocs(
-      ownerUids.slice(0, 20).map((id) => `users/${id}`),
-      { callerToken: caller.token },
+      eligibleOwners.slice(0, Math.max(limitNum * 2, 10)).map((id) => `users/${id}`),
+      { useAdmin: true },
     ).catch(() => ({}));
   }
 

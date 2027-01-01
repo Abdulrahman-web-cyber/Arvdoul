@@ -305,7 +305,7 @@ const ProfileLocationModal = memo(({
         <div className="flex items-center gap-3 mb-5 pr-8">
           <div
             style={{ background: BRAND_GRADIENT }}
-            className="w-12 h-12 rounded-2xl flex items-center justify-center text-onmedia shadow-lg shadow-arvdoul-purple/25 shrink-0"
+            className="w-12 h-12 rounded-2xl flex items-center justify-center text-onmedia shadow-lg shrink-0"
           >
             <MapPin className="w-6 h-6" />
           </div>
