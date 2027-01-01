@@ -1929,7 +1929,7 @@ class ProfessionalUserService {
    * creating a new edge. The query shape matches the `follows` list rule
    * (`followerId == uid()`).
    */
-  async _findFollowEdges(followerId, followingId) {
+  async _findFollowEdges(followerId, followingId, options = {}) {
     if (!followerId || !followingId) return [];
     try {
       await this._ensureInitialized();
@@ -1942,6 +1942,7 @@ class ProfessionalUserService {
       ));
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (err) {
+      if (options.strict === true) throw err;
       logger.warn('Follow edge lookup failed; falling back to the deterministic id', {
         followerId,
         followingId,
@@ -3464,8 +3465,8 @@ class ProfessionalUserService {
     const { doc, runTransaction } = await import('firebase/firestore');
     const countersReady = countersManager._ensure?.() ?? Promise.resolve();
     const [forward, reverse] = await Promise.all([
-      this._findFollowEdges(userId, friendId),
-      this._findFollowEdges(friendId, userId),
+      this._findFollowEdges(userId, friendId, { strict: true }),
+      this._findFollowEdges(friendId, userId, { strict: true }),
     ]);
     const forwardIds = new Set([`${userId}_${friendId}`, ...forward.map((edge) => edge.id)]);
     const reverseIds = new Set([`${friendId}_${userId}`, ...reverse.map((edge) => edge.id)]);

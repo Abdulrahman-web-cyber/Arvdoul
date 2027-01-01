@@ -34,6 +34,7 @@ describe('Phase 2 identity, profile and social graph contracts', () => {
     expect(method).toContain('removedForward');
     expect(method).toContain('removedReverse');
     expect(method).toContain("action: 'unfriend'");
+    expect(method).toContain('{ strict: true }');
     expect(read('src/screens/Profile/ConnectionsScreen.jsx')).toContain('handleRemoveFriend');
     expect(read('src/screens/Profile/ProfilePublicScreen.jsx')).toContain('handleRemoveFriend');
     expect(read('src/components/profile/ProfileOptionsMenu.jsx')).toContain('Remove Friend');
