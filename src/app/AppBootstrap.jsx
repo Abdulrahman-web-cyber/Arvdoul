@@ -121,12 +121,11 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         // Wire the global offline-queue drain. Wait for auth persistence + initial
         // session restoration so cold-start signed-in reloads still drain queued ops.
         let unsubDrainAuth = null;
+        let offlineDrainDisposed = false;
+        let offlineDrainCleanup = null;
         const wireOfflineDrain = async () => {
           try {
-            const [{ authPersistenceReady, getAuthInstance }, { onAuthStateChanged }] = await Promise.all([
-              import('../firebase/firebase.js'),
-              import('firebase/auth'),
-            ]);
+            const { authPersistenceReady, getAuthInstance } = await import('../firebase/firebase.js');
             await Promise.race([
               authPersistenceReady,
               new Promise((r) => setTimeout(r, 1500)),
@@ -170,16 +169,19 @@ const SystemInitializer = ({ onReady = () => {} }) => {
             };
             if (authInst?.currentUser?.uid) {
               await triggerDrain(authInst.currentUser.uid);
-            } else if (authInst) {
-              unsubDrainAuth = onAuthStateChanged(authInst, (resolvedUser) => {
-                if (unsubDrainAuth) {
-                  unsubDrainAuth();
-                  unsubDrainAuth = null;
-                }
-                if (resolvedUser?.uid) {
-                  triggerDrain(resolvedUser.uid);
-                }
-              });
+            }
+            // AuthContext owns the single Firebase auth listener. Queue draining
+            // follows its canonical session event instead of opening a second
+            // onAuthStateChanged observer.
+            const onAuthChanged = (event) => {
+              const uid = event?.detail?.uid;
+              if (uid) void triggerDrain(uid);
+            };
+            if (typeof window !== 'undefined') {
+              window.addEventListener('arvdoul:auth_changed', onAuthChanged);
+              unsubDrainAuth = () => window.removeEventListener('arvdoul:auth_changed', onAuthChanged);
+              offlineDrainCleanup = unsubDrainAuth;
+              if (offlineDrainDisposed) offlineDrainCleanup();
             }
           } catch (err) {
             __log.warn('Offline drain wiring skipped:', err.message);
@@ -252,7 +254,9 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         markAppMilestone('systemInit', 'Core services warmed');
         onReady();
         return () => {
-          if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
+          offlineDrainDisposed = true;
+          if (typeof offlineDrainCleanup === 'function') offlineDrainCleanup();
+          else if (typeof unsubDrainAuth === 'function') unsubDrainAuth();
           if (idleHandle !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
             window.cancelIdleCallback(idleHandle);
           }
@@ -266,10 +270,14 @@ const SystemInitializer = ({ onReady = () => {} }) => {
     };
 
     let cleanupDrain = null;
+    let disposed = false;
     initialize().then((cleanup) => {
-      if (typeof cleanup === 'function') cleanupDrain = cleanup;
+      if (typeof cleanup !== 'function') return;
+      if (disposed) cleanup();
+      else cleanupDrain = cleanup;
     });
     return () => {
+      disposed = true;
       if (typeof cleanupDrain === 'function') cleanupDrain();
     };
   }, [onReady]);

@@ -599,7 +599,13 @@ export async function handlePersonalizeFeed(
   requireAdminCreds();
   await enforceRateLimit(supabase, `personalizeFeed:${caller.uid}`, 60, 60);
 
-  const limitCount = Math.max(1, Math.min(80, Number(body.limit || 40)));
+  // `pageSize` is the Firebase callable contract the client actually sends;
+  // `limit` is kept as a legacy alias. Ignoring pageSize silently served a
+  // fixed 40-row page on every request.
+  const limitCount = Math.max(1, Math.min(80, Number(body.pageSize ?? body.limit ?? 40)));
+  const lastStoryId = typeof body.lastStoryId === 'string' && body.lastStoryId.trim()
+    ? body.lastStoryId.trim()
+    : null;
   const [hiddenAuthors, followingSet, followerRows, stories] = await Promise.all([
     resolveHiddenAuthorSet(caller.uid),
     readFollowingSet(caller.uid),
@@ -616,6 +622,10 @@ export async function handlePersonalizeFeed(
     }, { useAdmin: true }),
   ]);
 
+  const resolveStoryOwnerId = (story: Record<string, unknown>): string => {
+    const value = story.userId ?? story.ownerId ?? story.authorId;
+    return typeof value === 'string' ? value : '';
+  };
   const followersOfCallerSet = new Set<string>();
   for (const row of followerRows) {
     if (row.followerId) followersOfCallerSet.add(String(row.followerId));
@@ -633,6 +643,27 @@ export async function handlePersonalizeFeed(
       { useAdmin: true },
     ).catch(() => ({} as Record<string, Record<string, unknown> | null>))
     : {};
+
+  // Legacy Vibes predate `authorIsPrivate`. The Firestore callable resolves
+  // missing authors before deciding visibility; the Edge copy must too, or a
+  // private account's public Vibe leaks in the callable path.
+  const missingPrivacyOwners = Array.from(new Set(
+    stories
+      .filter((s) => s.authorIsPrivate === undefined && resolveStoryOwnerId(s) !== caller.uid)
+      .map((s) => resolveStoryOwnerId(s))
+      .filter(Boolean),
+  ));
+  const authorPrivacyDocs = missingPrivacyOwners.length > 0
+    ? await firestoreBatchGetDocs(
+      missingPrivacyOwners.map((ownerId) => `users/${ownerId}`),
+      { useAdmin: true },
+    ).catch(() => ({} as Record<string, Record<string, unknown> | null>))
+    : {};
+  const isPrivateAuthor = (ownerId: string): boolean => {
+    const row = authorPrivacyDocs[`users/${ownerId}`];
+    // A missing user document is not proof that the author is public.
+    return !row || row.isPrivate === true;
+  };
 
   const nowMs = Date.now();
   const ranked = stories
@@ -656,7 +687,9 @@ export async function handlePersonalizeFeed(
         } else if (visibility === 'followers' && !followingSet.has(ownerId)) {
           return false;
         }
-        if (s.authorIsPrivate === true && !followingSet.has(ownerId)) return false;
+        const authorIsPrivate = s.authorIsPrivate === true
+          || (s.authorIsPrivate === undefined && isPrivateAuthor(ownerId));
+        if (authorIsPrivate && !followingSet.has(ownerId)) return false;
       }
       return true;
     })
@@ -673,13 +706,23 @@ export async function handlePersonalizeFeed(
       return { id: s.__id, ...s, _score: score };
     })
     .sort((a, b) => Number(b._score) - Number(a._score))
-    .slice(0, limitCount)
     .map(({ _score: _ignored, ...rest }) => rest);
 
+  let startIndex = 0;
+  if (lastStoryId) {
+    const idx = ranked.findIndex((story) => story.id === lastStoryId);
+    if (idx !== -1) startIndex = idx + 1;
+  }
+  const feed = ranked.slice(startIndex, startIndex + limitCount);
   return {
     success: true,
-    vibes: ranked,
-    stories: ranked,
+    // The Firebase callable returns `feed`; the client reads `res.feed`. The
+    // old `vibes`/`stories`-only response made this callable look empty.
+    feed,
+    vibes: feed,
+    stories: feed,
+    hasMore: startIndex + limitCount < ranked.length,
+    generatedAt: new Date().toISOString(),
   };
 }
 
@@ -695,6 +738,9 @@ export async function handleGetPersonalizedFeedML(
   await enforceRateLimit(supabase, `getPersonalizedFeedML:${caller.uid}`, 60, 60);
 
   const limitCount = Math.max(1, Math.min(50, Number(body.limit || 20)));
+  const lastPostId = typeof body.lastPostId === 'string' && body.lastPostId.trim()
+    ? body.lastPostId.trim()
+    : null;
   const postTypeFilter = typeof body.type === 'string' && body.type.trim() ? body.type.trim() : null;
 
   const [hiddenAuthors, followingSet, candidatePosts] = await Promise.all([
@@ -707,6 +753,8 @@ export async function handleGetPersonalizedFeedML(
           op: 'AND',
           filters: [
             { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+            { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } },
+            { fieldFilter: { field: { fieldPath: 'authorIsPrivate' }, op: 'EQUAL', value: { booleanValue: false } } },
             { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
           ],
         },
@@ -727,9 +775,8 @@ export async function handleGetPersonalizedFeedML(
       if (exp > 0 && exp <= nowMs) return false;
       const vis = String(p.visibility || 'public').toLowerCase();
       if (authorId !== caller.uid) {
-        if (vis === 'private') return false;
-        if ((vis === 'followers' || vis === 'friends' || vis === 'close_friends') && !followingSet.has(authorId)) return false;
-        if (p.authorIsPrivate === true && !followingSet.has(authorId)) return false;
+        if (vis !== 'public') return false;
+        if (p.authorIsPrivate !== false) return false;
       }
       return true;
     })
@@ -745,13 +792,25 @@ export async function handleGetPersonalizedFeedML(
       const score = ((likes * 2 + comments * 3 + shares * 4) / Math.pow(ageHours + 2, 1.15)) + followBoost + boostBonus;
       return { id: p.__id, ...p, personalizationScore: Number(score.toFixed(3)) };
     })
-    .sort((a, b) => Number(b.personalizationScore) - Number(a.personalizationScore))
-    .slice(0, limitCount);
+    .sort((a, b) => Number(b.personalizationScore) - Number(a.personalizationScore));
 
+  let startIndex = 0;
+  if (lastPostId) {
+    const idx = scored.findIndex((post) => post.id === lastPostId);
+    if (idx !== -1) startIndex = idx + 1;
+  }
+  const feed = scored.slice(startIndex, startIndex + limitCount);
+  const hasMore = startIndex + limitCount < scored.length;
   return {
     success: true,
-    posts: scored,
-    count: scored.length,
+    // Mirror the Firebase callable's `{ feed, nextCursor, hasMore }` contract.
+    // Returning only `posts` made `_getMLPersonalizedFeed` treat every
+    // successful response as empty and fall back to local ranking.
+    feed,
+    posts: feed,
+    count: feed.length,
+    nextCursor: hasMore ? feed.at(-1)?.id || null : null,
+    hasMore,
   };
 }
 

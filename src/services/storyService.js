@@ -77,6 +77,20 @@ const STORY_CONFIG = {
     },
     // Diversity guard: at most N Vibes per creator in discovery (spec §38).
     MAX_STORIES_PER_CREATOR: 4,
+    // Optional discovery legs (peer-audience pull, personalized callable) must
+    // not hold the first page for the full multi-query duration. When one
+    // exceeds this budget the first page renders with the legs already
+    // resolved, the slow leg continues, and a Vibes update event refreshes the
+    // surfaces from its cache. This is a bounded, observable degradation, not
+    // a silent timeout: the cache and event still carry the late result.
+    OPTIONAL_LEG_WAIT_MS: 6000,
+    // The pull fallback resolves per-author visibility, so it can require one
+    // bounded equality query per peer. The first paint uses OPTIONAL_LEG_WAIT_MS
+    // and refreshes when the complete peer pass lands; do not reduce this to a
+    // recent window again (that hid mutual friends beyond the window).
+    PEER_AUDIENCE_PAGE_LIMIT: 300,
+    PEER_AUDIENCE_FIRST_PAINT_LIMIT: 20,
+    PEER_AUDIENCE_CONCURRENCY: 20,
     EDGE_CACHE_ENABLED: true,
   },
   VIEW_TRACKING: {
@@ -466,6 +480,9 @@ class UltimateStoryService {
       this.initialized = true;
       if (!this._queueAuthHooked) {
         this._queueAuthHooked = true;
+        // Service-local listener for queue replay. `_processingQueue` makes the
+        // auth-state and canonical-session-event paths idempotent, so a single
+        // sign-in cannot start two drains.
         this.auth?.onAuthStateChanged?.((u) => {
           if (u?.uid) this._onlineHandler();
         });
@@ -1177,8 +1194,21 @@ class UltimateStoryService {
         }
 
         const isFirstPage = !lastDocId && !publicCursor;
-        const cacheKey = `feed_${effectiveUid}_${feedLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
+        // Six surfaces mount the Vibes strip together (badges, inbox, chat,
+        // stories, profile, feed). They pass 12/24/30-item limits, so a
+        // limit-keyed request cache produced a separate first-page fan-out for
+        // each one. Fetch one canonical first page and share it: the extra
+        // Vibes are already bounded and the surfaces slice what they render.
+        const fetchLimit = isFirstPage ? Math.max(feedLimit, 30) : feedLimit;
+        const cacheKey = `feed_${effectiveUid}_${fetchLimit}_${lastDocId || 'none'}_${publicCursor?.id || 'none'}`;
         const canonicalFirstKey = isFirstPage ? `feed_${effectiveUid}_first` : null;
+        // Coalesce before the cache branch: a forced refresh (cacheFirst:false)
+        // must still join a request already in flight instead of duplicating it.
+        const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
+        if (inflight) {
+          span?.setOutcome?.('coalesced');
+          return inflight;
+        }
         if (cacheFirst) {
           const now = Date.now();
           const cached = this.feedCache.get(cacheKey);
@@ -1192,17 +1222,12 @@ class UltimateStoryService {
             if (
               canonicalCached &&
               now - canonicalCached.timestamp < STORY_CONFIG.FEED.CACHE_TTL &&
-              ((canonicalCached.limit || 0) >= feedLimit || !canonicalCached.data?.hasMore)
+              ((canonicalCached.limit || 0) >= fetchLimit || !canonicalCached.data?.hasMore)
             ) {
               this.metrics.cacheHits++;
               span?.setOutcome?.('hit');
               return { ...canonicalCached.data, cached: true };
             }
-          }
-          const inflight = this._inflightRequests.get(cacheKey) || (canonicalFirstKey ? this._inflightRequests.get(canonicalFirstKey) : null);
-          if (inflight) {
-            span?.setOutcome?.('coalesced');
-            return inflight;
           }
         }
         this.metrics.cacheMisses++;
@@ -1214,7 +1239,7 @@ class UltimateStoryService {
         if (hasSparkIndexHint('story_fanout_order')) {
           if (lastDocId) return { docs: [] };
           try {
-            const simpleQ = this.fs.query(feedRef, this.fs.limit(feedLimit + 20));
+            const simpleQ = this.fs.query(feedRef, this.fs.limit(fetchLimit + 20));
             const snap = await this.fs.getDocs(simpleQ);
             return { docs: sortDocsByTimestampDesc(snap?.docs || []) };
           } catch {
@@ -1224,7 +1249,7 @@ class UltimateStoryService {
         try {
           let q = this.fs.query(feedRef,
             this.fs.orderBy('createdAt', 'desc'),
-            this.fs.limit(feedLimit + 20));
+            this.fs.limit(fetchLimit + 20));
           if (lastDocId) {
             const lastDocSnapshot = await this.fs
               .getDoc(this.fs.doc(this.firestore, 'users', effectiveUid, 'feeds', lastDocId))
@@ -1239,7 +1264,7 @@ class UltimateStoryService {
             markSparkIndexMissing('story_fanout_order');
             if (!lastDocId) {
               try {
-                const simpleQ = this.fs.query(feedRef, this.fs.limit(feedLimit + 20));
+                const simpleQ = this.fs.query(feedRef, this.fs.limit(fetchLimit + 20));
                 const snap = await this.fs.getDocs(simpleQ);
                 return { docs: sortDocsByTimestampDesc(snap?.docs || []) };
               } catch {
@@ -1255,12 +1280,42 @@ class UltimateStoryService {
       };
 
       const publicPagePromise = (isFirstPage || publicCursor)
-        ? this._fetchPublicVibesPage(effectiveUid, feedLimit, { cursor: publicCursor })
+        ? this._fetchPublicVibesPage(effectiveUid, fetchLimit, { cursor: publicCursor })
         : Promise.resolve({ stories: [], nextCursor: null, hasMore: false });
 
       const peerVibesPromise = isFirstPage
-        ? this._fetchPeerAudienceVibesFallback(effectiveUid, { pageSize: feedLimit }).catch(() => [])
+        ? this._fetchPeerAudienceVibesFallback(effectiveUid, {
+            pageSize: fetchLimit,
+            scanLimit: STORY_CONFIG.FEED.PEER_AUDIENCE_FIRST_PAINT_LIMIT,
+          }).catch(() => [])
         : Promise.resolve([]);
+      let peerLegTimedOut = false;
+      const peerVibesForPage = isFirstPage
+        ? new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              peerLegTimedOut = true;
+              logger.warn('[Story] peer audience Vibes exceeded the first-page budget; continuing in background', {
+                budgetMs: STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS,
+              });
+              resolve([]);
+            }, STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS);
+            void peerVibesPromise.then((list) => {
+              clearTimeout(timer);
+              resolve(list);
+            });
+          })
+        : Promise.resolve([]);
+      if (isFirstPage) {
+        peerVibesPromise.then((latePeerVibes) => {
+          if (!peerLegTimedOut || !Array.isArray(latePeerVibes) || latePeerVibes.length === 0) return;
+          this._invalidateViewerFeedPages(effectiveUid);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+              detail: { action: 'refreshed', userId: effectiveUid, source: 'peer-audience-late' },
+            }));
+          }
+        }).catch((err) => logIgnored('src/services/storyService.js:peer-late-refresh')(err));
+      }
 
       const hiddenAuthorsPromise = this._getHiddenAuthors(effectiveUid);
       const feedSnapPromise = loadFeedPage();
@@ -1279,8 +1334,8 @@ class UltimateStoryService {
         feedSnapPromise,
         batchedStoriesPromise,
         isFirstPage ? this.getUserStories(effectiveUid, { viewerId: effectiveUid, limit: 20 }).catch(() => []) : Promise.resolve([]),
-        isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, feedLimit, { publicPage: publicPagePromise, peerPage: peerVibesPromise }) : Promise.resolve([]),
-        peerVibesPromise,
+        isFirstPage ? this._fetchPersonalizedVibes(effectiveUid, fetchLimit, { publicPage: publicPagePromise, peerPage: peerVibesForPage }) : Promise.resolve([]),
+        peerVibesForPage,
         publicPagePromise,
       ]);
 
@@ -1325,21 +1380,27 @@ class UltimateStoryService {
       const result = {
         success: true,
         groups: groupsWithSeen,
-        hasMore: feedSnap.docs.length === (feedLimit + 20) || Boolean(publicPage.hasMore),
+        hasMore: feedSnap.docs.length === (fetchLimit + 20) || Boolean(publicPage.hasMore),
         lastDocId: lastDocSnapshot?.id || null,
         publicCursor: publicPage.nextCursor || null,
         count: withAds.length,
       };
-      if (withAds.length > 0) {
-        const cachedAt = Date.now();
-        this.feedCache.set(cacheKey, { data: result, timestamp: cachedAt, limit: feedLimit });
-        if (canonicalFirstKey) {
-          const prevFirst = this.feedCache.get(canonicalFirstKey);
-          if (!prevFirst || feedLimit >= (prevFirst.limit || 0) || cachedAt - prevFirst.timestamp >= STORY_CONFIG.FEED.CACHE_TTL) {
-            this.feedCache.set(canonicalFirstKey, { data: result, timestamp: cachedAt, limit: feedLimit });
-          }
+      // Cache an empty first page briefly too. Previously only non-empty pages
+      // were stored, so every mounted Vibes surface re-ran the full multi-leg
+      // scan when a user had no Vibes. A short negative TTL preserves freshness
+      // while stopping the request storm.
+      const cachedAt = Date.now();
+      const cacheTtl = withAds.length > 0
+        ? STORY_CONFIG.FEED.CACHE_TTL
+        : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
+      this.feedCache.set(cacheKey, { data: result, timestamp: cachedAt, limit: fetchLimit }, cacheTtl);
+      if (canonicalFirstKey) {
+        const prevFirst = this.feedCache.get(canonicalFirstKey);
+        if (!prevFirst || fetchLimit >= (prevFirst.limit || 0) || cachedAt - prevFirst.timestamp >= cacheTtl) {
+          this.feedCache.set(canonicalFirstKey, { data: result, timestamp: cachedAt, limit: fetchLimit }, cacheTtl);
         }
       }
+      if (isFirstPage) this._schedulePeerAudienceFullScan(effectiveUid, fetchLimit);
       return result;
     };
 
@@ -1375,17 +1436,41 @@ class UltimateStoryService {
     }
     let callableFeed = [];
     if (Date.now() >= this._pullCallableCooldownUntil) {
-      try {
+      const callablePromise = (async () => {
         const { callFunction, FUNCTIONS } = await import('./callableService.js');
         const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
-        callableFeed = Array.isArray(res?.feed) ? res.feed : [];
-      } catch (err) {
+        return Array.isArray(res?.feed) ? res.feed : [];
+      })().catch((err) => {
         const code = String(err?.code || '').toLowerCase();
         if (code.includes('unavailable') || code.includes('not-found') || code.includes('unimplemented') || code.includes('deadline')) {
           this._pullCallableCooldownUntil = Date.now() + 15 * 60 * 1000;
         }
         logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
-      }
+        return [];
+      });
+      let callableTimedOut = false;
+      callableFeed = await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          callableTimedOut = true;
+          logger.warn('[Story] personalized Vibes exceeded the first-page budget; continuing in background', {
+            budgetMs: STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS,
+          });
+          resolve([]);
+        }, STORY_CONFIG.FEED.OPTIONAL_LEG_WAIT_MS);
+        void callablePromise.then((feed) => {
+          clearTimeout(timer);
+          resolve(feed);
+        });
+      });
+      callablePromise.then((lateCallableFeed) => {
+        if (!callableTimedOut || lateCallableFeed.length === 0) return;
+        this._invalidateViewerFeedPages(userId);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+            detail: { action: 'refreshed', userId, source: 'personalized-vibes-late' },
+          }));
+        }
+      }).catch((err) => logIgnored('src/services/storyService.js:personalized-vibes-late-refresh')(err));
     }
     const [publicResult, peerFallback] = await Promise.all([
       publicPage ? Promise.resolve(publicPage) : this._fetchPublicVibesPage(userId, pageSize),
@@ -1397,9 +1482,10 @@ class UltimateStoryService {
       if (s?.id && !byId.has(s.id)) byId.set(s.id, s);
     });
     const combined = Array.from(byId.values());
-    if (combined.length > 0) {
-      this.feedCache.set(cacheKey, { data: combined, timestamp: Date.now() });
-    }
+    const ttl = combined.length > 0
+      ? STORY_CONFIG.FEED.CACHE_TTL
+      : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
+    this.feedCache.set(cacheKey, { data: combined, timestamp: Date.now() }, ttl);
     return combined;
   }
 
@@ -1445,18 +1531,43 @@ class UltimateStoryService {
    * fan-out lags or a friendship formed after publish. Every query shape is
    * constrained to match `stories` list rules and composite indexes.
    */
-  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize: _pageSize = 24, targetUserIds = null, hiddenAuthors = null } = {}) {
+  _schedulePeerAudienceFullScan(viewerId, pageSize = 24) {
+    if (!viewerId || typeof window === 'undefined') return;
+    if (!this._peerFullScanScheduled) this._peerFullScanScheduled = new Set();
+    if (this._peerFullScanScheduled.has(viewerId)) return;
+    this._peerFullScanScheduled.add(viewerId);
+    const run = () => {
+      this._fetchPeerAudienceVibesFallback(viewerId, { pageSize })
+        .then((latePeerVibes) => {
+          if (!Array.isArray(latePeerVibes) || latePeerVibes.length === 0) return;
+          this._invalidateViewerFeedPages(viewerId);
+          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
+            detail: { action: 'refreshed', userId: viewerId, source: 'peer-audience-full' },
+          }));
+        })
+        .catch((err) => logIgnored('src/services/storyService.js:peer-full-refresh')(err))
+        .finally(() => this._peerFullScanScheduled.delete(viewerId));
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 4000 });
+    } else {
+      setTimeout(run, 2000);
+    }
+  }
+
+  async _fetchPeerAudienceVibesFallback(viewerId, { pageSize: _pageSize = 24, targetUserIds = null, hiddenAuthors = null, scanLimit = null } = {}) {
     const sessionUid = this._getSessionUid();
     if (!viewerId || (sessionUid && sessionUid !== viewerId)) {
       return [];
     }
     const isTargeted = Array.isArray(targetUserIds) && targetUserIds.length > 0;
-    const cacheKey = isTargeted ? null : `peer_${viewerId}`;
+    let cacheKey = null;
+    if (!isTargeted) {
+      cacheKey = scanLimit ? `peer_${viewerId}_partial_${scanLimit}` : `peer_${viewerId}`;
+    }
+    const cachedPeer = this._getCachedPeerAudience(cacheKey, viewerId, scanLimit);
+    if (cachedPeer !== null) return cachedPeer;
     if (cacheKey) {
-      const cached = this.feedCache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
-        return cached.data;
-      }
       const inflight = this._inflightRequests.get(cacheKey);
       if (inflight) return inflight;
     }
@@ -1552,9 +1663,9 @@ class UltimateStoryService {
         if (!ids.length) return [];
         // Cover the whole bounded peer pool (300). The old 25/30 cap hid
         // every mutual friend past it (N-beyond-window).
-        const cappedIds = ids.slice(0, isTargeted ? 30 : 300);
+        const cappedIds = ids.slice(0, isTargeted ? 30 : (scanLimit || STORY_CONFIG.FEED.PEER_AUDIENCE_PAGE_LIMIT));
         const rows = [];
-        const CONCURRENCY = 10;
+        const CONCURRENCY = STORY_CONFIG.FEED.PEER_AUDIENCE_CONCURRENCY;
         const skipOrdered = hasSparkIndexHint('story_peer_order');
         for (let i = 0; i < cappedIds.length; i += CONCURRENCY) {
           const slice = cappedIds.slice(i, i + CONCURRENCY);
@@ -1645,8 +1756,11 @@ class UltimateStoryService {
       }
 
       const list = Array.from(byId.values());
-      if (cacheKey && list.length > 0) {
-        this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() });
+      if (cacheKey) {
+        const ttl = list.length > 0
+          ? STORY_CONFIG.FEED.CACHE_TTL
+          : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
+        this.feedCache.set(cacheKey, { data: list, timestamp: Date.now() }, ttl);
       }
       return list;
     } catch (err) {
@@ -1804,8 +1918,11 @@ class UltimateStoryService {
         nextCursor: (snap?.docs?.length || 0) > maxRows ? docs[docs.length - 1] : null,
         hasMore: (snap?.docs?.length || 0) > maxRows,
       };
-      if (cacheKey && fullPage.stories.length > 0) {
-        this.feedCache.set(cacheKey, { data: fullPage, timestamp: Date.now() });
+      if (cacheKey) {
+        const ttl = fullPage.stories.length > 0
+          ? STORY_CONFIG.FEED.CACHE_TTL
+          : Math.min(15000, STORY_CONFIG.FEED.CACHE_TTL);
+        this.feedCache.set(cacheKey, { data: fullPage, timestamp: Date.now() }, ttl);
       }
       const stories = visibleResults.slice(0, pageSize);
       const moreWithin = visibleResults.length > pageSize;
@@ -4676,6 +4793,33 @@ class UltimateStoryService {
     if (['image','video','audio'].includes(data.type) && !data.mediaFile && !data.uploadedMedia?.url) errors.push(`Media file required for ${data.type}`);
     if (data.visibility && !Object.values(STORY_CONFIG.VISIBILITY).includes(data.visibility)) errors.push(`Invalid visibility: ${data.visibility}`);
     return { valid: errors.length === 0, errors };
+  }
+
+  _getCachedPeerAudience(cacheKey, viewerId, scanLimit) {
+    if (!cacheKey) return null;
+    // Once the background full scan has completed, prefer it over the
+    // 20-per-category first-paint window so distant friends stay visible on
+    // the next load instead of falling back to the partial cache forever.
+    if (scanLimit) {
+      const fullCached = this.feedCache.get(`peer_${viewerId}`);
+      if (fullCached && Date.now() - fullCached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+        return fullCached.data;
+      }
+    }
+    const cached = this.feedCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < STORY_CONFIG.FEED.CACHE_TTL) {
+      return cached.data;
+    }
+    return null;
+  }
+
+  _invalidateViewerFeedPages(userId) {
+    if (!userId) return;
+    for (const key of this.feedCache.keys()) {
+      if (key.startsWith(`feed_${userId}`) || key.startsWith(`pull_${userId}`)) {
+        this.feedCache.delete(key);
+      }
+    }
   }
 
   _invalidateFeedCache(userId) {

@@ -836,18 +836,42 @@ class ProfessionalUserService {
         new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), adaptiveTimeoutMs(12000)))
       ]);
 
-      if (!snap || !snap.exists()) {
+      if (!snap?.exists() && !looksLikeUid) {
+        // A username lookup must be bounded like the mandatory user read. An
+        // unbounded fallback here could leave the profile screen loading
+        // forever after a missing/cached user document.
+        const lookupTimeoutMs = adaptiveTimeoutMs(4000);
+        const readUserByResolvedId = async (resolvedId) => {
+          try {
+            return await Promise.race([
+              getDoc(doc(this.firestore, 'users', resolvedId)),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Resolved profile fetch timeout')), lookupTimeoutMs)),
+            ]);
+          } catch (err) {
+            readFailed = err;
+            logger.warn('Resolved profile lookup failed', { userId: resolvedId, error: err?.message });
+            return null;
+          }
+        };
         // Attempt username lookup
-        const unameSnap = await getDoc(doc(this.firestore, 'usernames', cleanId)).catch(() => null);
+        const unameSnap = await this._raceTimeout(
+          getDoc(doc(this.firestore, 'usernames', cleanId)).catch(() => null),
+          lookupTimeoutMs,
+          null
+        );
         if (unameSnap && unameSnap.exists() && unameSnap.data()?.userId) {
           resolvedUserId = unameSnap.data().userId;
-          snap = await getDoc(doc(this.firestore, 'users', resolvedUserId)).catch(() => null);
+          snap = await readUserByResolvedId(resolvedUserId);
         } else {
           // Attempt previous username lookup for immutable redirect
-          const prevSnap = await getDoc(doc(this.firestore, 'previous_usernames', cleanId)).catch(() => null);
+          const prevSnap = await this._raceTimeout(
+            getDoc(doc(this.firestore, 'previous_usernames', cleanId)).catch(() => null),
+            lookupTimeoutMs,
+            null
+          );
           if (prevSnap && prevSnap.exists() && prevSnap.data()?.userId) {
             resolvedUserId = prevSnap.data().userId;
-            snap = await getDoc(doc(this.firestore, 'users', resolvedUserId)).catch(() => null);
+            snap = await readUserByResolvedId(resolvedUserId);
           }
         }
       }
@@ -860,8 +884,31 @@ class ProfessionalUserService {
     // a null result (sign-in recovery) must opt into the strict mode so a
     // transient network failure cannot be mistaken for "new user".
     if (!snap && readFailed && options.throwOnReadError) {
-      const error = new Error('Could not load this profile. Please retry.');
+      const causeCode = String(readFailed?.code || '').toLowerCase();
+      const causeMessage = String(readFailed?.message || '').toLowerCase();
+      const timedOut = causeMessage.includes('timeout') || causeCode.includes('deadline') || causeCode.includes('timeout');
+      const denied = causeCode.includes('permission-denied') || causeCode.includes('unauthenticated');
+      const offline = causeCode.includes('unavailable') || causeCode.includes('network') || causeMessage.includes('offline') || causeMessage.includes('failed to fetch');
+      let reason = 'read-failed';
+      if (timedOut) reason = 'timeout';
+      else if (denied) reason = 'permission-denied';
+      else if (offline) reason = 'unavailable';
+      let message = `Could not load this profile (${causeCode || 'unexpected response'}). Please retry.`;
+      if (denied) message = 'You do not have permission to view this profile.';
+      else if (timedOut) message = 'This profile took too long to load. Check your connection and try again.';
+      else if (offline) message = 'The profile service is unreachable. Check your connection and try again.';
+      logger.warn('Profile read failed', {
+        userId: String(userId || '').slice(0, 14),
+        stage: 'users/{uid}',
+        reason,
+        causeCode: readFailed?.code || null,
+        causeMessage: readFailed?.message || null,
+      });
+      const error = new Error(message);
       error.code = 'profile/read-failed';
+      error.reason = reason;
+      error.stage = 'users/{uid}';
+      error.retryable = !denied;
       error.cause = readFailed;
       throw error;
     }

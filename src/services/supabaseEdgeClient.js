@@ -541,7 +541,20 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
   }
 
   const canCoalesce = READ_ONLY_EDGE_RPCS.has(functionName) && !options.skipDedupe && !options.token;
-  const dedupeKey = canCoalesce ? `${functionName}:${stableRpcKey(data || {})}` : null;
+  // Coalescing must be account-scoped. Two viewers can issue the same RPC
+  // payload (for example a shared profile lookup) while one account switch is
+  // in flight; an unscoped key would hand the first viewer's private response
+  // to the second. The uid is part of the key, so a stale promise cannot be
+  // replayed to a different signed-in account.
+  const dedupeUid = (typeof window !== 'undefined' && window._arvdoul_auth?.currentUser?.uid)
+    ? String(window._arvdoul_auth.currentUser.uid)
+    : null;
+  // Do not coalesce an authenticated RPC under an 'anonymous' bucket: during
+  // early boot the Firebase auth binding can lag the token read, and two
+  // accounts must never share one response. Without a known uid, skip dedupe.
+  const dedupeKey = canCoalesce && dedupeUid
+    ? `${functionName}:${dedupeUid}:${stableRpcKey(data || {})}`
+    : null;
 
   if (dedupeKey && _inflightReadRpcs.has(dedupeKey)) {
     return trackLoadSpan(
