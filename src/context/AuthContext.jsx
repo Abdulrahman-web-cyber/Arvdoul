@@ -288,6 +288,9 @@ async function purgeDepartingAccountQueues(departingUid) {
     purgeQueueForOwner(departingUid),
     import('../services/monetizationService.js').then(({ purgeMonetizationQueueForOwner }) => purgeMonetizationQueueForOwner(departingUid)),
     import('../services/notificationsService.js').then(({ purgeNotificationQueueForOwner }) => purgeNotificationQueueForOwner(departingUid)),
+    // The departing uid's device token must be revoked too: leaving it behind
+    // delivered the old account's pushes to whoever signed in next on this device.
+    import('../services/notificationsService.js').then(({ getNotificationsService }) => getNotificationsService().removePushToken(departingUid)),
     import('../services/videoService.js').then(({ purgeVideoQueueForOwner }) => purgeVideoQueueForOwner(departingUid)),
     import('../services/storyService.js').then(({ purgeStoryQueueForOwner }) => purgeStoryQueueForOwner(departingUid)),
     import('../services/feedService.js').then(({ feedService }) => feedService?.clearUserCache?.(departingUid)),
@@ -698,7 +701,7 @@ export function AuthProvider({ children }) {
           : (typeof userModule.default === 'function' ? userModule.default() : userModule.default);
 
         // Start Firebase auth persistence check immediately instead of waiting for next render effect
-        resolvedAuthService?.initialize?.().catch(() => {});
+        resolvedAuthService?.initialize?.().catch((err) => logIgnored('src/context/AuthContext.jsx:701')(err));
 
         setAuthService(resolvedAuthService);
         setUserService(resolvedUserService);
@@ -1651,13 +1654,13 @@ export function AuthProvider({ children }) {
     });
   }, [authService]);
 
-  const signInWithEmailPassword = useCallback(async (email, password) => {
+  const signInWithEmailPassword = useCallback(async (email, password, options = {}) => {
     return runOnce(`login_${email}`, async () => {
       if (!authService) throw new Error('Auth service not ready');
       navigationLock.current = true;
       try {
         setError(null);
-        const result = await authService.signInWithEmailPassword(email, password);
+        const result = await authService.signInWithEmailPassword(email, password, options);
         // Second factor required: hand the resolver back to the caller so the
         // screen can collect the TOTP code. Do NOT treat this as a login.
         if (result?.requiresMFA) {

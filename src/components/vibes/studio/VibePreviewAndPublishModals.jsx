@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Volume2, VolumeX, Send, Loader2, CheckCircle2, AlertCircle, RotateCcw, Shield,
-  Timer, MapPin, AtSign, Link2, BarChart2, Award, HelpCircle
+  Timer, MapPin, AtSign, Link2, BarChart2, Award, HelpCircle, Minimize2
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { BRAND_GRADIENT } from '../../../design-system/tokens.js';
@@ -255,10 +255,11 @@ const STATE_COPY = {
 
 export function VibePublishOverlay({
   state,
-  progress = 0,
+  progress = null,
   error = null,
   isDark = true,
   onCancel,
+  onMinimize,
   onRetry,
   onSaveDraft,
   onDismiss,
@@ -271,6 +272,13 @@ export function VibePublishOverlay({
     state === VIBE_UPLOAD_STATES.PUBLISHING;
   const isFailed = state === VIBE_UPLOAD_STATES.FAILED;
   const isCancelled = state === VIBE_UPLOAD_STATES.CANCELLED;
+  // A percentage is only shown once a real byte/step measurement exists. Before
+  // that the bar stays indeterminate, so the HUD never invents progress.
+  const numericProgress =
+    typeof progress === 'number' && Number.isFinite(progress)
+      ? Math.max(0, Math.min(100, Math.round(progress)))
+      : null;
+  const hasMeasuredProgress = numericProgress !== null && numericProgress > 0;
   const { dialogRef, handleKeyDown } = useDialogA11y({
     open: Boolean(isVisible),
     onClose: () => { if (!isInFlight) onDismiss?.(); },
@@ -323,9 +331,14 @@ export function VibePublishOverlay({
               <div className="space-y-2">
                 <div className={cn('h-2.5 rounded-full overflow-hidden', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')}>
                   <div
-                    className="h-full rounded-full transition-all duration-300 ease-out"
+                    className={cn(
+                      'h-full rounded-full',
+                      hasMeasuredProgress
+                        ? 'transition-all duration-300 ease-out'
+                        : 'arv-progress-indeterminate'
+                    )}
                     style={{
-                      width: `${Math.max(4, Math.min(100, Math.round(progress)))}%`,
+                      width: hasMeasuredProgress ? `${Math.max(4, numericProgress)}%` : undefined,
                       background: BRAND_GRADIENT,
                     }}
                   />
@@ -337,14 +350,28 @@ export function VibePublishOverlay({
                     {state === VIBE_UPLOAD_STATES.PROCESSING && 'Finalizing Vibe details'}
                     {state === VIBE_UPLOAD_STATES.PUBLISHING && 'Publishing to Vibes feed'}
                   </span>
-                  <span className={cn('font-mono font-bold tabular-nums', isDark ? 'text-onmedia' : 'text-arv-ink')}>
-                    {Math.max(0, Math.min(100, Math.round(progress)))}%
-                  </span>
+                  {hasMeasuredProgress && (
+                    <span className={cn('font-mono font-bold tabular-nums', isDark ? 'text-onmedia' : 'text-arv-ink')}>
+                      {numericProgress}%
+                    </span>
+                  )}
                 </div>
               </div>
             )}
 
             <div className="flex flex-col gap-2 pt-1">
+              {isInFlight && onMinimize && (
+                <button
+                  type="button"
+                  onClick={onMinimize}
+                  className="w-full min-h-[44px] py-2.5 rounded-2xl text-onmedia text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Continue in background</span>
+                </button>
+              )}
+
               {isInFlight && (
                 <button
                   type="button"

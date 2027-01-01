@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 // src/services/socialGraphService.js
 //
 // Canonical social-graph spine. Every system that needs "who is this to me"
@@ -564,7 +565,7 @@ class SocialGraphService {
             ...(restricted.complete ? { restrictedIds: restricted.ids } : {}),
           });
           this._writeCache(this.listCache, `hidden_${userId}`, [
-            ...new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]),
+            ...new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids, ...(restricted.complete ? restricted.ids : [])]),
           ]);
         }
         return true;
@@ -588,7 +589,7 @@ class SocialGraphService {
    * `${actorId}_${otherId}` keys.
    */
   async _actorScopedIds(viewerId, otherIds, { collection: collectionName, actorField, otherField, equals = null }) {
-    const { collection, query, where, getDocs, limit: fLimit } = await import('firebase/firestore');
+    const { collection, query, where, getDocs, startAfter, limit: fLimit } = await import('firebase/firestore');
     const found = new Set();
     const unique = [...new Set(otherIds)].filter(Boolean);
     if (!viewerId || unique.length === 0) return found;
@@ -630,8 +631,8 @@ class SocialGraphService {
       return new Set(await existingInflight);
     }
 
-    const QUERY_TIMEOUT_MS = 4000;
-    const FALLBACK_TIMEOUT_MS = 4500;
+    const QUERY_TIMEOUT_MS = adaptiveTimeoutMs(4000);
+    const FALLBACK_TIMEOUT_MS = adaptiveTimeoutMs(4500);
 
     const runWithTimeout = async (promise, timeoutMs = QUERY_TIMEOUT_MS) => {
       let timerId;
@@ -649,23 +650,49 @@ class SocialGraphService {
 
     const runSingleFieldFallback = async () => {
       // Single-field actor-equality query is always index-free and rules-provable.
+      // It must page to exhaustion: a single 500-row read silently stopped hiding
+      // after the 500th edge, and the old code cached that truncated set.
       try {
-        const fbSnap = await runWithTimeout(
-          getDocs(query(collection(this.firestore, collectionName), where(actorField, '==', viewerId), fLimit(500))),
-          FALLBACK_TIMEOUT_MS
-        );
-        const actorTargets = !equalsEntries.length && (fbSnap.docs?.length || 0) < 500 ? new Set() : null;
-        fbSnap.forEach((d) => {
-          const data = d.data() || {};
-          const other = data[otherField];
-          if (!other) return;
-          for (const [field, value] of equalsEntries) {
-            if (data[field] !== value) return;
+        const actorTargets = equalsEntries.length === 0 ? new Set() : null;
+        let lastDoc = null;
+        let complete = false;
+        let resolvedAll = false;
+        for (let page = 0; page < 20; page += 1) {
+          const constraints = [
+            collection(this.firestore, collectionName),
+            where(actorField, '==', viewerId),
+          ];
+          if (lastDoc) constraints.push(startAfter(lastDoc));
+          const fbSnap = await runWithTimeout(
+            getDocs(query(...constraints, fLimit(500))),
+            FALLBACK_TIMEOUT_MS
+          );
+          fbSnap.forEach((d) => {
+            const data = d.data() || {};
+            const other = data[otherField];
+            if (!other) return;
+            for (const [field, value] of equalsEntries) {
+              if (data[field] !== value) return;
+            }
+            if (actorTargets) actorTargets.add(other);
+            if (otherSet.has(other)) found.add(`${viewerId}_${other}`);
+          });
+          if (fbSnap.docs.length < 500) {
+            complete = true;
+            break;
           }
-          if (actorTargets) actorTargets.add(other);
-          if (otherSet.has(other)) found.add(`${viewerId}_${other}`);
-        });
-        if (actorTargets) {
+          lastDoc = fbSnap.docs[fbSnap.docs.length - 1];
+          if (unique.every((other) => found.has(`${viewerId}_${other}`))) {
+            resolvedAll = true;
+            break;
+          }
+        }
+        // A safety collection that could not be read to exhaustion must not
+        // return a partial set: a missing block/mute would leak content.
+        if (!complete && !resolvedAll && warmField) {
+          throw new Error(`SocialGraph fallback read incomplete (${collectionName})`);
+        }
+        if (complete && actorTargets) {
           this._writeCache(this.actorEdgeSetCache, actorCacheKey, actorTargets, 250);
           if (warmField && viewerId === this._viewerScope()) {
             const prevWarm = readWarmSafetyGraph(viewerId) || {};
@@ -722,7 +749,9 @@ class SocialGraphService {
         const isMissingIndex = code === 'failed-precondition' || msg.includes('requires an index');
         const isTimeout = msg.includes('timeout') || code === 'deadline-exceeded';
         if (isMissingIndex || isTimeout) {
-          this._actorFallbackSpecs.add(specKey);
+          // A transient timeout must not permanently degrade safety reads to the
+          // lossy single-field path; only a real missing index is a stable reason.
+          if (isMissingIndex) this._actorFallbackSpecs.add(specKey);
           logger.warn('[SocialGraph] _actorScopedIds falling back to single-field actor query', {
             specKey,
             reason: isMissingIndex ? 'missing-index' : 'timeout',
@@ -1171,6 +1200,10 @@ class SocialGraphService {
 
     const req = (async () => {
       await this._ensureInitialized();
+      const viewerId = this._viewerScope();
+      if (viewerId !== 'anon' && userId !== viewerId && ['followers', 'following', 'friends'].includes(kind)) {
+        return this._listEdgesViaServer(userId, kind, { limit: size, cursor });
+      }
       const { collection, query, where, orderBy, limit: fLimit, startAfter, getDocs } = await import('firebase/firestore');
       const unorderedKinds = (this._unorderedFallbackKinds ??= new Set());
       const hintKey = `sg_list_${kind}`;
@@ -1249,6 +1282,33 @@ class SocialGraphService {
         this.inflight.delete(cacheKey);
       }
     }
+  }
+
+  /**
+   * Third-party relationship lists are resolved by the social-gateway with
+   * Admin credentials. A Firestore list rule cannot call get() on a field the
+   * query does not constrain, and a client-writable visibility flag would be
+   * forgeable; the server re-checks target privacy, block state and the
+   * viewer's relationship before returning ids. The cursor is opaque to the UI.
+   */
+  async _listEdgesViaServer(userId, kind, { limit, cursor }) {
+    const { callFunction, FUNCTIONS } = await import('./callableService.js');
+    const token = cursor && typeof cursor.data !== 'function'
+      ? { id: cursor.id, order: cursor.order }
+      : null;
+    const result = await callFunction(FUNCTIONS.GET_RELATIONSHIP_LIST, {
+      userId,
+      kind,
+      limit,
+      ...(token ? { cursor: token } : {}),
+    });
+    const ids = Array.isArray(result?.ids) ? result.ids.map(String).filter(Boolean) : [];
+    return {
+      ids,
+      hasMore: result?.hasMore === true,
+      nextCursor: result?.nextCursor || null,
+      count: ids.length,
+    };
   }
 
   /**
@@ -1718,8 +1778,8 @@ class SocialGraphService {
     const req = (async () => {
       const currentAuthUid = this.auth?.currentUser?.uid || null;
       const effectiveViewerId = viewerId || currentAuthUid;
-      const canReadSafety = Boolean(viewerId && (!currentAuthUid || viewerId === currentAuthUid));
-      const hiddenPromise = canReadSafety ? this.getHiddenAuthorIds(viewerId) : Promise.resolve(null);
+      const canReadSafety = Boolean(effectiveViewerId && (!currentAuthUid || effectiveViewerId === currentAuthUid));
+      const hiddenPromise = canReadSafety ? this.getHiddenAuthorIds(effectiveViewerId) : Promise.resolve(null);
       const sameViewerAsOwner = Boolean(effectiveViewerId && effectiveViewerId === userId);
       const mergedViewerEdges = new Map();
 
@@ -1811,7 +1871,7 @@ class SocialGraphService {
         this._writeCache(this.listCache, `friendCount_${userId}_500`, mutualIds.length);
       }
       const hidden = await hiddenPromise;
-      const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;
+      const visibleIds = hidden ? mutualIds.filter((id) => id !== effectiveViewerId && !hidden.has(id)) : mutualIds;
       const connections = await this.hydrateProfiles(visibleIds, {
         viewerId: effectiveViewerId,
         edges: sameViewerAsOwner ? mergedViewerEdges : null,
@@ -1929,38 +1989,41 @@ class SocialGraphService {
               ...(Array.isArray(warmSafety.blockedIds) ? warmSafety.blockedIds : []),
               ...(Array.isArray(warmSafety.blockedByIds) ? warmSafety.blockedByIds : []),
               ...(Array.isArray(warmSafety.mutedIds) ? warmSafety.mutedIds : []),
+              ...(Array.isArray(warmSafety.restrictedIds) ? warmSafety.restrictedIds : []),
             ]);
             this._writeCache(this.listCache, cacheKey, [...warmSet]);
-            span.setOutcome('hit');
+            span?.setOutcome?.('hit');
             return warmSet;
           }
         }
 
         const cached = this._readCache(this.listCache, cacheKey, LIST_CACHE_TTL_MS);
         if (cached) {
-          span.setOutcome('hit');
+          span?.setOutcome?.('hit');
           return new Set(cached);
         }
 
         const existingInflight = this.inflight.get(cacheKey);
         if (existingInflight) {
-          span.setOutcome('coalesced');
+          span?.setOutcome?.('coalesced');
           return existingInflight;
         }
 
         const req = (async () => {
           try {
-            const [blocked, blockedBy, muted] = await Promise.all([
+            const [blocked, blockedBy, muted, restricted] = await Promise.all([
               this._collectEdgesBounded(userId, 'blocked', 5000),
               this._collectEdgesBounded(userId, 'blocked_by', 5000),
               this._collectEdgesBounded(userId, 'muted', 5000),
+              this._collectEdgesBounded(userId, 'restricted', 5000),
             ]);
-            if (!blocked.complete || !blockedBy.complete || !muted.complete) {
+            if (!blocked.complete || !blockedBy.complete || !muted.complete || !restricted.complete) {
               throw new Error('Safety relationship list exceeded the bounded scan limit; results withheld');
             }
             this._writeCache(this.actorEdgeSetCache, `blocks:blockerId:${userId}:`, new Set(blocked.ids), 250);
             this._writeCache(this.actorEdgeSetCache, `blocks:blockedId:${userId}:`, new Set(blockedBy.ids), 250);
             this._writeCache(this.actorEdgeSetCache, `mutes:muterId:${userId}:`, new Set(muted.ids), 250);
+            this._writeCache(this.actorEdgeSetCache, `restricts:restricterId:${userId}:`, new Set(restricted.ids), 250);
             const resolvedAuthUid = this.auth?.currentUser?.uid
               || (typeof window !== 'undefined' ? window._arvdoul_auth?.currentUser?.uid : null)
               || null;
@@ -1969,9 +2032,10 @@ class SocialGraphService {
                 blockedIds: blocked.ids,
                 blockedByIds: blockedBy.ids,
                 mutedIds: muted.ids,
+                restrictedIds: restricted.ids,
               });
             }
-            const hiddenSet = new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids]);
+            const hiddenSet = new Set([...blocked.ids, ...blockedBy.ids, ...muted.ids, ...restricted.ids]);
             this._writeCache(this.listCache, cacheKey, [...hiddenSet]);
             return hiddenSet;
           } catch (err) {
@@ -2039,9 +2103,11 @@ class SocialGraphService {
     if (!userId) return [];
     // A blocked, blocked-by or muted user must never be suggested — plus avoid
     // suggesting users the viewer already follows or has already requested.
-    const [hidden, mine, pendingReqSnap] = await Promise.all([
+    const [hidden, mine, pendingReqSnap, pendingFriendSnap] = await Promise.all([
       this.getHiddenAuthorIds(userId),
-      this.listEdges(userId, 'following', { limit: 100 }).catch(() => ({ ids: [] })),
+      // Exclude the viewer's whole followed set (bounded), not the first 300
+      // rows. An incomplete scan must not be presented as a complete exclusion.
+      this._collectEdgesBounded(userId, 'following', 5000).catch(() => ({ ids: [], complete: false })),
       (async () => {
         try {
           await this._ensureInitialized();
@@ -2051,11 +2117,25 @@ class SocialGraphService {
           return null;
         }
       })(),
+      (async () => {
+        try {
+          await this._ensureInitialized();
+          const { collection: col, query: qFn, where: wFn, getDocs: gDocs, limit: fLim } = await import('firebase/firestore');
+          return await gDocs(qFn(col(this.firestore, 'friend_requests'), wFn('fromUserId', '==', userId), fLim(100)));
+        } catch {
+          return null;
+        }
+      })(),
     ]);
     const mySet = new Set(mine?.ids || []);
+    if (mine && mine.complete === false) {
+      logger.warn('[SocialGraph] following exclusion scan incomplete; suggestions withheld', { userId });
+      return [];
+    }
     const pendingSet = new Set();
-    if (pendingReqSnap) {
-      pendingReqSnap.forEach((d) => {
+    for (const snap of [pendingReqSnap, pendingFriendSnap]) {
+      if (!snap) continue;
+      snap.forEach((d) => {
         const data = d.data() || {};
         if (data.status === 'pending' && data.toUserId) pendingSet.add(data.toUserId);
       });

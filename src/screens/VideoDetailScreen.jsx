@@ -57,6 +57,8 @@ export default function VideoDetailScreen() {
   const [isPlaying, setIsPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [autoplayBlockedMute, setAutoplayBlockedMute] = useState(false);
+  const [playbackError, setPlaybackError] = useState(null);
+  const userPausedRef = useRef(false);
   const effectiveMuted = Boolean(muted || autoplayBlockedMute);
   const [showComments, setShowComments] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
@@ -169,7 +171,11 @@ export default function VideoDetailScreen() {
           try {
             const info = await videoService.getVideoPaywallInfo(videoId);
             if (cancelled) return;
-            if (info) {
+            if (info?.hasAccess) {
+              setPaywall(null);
+              setError(null);
+              setRetryNonce((n) => n + 1);
+            } else if (info) {
               setPaywall(info);
               setError(null);
             } else {
@@ -327,7 +333,7 @@ export default function VideoDetailScreen() {
     if (!paywall?.id || unlocking) return;
     setUnlocking(true);
     try {
-      await videoService.purchaseVideoAccess(paywall.id);
+      await videoService.purchaseVideoAccess(paywall.id, paywall.price);
       toast.success('Spark unlocked');
       setPaywall(null);
       setRetryNonce((n) => n + 1);
@@ -346,15 +352,15 @@ export default function VideoDetailScreen() {
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !video) return;
-    el.muted = Boolean(muted);
-    setAutoplayBlockedMute(false);
+    if (!el) return undefined;
+    let cancelled = false;
     if (isPlaying) {
       el.play().catch(() => {
+        if (cancelled) return;
         if (!el.muted) {
           el.muted = true;
           setAutoplayBlockedMute(true);
-          el.play().catch(() => setIsPlaying(false));
+          el.play().then(() => { if (!cancelled) setIsPlaying(true); }).catch(logIgnored('VideoDetail:autoplay-lock'));
         } else {
           setIsPlaying(false);
         }
@@ -362,7 +368,38 @@ export default function VideoDetailScreen() {
     } else {
       el.pause();
     }
-  }, [isPlaying, hls.src, video, muted]);
+    return () => { cancelled = true; };
+  }, [isPlaying, hls.src]);
+
+  // Engagement actions replace the `video` object; that must not touch sound.
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = Boolean(muted || autoplayBlockedMute);
+  }, [muted, autoplayBlockedMute]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    let pausedByHide = false;
+    const onVisibilityChange = () => {
+      const el = videoRef.current;
+      if (!el) return;
+      if (document.hidden) {
+        if (!el.paused) {
+          pausedByHide = true;
+          el.pause();
+          setIsPlaying(false);
+        }
+        return;
+      }
+      if (pausedByHide && !userPausedRef.current && !hls.error) {
+        pausedByHide = false;
+        el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoDetail:resume'));
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [hls.error]);
 
   const handleToggleSound = (e) => {
     e?.stopPropagation?.();
@@ -372,7 +409,6 @@ export default function VideoDetailScreen() {
       setMuted(false);
       if (el) {
         el.muted = false;
-        if (el.paused) el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoDetail:play'));
       }
       return;
     }
@@ -388,10 +424,11 @@ export default function VideoDetailScreen() {
       handleToggleSound();
       return;
     }
+    userPausedRef.current = isPlaying;
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
-      el.play().then(() => setIsPlaying(true)).catch(() => { /* playback deferred until ready */ });
+      el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoDetail:toggle-play'));
     } else {
       el.pause();
       setIsPlaying(false);
@@ -406,7 +443,7 @@ export default function VideoDetailScreen() {
     setCurrentTime(nextTime);
     if (duration > 0) setProgress((nextTime / duration) * 100);
     if (el.paused) {
-      el.play().then(() => setIsPlaying(true)).catch(() => { /* playback deferred until ready */ });
+      el.play().then(() => setIsPlaying(true)).catch(logIgnored('VideoDetail:chapter-play'));
     }
   };
 
@@ -432,7 +469,7 @@ export default function VideoDetailScreen() {
 
   const colors = {
     bg: 'arv-page',
-    card: isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]' : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm',
+    card: 'arv-glass-c border-arv-line',
     text: isDark ? 'text-onmedia' : 'text-arv-ink',
     secondary: isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary',
   };
@@ -509,7 +546,7 @@ export default function VideoDetailScreen() {
                 onClick={() => setRetryNonce((n) => n + 1)}
                 className={cn(
                   'px-5 py-2.5 min-h-[44px] rounded-xl border font-semibold transition-colors',
-                  isDark ? 'border-white/15 bg-white/10 text-onmedia hover:bg-white/15' : 'border-arv-line bg-white text-arv-ink hover:bg-[var(--arv-surface-hover)]'
+                  'border-arv-line bg-arv-surface-inset text-arv-ink hover:bg-[var(--arv-surface-hover)]'
                 )}
               >
                 Retry
@@ -546,6 +583,8 @@ export default function VideoDetailScreen() {
                     const d = e.currentTarget.duration || Number(video?.duration) || 0;
                     setDuration(d);
                   }}
+                  onLoadedData={() => setPlaybackError(null)}
+                  onError={() => setPlaybackError('This Spark could not be played.')}
                   onTimeUpdate={(e) => {
                     const el = e.currentTarget;
                     const ct = el.currentTime || 0;
@@ -584,7 +623,7 @@ export default function VideoDetailScreen() {
                     aria-label="Tap to unmute Spark"
                     className={cn(
                       'absolute top-3 right-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border border-white/25 text-onmedia text-xs font-bold flex items-center gap-1.5 shadow-xl cursor-pointer transition-transform active:scale-95',
-                      blurEnabled ? 'bg-black/60 backdrop-blur hover:bg-black/75' : 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_95%,transparent)] hover:bg-arv-surface-raised'
+                      'arv-glass-d hover:brightness-110'
                     )}
                   >
                     <VolumeX className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" />
@@ -638,11 +677,11 @@ export default function VideoDetailScreen() {
                   </button>
                 </div>
 
-                {hls.error && (
+                {(hls.error || playbackError) && (
                   /permission-denied|access-denied|http\/401|http\/403/i.test(String(hls.errorCode || '')) ||
                   /payment required|access denied|unlock/i.test(String(hls.error || ''))
                 ) && (
-                  <div className={cn('absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 p-6 text-center text-onmedia', blurEnabled && 'backdrop-blur')}>
+                  <div className="arv-media-overlay absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center text-onmedia">
                     <Lock className="w-9 h-9 text-[var(--arv-warning)] mb-2" aria-hidden="true" />
                     <p className="text-sm font-bold mb-1">Paid Spark</p>
                     <p className="text-xs text-[color-mix(in_srgb,var(--arv-text-on-media)_75%,transparent)] mb-4 max-w-xs">Unlock this Spark to access playback.</p>
@@ -655,13 +694,21 @@ export default function VideoDetailScreen() {
                         setUnlocking(true);
                         try {
                           const info = await videoService.getVideoPaywallInfo(targetId);
+                          if (info?.hasAccess) {
+                            toast.info('Playback access refreshed.');
+                            setPaywall(null);
+                            await hls.refreshPlaybackUrl();
+                            setRetryNonce((n) => n + 1);
+                            return;
+                          }
                           if (info) {
                             setPaywall(info);
                             return;
                           }
-                          await videoService.purchaseVideoAccess(targetId);
-                          toast.success('Spark unlocked');
-                          await hls.refreshPlaybackUrl();
+                          // No paywall metadata means the viewer cannot see this
+                          // Spark at all (private/blocked/unpublished), not that
+                          // a purchase just succeeded.
+                          toast.error('This Spark is not available to your account.');
                         } catch (err) {
                           toast.error(err?.message || 'Could not unlock this Spark');
                         } finally {
@@ -678,12 +725,12 @@ export default function VideoDetailScreen() {
                 )}
               </div>
 
-              {hls.error && (
+              {(hls.error || playbackError) && (
                 <div className={cn('rounded-xl p-3 border text-xs flex items-center justify-between gap-3', colors.card)}>
-                  <span className="text-[var(--arv-error)] font-medium">{hls.error}</span>
+                  <span className="text-[var(--arv-error)] font-medium">{hls.error || playbackError}</span>
                   <button
                     type="button"
-                    onClick={() => hls.refreshPlaybackUrl()}
+                    onClick={() => { setPlaybackError(null); hls.refreshPlaybackUrl(); }}
                     className="min-h-[44px] px-4 py-2 rounded-xl text-onmedia font-semibold hover:opacity-90 transition shrink-0"
                     style={{ background: BRAND_GRADIENT }}
                   >
@@ -707,7 +754,7 @@ export default function VideoDetailScreen() {
                           className={cn(
                             'min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors tabular-nums cursor-pointer',
                             isDark
-                              ? 'bg-white/5 hover:bg-white/10 border-white/10 text-onmedia'
+                              ? 'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] border-arv-line text-arv-ink'
                               : 'bg-arv-surface-inset hover:bg-[var(--arv-surface-pressed)] border-arv-line text-arv-ink'
                           )}
                         >

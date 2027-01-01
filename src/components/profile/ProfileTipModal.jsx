@@ -10,7 +10,7 @@ import { Coins, Heart, Send, X, AlertCircle, CheckCircle2, Loader2, Sparkles } f
 import { cn } from '../../lib/utils';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import creatorEarningsService from '../../services/creatorEarningsService.js';
-import { getMonetizationService } from '../../services/monetizationService.js';
+import walletService from '../../services/walletService.js';
 import { pickDisplayName } from '../../services/profileReadModel.js';
 import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
 import { toast } from 'sonner';
@@ -52,10 +52,12 @@ export default function ProfileTipModal({
     setLoadingBalance(true);
     setSuccess(false);
 
-    getMonetizationService().getBalance(currentUserId)
-      .then((res) => {
-        // An unknown balance stays null; the modal must not claim "0 coins".
-        if (isMounted) setUserBalance(typeof res === 'number' ? res : null);
+    walletService.getWalletOverview(currentUserId)
+      .then((wallet) => {
+        // Tips spend purchased allocations, not the total balance (which also
+        // includes earned/promotional coins). Unknown stays null.
+        const spendable = wallet?.spendablePurchasedCoins;
+        if (isMounted) setUserBalance(Number.isFinite(spendable) ? spendable : null);
       })
       .catch(() => {
         if (isMounted) setUserBalance(null);
@@ -106,7 +108,7 @@ export default function ProfileTipModal({
       // on every attempt and double-charge.
       const idempotencyKey = newIdempotencyKey();
 
-      await creatorEarningsService.sendTip({
+      const tipResult = await creatorEarningsService.sendTip({
         recipientUid: recipientId,
         amount: effectiveAmount,
         contextType: 'profile',
@@ -116,7 +118,13 @@ export default function ProfileTipModal({
       });
 
       setSuccess(true);
-      setUserBalance((prev) => Math.max(0, prev - effectiveAmount));
+      const authoritativeBalance = Number(tipResult?.newBalance ?? tipResult?.balance);
+      setUserBalance((prev) => {
+        if (Number.isFinite(authoritativeBalance)) return authoritativeBalance;
+        // A failed balance read stays unknown; do not turn null into 0.
+        if (prev == null) return null;
+        return Math.max(0, prev - effectiveAmount);
+      });
       toast.success(`Sent ${effectiveAmount} coins to ${recipient.displayName || 'creator'}!`);
       
       if (onTipSuccess) {

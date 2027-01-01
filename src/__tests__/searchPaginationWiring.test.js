@@ -56,3 +56,69 @@ test('loadMore pages with the returned cursor and appends results', async () => 
   expect(result.current.results.map((r) => r.id)).toEqual(['p1', 'p2']);
   expect(result.current.hasMore).toBe(false);
 });
+
+test('an invalid query clears stale pagination instead of leaving an old cursor', async () => {
+  useSearchStore.setState({ hasMore: true, cursor: '9' });
+  const { result } = renderHook(() => useSearch());
+  await act(async () => { await result.current.search('a'); });
+
+  expect(result.current.results).toEqual([]);
+  expect(result.current.hasMore).toBe(false);
+  expect(useSearchStore.getState().cursor).toBeNull();
+});
+
+test('a failed search clears stale pagination and exposes the error', async () => {
+  useSearchStore.setState({ hasMore: true, cursor: '9' });
+  const { result } = renderHook(() => useSearch());
+  searchMock.mockRejectedValueOnce(new Error('network down'));
+  await act(async () => { await result.current.search('hello'); });
+
+  expect(result.current.searchError).toBe('network down');
+  expect(result.current.hasMore).toBe(false);
+  expect(useSearchStore.getState().cursor).toBeNull();
+});
+
+test('a hide event removes the hidden author from the visible page', async () => {
+  searchMock.mockImplementation(async (q) => (
+    q === ''
+      ? { success: true, items: [], hasMore: false, nextCursor: null }
+      : {
+          success: true,
+          items: [
+            { id: 'post-1', type: 'post', raw: { id: 'post-1', authorId: 'hidden-user' } },
+            { id: 'post-2', type: 'post', raw: { id: 'post-2', authorId: 'kept-user' } },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        }
+  ));
+  const { result } = renderHook(() => useSearch());
+  await act(async () => { await result.current.search('hello'); });
+  expect(result.current.results).toHaveLength(2);
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('arvdoul:author_hidden', {
+      detail: { targetId: 'hidden-user', action: 'restrict' },
+    }));
+  });
+  expect(result.current.results.map((r) => r.id)).toEqual(['post-2']);
+});
+
+test('voice search rejects when recognition ends without a result', async () => {
+  class FakeRecognition {
+    constructor() { FakeRecognition.instance = this; }
+    start() {}
+    abort() {}
+  }
+  const original = window.SpeechRecognition;
+  window.SpeechRecognition = FakeRecognition;
+  try {
+    const { result } = renderHook(() => useSearch());
+    const pending = result.current.voiceSearch();
+    FakeRecognition.instance.onend();
+    await expect(pending).rejects.toThrow('No speech detected');
+  } finally {
+    if (original) window.SpeechRecognition = original;
+    else delete window.SpeechRecognition;
+  }
+});

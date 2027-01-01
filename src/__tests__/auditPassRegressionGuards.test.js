@@ -56,12 +56,12 @@ describe('call document shape has one contract', () => {
     expect(callService).not.toMatch(/RING_TIMEOUT_MS/);
   });
 
-  it('callSignaling creates the call for every conversation member', () => {
+  it('callSignaling refuses to create a call document', () => {
     const start = messaging.indexOf('exports.callSignaling');
     const body = messaging.slice(start, start + 4000);
-    expect(body).toMatch(/calleeIds/);
-    expect(body).toMatch(/expiresAt: admin\.firestore\.Timestamp\.fromMillis/);
-    expect(body).toMatch(/participants: memberIds/);
+    expect(body).toMatch(/Call has not been started/);
+    expect(body).not.toMatch(/callRef\.set\(/);
+    expect(body).not.toMatch(/expiresAt: admin\.firestore\.Timestamp\.fromMillis/);
   });
 
   it('the ring watcher resolves calleeIds, never the singular legacy field alone', () => {

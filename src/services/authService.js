@@ -644,7 +644,7 @@ class ProductionAuthService {
     }
   }
 
-  async signInWithEmailPassword(email, password) {
+  async signInWithEmailPassword(email, password, { remember = true } = {}) {
     const rateLimit = await this._checkRateLimit(email);
     if (!rateLimit.allowed) {
       throw new AuthError('auth/too-many-requests',
@@ -653,9 +653,14 @@ class ProductionAuthService {
 
     try {
       await this.initialize();
-      const { signInWithEmailAndPassword, setPersistence, browserLocalPersistence } = await import('firebase/auth');
+      const {
+        signInWithEmailAndPassword,
+        setPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+      } = await import('firebase/auth');
       logger.debug('Attempting email login', { correlationId: this._correlationId || null });
-      await setPersistence(this.auth, browserLocalPersistence);
+      await setPersistence(this.auth, remember ? browserLocalPersistence : browserSessionPersistence);
 
       const userCredential = await signInWithEmailAndPassword(this.auth, email, password);
       const user = userCredential.user;
@@ -2281,11 +2286,11 @@ function _newCorrelationId(action) {
   return id;
 }
 
-export async function signInWithEmailPassword(email, password) {
+export async function signInWithEmailPassword(email, password, options = {}) {
   const correlationId = _newCorrelationId('login');
   try {
     const service = getAuthService();
-    const result = await service.signInWithEmailPassword(email, password);
+    const result = await service.signInWithEmailPassword(email, password, options);
     auditLogger.log('auth.login', { correlationId, meta: { userId: result?.user?.uid || null, method: 'email' } });
     return result;
   } catch (err) {

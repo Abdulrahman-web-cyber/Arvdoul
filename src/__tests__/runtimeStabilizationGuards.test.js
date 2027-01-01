@@ -77,7 +77,7 @@ describe('Likes persistence & split-state reliability guards', () => {
     const fsSvc = read('src/services/firestoreService.js');
     expect(fsSvc).toContain('countersManager._ensure()');
     const unlikeStart = fsSvc.indexOf('async unlikePost(');
-    const unlikeBody = fsSvc.slice(unlikeStart, unlikeStart + 1400);
+    const unlikeBody = fsSvc.slice(unlikeStart, unlikeStart + 2600);
     expect(unlikeBody).toContain('transaction.get(userLikeRef)');
     expect(unlikeBody).toContain('transaction.get(postLikeRef)');
     expect(unlikeBody).toContain('if (!userExists && !postLikeExists) return;');

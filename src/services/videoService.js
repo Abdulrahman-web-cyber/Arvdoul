@@ -3,7 +3,7 @@ import { removeWarmSaved } from '../utils/localContentCache.js';
 // src/services/videoService.js
 
 import { getFirestoreInstance, getAuthInstance } from '../firebase/firebase.js';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, startAfter, serverTimestamp, runTransaction, onSnapshot, documentId } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, startAfter, serverTimestamp, onSnapshot, documentId } from "firebase/firestore";
 import { openDB } from 'idb';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
@@ -44,7 +44,6 @@ const {
   validateSparkFileSize,
   validateSparkMimeOrExtension,
   resolveCanonicalPostId,
-  getDailyUploadLimit,
 } = videoConfig;
 
 const VIDEO_CONFIG = {
@@ -312,7 +311,7 @@ const VIDEO_CURSOR_PREFIX = 'vc:';
 // The feed merges canonical `posts` with un-migrated legacy `videos`, so one
 // document id is not enough to resume both queries. The token is opaque to the
 // caller and carries the last served document per collection.
-function encodeVideoCursor(postId, videoId) {
+export function encodeVideoCursor(postId, videoId) {
   if (!postId && !videoId) return null;
   // Always emit the composite token. A bare id lost the fact that the other
   // source had already been consumed, so the next page restarted that query
@@ -320,7 +319,7 @@ function encodeVideoCursor(postId, videoId) {
   return `${VIDEO_CURSOR_PREFIX}${JSON.stringify({ p: postId || null, v: videoId || null })}`;
 }
 
-function decodeVideoCursor(cursor) {
+export function decodeVideoCursor(cursor) {
   if (typeof cursor !== 'string' || !cursor.startsWith(VIDEO_CURSOR_PREFIX)) return null;
   try {
     const parsed = JSON.parse(cursor.slice(VIDEO_CURSOR_PREFIX.length));
@@ -605,9 +604,6 @@ class UltimateVideoService {
     uploadThumbnail,
     options = {},
   }) {
-    const canUpload = await this._checkDailyUploadLimitSharded(currentUser.uid);
-    if (!canUpload) throw new VideoError('daily-limit-reached', 'Daily upload limit reached.');
-
     const postRef = doc(collection(this.firestore, 'posts'));
     const postId = postRef.id;
     const extMatch = String(file.name || '').match(/\.([a-z0-9]+)$/i);
@@ -1501,7 +1497,16 @@ class UltimateVideoService {
         const hasMoreChunks = !usedUnorderedRel && (combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit));
         return { success: true, feed: hydrated, hasMore: hasMoreChunks && Boolean(nextCursor), nextCursor };
       } catch (err) {
-        logger.warn('[Video] Relationship feed failed; falling back to Sparks feed', { feedType, error: err?.message });
+        logger.warn('[Video] Relationship feed failed', { feedType, error: err?.message });
+        // A Following/Friends tab must never silently become the public Sparks
+        // feed; that shows strangers under a relationship-only label.
+        return {
+          success: false,
+          feed: [],
+          hasMore: false,
+          nextCursor: null,
+          error: err?.message || 'relationship-feed-failed',
+        };
       }
     }
 
@@ -1525,7 +1530,9 @@ class UltimateVideoService {
         if (lastDocSnapshot && lastDocSnapshot.ref?.parent?.id === 'posts') {
           return [];
         }
-        const snap = await getDocs(query(postsRef, ...publicFilters, limit(fetchCap))).catch(() => ({ docs: [] }));
+        // A failed read is not an empty page; let the outer catch return an
+        // honest error instead of rendering "no Sparks".
+        const snap = await getDocs(query(postsRef, ...publicFilters, limit(fetchCap)));
         return sortDocsByTimestampDesc(snap.docs, 'createdAt');
       };
 
@@ -1586,7 +1593,7 @@ class UltimateVideoService {
         const runUnorderedLegacy = async () => {
           usedUnorderedLegacy = true;
           if (hasLegacyCursor) return [];
-          const snap = await getDocs(query(videosRef, ...legacyBaseFilters, limit(fetchCap))).catch(() => ({ docs: [] }));
+          const snap = await getDocs(query(videosRef, ...legacyBaseFilters, limit(fetchCap)));
           return sortDocsByTimestampDesc(snap.docs, 'createdAt');
         };
 
@@ -1856,10 +1863,14 @@ class UltimateVideoService {
     };
   }
 
-  async purchaseVideoAccess(videoId) {
+  async purchaseVideoAccess(videoId, expectedPrice = null) {
     await this.ensureInitialized();
-    return dedupeRequest(`ppv_${videoId}`, async () => {
-      const res = (await this.fns.payPerView({ videoId, postId: videoId })).data;
+    return dedupeRequest(`ppv_${videoId}_${expectedPrice ?? 'none'}`, async () => {
+      const res = (await this.fns.payPerView({
+        videoId,
+        postId: videoId,
+        ...(Number.isInteger(Number(expectedPrice)) ? { expectedPrice: Number(expectedPrice) } : {}),
+      })).data;
       this.cache.invalidateVideo(videoId);
       if (res?.postId && res.postId !== videoId) {
         this.cache.invalidateVideo(res.postId);
@@ -2295,44 +2306,6 @@ class UltimateVideoService {
     return { valid: errors.length === 0, errors };
   }
 
-  async _checkDailyUploadLimitSharded(userId) {
-    const today = new Date().toISOString().split('T')[0];
-    const shards = VIDEO_CONFIG.UPLOAD.COUNTER_SHARDS;
-
-    const userRef = doc(this.firestore, 'users', userId);
-    const userSnap = await getDoc(userRef);
-    // Read the canonical tier decision (mirrored `subscriptionTier` plus an
-    // active/grace period check). The old raw `subscription?.tier` read saw
-    // `free` for a paid account whose entitlement lived only in the mirror and
-    // blocked the upgrade's upload allowance on the client before the server saw it.
-    const dailyLimit = getDailyUploadLimit(userSnap.exists() ? userSnap.data() : {});
-
-    const shardRefs = Array.from({ length: shards }, (_, i) =>
-      doc(this.firestore, 'daily_upload_counters', `upload_${userId}_${today}_shard_${i}`));
-
-    // The shards are a SUM of today's uploads. The previous version read ONE
-    // random shard and compared that single value to the daily limit, so the
-    // per-tier cap was never enforced — a user could upload up to `shards ×
-    // dailyLimit` (and probabilistically more) before a random shard happened
-    // to hit the limit. Read every shard and compare the real total.
-    let success = false;
-    try {
-      await runTransaction(this.firestore, async (tx) => {
-        const snaps = await Promise.all(shardRefs.map((ref) => tx.get(ref)));
-        const total = snaps.reduce((sum, s) => sum + (s.exists() ? (s.data().count || 0) : 0), 0);
-        if (total >= dailyLimit) throw new Error('LIMIT_EXCEEDED');
-        const shardIndex = Math.floor(Math.random() * shards);
-        const shardSnap = snaps[shardIndex];
-        const current = shardSnap.exists() ? (shardSnap.data().count || 0) : 0;
-        tx.set(shardRefs[shardIndex], { userId, date: today, shard: shardIndex, count: current + 1, updatedAt: serverTimestamp() }, { merge: true });
-        success = true;
-      });
-    } catch (err) {
-      if (err.message !== 'LIMIT_EXCEEDED') throw err;
-    }
-    return success;
-  }
-
   async _checkFollowStatus(followerId, followingId) {
     if (!followerId || !followingId) return false;
     // Resolve through the graph spine: a legacy edge at an arbitrary document id
@@ -2441,7 +2414,7 @@ const videoService = {
   likeVideo: (vid) => getVideoService().likeVideo(vid),
   recordVideoView: (vid, wd) => getVideoService().recordVideoView(vid, wd),
   shareVideo: (vid, p) => getVideoService().shareVideo(vid, p),
-  purchaseVideoAccess: (vid) => getVideoService().purchaseVideoAccess(vid),
+  purchaseVideoAccess: (vid, price) => getVideoService().purchaseVideoAccess(vid, price),
   getVideoPaywallInfo: (vid) => getVideoService().getVideoPaywallInfo(vid),
   sendTip: (vid, amt, msg) => getVideoService().sendTip(vid, amt, msg),
   setVideoChapters: (vid, uid, ch) => getVideoService().setVideoChapters(vid, uid, ch),

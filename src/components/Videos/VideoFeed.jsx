@@ -54,7 +54,7 @@ const VideoFeed = memo(({
 }) => {
   const containerRef = useRef(null);
   const { isDark } = useTheme();
-  const { blurEnabled, motionEnabled, autoplayVideo } = useAdaptiveMaterial();
+  const { motionEnabled, autoplayVideo } = useAdaptiveMaterial();
   const storeIndex = useVideoStore((s) => s.currentIndex);
   const notInterestedIds = useVideoStore((s) => s.notInterestedIds);
   const storeSetIndex = useCallback((idx) => useVideoStore.getState().setCurrentIndex(idx), []);
@@ -368,6 +368,12 @@ const VideoFeed = memo(({
     setShowReportSheet(true);
   }, []);
 
+  const handleFollowChange = useCallback((video, nextState) => {
+    const creatorId = video?.userId || video?.authorId || video?.creator?.id;
+    if (!creatorId || !nextState) return;
+    setCreatorFollowState(creatorId, nextState);
+  }, [setCreatorFollowState]);
+
   const adjustCounter = useCallback((target, field, delta) => {
     if (!target?.id) return;
     const patch = adjustSparkCounter(target, field, delta, {
@@ -424,17 +430,13 @@ const VideoFeed = memo(({
                     autoPlay={autoPlayEnabled && index === safeIndex}
                     followedByViewer={Boolean(followStates.get(video.userId || video.authorId || video.creator?.id)?.isFollowing)}
                     requestPending={followStates.get(video.userId || video.authorId || video.creator?.id)?.requestStatus === 'pending'}
-                    onLike={() => handleLike(video)}
-                    onComment={() => handleComment(video)}
-                    onShare={() => handleShare(video)}
-                    onSave={() => handleSave(video)}
-                    onGift={() => handleGift(video)}
-                    onReport={() => handleReport(video)}
-                    onFollow={(_creator, nextState) => {
-                      const creatorId = video.userId || video.authorId || video.creator?.id;
-                      if (!creatorId || !nextState) return;
-                      setCreatorFollowState(creatorId, nextState);
-                    }}
+                    onLike={handleLike}
+                    onComment={handleComment}
+                    onShare={handleShare}
+                    onSave={handleSave}
+                    onGift={handleGift}
+                    onReport={handleReport}
+                    onFollow={handleFollowChange}
                   />
                 ) : (
                   <div
@@ -459,11 +461,7 @@ const VideoFeed = memo(({
         ) : null}
 
         {loadingMore && videos.length > 0 && (
-          <div className={`h-24 flex items-center justify-center ${
-            blurEnabled ? 'backdrop-blur' : ''
-          } ${
-            isDark ? 'bg-black/80' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_90%,transparent)]'
-          }`}>
+          <div className="h-24 flex items-center justify-center bg-arv-surface-inset">
             <Loader2 className="w-8 h-8 text-arvdoul-purple animate-spin" />
           </div>
         )}
@@ -477,21 +475,11 @@ const VideoFeed = memo(({
             onClick={() => scrollToIndex(safeIndex - 1)}
             disabled={safeIndex === 0}
             aria-label="Previous Spark"
-            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              blurEnabled ? 'backdrop-blur' : ''
-            } ${
-              isDark
-                ? 'bg-arv-surface-raised hover:bg-white/[0.15] border-white/15 text-onmedia'
-                : 'bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg'
-            }`}
+            className="arv-glass-d w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <ChevronUp className="w-5 h-5" aria-hidden="true" />
           </button>
-          <span className={`text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full border ${
-            isDark
-              ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_70%,transparent)] bg-arv-surface-raised border-white/15'
-              : 'text-arv-ink bg-white/95 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-sm'
-          }`}>
+          <span className="arv-glass-d text-[11px] font-bold tabular-nums px-2.5 py-1 rounded-full text-arv-ink">
             {safeIndex + 1} / {videos.length}
           </span>
           <button
@@ -499,13 +487,7 @@ const VideoFeed = memo(({
             onClick={() => scrollToIndex(safeIndex + 1)}
             disabled={safeIndex >= videos.length - 1}
             aria-label="Next Spark"
-            className={`w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none border flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple ${
-              blurEnabled ? 'backdrop-blur' : ''
-            } ${
-              isDark
-                ? 'bg-arv-surface-raised hover:bg-white/[0.15] border-white/15 text-onmedia'
-                : 'bg-white/95 hover:bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] text-arv-ink shadow-lg'
-            }`}
+            className="arv-glass-d w-11 h-11 rounded-full disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <ChevronDown className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -529,11 +511,7 @@ const VideoFeed = memo(({
             initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
             exit={motionEnabled ? { opacity: 0 } : { opacity: 1 }}
-            className={`absolute inset-0 flex flex-col items-center justify-center p-8 z-30 ${
-              blurEnabled ? 'backdrop-blur' : ''
-            } ${
-              isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)]'
-            }`}
+            className="arv-page absolute inset-0 flex flex-col items-center justify-center p-8 z-30"
           >
             <AlertCircle className="w-16 h-16 text-[var(--arv-error)] mb-4" />
             <h3 className={`text-xl font-black mb-2 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>Could Not Load Sparks</h3>
@@ -590,9 +568,7 @@ const EmptyState = memo(({ onRefresh, isDark, motionEnabled = true }) => (
   <div className={`h-full flex flex-col items-center justify-center p-8 text-center ${
     'arv-page'
   }`}>
-    <div className={`w-24 h-24 mb-6 rounded-3xl border flex items-center justify-center shadow-2xl ${
-      isDark ? 'bg-white/5 border-white/10' : 'bg-white border-arv-line'
-    }`}>
+    <div className="arv-glass-c w-24 h-24 mb-6 rounded-3xl flex items-center justify-center">
       <RefreshCw className={`w-10 h-10 ${isDark ? 'text-[color-mix(in_srgb,var(--arv-text-on-media)_30%,transparent)]' : 'text-arv-ink-muted'}`} />
     </div>
     <h3 className={`text-2xl font-black mb-2 tracking-tight ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>No Sparks in Feed</h3>

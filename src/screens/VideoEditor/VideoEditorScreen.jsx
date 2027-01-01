@@ -25,6 +25,7 @@ import BottomBar from './components/BottomBar';
 import ExportModal from './components/ExportModal';
 import RecordVoiceModal from './components/RecordVoiceModal';
 import MediaDrawer from './components/MediaDrawer';
+import { useConfirm } from '../../components/Shared/ConfirmProvider.jsx';
 
 // Saved project snapshots survive reload and are scoped to the active UID so
 // account switching on a shared device never leaks another user's edits.
@@ -48,14 +49,21 @@ function getProjectsStorageKey(uid = resolveActiveProjectOwnerUid()) {
   return uid ? `${PROJECTS_STORAGE_KEY_PREFIX}_${uid}` : PROJECTS_STORAGE_KEY_PREFIX;
 }
 
+let projectsStoreCorrupt = false;
+
 function readStoredProjects() {
+  projectsStoreCorrupt = false;
   try {
     const uid = resolveActiveProjectOwnerUid();
     const raw = localStorage.getItem(getProjectsStorageKey(uid));
     const parsed = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      projectsStoreCorrupt = Boolean(raw);
+      return [];
+    }
     return parsed.filter((p) => !uid || !p?.ownerUid || p.ownerUid === uid);
   } catch {
+    projectsStoreCorrupt = true;
     return [];
   }
 }
@@ -94,6 +102,7 @@ async function persistTracksMedia(tracks, projectId) {
 
 async function hydrateTracksMedia(tracks) {
   let missing = 0;
+  const createdUrls = [];
   const next = await Promise.all((tracks || []).map(async (track) => ({
     ...track,
     clips: await Promise.all((track.clips || []).map(async (clip) => {
@@ -102,7 +111,9 @@ async function hydrateTracksMedia(tracks) {
         try {
           const blob = await localforage.getItem(url.slice(INDEXED_MEDIA_PREFIX.length));
           if (!blob) throw new Error('Stored clip media not found');
-          return { ...clip, url: URL.createObjectURL(blob), mediaMissing: false };
+          const objectUrl = URL.createObjectURL(blob);
+          createdUrls.push(objectUrl);
+          return { ...clip, url: objectUrl, mediaMissing: false };
         } catch (err) {
           logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:hydrateTracksMedia', err);
           missing += 1;
@@ -116,7 +127,7 @@ async function hydrateTracksMedia(tracks) {
       return clip;
     })),
   })));
-  return { tracks: next, missing };
+  return { tracks: next, missing, createdUrls };
 }
 
 /**
@@ -272,6 +283,7 @@ function isValidMediaDuration(value) {
 export default function VideoEditorScreen() {
   const navigate = useNavigate();
   const location = useLocation();
+  const confirm = useConfirm();
   const initialMediaLoaded = useRef(false);
   const { isDark } = useTheme();
   const { blurEnabled, motionEnabled } = useAdaptiveMaterial();
@@ -289,27 +301,55 @@ export default function VideoEditorScreen() {
   // History (Undo / Redo)
   const [history, setHistory] = useState([INITIAL_TRACKS]);
   const [historyIndex, setHistoryIndex] = useState(0);
+  const [isDirty, setIsDirty] = useState(false);
+  const historyRef = useRef(history);
+  const historyIndexRef = useRef(historyIndex);
+  historyRef.current = history;
+  historyIndexRef.current = historyIndex;
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [isDirty]);
 
   const pushHistory = (newTracks) => {
-    const updated = history.slice(0, historyIndex + 1);
+    const baseHistory = historyRef.current;
+    const baseIndex = historyIndexRef.current;
+    const updated = [...baseHistory.slice(0, baseIndex + 1), newTracks].slice(-100);
+    const nextIndex = updated.length - 1;
+    historyRef.current = updated;
+    historyIndexRef.current = nextIndex;
     tracksRef.current = newTracks;
-    setHistory([...updated, newTracks]);
-    setHistoryIndex(updated.length);
+    setHistory(updated);
+    setHistoryIndex(nextIndex);
     setTracks(newTracks);
+    setIsDirty(true);
   };
 
   const handleUndo = () => {
-    if (historyIndex > 0) {
-      setHistoryIndex(historyIndex - 1);
-      setTracks(history[historyIndex - 1]);
-    }
+    const idx = historyIndexRef.current;
+    if (idx <= 0) return;
+    const nextIndex = idx - 1;
+    const snapshot = historyRef.current[nextIndex];
+    historyIndexRef.current = nextIndex;
+    tracksRef.current = snapshot;
+    setHistoryIndex(nextIndex);
+    setTracks(snapshot);
+    setIsDirty(true);
   };
 
   const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      setHistoryIndex(historyIndex + 1);
-      setTracks(history[historyIndex + 1]);
-    }
+    const idx = historyIndexRef.current;
+    if (idx >= historyRef.current.length - 1) return;
+    const nextIndex = idx + 1;
+    const snapshot = historyRef.current[nextIndex];
+    historyIndexRef.current = nextIndex;
+    tracksRef.current = snapshot;
+    setHistoryIndex(nextIndex);
+    setTracks(snapshot);
+    setIsDirty(true);
   };
 
   // Playhead & Playback State
@@ -324,6 +364,14 @@ export default function VideoEditorScreen() {
 
   // Saved projects (persisted UID-scoped snapshots for the header project menu)
   const [savedProjects, setSavedProjects] = useState(readStoredProjects);
+  const [currentProjectId, setCurrentProjectId] = useState(null);
+  const storeCorruptRef = useRef(projectsStoreCorrupt);
+
+  useEffect(() => {
+    if (storeCorruptRef.current) {
+      toast.error('Saved video projects could not be read. Existing data was left untouched.');
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
@@ -377,7 +425,7 @@ export default function VideoEditorScreen() {
 
   // Compute Total Timeline Duration
   const totalDuration = Math.max(
-    60,
+    0,
     ...tracks.flatMap((t) => (t.clips || []).map((c) => (c.startTime || 0) + (c.duration || 0)))
   );
 
@@ -458,10 +506,11 @@ export default function VideoEditorScreen() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Don't trigger if user is typing in input or contentEditable
+      if (e.defaultPrevented || e.repeat) return;
       const active = document.activeElement;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable) {
-        return;
-      }
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(active?.tagName) || active?.isContentEditable) return;
+      if (active?.closest?.('button, a, [role="button"], [role="slider"], [role="menuitem"], [aria-modal]')) return;
+      if (isExportModalOpen || isRecordModalOpen || isMediaDrawerOpen || isLayersPanelOpen) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -475,6 +524,9 @@ export default function VideoEditorScreen() {
       } else if (e.code === 'KeyL') {
         e.preventDefault();
         setCurrentTime((t) => Math.min(totalDuration, t + 2));
+      } else if (e.code === 'KeyM') {
+        e.preventDefault();
+        setIsMagnetSnap((value) => !value);
       } else if (e.code === 'KeyS') {
         e.preventDefault();
         handleSplitClip();
@@ -498,7 +550,7 @@ export default function VideoEditorScreen() {
     // Handlers are intentionally excluded: every mutation that changes their
     // behaviour also changes selectedClipId/historyIndex, which rebinds this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, selectedClipId, historyIndex, totalDuration, isLayersPanelOpen]);
+  }, [isPlaying, selectedClipId, historyIndex, totalDuration, isLayersPanelOpen, isExportModalOpen, isRecordModalOpen, isMediaDrawerOpen]);
 
   // Track & Clip Actions
   const handleSelectClip = (clipId) => {
@@ -531,6 +583,7 @@ export default function VideoEditorScreen() {
           };
         })
       : baseTracks;
+    if (!hasPatch) return;
     if (!commitHistory) {
       tracksRef.current = newTracks;
       setTracks(newTracks);
@@ -548,15 +601,18 @@ export default function VideoEditorScreen() {
     const secondDuration = clip.duration - firstDuration;
 
     const firstClip = { ...clip, duration: firstDuration };
+    const speed = Number(clip.speed) > 0 ? Number(clip.speed) : 1;
     const secondClip = {
       ...clip,
       id: `${clip.id}-split-${Date.now().toString().slice(-4)}`,
       startTime: currentTime,
       duration: secondDuration,
+      trimStart: (Number(clip.trimStart) || 0) + firstDuration * speed,
+      trimEnd: clip.trimEnd,
       title: `${clip.title} (Part 2)`,
     };
 
-    const newTracks = tracks.map((track) => {
+    const newTracks = tracksRef.current.map((track) => {
       if ((track.clips || []).some((c) => c.id === clip.id)) {
         return {
           ...track,
@@ -572,7 +628,7 @@ export default function VideoEditorScreen() {
 
   const handleDeleteClip = () => {
     if (!selectedClipId) return;
-    const newTracks = tracks.map((track) => ({
+    const newTracks = tracksRef.current.map((track) => ({
       ...track,
       clips: (track.clips || []).filter((c) => c.id !== selectedClipId),
     }));
@@ -589,7 +645,7 @@ export default function VideoEditorScreen() {
       title: `${selectedClip.title} Copy`,
     };
 
-    const newTracks = tracks.map((track) => {
+    const newTracks = tracksRef.current.map((track) => {
       if ((track.clips || []).some((c) => c.id === selectedClip.id)) {
         return {
           ...track,
@@ -618,7 +674,7 @@ export default function VideoEditorScreen() {
       position: { x: 50, y: 50 },
     };
 
-    const newTracks = tracks.map((t) => {
+    const newTracks = tracksRef.current.map((t) => {
       if (t.id === 'track-text') {
         return { ...t, clips: [...(t.clips || []), newClip] };
       }
@@ -640,7 +696,7 @@ export default function VideoEditorScreen() {
       scale: 1,
     };
 
-    const newTracks = tracks.map((t) => {
+    const newTracks = tracksRef.current.map((t) => {
       if (t.id === 'track-stickers') {
         return { ...t, clips: [...(t.clips || []), newClip] };
       }
@@ -669,7 +725,7 @@ export default function VideoEditorScreen() {
       waveform,
     };
 
-    const newTracks = tracks.map((t) => {
+    const newTracks = tracksRef.current.map((t) => {
       if (t.id === 'track-audio') {
         return { ...t, clips: [...(t.clips || []), newClip] };
       }
@@ -706,7 +762,7 @@ export default function VideoEditorScreen() {
         thumbnail,
         volume: 100,
       };
-      const newTracks = tracks.map((t) =>
+      const newTracks = tracksRef.current.map((t) =>
         t.id === 'track-video' ? { ...t, clips: [...(t.clips || []), newClip] } : t
       );
       pushHistory(newTracks);
@@ -714,6 +770,10 @@ export default function VideoEditorScreen() {
     } else if (isAudio) {
       const duration = await probeAudioDuration(url);
       handleAddAudioClip({ title: file.name, url: url, duration });
+    } else {
+      try { URL.revokeObjectURL(url); } catch (error) { logIgnored('VideoEditorScreen:revoke-unsupported-import')(error); }
+      ownedDiskUrlsRef.current = ownedDiskUrlsRef.current.filter((owned) => owned !== url);
+      toast.error('Images are not supported as video-editor clips yet. Import video or audio.');
     }
   };
 
@@ -747,7 +807,7 @@ export default function VideoEditorScreen() {
           thumbnail,
           volume: 100,
         };
-        const newTracks = tracks.map((t) =>
+        const newTracks = tracksRef.current.map((t) =>
           t.id === 'track-video' ? { ...t, clips: [...(t.clips || []), newClip] } : t
         );
         pushHistory(newTracks);
@@ -774,7 +834,7 @@ export default function VideoEditorScreen() {
           fontSize: 24,
           position: { x: 50, y: 80 },
         }));
-        const nextTracks = tracks.map((t) =>
+        const nextTracks = tracksRef.current.map((t) =>
           t.id === 'track-text' ? { ...t, clips: [...(t.clips || []), ...scriptClips] } : t
         );
         pushHistory(nextTracks);
@@ -845,7 +905,7 @@ export default function VideoEditorScreen() {
           fontSize: 26,
           position: { x: 50, y: 84 },
         }));
-        const nextTracks = tracks.map((t) =>
+        const nextTracks = tracksRef.current.map((t) =>
           t.id === 'track-text' ? { ...t, clips: [...(t.clips || []), ...captionClips] } : t
         );
         pushHistory(nextTracks);
@@ -919,7 +979,7 @@ export default function VideoEditorScreen() {
             cursor += piece.duration;
             return piece;
           });
-        const nextTracks = tracks.map((t) =>
+        const nextTracks = tracksRef.current.map((t) =>
           (t.clips || []).some((c) => c.id === targetClip.id)
             ? { ...t, clips: t.clips.flatMap((c) => (c.id === targetClip.id ? cutClips : [c])) }
             : t
@@ -966,7 +1026,7 @@ export default function VideoEditorScreen() {
   };
 
   const handleToggleLayerVisibility = (layerId) => {
-    const next = tracks.map((t) => ({
+    const next = tracksRef.current.map((t) => ({
       ...t,
       clips: (t.clips || []).map((c) => (c.id === layerId ? { ...c, visible: c.visible === false } : c)),
     }));
@@ -974,7 +1034,7 @@ export default function VideoEditorScreen() {
   };
 
   const handleToggleLayerLock = (layerId) => {
-    const next = tracks.map((t) => ({
+    const next = tracksRef.current.map((t) => ({
       ...t,
       clips: (t.clips || []).map((c) => (c.id === layerId ? { ...c, locked: !c.locked } : c)),
     }));
@@ -982,13 +1042,13 @@ export default function VideoEditorScreen() {
   };
 
   const handleDeleteLayer = (layerId) => {
-    const next = tracks.map((t) => ({ ...t, clips: (t.clips || []).filter((c) => c.id !== layerId) }));
+    const next = tracksRef.current.map((t) => ({ ...t, clips: (t.clips || []).filter((c) => c.id !== layerId) }));
     pushHistory(next);
     if (selectedClipId === layerId) setSelectedClipId(null);
   };
 
   const handleDuplicateLayer = (layerId) => {
-    const next = tracks.map((t) => {
+    const next = tracksRef.current.map((t) => {
       const clip = (t.clips || []).find((c) => c.id === layerId);
       if (!clip) return t;
       const copy = {
@@ -1002,7 +1062,7 @@ export default function VideoEditorScreen() {
   };
 
   const handleMoveLayer = (layerId, direction) => {
-    const next = tracks.map((t) => {
+    const next = tracksRef.current.map((t) => {
       const arr = t.clips || [];
       const i = arr.findIndex((c) => c.id === layerId);
       if (i < 0) return t;
@@ -1019,26 +1079,33 @@ export default function VideoEditorScreen() {
     const id = `track-custom-${Date.now().toString().slice(-5)}`;
     const next = [
       ...tracks,
-      { id, name: `Track ${tracks.length + 1}`, type: 'video', visible: true, locked: false, muted: false, icon: 'Video', clips: [] },
+      { id, name: `Track ${tracksRef.current.length + 1}`, type: 'video', visible: true, locked: false, muted: false, icon: 'Video', clips: [] },
     ];
     pushHistory(next);
   };
 
   const handleToggleTrackVisibility = (trackId) => {
-    pushHistory(tracks.map((t) => (t.id === trackId ? { ...t, visible: t.visible === false } : t)));
+    pushHistory(tracksRef.current.map((t) => (t.id === trackId ? { ...t, visible: t.visible === false } : t)));
   };
 
   const handleToggleTrackLock = (trackId) => {
-    pushHistory(tracks.map((t) => (t.id === trackId ? { ...t, locked: !t.locked } : t)));
+    pushHistory(tracksRef.current.map((t) => (t.id === trackId ? { ...t, locked: !t.locked } : t)));
   };
 
   // Persist the current project snapshot so it survives a reload. Clip media
   // that came from `URL.createObjectURL` is session-scoped, so a reloaded
   // project keeps its edit structure but may need its media re-added.
   const handleSaveProject = async () => {
-    const projectId = `project-${Date.now()}`;
+    const projectId = currentProjectId || `project-${Date.now()}`;
     const ownerUid = resolveActiveProjectOwnerUid();
-    const persisted = await persistTracksMedia(tracks, projectId);
+    let persisted;
+    try {
+      persisted = await persistTracksMedia(tracksRef.current, projectId);
+    } catch (error) {
+      __log.warn('Video project media persistence failed', error?.message);
+      toast.error('Could not save the project media. Browser storage is unavailable or full.');
+      return;
+    }
     const snapshot = {
       id: projectId,
       ownerUid: ownerUid || null,
@@ -1051,15 +1118,25 @@ export default function VideoEditorScreen() {
       // project saved days ago was just saved.
       updatedAt: new Date().toISOString(),
     };
-    const next = [snapshot, ...savedProjects].slice(0, 10);
-    const dropped = savedProjects.slice(9);
-    setSavedProjects(next);
+    const existing = savedProjects.filter((project) => project.id !== projectId);
+    const next = [snapshot, ...existing].slice(0, 10);
+    const dropped = existing.slice(9);
+    const storageKey = storeCorruptRef.current
+      ? `${getProjectsStorageKey(ownerUid)}_recovered_${Date.now()}`
+      : getProjectsStorageKey(ownerUid);
     try {
-      localStorage.setItem(getProjectsStorageKey(ownerUid), JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify(next));
     } catch (e) {
-      // Quota exceeded / unavailable storage: the in-memory list still works.
-      __log.warn('Video project autosave failed', e?.message);
+      __log.warn('Video project save failed', e?.message);
+      for (const key of persisted.keys || []) {
+        localforage.removeItem(key).catch((err) => logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:rollbackSavedProjectMedia', err));
+      }
+      toast.error('Could not save the project. Browser storage is full or unavailable.');
+      return;
     }
+    setCurrentProjectId(projectId);
+    setSavedProjects(next);
+    setIsDirty(false);
     for (const project of dropped) {
       for (const key of project.mediaKeys || []) {
         localforage.removeItem(key).catch((err) => logIgnored('src/screens/VideoEditor/VideoEditorScreen.jsx:dropProjectMedia', err));
@@ -1067,13 +1144,29 @@ export default function VideoEditorScreen() {
     }
     if (persisted.missing > 0) {
       toast.warning(`Project saved, but ${persisted.missing} local clip${persisted.missing === 1 ? '' : 's'} could not be stored.`);
+    } else if (storeCorruptRef.current) {
+      toast.success('Project saved to a recovery slot. The unreadable previous store was left untouched.');
     } else {
       toast.success('Project saved.');
     }
   };
 
-  const handleNewProject = () => {
+  const handleNewProject = async () => {
+    if (isDirty && !(await confirm({
+      title: 'Discard unsaved changes?',
+      description: 'Starting a new project will discard the current timeline edits.',
+      confirmText: 'Discard',
+      tone: 'danger',
+    }))) return;
+    for (const url of ownedDiskUrlsRef.current) {
+      try { URL.revokeObjectURL(url); } catch (error) { logIgnored('VideoEditorScreen:revoke-new-project')(error); }
+    }
+    ownedDiskUrlsRef.current = [];
+    setCurrentProjectId(null);
     setProjectName('Untitled Project');
+    tracksRef.current = INITIAL_TRACKS;
+    historyRef.current = [INITIAL_TRACKS];
+    historyIndexRef.current = 0;
     setTracks(INITIAL_TRACKS);
     setHistory([INITIAL_TRACKS]);
     setHistoryIndex(0);
@@ -1087,21 +1180,48 @@ export default function VideoEditorScreen() {
     setIsReverse(false);
     setIsFreezeFrame(false);
     setStabilizeMode('off');
+    setIsDirty(false);
     handleResetAdjustments();
   };
 
   const handleLoadProject = async (project) => {
     if (!project?.tracks) return;
+    if (isDirty && !(await confirm({
+      title: 'Discard unsaved changes?',
+      description: 'Loading this project will discard the current timeline edits.',
+      confirmText: 'Discard',
+      tone: 'danger',
+    }))) return;
+    for (const url of ownedDiskUrlsRef.current) {
+      try { URL.revokeObjectURL(url); } catch (error) { logIgnored('VideoEditorScreen:revoke-before-load')(error); }
+    }
+    ownedDiskUrlsRef.current = [];
     const hydrated = await hydrateTracksMedia(project.tracks);
+    ownedDiskUrlsRef.current.push(...(hydrated.createdUrls || []));
+    setCurrentProjectId(project.id || null);
     setProjectName(project.name || 'Untitled Project');
+    tracksRef.current = hydrated.tracks;
+    historyRef.current = [hydrated.tracks];
+    historyIndexRef.current = 0;
     setTracks(hydrated.tracks);
     setHistory([hydrated.tracks]);
     setHistoryIndex(0);
     setSelectedClipId(null);
+    setIsDirty(false);
     if (project.resolution) setSelectedResolution(project.resolution);
     if (hydrated.missing > 0) {
       toast.warning(`${hydrated.missing} clip${hydrated.missing === 1 ? '' : 's'} need their media re-added.`);
     }
+  };
+
+  const handleCloseEditor = async () => {
+    if (isDirty && !(await confirm({
+      title: 'Leave the editor?',
+      description: 'Unsaved timeline edits will be discarded.',
+      confirmText: 'Leave',
+      tone: 'danger',
+    }))) return;
+    navigate(-1);
   };
 
   const handleResetAdjustments = () => {
@@ -1122,7 +1242,7 @@ export default function VideoEditorScreen() {
       <EditorHeader
         projectName={projectName}
         onProjectNameChange={setProjectName}
-        onClose={() => navigate(-1)}
+        onClose={handleCloseEditor}
         currentResolution={selectedResolution}
         onSelectResolution={setSelectedResolution}
         onUndo={handleUndo}
@@ -1164,6 +1284,7 @@ export default function VideoEditorScreen() {
             isMuted={isMuted}
             onToggleMute={() => setIsMuted((v) => !v)}
             onStepFrame={(dir) => setCurrentTime((t) => Math.max(0, Math.min(totalDuration, t + dir / 30)))}
+            layerOpacity={layerOpacity}
             stabilizeMode={stabilizeMode}
             isFreezeFrame={isFreezeFrame}
           />
@@ -1280,16 +1401,22 @@ export default function VideoEditorScreen() {
             onStartTimeChange={(newStart, opts) => {
               if (selectedClip) {
                 const newDuration = Math.max(0.5, (selectedClip.startTime + selectedClip.duration) - newStart);
+                const speed = Number(selectedClip.speed) > 0 ? Number(selectedClip.speed) : 1;
                 handleUpdateClip(selectedClip.id, {
                   startTime: newStart,
                   duration: newDuration,
+                  trimStart: Math.max(0, (Number(selectedClip.trimStart) || 0) + (newStart - selectedClip.startTime) * speed),
                   ...(opts?.commitHistory === false ? { _commitHistory: false } : {}),
                 });
               }
             }}
             onEndTimeChange={(newEnd, opts) => {
               if (selectedClip) {
-                const newDuration = Math.max(0.5, newEnd - selectedClip.startTime);
+                const speed = Number(selectedClip.speed) > 0 ? Number(selectedClip.speed) : 1;
+                const maxDuration = selectedClip.trimEnd
+                  ? Math.max(0.5, (selectedClip.trimEnd - (selectedClip.trimStart || 0)) / speed)
+                  : Number.MAX_SAFE_INTEGER;
+                const newDuration = Math.max(0.5, Math.min(maxDuration, newEnd - selectedClip.startTime));
                 handleUpdateClip(selectedClip.id, {
                   duration: newDuration,
                   ...(opts?.commitHistory === false ? { _commitHistory: false } : {}),
@@ -1387,6 +1514,7 @@ export default function VideoEditorScreen() {
         filterId={filterId}
         adjustments={adjustments}
         activeEffect={activeEffect}
+        layerOpacity={layerOpacity}
         stabilizeMode={stabilizeMode}
         isMuted={isMuted}
         volume={volume}
@@ -1402,8 +1530,12 @@ export default function VideoEditorScreen() {
         onAddRecordedClip={(clip) => {
           if (clip.type === 'video') {
             const addRecordedClip = async () => {
-              // Real frame from the just-recorded clip ('' if undecodable).
+              if (clip.url) ownedDiskUrlsRef.current.push(clip.url);
               const thumbnail = await captureVideoFrame(clip.url);
+              if (!thumbnail) {
+                toast.error('Could not decode a frame from the recording. Record again or import a file.');
+                return;
+              }
               const newClip = {
                 id: `video-rec-${Date.now()}`,
                 type: 'video',
@@ -1414,7 +1546,7 @@ export default function VideoEditorScreen() {
                 thumbnail,
                 volume: 100,
               };
-              const newTracks = tracks.map((t) =>
+              const newTracks = tracksRef.current.map((t) =>
                 t.id === 'track-video' ? { ...t, clips: [...(t.clips || []), newClip] } : t
               );
               pushHistory(newTracks);
@@ -1422,6 +1554,7 @@ export default function VideoEditorScreen() {
             };
             void addRecordedClip();
           } else {
+            if (clip.url) ownedDiskUrlsRef.current.push(clip.url);
             void handleAddAudioClip({
               title: clip.title,
               url: clip.url,
@@ -1450,7 +1583,7 @@ export default function VideoEditorScreen() {
               thumbnail: media.thumbnail,
               volume: 100,
             };
-            const newTracks = tracks.map((t) =>
+            const newTracks = tracksRef.current.map((t) =>
               t.id === 'track-video' ? { ...t, clips: [...(t.clips || []), newClip] } : t
             );
             pushHistory(newTracks);

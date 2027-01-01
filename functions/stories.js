@@ -1356,6 +1356,81 @@ exports.publishVibe = functions.https.onCall(callableOptions(), async (data, con
     }
   };
 
+  // A same-origin absolute path is a valid in-app destination. Protocol-relative
+  // `//host` is not: it leaves the origin.
+  const requireSafeLinkUrl = (val, label) => {
+    if (typeof val !== 'string' || !val.trim()) return null;
+    const trimmed = val.trim();
+    if (/^\/(?!\/)/.test(trimmed)) return trimmed.slice(0, 500);
+    return requireSafeHttpUrl(trimmed, label);
+  };
+
+  // Stickers are a client-authored array. A per-input composer bound is not a
+  // server boundary, so rebuild each known sticker instead of persisting it.
+  const sanitizeStoryStickers = (rawStickers) => {
+    if (!Array.isArray(rawStickers)) return null;
+    const cleanText = (value, max) => String(value ?? '').trim().slice(0, max);
+    const cleanPosition = (position) => ({
+      x: Math.max(0, Math.min(1, Number(position?.x) || 0.5)),
+      y: Math.max(0, Math.min(1, Number(position?.y) || 0.5)),
+    });
+    const cleanOptions = (options) =>
+      (Array.isArray(options) ? options : [])
+        .map((option) => cleanText(option, 80))
+        .filter(Boolean)
+        .slice(0, 4);
+
+    const stickers = [];
+    for (const sticker of rawStickers.slice(0, 10)) {
+      if (!sticker || typeof sticker !== 'object') continue;
+      const type = cleanText(sticker.type, 30);
+      const data = sticker.data && typeof sticker.data === 'object' ? sticker.data : {};
+      let cleanData = null;
+      if (type === 'gif') {
+        const url = requireSafeHttpUrl(data.url, 'GIF URL');
+        if (url) cleanData = { url, title: cleanText(data.title, 80) };
+      } else if (type === 'poll' || type === 'quiz') {
+        const question = cleanText(data.question, 140);
+        const options = cleanOptions(data.options);
+        if (question && options.length >= 2) {
+          // The answer key never travels in the public sticker payload.
+          cleanData = { question, options };
+        }
+      } else if (type === 'emoji_slider') {
+        const prompt = cleanText(data.prompt, 120);
+        if (prompt) cleanData = { prompt, emoji: cleanText(data.emoji, 8) || '🔥' };
+      } else if (type === 'question') {
+        const prompt = cleanText(data.prompt, 140);
+        if (prompt) cleanData = { prompt };
+      } else if (type === 'mention') {
+        const handle = cleanText(data.handle, 50).replace(/^@+/, '');
+        if (handle) {
+          cleanData = { handle };
+          const userId = cleanText(data.userId, 128);
+          if (userId) cleanData.userId = userId;
+        }
+      } else if (type === 'location') {
+        const name = cleanText(data.name, 140);
+        if (name) cleanData = { name };
+      } else if (type === 'link') {
+        const url = requireSafeLinkUrl(data.url, 'Sticker link URL');
+        if (url) cleanData = { url };
+      } else if (type === 'countdown') {
+        const seconds = Math.round(Number(data.seconds) || 0);
+        if (seconds > 0) {
+          cleanData = {
+            title: cleanText(data.title, 80) || 'Countdown',
+            seconds: Math.max(1, Math.min(86400, seconds)),
+          };
+        }
+      }
+      if (cleanData) {
+        stickers.push({ type, data: cleanData, position: cleanPosition(sticker.position) });
+      }
+    }
+    return stickers.length ? stickers : null;
+  };
+
   let media = null;
   if (['image', 'video', 'audio'].includes(type)) {
     const m = payload.media;
@@ -1408,7 +1483,7 @@ exports.publishVibe = functions.https.onCall(callableOptions(), async (data, con
       startsAt: typeof rawEv.startsAt === 'string' ? rawEv.startsAt.trim().slice(0, 64) : null,
       location: typeof rawEv.location === 'string' ? rawEv.location.trim().slice(0, 140) : null,
       ctaText: typeof rawEv.ctaText === 'string' && rawEv.ctaText.trim() ? rawEv.ctaText.trim().slice(0, 40) : 'RSVP / Details',
-      ctaUrl: typeof rawEv.ctaUrl === 'string' && rawEv.ctaUrl.trim() ? requireSafeHttpUrl(rawEv.ctaUrl, 'Event CTA URL') : null,
+      ctaUrl: typeof rawEv.ctaUrl === 'string' && rawEv.ctaUrl.trim() ? requireSafeLinkUrl(rawEv.ctaUrl, 'Event CTA URL') : null,
       description: typeof rawEv.description === 'string' ? rawEv.description.trim().slice(0, 300) : null,
     };
   }
@@ -1560,11 +1635,11 @@ exports.publishVibe = functions.https.onCall(callableOptions(), async (data, con
     font: typeof payload.font === 'string' ? payload.font : 'display',
     isSponsored: false,
     moderationStatus: 'pending',
-    stickers: Array.isArray(payload.stickers) ? payload.stickers.slice(0, 10) : null,
+    stickers: sanitizeStoryStickers(payload.stickers),
     collaborators: Array.isArray(payload.collaborators) ? payload.collaborators.slice(0, 10) : [],
-    linkUrl: typeof payload.linkUrl === 'string' && payload.linkUrl.trim() ? requireSafeHttpUrl(payload.linkUrl, 'Link URL') : (eventData?.ctaUrl || null),
+    linkUrl: typeof payload.linkUrl === 'string' && payload.linkUrl.trim() ? requireSafeLinkUrl(payload.linkUrl, 'Link URL') : (eventData?.ctaUrl || null),
     ctaText: typeof payload.ctaText === 'string' ? payload.ctaText.slice(0, 40) : (eventData?.ctaText || null),
-    ctaUrl: typeof payload.ctaUrl === 'string' && payload.ctaUrl.trim() ? requireSafeHttpUrl(payload.ctaUrl, 'CTA URL') : (eventData?.ctaUrl || null),
+    ctaUrl: typeof payload.ctaUrl === 'string' && payload.ctaUrl.trim() ? requireSafeLinkUrl(payload.ctaUrl, 'CTA URL') : (eventData?.ctaUrl || null),
     eventData,
     templateId: typeof payload.templateId === 'string' ? payload.templateId : null,
     stats: {
@@ -1622,10 +1697,16 @@ exports.publishVibe = functions.https.onCall(callableOptions(), async (data, con
       batch.set(storyRef.collection('quizzes').doc(quizId), {
         question: rawQuiz.question.trim().slice(0, 140),
         options: cleanOpts,
-        correctOption,
         answers: {},
         userAnswers: {},
         coinReward: 0,
+        createdAt: nowTs,
+      });
+      batch.set(db.collection('quiz_answer_keys').doc(`${storyRef.id}_${quizId}`), {
+        storyId: storyRef.id,
+        quizId,
+        correctOption,
+        ownerId: storyRef.id ? payload.userId || null : null,
         createdAt: nowTs,
       });
     }

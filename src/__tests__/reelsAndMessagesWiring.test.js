@@ -166,7 +166,9 @@ describe('inbox filter tabs match real conversation data (N255)', () => {
     // The screen used to filter on `c.category`, which no writer ever sets:
     // createConversation writes `type: 'direct' | 'group' | 'channel'`.
     expect(svc).toMatch(/type: isChannel \? 'channel' : \(isGroup \? 'group' : 'direct'\)/);
-    expect(svc).not.toMatch(/category:/);
+    // Telemetry span meta uses `category:'messages'`; only a conversation
+    // `category` field would be a bug. Assert that specific shape is absent.
+    expect(svc).not.toMatch(/category:\s*['"](?:direct|group|channel)['"]/);
   });
 
   test('the inbox derives `category` from `type` so the tabs are reachable', () => {

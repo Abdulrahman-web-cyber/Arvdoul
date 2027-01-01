@@ -237,10 +237,12 @@ export default function EqualizerModule({
   };
 
   const updateActiveBand = (patch) => {
+    setPresetName('Custom');
     setBands((prev) => prev.map((b, idx) => (idx === activeBandIndex ? { ...b, ...patch } : b)));
   };
 
   const resetActiveBand = () => {
+    setPresetName('Custom');
     const flat = getPresetBands('Flat');
     const target = flat[activeBandIndex];
     if (!target) return;

@@ -921,7 +921,7 @@ describe('Unbounded queries bounded', () => {
     expect(story).toContain('getHiddenAuthorIds(userId)');
     expect(story).toContain('!hiddenAuthors.has(e.ownerId)');
     // Both the paginated read and the realtime subscription must filter.
-    const matches = story.match(/filter\(e => !hiddenAuthors\.has\(e\.ownerId\)\)/g) || [];
+    const matches = story.match(/filter\(e => !(?:hiddenAuthors|hiddenSet)\.has\(e\.ownerId\)\)/g) || [];
     expect(matches.length).toBe(2);
   });
 
@@ -974,7 +974,8 @@ describe('Unbounded queries bounded', () => {
     // shortened `events` below EVENTS_PER_PAGE and falsely reported the end of
     // the list, stranding every later page.
     const svc = fs.readFileSync(path.join(root, 'src/services/eventService.js'), 'utf8');
-    expect(svc).toContain('const hasMore = querySnapshot.docs.length === EVENTS_PER_PAGE;');
+    // `rawDocs` is `querySnapshot.docs` before the block/organizer filter.
+    expect(svc).toMatch(/const hasMore = (?:querySnapshot\.docs|rawDocs)\.length === EVENTS_PER_PAGE;/);
     expect(svc).not.toContain('const hasMore = events.length === EVENTS_PER_PAGE;');
   });
 
@@ -1055,7 +1056,7 @@ describe('Unbounded queries bounded', () => {
     // management lists (blocked/muted/restricted) must stay intact.
     const svc = fs.readFileSync(path.join(root, 'src/services/socialGraphService.js'), 'utf8');
     expect(svc).toContain('const visibleIds = hidden ? ids.filter((id) => id !== viewerId && !hidden.has(id)) : ids;');
-    expect(svc).toContain('const visibleIds = hidden ? mutualIds.filter((id) => id !== viewerId && !hidden.has(id)) : mutualIds;');
+    expect(svc).toContain('const visibleIds = hidden ? mutualIds.filter((id) => id !== effectiveViewerId && !hidden.has(id)) : mutualIds;');
     expect(svc).toContain("const SAFETY_EDGE_KINDS = new Set(['blocked', 'blocked_by', 'muted', 'restricted']);");
     expect(svc).toContain('const hiddenPrefetch = viewerId && !isSafetyList');
     expect(svc).toContain('this.getHiddenAuthorIds(viewerId)');
@@ -1593,7 +1594,7 @@ describe('Monetization - canonical level curve (no duplicated drift)', () => {
 describe('Wallet - real purchase + canonical economics', () => {
   test('WalletScreen wires the real PaymentModal contract and purchaseCoins', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/Economy/WalletScreen.jsx'), 'utf8');
-    expect(src).toContain('monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers)');
+    expect(src).toContain('monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers, purchaseKey)');
     expect(src).toContain('onConfirm={confirmPurchase}');
     expect(src).not.toContain('onSuccess={() => {');
   });
@@ -3115,7 +3116,9 @@ describe('Creator payout rows show the real amount and settlement state (N296)',
     // undefined) value and a hardcoded "Completed" badge claimed a settlement
     // the ledger never reported.
     expect(s).not.toContain("tx.amount?.toLocaleString?.() || tx.amount");
-    expect(s).toContain('const amt = unknownNumber(tx.amount);');
+    expect(s).toContain('unknownNumber(tx.amountMinor)');
+    expect(s).toContain('unknownNumber(tx.amount)');
+    expect(s).toContain("const label = amt == null ? '—'");
     expect(s).toContain("state === 'completed' || state === 'settled'");
     expect(s).toContain("state === 'pending' || state === 'processing' || state === 'pending_review'");
   });
@@ -3311,7 +3314,8 @@ describe('A count the ledger did not confirm is unknown, never 0 (N156)', () => 
   test('the tip modal never claims "0 coins" for an unread balance', () => {
     const s = read('src/components/profile/ProfileTipModal.jsx');
     expect(s).not.toContain('setUserBalance(res?.coins || 0)');
-    expect(s).toContain('setUserBalance(typeof res === \'number\' ? res : null)');
+    expect(s).toContain('walletService.getWalletOverview(currentUserId)');
+    expect(s).toContain('Number.isFinite(spendable) ? spendable : null');
   });
 
   test('the verification flow never records a fabricated 0 follower count', () => {
@@ -3625,9 +3629,9 @@ describe('Author identity is never fabricated across write + hydrate paths', () 
   test('liveService never stamps a comment author "Anonymous"', () => {
     // An unresolved author must stay null; the LiveScreen render site then
     // shows the real uid prefix rather than a fabricated "Anonymous"/"User".
-    const src = read('src/services/liveService.js');
+    const src = read('functions/live.js');
     expect(src).not.toContain("|| 'Anonymous'");
-    expect(src).toContain('displayName: pickDisplayName([userData.displayName, userData.username], { fallback: null })');
+    expect(src).toContain('const displayName = user?.displayName || user?.username || null;');
   });
 
   test('LiveScreen resolves a real host name, never a "Streamer" placeholder', () => {
@@ -4040,7 +4044,7 @@ describe('N314 — liveService never reports a peak-viewer metric no writer main
     // `peakViewers` was written once (0) at creation and never updated by any
     // writer, so every read reported a measured "peak 0" for a stream that had
     // thousands of viewers. The genuine, writer-maintained counters stay.
-    const src = read('src/services/liveService.js');
+    const src = read('functions/live.js');
     expect(src).not.toMatch(/peakViewers\s*:/);
     expect(src).not.toMatch(/stats\?\.peakViewers/);
     // The maintained counters must still be seeded.
@@ -4139,7 +4143,8 @@ describe('N385 — no placeholder date word in place of an absent timestamp', ()
   test('CreatorPayoutScreen renders "—", not "Recent", for an absent createdAt', () => {
     const src = fs.readFileSync(path.join(root, 'src/screens/CreatorPayoutScreen.jsx'), 'utf8');
     expect(src).not.toMatch(/:\s*'Recent'\s*}/);
-    expect(src).toContain("? tx.createdAt.toDate().toLocaleDateString() : '—'");
+    expect(src).toContain("if (!tx.createdAt) return '—';");
+    expect(src).toContain("Number.isNaN(d.getTime()) ? '—'");
   });
 });
 
@@ -5147,8 +5152,8 @@ describe('N509 — SavedScreen no longer ships an invented folder taxonomy', () 
 
 describe('N510 — SavedScreen share links resolve per source', () => {
   const src = fs.readFileSync(path.join(root, 'src/screens/SavedScreen.jsx'), 'utf8');
-  test('videos share to /video/:id, not a broken /post/:id', () => {
-    expect(src).toContain("item.source === 'video' ? `/video/${item.id}` : `/post/${item.id}`");
+  test('videos share to the canonical /sparks/:id, not a broken /post/:id', () => {
+    expect(src).toContain("item.source === 'video' ? `/sparks/${item.id}` : `/post/${item.id}`");
     expect(src).not.toMatch(/writeText\(`\$\{window\.location\.origin\}\/post\/\$\{item\.id\}`\)/);
   });
 });

@@ -11,6 +11,7 @@
 import { logIgnored } from '../../utils/logIgnored.js';
 import { useState, useEffect, useRef, useCallback, memo } from 'react';
 import { motion } from 'framer-motion';
+import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Sparkles, ChevronRight, RefreshCw, WifiOff, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -69,6 +70,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
 
   const scrollerRef = useRef(null);
   const warmAppliedUidRef = useRef(uidSeed || null);
+  const stateUidRef = useRef(uidSeed || null);
   const creatorsCountRef = useRef(creators.length);
   creatorsCountRef.current = creators.length;
 
@@ -155,7 +157,9 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           return;
         }
         if (isMounted) {
+          stateUidRef.current = null;
           warmAppliedUidRef.current = null;
+          creatorsCountRef.current = 0;
           setOwnGroup(null);
           setCreators([]);
           setHasMore(false);
@@ -167,14 +171,30 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         return;
       }
 
+      // A different account must never inherit the previous strip while the
+      // live read is in flight (or after it fails).
+      if (stateUidRef.current !== user.uid) {
+        stateUidRef.current = user.uid;
+        warmAppliedUidRef.current = null;
+        creatorsCountRef.current = 0;
+        setOwnGroup(null);
+        setCreators([]);
+        setHasMore(false);
+        setLastDocId(null);
+        setPublicCursor(null);
+      }
+
       const warmSeed = readWarmStories(user.uid, 'vibes_strip');
       if (warmSeed && (warmAppliedUidRef.current !== user.uid || creatorsCountRef.current === 0)) {
         warmAppliedUidRef.current = user.uid;
+        const warmCreators = Array.isArray(warmSeed.creators) ? warmSeed.creators : [];
+        creatorsCountRef.current = warmCreators.length;
         setOwnGroup(warmSeed.ownGroup ?? null);
-        setCreators(Array.isArray(warmSeed.creators) ? warmSeed.creators : []);
+        setCreators(warmCreators);
         setLoading(false);
       }
       setError(null);
+      setLoading(true);
       setHasMore(false);
       setLastDocId(null);
       setPublicCursor(null);
@@ -210,10 +230,11 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         }
       } catch (err) {
         if (!isMounted) return;
-        if (!warmSeed && creatorsCountRef.current === 0) {
-          setError(err?.message || 'Could not load Vibes right now.');
-          setCreators([]);
-        }
+        const message = err?.message || 'Could not load Vibes right now.';
+        setError(creatorsCountRef.current > 0
+          ? 'Could not refresh Vibes. Showing the last update.'
+          : message);
+        if (creatorsCountRef.current === 0) setCreators([]);
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -287,6 +308,9 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       const next = (await storyService.getQueueStatus?.(user.uid).catch(() => null)) || { pending: 0, failed: 0 };
       setQueueStatus(next);
       setReloadNonce((n) => n + 1);
+    } catch (err) {
+      logIgnored('src/components/feed/InFeedStoriesModule.jsx:queue-retry')(err);
+      toast.error('Could not retry queued Vibes. Please try again.');
     } finally {
       setRetryingQueue(false);
     }
@@ -329,7 +353,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 className={cn(
                   'min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-60 tabular-nums',
                   isDark
-                    ? 'bg-white/10 border-white/15 text-arv-ink-muted hover:bg-white/15'
+                    ? 'bg-arv-surface-inset border-arv-line text-arv-ink-muted hover:bg-[var(--arv-surface-hover)]'
                     : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
                 )}
               >
@@ -346,7 +370,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           className={cn(
             'min-h-[44px] flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-xl transition-all cursor-pointer',
             isDark
-              ? 'text-arv-ink-muted hover:text-onmedia hover:bg-white/[0.06]'
+              ? 'text-arv-ink-muted hover:text-onmedia hover:bg-arv-surface-inset'
               : 'text-arv-ink hover:text-arv-ink hover:bg-[var(--arv-surface-hover)]'
           )}
         >
@@ -375,7 +399,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             onClick={() => setReloadNonce((n) => n + 1)}
             className={cn(
               'min-h-[40px] px-3 py-1 rounded-xl font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer',
-              isDark ? 'bg-white/10 hover:bg-white/20 text-onmedia' : 'bg-white hover:bg-[color-mix(in_srgb,var(--arv-error)_15%,transparent)] text-[var(--arv-error)] border border-[var(--arv-error)]'
+              'bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-[var(--arv-error)] border border-[var(--arv-error)]'
             )}
           >
             <RefreshCw className="w-3 h-3" aria-hidden="true" />
@@ -413,7 +437,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
               )}
               style={ownGroup ? { background: BRAND_GRADIENT } : undefined}
             >
-              <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-arv-surface-inset' : 'bg-white')}>
+              <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', 'bg-arv-surface-inset')}>
                 <LazyImage
                   src={getSafeAvatarUrl(user?.photoURL, user?.displayName || 'You', user?.uid)}
                   alt="Your Vibe"
@@ -421,7 +445,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                 />
               </div>
               {ownGroup && ownGroup.itemsCount > 1 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-arvdoul-purple text-onmedia border border-white/30 text-[10px] font-bold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-arvdoul-purple text-onmedia border border-arv-line text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {ownGroup.itemsCount}
                 </span>
               )}
@@ -454,8 +478,8 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
           <div className="flex items-center gap-3" aria-hidden="true">
             {[0, 1, 2, 3].map((idx) => (
               <div key={idx} className="flex-shrink-0 flex flex-col items-center gap-1.5 w-[74px]">
-                <div className={cn('w-14 h-14 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')} />
-                <div className={cn('w-10 h-2.5 rounded-full animate-pulse', isDark ? 'bg-white/10' : 'bg-arv-surface-secondary')} />
+                <div className="w-14 h-14 rounded-full animate-pulse bg-arv-surface-inset" />
+                <div className="w-10 h-2.5 rounded-full animate-pulse bg-arv-surface-inset" />
               </div>
             ))}
           </div>
@@ -477,13 +501,11 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
                   'relative w-14 h-14 rounded-full p-[2.5px] transition-all duration-300',
                   creator.hasUnseen
                     ? 'shadow-sm group-hover:scale-105'
-                    : isDark
-                      ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_80%,transparent)]'
-                      : 'bg-arv-surface-secondary'
+                    : 'bg-arv-surface-inset'
                 )}
                 style={creator.hasUnseen ? { background: BRAND_GRADIENT } : undefined}
               >
-                <div className={cn('w-full h-full rounded-full overflow-hidden p-[2px]', isDark ? 'bg-arv-surface-inset' : 'bg-white')}>
+                <div className="w-full h-full rounded-full overflow-hidden p-[2px] bg-arv-surface-inset">
                   <LazyImage
                     src={creator.avatar}
                     alt={creator.name}
@@ -516,9 +538,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             onClick={() => navigate('/create-story')}
             className={cn(
               'flex-1 min-w-[200px] min-h-[56px] px-4 py-2 rounded-2xl border border-dashed text-left transition-colors cursor-pointer',
-              isDark
-                ? 'border-white/15 bg-white/[0.03] hover:bg-white/[0.06] text-arv-ink-muted'
-                : 'border-arv-line bg-arv-canvas-elevated hover:bg-[var(--arv-surface-hover)] text-arv-ink'
+              'border-arv-line bg-arv-surface-inset hover:bg-[var(--arv-surface-hover)] text-arv-ink'
             )}
           >
             <p className="text-xs font-bold">No active Vibes right now</p>
@@ -537,9 +557,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
             aria-label="Load more Vibes"
             className={cn(
               'flex-shrink-0 h-14 px-4 rounded-2xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60',
-              isDark
-                ? 'bg-white/5 border-white/15 text-arv-ink-muted hover:bg-white/10'
-                : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
+              'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-pressed)]'
             )}
           >
             <span>{loadingMore ? 'Loading…' : 'More'}</span>

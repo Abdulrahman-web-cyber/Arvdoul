@@ -55,7 +55,7 @@ export const Skeleton = ({ className, height, width, style, isDark, ...props }) 
     <div
       className={cn(
         'motion-safe:animate-pulse rounded',
-        dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]',
+        dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]',
         className
       )}
       style={{ height, width, ...style }}
@@ -69,8 +69,8 @@ export function ConnectionsSkeleton({ isDark, count = 6, includeHeader = false }
   const surface = dark
     ? 'bg-arv-surface-raised border-white/[0.11]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_96%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_68%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Loading connections">
@@ -117,8 +117,8 @@ export function FeedSkeleton({ isDark, count = 3 }) {
   const surface = dark
     ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.07]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -172,8 +172,8 @@ export function ProfileContentSkeleton({ isDark, viewMode = 'grid', activeTab = 
   const surface = dark
     ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.07]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   if (activeTab === 'audio') {
     return (
@@ -262,8 +262,8 @@ export function ProfileSkeleton({ isDark }) {
   const surface = dark
     ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -363,8 +363,8 @@ export function StoriesSkeleton({ isDark, count = 5, standalone = false }) {
   const surface = dark
     ? 'bg-arv-surface-inset border-white/10'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.08]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   const cards = Array.from({ length: count }).map((_, idx) => (
     <div
@@ -408,8 +408,8 @@ export function NotificationsSkeleton({ isDark, count = 6 }) {
   const surface = dark
     ? 'bg-arv-surface-raised border-white/[0.11]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_96%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_68%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-2.5" aria-busy="true" aria-label="Loading notifications">
@@ -435,8 +435,8 @@ export function ConversationsSkeleton({ isDark, count = 7 }) {
   const surface = dark
     ? 'bg-arv-surface-raised border-white/[0.11]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.11]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_96%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_68%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div className="space-y-2" aria-busy="true" aria-label="Loading conversations">
@@ -466,10 +466,10 @@ export function ChatSkeleton({ isDark }) {
     : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm backdrop-blur';
   const bubbleLeft = dark ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border border-white/[0.07]' : 'bg-white border border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-2xs';
   const bubbleRight = dark
-    ? 'bg-white/[0.08] border border-arvdoul-purple/25'
+    ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_82%,transparent)] border border-arvdoul-purple/25'
     : 'bg-arvdoul-purple/[0.08] border border-arvdoul-purple/20';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_88%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -518,7 +518,7 @@ export function SparksSkeleton({ isDark }) {
     ? 'bg-arv-surface-raised border-white/10'
     : 'bg-white border-arv-line shadow-lg';
   const block = dark ? 'bg-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.06]' : 'bg-arv-surface-inset';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_68%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -567,8 +567,8 @@ export function CommentsSkeleton({
 }) {
   const dark = resolveIsDark(isDark);
   const divider = dark ? 'border-white/[0.06]' : 'border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_88%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
   const lineWidths = ['w-11/12', 'w-4/5', 'w-3/4'];
 
   return (
@@ -626,8 +626,8 @@ export function DiscoverySkeleton({ isDark }) {
   const surface = dark
     ? 'bg-[color-mix(in_srgb,var(--arv-surface-raised)_90%,transparent)] border-white/[0.08]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_88%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div
@@ -664,8 +664,8 @@ export function EditorSkeleton({ isDark }) {
   const surface = dark
     ? 'bg-arv-surface-raised border-white/[0.08]'
     : 'bg-white border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)] shadow-sm';
-  const block = dark ? 'bg-white/[0.09]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
-  const blockSoft = dark ? 'bg-white/[0.05]' : 'bg-arv-surface-inset';
+  const block = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_88%,transparent)]' : 'bg-[color-mix(in_srgb,var(--arv-surface-secondary)_85%,transparent)]';
+  const blockSoft = dark ? 'bg-[color-mix(in_srgb,var(--arv-bg-dark-glass)_60%,transparent)]' : 'bg-arv-surface-inset';
 
   return (
     <div

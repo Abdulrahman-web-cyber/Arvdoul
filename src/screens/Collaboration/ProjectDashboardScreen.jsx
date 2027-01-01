@@ -355,8 +355,14 @@ export default function ProjectDashboardScreen() {
       });
       toast.success('Milestone added');
       setMilestoneForms((prev) => ({ ...prev, [partnershipId]: { title: '', coinAmount: '' } }));
-      const updated = await collaborationService.getPartnershipMilestones(partnershipId);
-      setMilestonesByPartnership((prev) => ({ ...prev, [partnershipId]: updated }));
+      // The milestone is already created; a failed refresh must not report the
+      // create as failed (the user would retry and duplicate it).
+      try {
+        const updated = await collaborationService.getPartnershipMilestones(partnershipId);
+        setMilestonesByPartnership((prev) => ({ ...prev, [partnershipId]: updated }));
+      } catch (refreshErr) {
+        __log.warn('Milestone created but refresh failed', refreshErr?.message);
+      }
     } catch (err) {
       toast.error(err?.message || 'Could not create milestone');
     } finally {

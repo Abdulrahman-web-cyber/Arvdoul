@@ -18,6 +18,7 @@ import { cn } from '../lib/utils';
 import { LazyImage } from '../components/Shared/LazyImage';
 import { readWarmSaved, writeWarmSaved, patchWarmSaved } from '../utils/localContentCache.js';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+import { copyToClipboard } from '../utils/shareUtils.js';
 
 // Media-type filters. Every option maps to a real saved item type: posts carry
 // `type` from `{text,image,video,audio,poll,link}` and saved videos are typed
@@ -282,13 +283,15 @@ export default function SavedScreen() {
     }
   };
 
-  // Share item. Videos live at /video/:id and posts at /post/:id — a single
-  // `/post/${id}` URL for a saved video produced a 404 link.
-  const handleShare = (item) => {
-    if (navigator.clipboard) {
-      const path = item.source === 'video' ? `/video/${item.id}` : `/post/${item.id}`;
-      navigator.clipboard.writeText(`${window.location.origin}${path}`);
+  // Share item. Sparks live at the canonical /sparks/:id and posts at /post/:id —
+  // sharing a saved video as `/post/${id}` resolves to a 404.
+  const handleShare = async (item) => {
+    const path = item.source === 'video' ? `/sparks/${item.id}` : `/post/${item.id}`;
+    try {
+      await copyToClipboard(`${window.location.origin}${path}`);
       toast.success('Link copied to clipboard');
+    } catch (error) {
+      toast.error(error?.message || 'Could not copy the link.');
     }
   };
 

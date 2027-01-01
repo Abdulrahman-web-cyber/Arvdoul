@@ -433,6 +433,12 @@ export async function executePostPublish({
   if (!current?.postType) {
     throw new Error('Please select a post type.');
   }
+  if (current?.scheduledTime) {
+    const scheduledMs = new Date(current.scheduledTime).getTime();
+    if (!Number.isFinite(scheduledMs) || scheduledMs <= Date.now()) {
+      throw new Error('The scheduled time has passed. Choose a future time or publish now.');
+    }
+  }
 
   // Ensure tracked affiliate attribution is registered when an affiliate URL is provided
   let resolvedAffiliateLinkId = current?.commercialSettings?.affiliateLinkId || null;

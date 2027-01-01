@@ -96,7 +96,9 @@ class BackgroundSyncService {
       return { syncedCount: result?.processed || 0, failedCount: result?.failed || 0, pendingCount: result?.pending || 0 };
     } catch (err) {
       logger.error('[BackgroundSync] Manual sync failed:', { error: err.message });
-      return { syncedCount: 0, failedCount: 0 };
+      // Returning zero counts made the UI announce "back online" after a failed
+      // drain. The caller's catch owns the failure state.
+      throw err;
     }
   }
 }

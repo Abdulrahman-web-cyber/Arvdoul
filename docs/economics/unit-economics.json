@@ -1,0 +1,21 @@
+{
+  "_README": "All rates are UNVERIFIED placeholders (value:null). Fill value + source + retrievedAt + verified:true from the official page before trusting any output. Prices in src/shared/levelConfig.cjs are the code source of truth (COINS_PER_DOLLAR=200; tiers basic/pro/premium = 499/999/1999 cents).",
+  "businessModelNote": "Only monetization.gifts_and_tips is default-on; coin purchases (and subscriptions), payouts, ads, PPV, marketplace, paid events, brand collabs are default-OFF. There is no live revenue rail by default today.",
+  "rates": {
+    "dau": { "value": null, "unit": "daily active users", "verified": false, "source": "product analytics (none yet)" },
+    "payingUserPercent": { "value": null, "unit": "% of DAU", "verified": false, "source": "observed conversion" },
+    "arpuSubscriptionMonthlyCents": { "value": null, "unit": "cents/paying user/month", "verified": false, "source": "SUBSCRIPTION_TIERS blended" },
+    "adImpressionsPerDau": { "value": null, "unit": "impressions/DAU/day", "verified": false, "source": "ad delivery telemetry" },
+    "adEcpmUsd": { "value": null, "unit": "USD per 1000 impressions", "verified": false, "source": "ad network report (AdMob/AdSense)" },
+    "paymentFeePercent": { "value": null, "unit": "%", "verified": false, "source": "Stripe pricing page" },
+    "paymentFixedCents": { "value": null, "unit": "cents/txn", "verified": false, "source": "Stripe pricing page" },
+    "paymentTxnsPerDau": { "value": null, "unit": "txns/DAU/day", "verified": false, "source": "checkout telemetry" },
+    "refundRatePercent": { "value": null, "unit": "% of revenue", "verified": false, "source": "Stripe refunds" },
+    "chargebackRatePercent": { "value": null, "unit": "% of revenue", "verified": false, "source": "Stripe disputes" },
+    "creatorPayoutSharePercent": { "value": null, "unit": "% of revenue", "verified": false, "source": "payout policy (product decision)" },
+    "infraCostPerDauCents": { "value": null, "unit": "cents/DAU/day", "verified": false, "source": "scripts/cost-model.mjs output" },
+    "supportCostPerDauCents": { "value": null, "unit": "cents/DAU/day", "verified": false, "source": "support staffing" },
+    "moderationCostPerDauCents": { "value": null, "unit": "cents/DAU/day", "verified": false, "source": "moderation staffing/vendors" },
+    "fixedMonthlyCents": { "value": null, "unit": "cents/month", "verified": false, "source": "baseline infra + tooling" }
+  }
+}

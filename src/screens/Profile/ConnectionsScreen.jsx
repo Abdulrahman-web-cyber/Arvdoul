@@ -300,9 +300,11 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
     if (!currentUserId || !Array.isArray(loadedFriends)) return;
     const storeState = useProfileStore.getState();
     const existing = Number.isFinite(Number(storeState.friendCount)) ? Number(storeState.friendCount) : null;
-    const nextCount = hasMoreFriends
-      ? (existing !== null ? Math.max(existing, loadedFriends.length) : loadedFriends.length)
-      : loadedFriends.length;
+    // A partial page is not a total. Writing the loaded length while more
+    // pages remain (or guessing `max(existing, loaded)`) undercounts the real
+    // graph and turns a capped list into a fabricated number.
+    if (hasMoreFriends) return;
+    const nextCount = loadedFriends.length;
     setTargetProfile((prev) => {
       if (!prev || (prev.uid !== currentUserId && prev.id !== currentUserId)) return prev;
       if (prev.friendCount === nextCount) return prev;
@@ -1532,8 +1534,8 @@ export default function ConnectionsScreen({ initialTab: propInitialTab }) {
           receivedFriendRequests: nextReqs,
         }, currentUserId);
         applyOwnerCountDeltas({
-          followerDelta: res?.createdForward && !alreadyFollower ? 1 : (!alreadyFollower && !res ? 1 : 0),
-          followingDelta: res?.createdReverse && !alreadyFollowing ? 1 : (!alreadyFollowing && !res ? 1 : 0),
+          followerDelta: Number.isFinite(res?.deltaForward) ? res.deltaForward : (!alreadyFollower ? 1 : 0),
+          followingDelta: Number.isFinite(res?.deltaReverse) ? res.deltaReverse : (!alreadyFollowing ? 1 : 0),
           friendDelta: alreadyFriend ? 0 : 1,
         });
       } else {

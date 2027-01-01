@@ -2,7 +2,7 @@
 //
 // Double-entry, ledger-backed, multi-state transactions.
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -22,6 +22,7 @@ import { cn } from '../../lib/utils';
 import { readWarmEconomy, writeWarmEconomy } from '../../utils/localContentCache.js';
 import { logger } from '../../utils/Logger.js';
 import { raceWithTimeout } from '../../utils/raceWithTimeout.js';
+import { newIdempotencyKey } from '../../utils/IdempotencyKey.js';
 
 // Package amounts/prices come from the shared COIN_PACKAGES (the same table the
 // server prices from). The server credits `coins` exactly, so no bonus is
@@ -100,6 +101,7 @@ export default function WalletScreen() {
   const [transactions, setTransactions] = useState(Array.isArray(warmSnapshot?.transactions) ? warmSnapshot.transactions : []);
   const [activeTab, setActiveTab] = useState('all'); // all | in | out
   const [paymentPkg, setPaymentPkg] = useState(null);
+  const purchaseKeyRef = useRef(null);
   const [purchasing, setPurchasing] = useState(false);
 
   useEffect(() => {
@@ -181,12 +183,18 @@ export default function WalletScreen() {
 
   // Real Stripe purchase: the modal hands back a PaymentMethod id (plus 3DS
   // confirmation helper) verified server-side by purchaseCoins. No free-coin path.
+  useEffect(() => {
+    purchaseKeyRef.current = paymentPkg ? newIdempotencyKey() : null;
+  }, [paymentPkg]);
+
   const confirmPurchase = useCallback(async (paymentMethodId, helpers = {}) => {
     if (!paymentPkg || purchasing) return;
     setPurchasing(true);
     try {
       const monetizationService = getMonetizationService();
-      const res = await monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
+      const purchaseKey = purchaseKeyRef.current || newIdempotencyKey();
+      purchaseKeyRef.current = purchaseKey;
+      const res = await monetizationService.purchaseCoins(paymentPkg.id, paymentMethodId, helpers, purchaseKey);
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your wallet.`);
         setPaymentPkg(null);
@@ -194,6 +202,9 @@ export default function WalletScreen() {
           window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'wallet_screen' } }));
         }
         await loadWallet();
+      } else if (res?.redirecting) {
+        toast.info(res.message || 'Complete the payment in the Stripe checkout window.');
+        setPaymentPkg(null);
       } else if (res?.offlineQueued) {
         toast.info('Purchase queued — it will complete when you are back online.');
         setPaymentPkg(null);
@@ -313,20 +324,14 @@ export default function WalletScreen() {
 
         {/* 3-Ledger Architecture Strip */}
         <nav aria-label="Financial Ledgers" className="grid grid-cols-3 gap-2">
-          <div className={cn(
-            'p-3 rounded-2xl border text-left',
-            isDark ? 'bg-[var(--arv-surface-selected)] border-arv-line-strong' : 'bg-[var(--arv-surface-selected)] hover:border-arv-line-strong'
-          )}>
+          <div className="arv-glass-c p-3 rounded-2xl text-left">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--arv-brand-violet)] block">Active Ledger</span>
             <span className="text-xs font-bold text-arv-ink block truncate mt-0.5">Golden Coins</span>
           </div>
           <button
             type="button"
             onClick={() => navigate('/creator-payout')}
-            className={cn(
-              'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-arv-surface-raised border-arv-line hover:border-arv-line-strong' : 'bg-arv-surface-raised border-arv-line hover:border-arv-line-strong'
-            )}
+            className="arv-glass-c p-3 rounded-2xl text-left transition-colors cursor-pointer hover:border-arvdoul-purple/40"
           >
             <span className="text-[10px] font-semibold uppercase tracking-wider text-arv-ink-secondary block">Ledger 2</span>
             <span className="text-xs font-bold text-arv-ink block truncate mt-0.5">Creator Earnings</span>
@@ -334,10 +339,7 @@ export default function WalletScreen() {
           <button
             type="button"
             onClick={() => navigate('/ads/billing')}
-            className={cn(
-              'p-3 rounded-2xl border text-left transition-colors cursor-pointer',
-              isDark ? 'bg-arv-surface-raised border-arv-line hover:border-arv-line-strong' : 'bg-arv-surface-raised border-arv-line hover:border-arv-line-strong'
-            )}
+            className="arv-glass-c p-3 rounded-2xl text-left transition-colors cursor-pointer hover:border-arvdoul-purple/40"
           >
             <span className="text-[10px] font-semibold uppercase tracking-wider text-arv-ink-secondary block">Ledger 3</span>
             <span className="text-xs font-bold text-arv-ink block truncate mt-0.5">Ad Spend &amp; Billing</span>
@@ -347,12 +349,7 @@ export default function WalletScreen() {
         {/* Sovereign Balance Card */}
         <section
           aria-labelledby="balance-heading"
-          className={cn(
-            'p-6 sm:p-8 rounded-3xl border transition-all',
-            isDark
-              ? 'bg-arv-surface-raised border-arv-line shadow-xl'
-              : 'bg-arv-surface-raised border-arv-line shadow-sm'
-          )}
+          className="arv-glass-f p-6 sm:p-8 rounded-3xl transition-all"
         >
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
@@ -362,15 +359,15 @@ export default function WalletScreen() {
               <div className="flex items-baseline gap-2.5 mt-1">
                 <Coins className="w-6 h-6 text-[var(--arv-warning)] self-center shrink-0" />
                 <h2 id="balance-heading" className="text-4xl font-extrabold tracking-tight tabular-nums text-arv-ink">
-                  {Number.isFinite(wallet?.purchasedCoins) ? fmtCoins(wallet.purchasedCoins) : '—'}
+                  {Number.isFinite(wallet?.spendablePurchasedCoins) ? fmtCoins(wallet.spendablePurchasedCoins) : '—'}
                 </h2>
                 <span className="text-sm font-semibold text-arv-ink-secondary">Golden Coins</span>
               </div>
               {Number.isFinite(wallet?.purchasedCoins)
                 && Number.isFinite(wallet?.availableCoins)
-                && wallet.purchasedCoins !== wallet.availableCoins && (
+                && wallet.spendablePurchasedCoins !== wallet.availableCoins && (
                 <p className="text-[11px] text-arv-ink-secondary mt-1.5">
-                  {fmtCoins(wallet.availableCoins)} total · gifts, tips and purchases use purchased coins
+                  {fmtCoins(wallet.availableCoins)} available after holds · gifts, tips and purchases use purchased coins
                 </p>
               )}
             </div>
@@ -410,7 +407,7 @@ export default function WalletScreen() {
             <div>
               <span className="text-arv-ink-secondary block">Pending / Held</span>
               <span className="font-semibold text-[var(--arv-warning)] dark:text-[var(--arv-warning)] mt-0.5 block tabular-nums">
-                {fmtCoins(wallet?.pendingCoins)} Coins
+                {Number.isFinite(wallet?.heldCoins) ? `${fmtCoins(wallet.heldCoins)} Coins` : '—'}
               </span>
             </div>
             <div>

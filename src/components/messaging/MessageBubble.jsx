@@ -3,6 +3,7 @@
 import { logIgnored } from '../../utils/logIgnored.js';
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { cn } from '../../lib/utils';
+import { copyToClipboard } from '../../utils/shareUtils.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { formatCountUnknown } from '../../lib/displayValue.js';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
@@ -324,10 +325,14 @@ const MessageBubble = React.memo(
       return null;
     };
 
-    const handleCopy = () => {
-      if (content) {
-        navigator.clipboard?.writeText(content);
+    const handleCopy = async () => {
+      if (!content) return;
+      try {
+        await copyToClipboard(content);
         toast.success('Copied to clipboard');
+      } catch {
+        toast.error('Could not copy to clipboard');
+      } finally {
         setShowMenu(false);
       }
     };

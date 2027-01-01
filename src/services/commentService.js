@@ -766,9 +766,10 @@ class UltimateCommentService {
     try {
       await this._ensureInitialized();
       const viewerId = await this._resolveViewerId(options.viewerId);
+      const includeDeleted = options.includeDeleted === true;
 
       const cacheKey = `comment_${commentId}_${viewerId || 'anon'}`;
-      if (options.cacheFirst !== false) {
+      if (!includeDeleted && options.cacheFirst !== false) {
         const cached = this.cache.get(cacheKey);
         if (cached && Date.now() - cached.timestamp < COMMENTS_CONFIG.CACHE_EXPIRY) {
           if (cached.comment?.isDeleted === true || cached.comment?.isHidden === true) {
@@ -787,7 +788,7 @@ class UltimateCommentService {
       }
 
       const commentData = commentSnap.data();
-      if (commentData.isDeleted === true || commentData.isHidden === true) {
+      if (!includeDeleted && (commentData.isDeleted === true || commentData.isHidden === true)) {
         return { success: false, error: 'Comment not found', commentId };
       }
       const comment = {
@@ -826,11 +827,14 @@ class UltimateCommentService {
         throw new Error('You can only edit your own comments');
       }
 
+      if (comment.comment.isDeleted) {
+        throw new Error('This comment has been deleted');
+      }
       if (comment.comment.isLocked) {
         throw new Error('This comment thread has been locked');
       }
 
-      if (updates.content) {
+      if (updates.content !== undefined) {
         const validation = this._validateComment(updates.content, userId);
         if (!validation.valid) {
           throw new Error(`Comment validation failed: ${validation.errors.join(', ')}`);
@@ -853,8 +857,20 @@ class UltimateCommentService {
 
       const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
 
+      // Edit is not a generic patch. Foreign keys, moderation fields and the
+      // reaction tallies are rule-protected; the service must not try to write
+      // them even if a caller passes a wider object.
+      const EDITABLE_FIELDS = new Set(['content', 'isEdited', 'mentions', 'hashtags', 'links']);
+      const cleanUpdates = {};
+      for (const [key, value] of Object.entries(updates || {})) {
+        if (EDITABLE_FIELDS.has(key) && value !== undefined) cleanUpdates[key] = value;
+      }
+      if (typeof cleanUpdates.content === 'string') {
+        cleanUpdates.content = cleanUpdates.content.slice(0, COMMENTS_CONFIG.MAX_COMMENT_LENGTH);
+      }
+
       await this.firestoreMethods.updateDoc(commentRef, {
-        ...updates,
+        ...cleanUpdates,
         updatedAt: this.firestoreMethods.serverTimestamp(),
         lastActivityAt: this.firestoreMethods.serverTimestamp()
       });
@@ -890,13 +906,19 @@ class UltimateCommentService {
     try {
       await this._ensureInitialized();
 
-      const comment = await this.getComment(commentId);
+      // Deletion is idempotent: a retry must find the soft-deleted row and
+      // succeed without decrementing the post/parent counters a second time.
+      const comment = await this.getComment(commentId, { viewerId: userId, includeDeleted: true });
       if (!comment.success) {
         throw new Error('Comment not found');
       }
 
       if (!isAdmin && comment.comment.userId !== userId) {
         throw new Error('You can only delete your own comments');
+      }
+      // Retry/double-tap must not decrement the post and parent counters twice.
+      if (comment.comment.isDeleted) {
+        return { success: true, commentId, alreadyDeleted: true };
       }
 
       const commentRef = this.firestoreMethods.doc(this.firestore, 'comments', commentId);
@@ -1613,7 +1635,32 @@ class UltimateCommentService {
 
           if (isDisposed) return;
           const nextIds = new Set(processedComments.map((c) => c.id));
-          const removedIds = [...lastEmittedIds].filter((id) => !nextIds.has(id));
+          const removedCandidates = [...lastEmittedIds].filter((id) => !nextIds.has(id));
+          // A limited realtime window slides as new comments arrive: the oldest
+          // comment of the previous window is not deleted, it just fell out of
+          // the query. Confirm each candidate before telling the UI to drop it.
+          let removedIds = removedCandidates;
+          if (removedCandidates.length > 0 && (options.limit || fallbackActivated)) {
+            const confirmed = await Promise.all(removedCandidates.map(async (id) => {
+              try {
+                const snap = await this.firestoreMethods.getDoc(
+                  this.firestoreMethods.doc(this.firestore, 'comments', id)
+                );
+                if (!snap?.exists?.()) return id;
+                const data = snap.data() || {};
+                if (data.postId && data.postId !== postId) return id;
+                if (data.isDeleted || data.isHidden) return id;
+                if (data.moderationStatus === 'rejected' || data.moderationStatus === 'removed') return id;
+                if (hiddenAuthors.size > 0 && hiddenAuthors.has(data.userId)) return id;
+                return null;
+              } catch (error) {
+                logIgnored('src/services/commentService.js:removal-check')(error);
+                return null;
+              }
+            }));
+            removedIds = confirmed.filter(Boolean);
+          }
+          if (isDisposed) return;
           lastEmittedIds = nextIds;
           callback({
             type: 'update',

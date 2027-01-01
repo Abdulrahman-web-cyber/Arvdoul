@@ -1,3 +1,4 @@
+import { setNetworkQuality } from './networkQuality.js';
 import { logIgnored } from './logIgnored.js';
 /**
  * Tailored for budget Android devices, high-latency networks, and data-saver mode.
@@ -10,6 +11,7 @@ const LITE_MODE_STORAGE_KEY = 'arvdoul_lite_mode_preference';
  */
 export function getDeviceCapabilities() {
   if (typeof window === 'undefined') {
+    setNetworkQuality('good');
     return {
       cores: 4,
       memoryGb: 4,
@@ -58,6 +60,8 @@ export function getDeviceCapabilities() {
   } else if (effectiveType === '3g') {
     networkQuality = 'moderate';
   }
+
+  setNetworkQuality(networkQuality);
 
   return {
     cores,

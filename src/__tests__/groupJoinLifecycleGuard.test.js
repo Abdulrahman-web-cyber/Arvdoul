@@ -134,8 +134,9 @@ describe('Edge gateway must enforce the same group consent contract', () => {
   const edge = read('supabase/functions/social-gateway/index.ts');
 
   test('create/manage paths check whoCanAddToGroups and the group cap', () => {
-    expect(edge).toMatch(/canAddTargetToGroupEdge\(caller\.uid, targetUid, caller\.token\)/);
-    expect(edge).toMatch(/canAddTargetToGroupEdge\(caller\.uid, targetUserId, caller\.token\)/);
+    // Both the create and manage paths must consult the same consent helper.
+    const consentCalls = edge.match(/canAddTargetToGroupEdge\(caller\.uid, targetUid, caller\.token\)/g) || [];
+    expect(consentCalls.length).toBeGreaterThanOrEqual(2);
     expect(edge).toMatch(/GROUP_MAX_PARTICIPANTS/);
     expect(edge).toMatch(/whoCanAddToGroups/);
   });

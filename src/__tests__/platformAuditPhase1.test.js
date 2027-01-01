@@ -25,7 +25,7 @@ describe('platform audit phase 1 — financial schema compatibility', () => {
   });
 
   test('coin purchase idempotency uses a provider the schema accepts', () => {
-    expect(schema).toMatch(/provider text NOT NULL CHECK \(provider IN \('stripe', 'manual', 'internal'\)\)/);
+    expect(schema).toMatch(/provider text NOT NULL CHECK \(provider IN \('stripe', 'paystack', 'manual', 'internal'\)\)/);
     expect(monetization).not.toContain("'stripe_rpc'");
     expect(monetization).toMatch(/\.eq\('provider', 'stripe'\)\s*\.eq\('provider_event_id', `coin:\$\{key\}`\)/);
   });

@@ -228,7 +228,14 @@ describe('Top-10 Upgrade 4: Fast Search & Unblocked Filtered Pagination', () => 
     svc.firestore = {};
 
     const page4 = await svc.search('design', { indices: ['posts'], hitsPerPage: 20, page: 4, cache: false });
-    expect(page4.items.length).toBeLessThan(20);
+    const ids = page4.items.map((i) => i.id);
+    // The private authors are dropped...
+    for (const privateId of ['hit_80', 'hit_81', 'hit_82', 'hit_83', 'hit_84']) {
+      expect(ids).not.toContain(privateId);
+    }
+    // ...and the larger fused window refills the page from subsequent hits.
+    expect(ids.length).toBe(20);
+    // `hasMore` must come from the provider's real total, not the page length.
     expect(page4.hasMore).toBe(true);
     expect(page4.nextCursor).toBe('5');
   });

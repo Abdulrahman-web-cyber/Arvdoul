@@ -53,6 +53,22 @@ const SUBSCRIPTION_UPLOAD_LIMITS = Object.freeze({
   premium: DAILY_UPLOAD_LIMITS.professional,
 });
 
+// Non-Spark media paths share the same server-owned quota mechanism but use
+// abuse ceilings rather than the creator-tier Spark allowance. These are not
+// paid benefits; they only stop one account from using the object store as an
+// unbounded write amplifier.
+const NON_SPARK_UPLOAD_LIMITS = Object.freeze({
+  stories: 200,
+  messages: 500,
+  chat: 500,
+  comments: 100,
+  avatars: 50,
+  thumbnails: 50,
+  users: 50,
+  temp: 50,
+  default: 200,
+});
+
 function readEpochMs(value) {
   if (value == null) return 0;
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
@@ -84,6 +100,17 @@ function isSubscriptionEntitlementActive(profile, nowMs = Date.now()) {
     return deadline > nowMs;
   }
   return false;
+}
+
+function getNonSparkUploadLimit(bucket) {
+  const key = String(bucket || '').toLowerCase();
+  if (key === 'messages' || key === 'chat-attachments') return NON_SPARK_UPLOAD_LIMITS.messages;
+  if (key === 'comments') return NON_SPARK_UPLOAD_LIMITS.comments;
+  if (key === 'avatars' || key === 'thumbnails' || key === 'users' || key === 'temp') {
+    return NON_SPARK_UPLOAD_LIMITS[key];
+  }
+  if (key === 'stories' || key === 'vibes-media') return NON_SPARK_UPLOAD_LIMITS.stories;
+  return NON_SPARK_UPLOAD_LIMITS.default;
 }
 
 function getDailyUploadLimit(profile, nowMs = Date.now()) {
@@ -330,6 +357,8 @@ module.exports = {
   SPARK_FORMAT_LIST,
   POST_PROTECTED_SPARK_FIELDS,
   getDailyUploadLimit,
+  getNonSparkUploadLimit,
+  NON_SPARK_UPLOAD_LIMITS,
   canTransitionProcessingState,
   normalizeSparkVisibility,
   normalizeSparkFormat,

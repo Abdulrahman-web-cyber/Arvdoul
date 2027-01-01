@@ -174,7 +174,7 @@ function CheckoutForm({ amountLabel, amountCents, currency = 'usd', onSubmit, on
   );
 }
 
-export default function PaymentModal({ open, title, amountLabel, amountCents, currency = 'usd', onConfirm, onClose }) {
+export default function PaymentModal({ open, title, amountLabel, amountCents, currency = 'usd', onConfirm, onClose, onPaystack = null }) {
   const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const isDark = typeof ctxIsDark === 'boolean'
     ? ctxIsDark
@@ -258,6 +258,22 @@ export default function PaymentModal({ open, title, amountLabel, amountCents, cu
                   isDark={isDark}
                 />
               </Elements>
+            )}
+
+            {onPaystack && (
+              <div className="mt-4 pt-4 border-t border-arv-line/60">
+                <button
+                  type="button"
+                  onClick={() => onPaystack()}
+                  className="w-full min-h-[44px] py-2.5 rounded-xl text-sm font-bold text-onmedia cursor-pointer hover:opacity-95 transition-opacity"
+                  style={{ background: BRAND_GRADIENT }}
+                >
+                  Pay with Paystack (NGN)
+                </button>
+                <p className={cn("mt-2 text-[11px] text-center", isDark ? "text-arv-ink-muted" : "text-arv-ink-secondary")}>
+                  Nigerian cards, bank transfer and USSD. Coins are credited only after server verification.
+                </p>
+              </div>
             )}
           </motion.div>
         </motion.div>

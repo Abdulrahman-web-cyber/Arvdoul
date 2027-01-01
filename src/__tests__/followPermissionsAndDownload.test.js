@@ -21,6 +21,13 @@ describe('canReadPresence preflight mirrors Firestore rules', () => {
     expect(canReadPresence(privateUser, 'u2', 'u1', { isFollowing: true })).toBe(true);
   });
 
+  test('denies presence to a blocked or blocking party even on EVERYONE', () => {
+    const publicUser = { privacy: { presence: 'EVERYONE' } };
+    expect(canReadPresence(publicUser, 'u2', 'u1', { isBlocked: true })).toBe(false);
+    expect(canReadPresence(publicUser, 'u2', 'u1', { isBlocking: true })).toBe(false);
+    expect(canReadPresence(publicUser, 'u2', 'u1', { isBlockedBy: true })).toBe(false);
+  });
+
   test('enforces EVERYONE, FOLLOWERS, CONNECTIONS, and ONLY_ME scopes', () => {
     expect(canReadPresence({ privacy: { presence: 'EVERYONE' } }, 'u2', 'u1', {})).toBe(true);
     expect(canReadPresence({}, 'u2', 'u1', { isFollowing: false })).toBe(false);

@@ -100,7 +100,7 @@ class WalletService {
       }
 
       // Fetch pending withdrawals for the itemised breakdown only when coins are actually locked.
-      let pendingWithdrawals = 0;
+      let pendingWithdrawals = null;
       if (normalizedLocked != null && normalizedLocked > 0) {
         try {
           const wCol = collection(db, 'withdrawal_requests');
@@ -111,6 +111,7 @@ class WalletService {
             limit(100)
           );
           const wSnap = await getDocs(wQ);
+          pendingWithdrawals = 0;
           wSnap.forEach((d) => {
             pendingWithdrawals += Number(d.data().amount || 0);
           });
@@ -119,10 +120,15 @@ class WalletService {
         }
       }
 
+      const spendablePurchasedCoins = purchasedCoins == null || availableCoins == null
+        ? null
+        : Math.min(purchasedCoins, availableCoins);
+
       return {
         userId,
         coins,
         availableCoins,
+        spendablePurchasedCoins,
         purchasedCoins,
         pendingCoins: pendingWithdrawals,
         heldCoins: normalizedLocked,

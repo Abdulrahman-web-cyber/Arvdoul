@@ -24,7 +24,7 @@ import {
   X, Zap, RefreshCw, RotateCcw, Sliders, Type, Smile, Music, BarChart2, HelpCircle,
   AtSign, MapPin, Link2, Timer, ChevronRight, Sparkles, Send, Check,
   Video, Square, Image as ImageIcon, Mic, Camera, Eye, Scissors,
-  Brush, Shield, Save, FolderOpen, Trash2, AlignLeft, AlignCenter, AlignRight, Calendar,
+  Brush, Shield, Save, FolderOpen, Trash2, Copy, Search, AlignLeft, AlignCenter, AlignRight, Calendar,
   Award, SlidersHorizontal, Play, Pause
 } from 'lucide-react';
 import { getStoryService } from '../services/storyService';
@@ -47,6 +47,7 @@ import {
   VIBE_TEXT_BACKGROUNDS,
   VIBE_FONT_OPTIONS,
   VIBE_LIMITS,
+  VIBE_STICKER_LIMITS,
   VIBE_UPLOAD_STATES,
   VIBE_POLICY_SCOPE_OPTIONS,
   VIBE_DEFAULT_SETTINGS,
@@ -56,6 +57,13 @@ import {
   validateVibeEvent,
   validateVibeMedia,
   validateVibeText,
+  validateVibeCaption,
+  validateVibePoll,
+  validateVibeQuiz,
+  validateVibeLink,
+  validateVibeLocation,
+  validateVibeCountdown,
+  validateVibePrompt,
   validateAudienceSelection,
   sanitizeTextOverlays,
   sanitizeDrawingPaths,
@@ -67,6 +75,7 @@ import VibeMediaEditorPanel, { bakeEditedImageFile } from '../components/vibes/s
 import { VibeDraggableOverlaysStage, VibeTextOverlayPanel } from '../components/vibes/studio/VibeTextOverlayEditor.jsx';
 import VibeAudienceModal from '../components/vibes/studio/VibeAudienceModal.jsx';
 import { VibePreviewModal, VibePublishOverlay } from '../components/vibes/studio/VibePreviewAndPublishModals.jsx';
+import { emitSyncProgress } from '../utils/syncProgress.js';
 
 const CREATIVE_TOOLS = [
   { id: 'adjust', label: 'Crop & Edit', icon: Scissors },
@@ -230,7 +239,29 @@ export default function CreateStory() {
   const [idempotencyKey, setIdempotencyKey] = useState(() => createVibeIdempotencyKey('user'));
   const [savedDrafts, setSavedDrafts] = useState([]);
   const [draftsDrawerOpen, setDraftsDrawerOpen] = useState(false);
-  const draftsDialog = useDialogA11y({ open: draftsDrawerOpen, onClose: () => setDraftsDrawerOpen(false) });
+  const [draftQuery, setDraftQuery] = useState('');
+  const [draftSort, setDraftSort] = useState('recent');
+  const [pendingDeleteDraftId, setPendingDeleteDraftId] = useState(null);
+  const closeDraftsDrawer = useCallback(() => {
+    setDraftsDrawerOpen(false);
+    setPendingDeleteDraftId(null);
+    setDraftQuery('');
+  }, []);
+  const draftsDialog = useDialogA11y({ open: draftsDrawerOpen, onClose: closeDraftsDrawer });
+  const visibleSavedDrafts = useMemo(() => {
+    const needle = draftQuery.trim().toLowerCase();
+    const list = savedDrafts.filter((draft) => {
+      if (!needle) return true;
+      return [draft.type, draft.visibility, draft.content, draft.mediaName]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(needle));
+    });
+    return [...list].sort((a, b) => (
+      draftSort === 'oldest'
+        ? (a.updatedAt || 0) - (b.updatedAt || 0)
+        : (b.updatedAt || 0) - (a.updatedAt || 0)
+    ));
+  }, [savedDrafts, draftQuery, draftSort]);
 
   const videoRef = useRef(null);
   const previewVideoRef = useRef(null);
@@ -247,6 +278,11 @@ export default function CreateStory() {
   const activeUploadHandleRef = useRef(null);
   const abortControllerRef = useRef(null);
   const publishLockRef = useRef(false);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!user?.uid || activeDraftId || policiesTouchedRef.current) return undefined;
@@ -1247,8 +1283,8 @@ export default function CreateStory() {
     setLinkUrl(draft.linkUrl || '');
     setSelectedMusic(draft.music || null);
     setPollQuestion(draft.pollQuestion || '');
-    setPollOption1(draft.pollOption1 || '');
-    setPollOption2(draft.pollOption2 || '');
+    setPollOption1(typeof draft.pollOption1 === 'string' ? draft.pollOption1 : 'Yes');
+    setPollOption2(typeof draft.pollOption2 === 'string' ? draft.pollOption2 : 'No');
     setQuizQuestion(draft.quizQuestion || '');
     setQuizOptions(Array.isArray(draft.quizOptions) && draft.quizOptions.length >= 2 ? draft.quizOptions : ['', '']);
     setQuizCorrectOption(Number(draft.quizCorrectOption) || 0);
@@ -1269,13 +1305,19 @@ export default function CreateStory() {
       setEventCtaUrl(ev.ctaUrl || draft.ctaUrl || draft.linkUrl || '');
       setEventDescription(ev.description || '');
       if (draft.mediaBlob) {
-        const restoredCover = draft.mediaBlob instanceof File
-          ? draft.mediaBlob
-          : new File([draft.mediaBlob], draft.mediaName || `event-cover-${Date.now()}.jpg`, { type: draft.mediaType || 'image/jpeg' });
-        const url = URL.createObjectURL(restoredCover);
-        setMediaFile(restoredCover);
-        setMediaType('image');
-        setPreviewSafely(url);
+        try {
+          const restoredCover = draft.mediaBlob instanceof File
+            ? draft.mediaBlob
+            : new File([draft.mediaBlob], draft.mediaName || `event-cover-${Date.now()}.jpg`, { type: draft.mediaType || 'image/jpeg' });
+          const url = URL.createObjectURL(restoredCover);
+          setMediaFile(restoredCover);
+          setMediaType('image');
+          setPreviewSafely(url);
+        } catch (error) {
+          logIgnored('src/screens/CreateStory.jsx:resumeEventCover')(error);
+          toast.error('This draft’s cover is unavailable. Re-select an image to continue.');
+          clearPreview();
+        }
       } else {
         clearPreview();
       }
@@ -1284,16 +1326,23 @@ export default function CreateStory() {
       clearPreview();
       setActiveMode('TEXT');
     } else {
-      const restoredFile = draft.mediaBlob instanceof File
-        ? draft.mediaBlob
-        : new File([draft.mediaBlob], draft.mediaName || `draft-${Date.now()}`, { type: draft.mediaType || 'image/jpeg' });
-      const url = URL.createObjectURL(restoredFile);
-      setMediaFile(restoredFile);
-      setMediaType(draft.type || 'image');
-      setMediaDuration(draft.duration || 5);
-      setNativeDuration(draft.nativeDuration || draft.duration || 15);
-      setActiveMode(draft.type === 'video' ? 'VIDEO' : draft.type === 'audio' ? 'AUDIO' : 'STORY');
-      setPreviewSafely(url);
+      try {
+        const restoredFile = draft.mediaBlob instanceof File
+          ? draft.mediaBlob
+          : new File([draft.mediaBlob], draft.mediaName || `draft-${Date.now()}`, { type: draft.mediaType || 'image/jpeg' });
+        const url = URL.createObjectURL(restoredFile);
+        setMediaFile(restoredFile);
+        setMediaType(draft.type || 'image');
+        setMediaDuration(draft.duration || 5);
+        setNativeDuration(draft.nativeDuration || draft.duration || 15);
+        setActiveMode(draft.type === 'video' ? 'VIDEO' : draft.type === 'audio' ? 'AUDIO' : 'STORY');
+        setPreviewSafely(url);
+      } catch (error) {
+        logIgnored('src/screens/CreateStory.jsx:resumeMedia')(error);
+        toast.error('This draft’s media is unavailable. Re-select a file to continue.');
+        clearPreview();
+        setActiveMode('STORY');
+      }
     }
     setDraftsDrawerOpen(false);
     toast.success('Draft restored');
@@ -1303,8 +1352,25 @@ export default function CreateStory() {
     if (!user?.uid) return;
     await vibeDraftService.deleteDraft(user.uid, draftId);
     if (activeDraftId === draftId) setActiveDraftId(null);
+    setPendingDeleteDraftId(null);
     await loadDraftsList();
     toast.success('Draft deleted');
+  };
+
+  const handleDuplicateDraft = async (draft) => {
+    if (!user?.uid || !draft) return;
+    try {
+      await vibeDraftService.saveDraft(user.uid, {
+        ...draft,
+        id: `draft_${user.uid}_copy_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        idempotencyKey: createVibeIdempotencyKey(user.uid),
+      });
+      await loadDraftsList();
+      toast.success('Draft duplicated');
+    } catch (err) {
+      __log.warn('[CreateStory] duplicate draft failed:', err?.message);
+      toast.error('Could not duplicate that draft.');
+    }
   };
 
   const handlePublishStory = async () => {
@@ -1390,11 +1456,55 @@ export default function CreateStory() {
       return;
     }
 
+    const captionCheck = validateVibeCaption(isEventMode ? '' : storyText);
+    if (!captionCheck.valid) {
+      toast.error(captionCheck.error);
+      return;
+    }
+    const pollCheck = pollQuestion.trim()
+      ? validateVibePoll({ question: pollQuestion, options: [pollOption1, pollOption2] })
+      : { valid: true, poll: null };
+    const quizCheck = validateVibeQuiz({
+      question: quizQuestion,
+      options: quizOptions,
+      correctOption: quizCorrectOption,
+    });
+    const linkCheck = validateVibeLink(linkUrl);
+    const locationCheck = validateVibeLocation(storyLocation);
+    const countdownCheck = validateVibeCountdown({ title: countdownTitle, seconds: storyTimer });
+    const sliderPromptCheck = validateVibePrompt(sliderPrompt, {
+      label: 'Emoji slider prompt',
+      max: VIBE_STICKER_LIMITS.SLIDER_PROMPT_MAX,
+    });
+    const questionPromptCheck = validateVibePrompt(questionPrompt, {
+      label: 'Q&A prompt',
+      max: VIBE_STICKER_LIMITS.QUESTION_PROMPT_MAX,
+    });
+    const mentionCheck = validateVibePrompt(mentionHandle, {
+      label: 'Mention handle',
+      max: VIBE_STICKER_LIMITS.MENTION_HANDLE_MAX,
+    });
+    const stickerCheck = [
+      pollCheck,
+      quizCheck,
+      linkCheck,
+      locationCheck,
+      countdownCheck,
+      sliderPromptCheck,
+      questionPromptCheck,
+      mentionCheck,
+    ].find((check) => !check.valid);
+    if (stickerCheck) {
+      toast.error(stickerCheck.error);
+      return;
+    }
+
     publishLockRef.current = true;
+    emitSyncProgress('vibe_publish', true, 'Publishing Vibe…');
     stopMusicPreview();
     setPreviewOpen(false);
     setUploadError(null);
-    setUploadProgress(8);
+    setUploadProgress(null);
     setUploadState(VIBE_UPLOAD_STATES.PREPARING);
 
     const abortController = new AbortController();
@@ -1403,22 +1513,13 @@ export default function CreateStory() {
     try {
       const storyService = getStoryService();
       const targetType = isTextMode ? 'text' : isEventMode ? 'event' : mediaType;
-      const cleanPoll = pollQuestion.trim() && pollOption1.trim() && pollOption2.trim()
-        ? { question: pollQuestion.trim(), options: [pollOption1.trim(), pollOption2.trim()] }
+      const cleanPoll = pollCheck.poll;
+      const cleanQuiz = quizCheck.quiz;
+      const cleanEmojiSlider = sliderPromptCheck.applicable
+        ? { prompt: sliderPromptCheck.prompt, emoji: sliderEmoji || '🔥' }
         : null;
-      const cleanQuizOptions = quizOptions.map((o) => o.trim()).filter(Boolean).slice(0, 4);
-      const cleanQuiz = quizQuestion.trim() && cleanQuizOptions.length >= 2
-        ? {
-            question: quizQuestion.trim(),
-            options: cleanQuizOptions,
-            correctOption: Math.max(0, Math.min(cleanQuizOptions.length - 1, quizCorrectOption)),
-          }
-        : null;
-      const cleanEmojiSlider = sliderPrompt.trim()
-        ? { prompt: sliderPrompt.trim(), emoji: sliderEmoji || '🔥' }
-        : null;
-      const cleanCountdown = storyTimer > 0
-        ? { title: countdownTitle.trim() || 'Countdown', seconds: storyTimer, endsAt: Date.now() + storyTimer * 1000 }
+      const cleanCountdown = countdownCheck.countdown
+        ? { ...countdownCheck.countdown, endsAt: Date.now() + countdownCheck.countdown.seconds * 1000 }
         : null;
 
       let uploadFile = isTextMode ? null : mediaFile;
@@ -1435,7 +1536,6 @@ export default function CreateStory() {
           aspectRatio: 'original',
         };
       }
-      setUploadProgress((prev) => Math.max(prev, uploadFile ? 14 : 20));
 
       const clippedDuration = targetType === 'video'
         ? Math.max(1, Math.min(VIBE_LIMITS.VIDEO_MAX_DURATION_SEC, Math.round((mediaEdits.trimEnd ?? mediaDuration) - (mediaEdits.trimStart ?? 0))))
@@ -1525,59 +1625,79 @@ export default function CreateStory() {
         },
         onProgress: (pct) => {
           if (typeof pct === 'number') {
-            setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(pct))));
+            setUploadProgress((prev) => Math.max(prev ?? 0, Math.min(100, Math.round(pct))));
           }
         },
         onStateChange: (nextState, extra = {}) => {
           if (typeof nextState === 'string') {
             setUploadState(nextState);
             if (typeof extra?.progress === 'number') {
-              setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(extra.progress))));
+              setUploadProgress((prev) => Math.max(prev ?? 0, Math.min(100, Math.round(extra.progress))));
             }
           } else if (nextState && typeof nextState === 'object') {
             if (nextState.state) setUploadState(nextState.state);
             if (typeof nextState.progress === 'number') {
-              setUploadProgress((prev) => Math.max(prev, Math.min(100, Math.round(nextState.progress))));
+              setUploadProgress((prev) => Math.max(prev ?? 0, Math.min(100, Math.round(nextState.progress))));
             }
           }
         },
       };
 
       const res = await storyService.createStory(storyPayload, publishOptions);
+      // The user can choose "Continue in background" and navigate away while a
+      // Vibe uploads. A publish that finishes after unmount must only notify;
+      // navigating a screen the user already left would yank them to /stories.
       if (res?.queued) {
         // Queued results also carry `success: true`; check the queued flag
         // first or the UI claims the Vibe is live before it was published.
         toast.info('Publish queued — your Vibe will appear automatically when the connection recovers.');
-        setUploadProgress(100);
-        setUploadState(VIBE_UPLOAD_STATES.IDLE);
-        navigate('/stories', { replace: true });
+        if (isMountedRef.current) {
+          setUploadProgress(100);
+          setUploadState(VIBE_UPLOAD_STATES.IDLE);
+          navigate('/stories', { replace: true });
+        }
       } else if (res?.success) {
         if (activeDraftId) {
           await vibeDraftService.deleteDraft(user.uid, activeDraftId).catch(logIgnored('src/screens/CreateStory.jsx:1277'));
         }
-        setUploadProgress(100);
-        setUploadState(VIBE_UPLOAD_STATES.PUBLISHED);
         toast.success('Vibe published!');
-        setUploadState(VIBE_UPLOAD_STATES.IDLE);
-        navigate('/stories', { replace: true });
-      } else {
+        if (isMountedRef.current) {
+          setUploadProgress(100);
+          setUploadState(VIBE_UPLOAD_STATES.PUBLISHED);
+          setUploadState(VIBE_UPLOAD_STATES.IDLE);
+          navigate('/stories', { replace: true });
+        }
+      } else if (isMountedRef.current) {
         setUploadState(VIBE_UPLOAD_STATES.FAILED);
         setUploadError(res?.error || 'Failed to publish Vibe');
+      } else {
+        toast.error(res?.error || 'Vibe publication failed');
       }
     } catch (err) {
-      if (err?.code === 'storage/canceled' || err?.name === 'AbortError') {
-        setUploadState(VIBE_UPLOAD_STATES.CANCELLED);
-        setUploadError('Upload cancelled before publishing.');
-      } else {
-        setUploadState(VIBE_UPLOAD_STATES.FAILED);
-        setUploadError(err?.message || 'Vibe publication failed');
+      const wasCancelled = err?.code === 'storage/canceled' || err?.name === 'AbortError';
+      if (isMountedRef.current) {
+        if (wasCancelled) {
+          setUploadState(VIBE_UPLOAD_STATES.CANCELLED);
+          setUploadError('Upload cancelled before publishing.');
+        } else {
+          setUploadState(VIBE_UPLOAD_STATES.FAILED);
+          setUploadError(err?.message || 'Vibe publication failed');
+        }
+      } else if (!wasCancelled) {
+        toast.error(err?.message || 'Vibe publication failed');
       }
     } finally {
       publishLockRef.current = false;
       activeUploadHandleRef.current = null;
       abortControllerRef.current = null;
+      emitSyncProgress('vibe_publish', false);
     }
   };
+
+  const handleMinimizeUpload = useCallback(() => {
+    setUploadState(VIBE_UPLOAD_STATES.IDLE);
+    toast.info('Publishing in the background — keep browsing; we will notify you when it is live.');
+  }, []);
 
   const handleCancelUpload = async () => {
     abortControllerRef.current?.abort();
@@ -2205,24 +2325,27 @@ export default function CreateStory() {
                   aria-label="Poll question"
                   type="text"
                   value={pollQuestion}
-                  onChange={(e) => setPollQuestion(e.target.value)}
+                  onChange={(e) => setPollQuestion(e.target.value.slice(0, VIBE_STICKER_LIMITS.POLL_QUESTION_MAX))}
                   placeholder="Ask a question..."
+                  maxLength={VIBE_STICKER_LIMITS.POLL_QUESTION_MAX}
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
                 <input
                   type="text"
                   value={pollOption1}
-                  onChange={(e) => setPollOption1(e.target.value)}
+                  onChange={(e) => setPollOption1(e.target.value.slice(0, VIBE_STICKER_LIMITS.POLL_OPTION_MAX))}
                   placeholder="Option 1"
                   aria-label="Poll option 1"
+                  maxLength={VIBE_STICKER_LIMITS.POLL_OPTION_MAX}
                   className="w-full p-2.5 rounded-xl bg-white/10 text-xs font-semibold text-center border border-white/10 outline-none focus:border-white/40"
                 />
                 <input
                   type="text"
                   value={pollOption2}
-                  onChange={(e) => setPollOption2(e.target.value)}
+                  onChange={(e) => setPollOption2(e.target.value.slice(0, VIBE_STICKER_LIMITS.POLL_OPTION_MAX))}
                   placeholder="Option 2"
                   aria-label="Poll option 2"
+                  maxLength={VIBE_STICKER_LIMITS.POLL_OPTION_MAX}
                   className="w-full p-2.5 rounded-xl bg-white/10 text-xs font-semibold text-center border border-white/10 outline-none focus:border-white/40"
                 />
                 <button
@@ -2264,8 +2387,9 @@ export default function CreateStory() {
                   aria-label="Quiz question"
                   type="text"
                   value={quizQuestion}
-                  onChange={(e) => setQuizQuestion(e.target.value)}
+                  onChange={(e) => setQuizQuestion(e.target.value.slice(0, VIBE_STICKER_LIMITS.QUIZ_QUESTION_MAX))}
                   placeholder="Ask a trivia question…"
+                  maxLength={VIBE_STICKER_LIMITS.QUIZ_QUESTION_MAX}
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
                 <div className="space-y-2">
@@ -2290,11 +2414,12 @@ export default function CreateStory() {
                           value={opt}
                           onChange={(e) => {
                             const next = [...quizOptions];
-                            next[idx] = e.target.value;
+                            next[idx] = e.target.value.slice(0, VIBE_STICKER_LIMITS.QUIZ_OPTION_MAX);
                             setQuizOptions(next);
                           }}
                           placeholder={`Option ${String.fromCharCode(65 + idx)}`}
                           aria-label={`Quiz option ${idx + 1}`}
+                          maxLength={VIBE_STICKER_LIMITS.QUIZ_OPTION_MAX}
                           className="flex-1 min-h-[44px] p-2 rounded-xl bg-white/10 text-xs font-semibold border border-white/10 outline-none focus:border-white/40"
                         />
                         {quizOptions.length > 2 && (
@@ -2363,10 +2488,14 @@ export default function CreateStory() {
                   aria-label="Emoji slider prompt"
                   type="text"
                   value={sliderPrompt}
-                  onChange={(e) => setSliderPrompt(e.target.value)}
+                  onChange={(e) => setSliderPrompt(e.target.value.slice(0, VIBE_STICKER_LIMITS.SLIDER_PROMPT_MAX))}
+                  maxLength={VIBE_STICKER_LIMITS.SLIDER_PROMPT_MAX}
                   placeholder="How hype is this?"
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <p className="text-[10px] text-center tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]">
+                  {sliderPrompt.length} / {VIBE_STICKER_LIMITS.SLIDER_PROMPT_MAX}
+                </p>
                 <div className="flex items-center justify-center gap-2">
                   {['🔥', '❤️', '🤩', '😂', '👏', '✨'].map((em) => (
                     <button
@@ -2487,10 +2616,14 @@ export default function CreateStory() {
                   aria-label="Caption text"
                   type="text"
                   value={storyText}
-                  onChange={(e) => setStoryText(e.target.value)}
+                  onChange={(e) => setStoryText(e.target.value.slice(0, VIBE_LIMITS.TEXT_MAX_LENGTH))}
                   placeholder="Add a caption..."
+                  maxLength={VIBE_LIMITS.TEXT_MAX_LENGTH}
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <p className="text-[10px] text-center tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]">
+                  {storyText.length} / {VIBE_LIMITS.TEXT_MAX_LENGTH}
+                </p>
                 <button
                   type="button"
                   onClick={() => setActiveTool(null)}
@@ -2577,8 +2710,9 @@ export default function CreateStory() {
                   aria-label="Link URL"
                   type="url"
                   value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onChange={(e) => setLinkUrl(e.target.value.slice(0, VIBE_STICKER_LIMITS.LINK_URL_MAX))}
                   placeholder="https://…"
+                  maxLength={VIBE_STICKER_LIMITS.LINK_URL_MAX}
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none"
                 />
                 <button
@@ -2616,8 +2750,9 @@ export default function CreateStory() {
                   aria-label="Add a location"
                   type="text"
                   value={storyLocation}
-                  onChange={(e) => setStoryLocation(e.target.value)}
+                  onChange={(e) => setStoryLocation(e.target.value.slice(0, VIBE_STICKER_LIMITS.LOCATION_MAX))}
                   placeholder="City, venue, or landmark"
+                  maxLength={VIBE_STICKER_LIMITS.LOCATION_MAX}
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
                 <button
@@ -2655,10 +2790,14 @@ export default function CreateStory() {
                   aria-label="Mention username"
                   type="text"
                   value={mentionHandle}
-                  onChange={(e) => setMentionHandle(e.target.value)}
+                  onChange={(e) => setMentionHandle(e.target.value.slice(0, VIBE_STICKER_LIMITS.MENTION_HANDLE_MAX))}
+                  maxLength={VIBE_STICKER_LIMITS.MENTION_HANDLE_MAX}
                   placeholder="@username"
                   className="w-full text-sm bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <p className="text-[10px] text-center tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]">
+                  {mentionHandle.length} / {VIBE_STICKER_LIMITS.MENTION_HANDLE_MAX}
+                </p>
                 {mentionSearchLoading && (
                   <p className="text-[11px] text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)] text-center">Searching creators…</p>
                 )}
@@ -2723,10 +2862,14 @@ export default function CreateStory() {
                   aria-label="Ask me a question"
                   type="text"
                   value={questionPrompt}
-                  onChange={(e) => setQuestionPrompt(e.target.value)}
+                  onChange={(e) => setQuestionPrompt(e.target.value.slice(0, VIBE_STICKER_LIMITS.QUESTION_PROMPT_MAX))}
+                  maxLength={VIBE_STICKER_LIMITS.QUESTION_PROMPT_MAX}
                   placeholder="Ask me anything…"
                   className="w-full text-sm font-bold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
+                <p className="text-[10px] text-center tabular-nums text-[color-mix(in_srgb,var(--arv-text-on-media)_60%,transparent)]">
+                  {questionPrompt.length} / {VIBE_STICKER_LIMITS.QUESTION_PROMPT_MAX}
+                </p>
                 <button
                   type="button"
                   onClick={() => setActiveTool(null)}
@@ -2762,8 +2905,9 @@ export default function CreateStory() {
                   aria-label="Countdown title"
                   type="text"
                   value={countdownTitle}
-                  onChange={(e) => setCountdownTitle(e.target.value)}
+                  onChange={(e) => setCountdownTitle(e.target.value.slice(0, VIBE_STICKER_LIMITS.COUNTDOWN_TITLE_MAX))}
                   placeholder="Event / Drop title (optional)"
+                  maxLength={VIBE_STICKER_LIMITS.COUNTDOWN_TITLE_MAX}
                   className="w-full text-xs font-semibold bg-transparent border-b border-white/20 pb-2 outline-none text-center"
                 />
                 <div className="flex items-center justify-center gap-2">
@@ -3450,6 +3594,7 @@ export default function CreateStory() {
         error={uploadError}
         isDark={isDark}
         onCancel={handleCancelUpload}
+        onMinimize={handleMinimizeUpload}
         onRetry={handlePublishStory}
         onSaveDraft={async () => {
           await handleSaveDraft();
@@ -3462,7 +3607,7 @@ export default function CreateStory() {
       {draftsDrawerOpen && (
         <div
           className="fixed inset-0 z-50 arv-media-overlay flex items-center justify-center p-4"
-          onClick={() => setDraftsDrawerOpen(false)}
+          onClick={closeDraftsDrawer}
           ref={draftsDialog.dialogRef}
           onKeyDown={draftsDialog.handleKeyDown}
           tabIndex={-1}
@@ -3478,10 +3623,12 @@ export default function CreateStory() {
             )}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Saved Vibe Drafts</h3>
+              <h3 className="text-base font-bold">
+                Saved Vibe Drafts ({visibleSavedDrafts.length === savedDrafts.length ? savedDrafts.length : `${visibleSavedDrafts.length}/${savedDrafts.length}`})
+              </h3>
               <button
                 type="button"
-                onClick={() => setDraftsDrawerOpen(false)}
+                onClick={closeDraftsDrawer}
                 aria-label="Close drafts"
                 className={cn(
                   'w-11 h-11 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
@@ -3491,8 +3638,54 @@ export default function CreateStory() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-arv-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={draftQuery}
+                  onChange={(e) => setDraftQuery(e.target.value)}
+                  aria-label="Search saved Vibe drafts"
+                  placeholder="Search drafts…"
+                  className={cn(
+                    'w-full min-h-[44px] pl-9 pr-3 rounded-xl border text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    isDark ? 'bg-white/5 border-white/15 text-onmedia placeholder:text-arv-ink-muted' : 'bg-white border-arv-line text-arv-ink'
+                  )}
+                />
+              </div>
+              <select
+                value={draftSort}
+                onChange={(e) => setDraftSort(e.target.value)}
+                aria-label="Sort saved Vibe drafts"
+                className={cn(
+                  'min-h-[44px] px-3 rounded-xl border text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                  isDark ? 'bg-white/5 border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
+                )}
+              >
+                <option value="recent">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+              {draftQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setDraftQuery('')}
+                  className={cn(
+                    'min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple',
+                    isDark ? 'bg-white/5 border-white/15 text-onmedia' : 'bg-white border-arv-line text-arv-ink'
+                  )}
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  Clear
+                </button>
+              )}
+            </div>
             <div className="space-y-2 max-h-80 overflow-y-auto">
-              {savedDrafts.map((d) => (
+              {visibleSavedDrafts.length === 0 && (
+                <p className="text-xs text-center py-4 text-arv-ink-muted" role="status">
+                  No drafts match your search.
+                </p>
+              )}
+              {visibleSavedDrafts.map((d) => (
                 <div
                   key={d.id}
                   className={cn(
@@ -3511,15 +3704,47 @@ export default function CreateStory() {
                     <p className={cn('text-[11px] truncate', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
                       {d.content || d.mediaName || 'Saved local draft'}
                     </p>
+                    <p className={cn('text-[10px] tabular-nums', isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary')}>
+                      {d.updatedAt ? new Date(d.updatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Saved on this device'}
+                    </p>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDraft(d.id)}
-                    aria-label="Delete draft"
-                    className="w-11 h-11 rounded-xl hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] hover:text-[var(--arv-error)] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateDraft(d)}
+                      aria-label="Duplicate draft"
+                      className="w-11 h-11 rounded-xl hover:bg-white/10 text-arv-ink-muted hover:text-arv-ink flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                    {pendingDeleteDraftId === d.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDraft(d.id)}
+                          className="min-h-[44px] px-2.5 rounded-xl bg-[var(--arv-error)] text-onmedia text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteDraftId(null)}
+                          className="min-h-[44px] px-2 rounded-xl text-[11px] font-semibold text-arv-ink-muted hover:text-arv-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteDraftId(d.id)}
+                        aria-label="Delete draft"
+                        className="w-11 h-11 rounded-xl hover:bg-[color-mix(in_srgb,var(--arv-error)_20%,transparent)] text-[var(--arv-error)] hover:text-[var(--arv-error)] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

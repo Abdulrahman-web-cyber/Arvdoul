@@ -216,6 +216,7 @@ export default function StoriesScreen() {
 
   const [initialWarmStories] = useState(() => (uidSeed ? readWarmStories(uidSeed, 'directory') : null));
   const [stories, setStories] = useState(() => (Array.isArray(initialWarmStories) ? initialWarmStories : []));
+  const storiesUidRef = useRef(uidSeed || null);
   const [storiesLoading, setStoriesLoading] = useState(() => !Array.isArray(initialWarmStories));
   const [initialFeedSettled, setInitialFeedSettled] = useState(false);
   const [storiesError, setStoriesError] = useState(null);
@@ -496,6 +497,8 @@ export default function StoriesScreen() {
   useEffect(() => {
     if (authLoading) return undefined;
     if (!user?.uid) {
+      storiesUidRef.current = null;
+      setStories([]);
       setStoriesLoading(false);
       setInitialFeedSettled(true);
       setStoriesError(null);
@@ -503,6 +506,13 @@ export default function StoriesScreen() {
       setFeedLastDocId(null);
       setFeedPublicCursor(null);
       return undefined;
+    }
+    // Never show the previous account's directory while this account's live
+    // read is in flight.
+    if (storiesUidRef.current !== user.uid) {
+      storiesUidRef.current = user.uid;
+      setStories([]);
+      setStoriesLoading(true);
     }
     let cancelled = false;
     const svc = getStoryService();
@@ -1482,7 +1492,8 @@ export default function StoriesScreen() {
   const handleAnswerQuiz = async (optionIndex) => {
     if (!quiz.data || quiz.answered !== null || !currentItem?.id || quiz.data.id == null) return;
     const quizId = quiz.data.id;
-    const optimisticCorrect = (quiz.data.correctOption ?? 0) === optionIndex;
+    // The answer key is not returned until the server records the answer.
+    const optimisticCorrect = quiz.data.correctOption == null ? null : quiz.data.correctOption === optionIndex;
     setQuiz((q) => {
       const nextAnswers = { ...(q.data.answers || {}), [optionIndex]: (Number(q.data.answers?.[optionIndex]) || 0) + 1 };
       return {
@@ -1497,7 +1508,7 @@ export default function StoriesScreen() {
         setQuiz((q) => ({
           ...q,
           data: q.data ? { ...q.data, answers: res.answers || q.data.answers, correctOption: res.correctOption ?? q.data.correctOption } : q.data,
-          answered: { option: optionIndex, isCorrect: Boolean(res.isCorrect) },
+          answered: { option: optionIndex, isCorrect: res.isCorrect == null ? null : Boolean(res.isCorrect) },
           reward: Number(res.reward) || 0,
         }));
       }

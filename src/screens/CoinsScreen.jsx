@@ -70,6 +70,7 @@ export default function CoinsScreen() {
   const coinPurchasesEnabled = useFeatureFlag('monetization.coin_purchases');
   const monetizationSvcRef = useRef(null);
   const mountedRef = useRef(true);
+  const purchaseKeyRef = useRef(null);
 
   const getMonSvc = useCallback(async () => {
     if (monetizationSvcRef.current) return monetizationSvcRef.current;
@@ -285,19 +286,31 @@ export default function CoinsScreen() {
     setPaymentPkg(pkg);
   };
 
+  useEffect(() => {
+    purchaseKeyRef.current = paymentPkg ? newIdempotencyKey() : null;
+  }, [paymentPkg]);
+
   // Called by PaymentModal after Stripe creates a real PaymentMethod.
   const confirmPurchase = async (paymentMethodId, helpers = {}) => {
     if (!paymentPkg || purchasing) return;
     setPurchasing(paymentPkg.id);
     try {
       const svc = await getMonSvc();
-      const res = await svc.purchaseCoins(paymentPkg.id, paymentMethodId, helpers);
+      const res = await svc.purchaseCoins(
+        paymentPkg.id,
+        paymentMethodId,
+        helpers,
+        purchaseKeyRef.current || newIdempotencyKey()
+      );
       if (res?.success) {
         toast.success(`+${res?.coinsAdded ?? paymentPkg.coins} coins added to your account`);
         if (mountedRef.current) setPaymentPkg(null);
         window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'coins_screen' } }));
         await loadBalance();
         await loadTransactions();
+      } else if (res?.redirecting) {
+        toast.info(res.message || 'Complete the payment in the Stripe checkout window.');
+        if (mountedRef.current) setPaymentPkg(null);
       } else if (res?.offlineQueued) {
         toast.info('Purchase queued — will be processed when you are back online.');
         if (mountedRef.current) setPaymentPkg(null);
@@ -310,6 +323,61 @@ export default function CoinsScreen() {
       }
     }
   };
+
+  const handlePaystackPurchase = async () => {
+    if (!paymentPkg || purchasing) return;
+    setPurchasing(paymentPkg.id);
+    try {
+      const svc = await getMonSvc();
+      const res = await svc.initializePaystackPurchase(
+        paymentPkg.id,
+        purchaseKeyRef.current || newIdempotencyKey()
+      );
+      if (!res?.authorizationUrl) {
+        throw new Error('Paystack checkout could not be opened.');
+      }
+      toast.info('Redirecting to Paystack…');
+      window.location.assign(res.authorizationUrl);
+    } catch (err) {
+      toast.error(err?.message || 'Paystack checkout could not be opened.');
+      if (mountedRef.current) setPurchasing(null);
+    }
+  };
+
+  // Paystack returns to /coins with a reference. Verify it server-side before
+  // showing a balance change; the query parameter is not a payment proof.
+  const paystackVerifyRef = useRef(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference') || params.get('trxref');
+    if (!reference || !user?.uid || paystackVerifyRef.current) return undefined;
+    paystackVerifyRef.current = true;
+    let cancelled = false;
+    (async () => {
+      setPurchasing('paystack');
+      try {
+        const svc = await getMonSvc();
+        const res = await svc.verifyPaystackPurchase(reference);
+        if (!res?.success) throw new Error(res?.message || 'Paystack payment is not confirmed.');
+        if (!cancelled) {
+          toast.success(`+${res.coinsAdded ?? 0} coins added to your account`);
+          setPaymentPkg(null);
+          window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', { detail: { userId: user.uid, source: 'paystack' } }));
+          await loadBalance();
+          await loadTransactions();
+        }
+      } catch (err) {
+        if (!cancelled) toast.error(err?.message || 'Paystack payment could not be verified.');
+      } finally {
+        if (!cancelled) setPurchasing(null);
+        const url = new URL(window.location.href);
+        url.searchParams.delete('reference');
+        url.searchParams.delete('trxref');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid, getMonSvc, loadBalance, loadTransactions]);
 
   // Open the secure checkout for a subscription tier, or switch plans directly if already subscribed.
   const handleSubscribe = async (tier) => {
@@ -1133,6 +1201,7 @@ export default function CoinsScreen() {
         amountCents={paymentPkg?.priceUsdCents}
         onConfirm={confirmPurchase}
         onClose={() => setPaymentPkg(null)}
+        onPaystack={handlePaystackPurchase}
       />
       <PaymentModal
         open={!!subTier}

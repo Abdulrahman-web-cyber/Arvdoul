@@ -32,6 +32,7 @@ export default function ExportModal({
   filterId = 'none',
   adjustments = null,
   activeEffect = 'none',
+  layerOpacity = 100,
   stabilizeMode = 'off',
   isMuted = false,
   volume = 1,
@@ -51,6 +52,7 @@ export default function ExportModal({
   const [exportedUrl, setExportedUrl] = useState(null);
   const [exportedBlob, setExportedBlob] = useState(null);
   const [exportError, setExportError] = useState(null);
+  const [exportWarning, setExportWarning] = useState(null);
   const { dialogRef, handleKeyDown } = useDialogA11y({
     open: isOpen,
     onClose: () => { if (!isExporting) onClose?.(); },
@@ -67,6 +69,16 @@ export default function ExportModal({
     if (!isOpen) {
       cancelRef.current = true;
       setExportError(null);
+      setExportWarning(null);
+      setExportComplete(false);
+      setExportProgress(0);
+      setExportedBlob(null);
+      setExportedUrl((current) => {
+        if (current && current !== handedOffUrlRef.current) {
+          try { URL.revokeObjectURL(current); } catch (error) { logIgnored('ExportModal:revoke-on-close')(error); }
+        }
+        return null;
+      });
     } else {
       cancelRef.current = false;
     }
@@ -110,7 +122,8 @@ export default function ExportModal({
     ? `brightness(${adjustments.brightness ?? 100}%) contrast(${adjustments.contrast ?? 100}%) saturate(${adjustments.saturate ?? 100}%) blur(${adjustments.blur ?? 0}px) hue-rotate(${adjustments.hueRotate ?? 0}deg) sepia(${adjustments.sepia ?? 0}%)`
     : '';
   const combinedFilterCss = `${activeFilterCss} ${adjCss}`.trim() || 'none';
-  const globalOpacity = (adjustments?.opacity ?? 100) / 100;
+  const globalOpacity = ((adjustments?.opacity ?? 100) / 100)
+    * (Math.max(0, Math.min(100, Number(layerOpacity) || 100)) / 100);
   const stabilizeScale =
     stabilizeMode === 'action' ? 1.12
       : stabilizeMode === 'cinematic' ? 1.08
@@ -120,25 +133,29 @@ export default function ExportModal({
   const drawFrame = (ctx, W, H, t) => {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
+    let drewVideo = false;
 
-    // Active video clip with filter/adjustments/stabilize overscan
-    const clip = videoClips.find((c) => t >= c.startTime && t <= c.startTime + (c.duration || 0));
-    if (clip && clip._videoEl) {
+    const activeClips = videoClips.filter((c) => t >= c.startTime && t <= c.startTime + (c.duration || 0));
+    for (const clip of activeClips) {
       const v = clip._videoEl;
-      if (v.readyState >= 2 && v.videoWidth > 0) {
-        ctx.save();
-        ctx.filter = combinedFilterCss;
-        ctx.globalAlpha = globalOpacity;
-        const scale = Math.max(W / v.videoWidth, H / v.videoHeight) * stabilizeScale;
-        const dw = v.videoWidth * scale;
-        const dh = v.videoHeight * scale;
-        if (activeEffect === 'mirror') {
-          ctx.translate(W, 0);
-          ctx.scale(-1, 1);
-        }
-        ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
-        ctx.restore();
+      if (!v || v.readyState < 2 || !v.videoWidth) continue;
+      ctx.save();
+      ctx.filter = combinedFilterCss;
+      ctx.globalAlpha = globalOpacity * ((clip.opacity ?? 100) / 100);
+      const scale = Math.max(W / v.videoWidth, H / v.videoHeight) * stabilizeScale;
+      const dw = v.videoWidth * scale;
+      const dh = v.videoHeight * scale;
+      if (clip.reversed) {
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
       }
+      if (activeEffect === 'mirror') {
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      ctx.restore();
+      drewVideo = true;
     }
 
     // Active visual effects
@@ -246,6 +263,7 @@ export default function ExportModal({
         ctx.fillText(c.emoji || c.sticker || c.text || '✨', posX, posY);
         ctx.restore();
       });
+    return drewVideo;
   };
 
   const handleStartExport = async () => {
@@ -313,8 +331,10 @@ export default function ExportModal({
           audioEntries.push({ clip: c, el: a, gain: gainNode });
         }
       }
-    } catch {
+    } catch (error) {
       audioCtx = null;
+      setExportWarning('Audio could not be attached to this export; the file will be silent.');
+      logIgnored('ExportModal:audio-attach')(error);
     }
 
     let stream;
@@ -369,18 +389,25 @@ export default function ExportModal({
       });
       recorder.start(200);
 
-      try {
-        await Promise.race([
-          Promise.all(Object.values(clipEls).slice(0, 1).map((v) =>
+      const metadataResults = await Promise.all(Object.entries(clipEls).map(async ([clipId, v]) => {
+        try {
+          await Promise.race([
             new Promise((res, rej) => {
               if (v.readyState >= 2) return res();
               v.addEventListener('loadedmetadata', res, { once: true });
               v.addEventListener('error', rej, { once: true });
-            })
-          )),
-          sleep(8000),
-        ]);
-      } catch (error) { logIgnored('src/screens/VideoEditor/components/ExportModal.jsx:378')(error); /* fallback if clip fails metadata */ }
+            }),
+            sleep(8000).then(() => { throw new Error(`Timed out preparing clip ${clipId}`); }),
+          ]);
+          return { clipId, ok: true };
+        } catch (error) {
+          return { clipId, ok: false, error };
+        }
+      }));
+      const failedMetadata = metadataResults.filter((result) => !result.ok);
+      if (failedMetadata.length > 0) {
+        throw new Error(`${failedMetadata.length} clip${failedMetadata.length === 1 ? '' : 's'} could not be decoded for export.`);
+      }
 
       const totalFrames = Math.max(1, Math.round(total * fps));
       const step = 1 / fps;
@@ -390,6 +417,8 @@ export default function ExportModal({
       // as fast as the loop allows produced a short, time-compressed file with
       // drifting audio, so pace each frame to its timestamp.
       const exportStartMs = performance.now();
+      let drawnFrames = 0;
+      let missingFrames = 0;
       for (let frame = 0; frame < totalFrames; frame++) {
         if (cancelRef.current) break;
         const t = frame * step;
@@ -437,7 +466,10 @@ export default function ExportModal({
           }
         }
 
-        drawFrame(ctx, W, H, t);
+        const drew = drawFrame(ctx, W, H, t);
+        const hasVideoAtTime = videoClips.some((c) => t >= c.startTime && t <= c.startTime + (c.duration || 0));
+        if (drew) drawnFrames += 1;
+        else if (hasVideoAtTime) missingFrames += 1;
         setExportProgress(Math.min(100, Math.round((frame / totalFrames) * 100)));
         const remainingMs = exportStartMs + (frame + 1) * step * 1000 - performance.now();
         if (remainingMs > 0) await sleep(remainingMs);
@@ -452,6 +484,14 @@ export default function ExportModal({
         setIsExporting(false);
         setExportError(cancelRef.current ? 'Export cancelled.' : 'Recording produced an empty file.');
         return;
+      }
+      if (drawnFrames === 0) {
+        setIsExporting(false);
+        setExportError('Export failed: no decodable video frames were rendered.');
+        return;
+      }
+      if (missingFrames > 0) {
+        setExportWarning(`${missingFrames} frame${missingFrames === 1 ? '' : 's'} had no decodable video and were rendered black.`);
       }
 
       const url = URL.createObjectURL(blob);
@@ -716,7 +756,7 @@ export default function ExportModal({
             </>
           ) : isExporting ? (
             /* Progress Bar State — REAL frame-render progress */
-            <div className="py-8 flex flex-col items-center justify-center space-y-4">
+            <div className="py-8 flex flex-col items-center justify-center space-y-4" aria-busy="true">
               <div className="relative w-24 h-24 flex items-center justify-center">
                 <div className={`w-24 h-24 rounded-full border-4 border-t-arvdoul-purple animate-spin ${isDark ? 'border-white/10' : 'border-arv-line'}`} />
                 <span className={`absolute text-lg font-mono tabular-nums font-bold ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
@@ -732,12 +772,20 @@ export default function ExportModal({
                 </p>
               </div>
 
-              <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-arv-surface-secondary'}`}>
+              <div
+                className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-arv-surface-secondary'}`}
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={exportProgress}
+                aria-label="Export progress"
+              >
                 <div
                   className="h-full bg-arvdoul-gradient transition-all duration-200"
                   style={{ width: `${exportProgress}%` }}
                 />
               </div>
+              <div className="sr-only" aria-live="polite">Rendering {exportProgress}% of {totalFramesDisplay(total, frameRate)} frames</div>
               <button
                 type="button"
                 onClick={() => { cancelRef.current = true; }}
@@ -757,6 +805,9 @@ export default function ExportModal({
                 <p className={`text-xs mt-1 tabular-nums ${isDark ? 'text-arv-ink-muted' : 'text-arv-ink-secondary'}`}>
                   {exportedBlob ? `${(exportedBlob.size / 1024 / 1024).toFixed(1)} MB WebM — rendered from your actual clips.` : 'Rendered from your actual clips.'}
                 </p>
+                {exportWarning && (
+                  <p className="text-xs mt-2 text-[var(--arv-warning)]" role="status">{exportWarning}</p>
+                )}
               </div>
 
               <div className="w-full grid grid-cols-2 gap-3 pt-2">

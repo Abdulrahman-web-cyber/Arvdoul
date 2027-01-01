@@ -52,6 +52,7 @@ export const ProfileVerificationModal = memo(({
   const [portfolioLink, setPortfolioLink] = useState(profile?.website || '');
   const [pendingApplication, setPendingApplication] = useState(null);
   const [loadingApp, setLoadingApp] = useState(false);
+  const [appLoadError, setAppLoadError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [verificationFile, setVerificationFile] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -66,12 +67,16 @@ export const ProfileVerificationModal = memo(({
     let active = true;
     const fetchStatus = async () => {
       setLoadingApp(true);
+      setAppLoadError(null);
       try {
         const userService = getUserService();
         const app = await userService.getVerificationApplication(userId);
         if (active) setPendingApplication(app);
       } catch (err) {
         __log.warn('Failed to load application status:', err);
+        // An unread status is not "no application": hide the form so a creator
+        // cannot submit a duplicate while the real status is unknown.
+        if (active) setAppLoadError(err?.message || 'Could not check your application status.');
       } finally {
         if (active) setLoadingApp(false);
       }
@@ -317,6 +322,28 @@ export const ProfileVerificationModal = memo(({
                 <div className="py-12 flex flex-col items-center justify-center gap-2 text-arv-ink-muted">
                   <Loader2 className="w-6 h-6 animate-spin text-[var(--arv-brand-violet)]" />
                   <span className="text-xs">Checking application status...</span>
+                </div>
+              ) : appLoadError ? (
+                <div role="alert" className="space-y-4 text-center py-6">
+                  <div className="w-16 h-16 rounded-2xl bg-[color-mix(in_srgb,var(--arv-danger)_10%,transparent)] text-[var(--arv-danger)] flex items-center justify-center mx-auto">
+                    <AlertCircle className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-arv-ink dark:text-onmedia">
+                      Application status unavailable
+                    </h3>
+                    <p className="text-xs text-arv-ink-secondary mt-1 max-w-sm mx-auto">
+                      We could not check your verification status. Close this dialog and try again; do not submit a second application.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    style={{ background: BRAND_GRADIENT }}
+                    className="w-full py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                  >
+                    Close
+                  </button>
                 </div>
               ) : pendingApplication?.status === 'pending' ? (
                 /* Already Pending Application */
@@ -579,7 +606,7 @@ export const ProfileVerificationModal = memo(({
 
                     <button
                       type="submit"
-                      disabled={submitting || !statement.trim()}
+                      disabled={submitting || !statement.trim() || Boolean(appLoadError)}
                       style={{ background: BRAND_GRADIENT }}
                       className="flex-1 py-2.5 min-h-[44px] rounded-xl hover:opacity-95 text-onmedia font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                     >

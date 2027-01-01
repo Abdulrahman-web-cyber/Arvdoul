@@ -34,6 +34,9 @@ import {
   processPendingPostFanoutTasks,
   recoverStuckFanoutTasks,
   cleanupAndRetryFanoutTasks,
+  dispatchDueScheduledMessages,
+  recoverStuckScheduledMessages,
+  reconcileCommunityCounters,
   cleanupOldCommentData,
   deleteOldRateLimitShards,
   writeSystemHealthSnapshot,
@@ -55,6 +58,7 @@ import {
   reconcileExpiredCallsToOutbox,
   reconcileUserPostCounts,
   sweepLiveRoomTransport,
+  expireDueAdCampaigns,
 } from '../_shared/firestoreScheduledJobs.ts';
 
 const MAX_BATCH_SIZE = 25;
@@ -1199,6 +1203,20 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  const adCampaignExpiryClaim = await claimScheduledJob(supabase, 'ad_campaign_expiry');
+  let adCampaignExpiry: Record<string, unknown> = { status: 'not_run', ended: 0 };
+  if (adCampaignExpiryClaim) {
+    try {
+      adCampaignExpiry = await expireDueAdCampaigns(supabase);
+      await completeScheduledJob(supabase, adCampaignExpiryClaim, 'ok', adCampaignExpiry);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      warnings.push(`ad campaign expiry failed: ${message}`);
+      adCampaignExpiry = { status: 'failed', ended: 0, error: message.slice(0, 300) };
+      await completeScheduledJob(supabase, adCampaignExpiryClaim, 'failed', adCampaignExpiry, message);
+    }
+  }
+
   const rateLimitParentCleanupClaim = await claimScheduledJob(supabase, 'rate_limit_parent_cleanup');
   let rateLimitParentCleanup = { parentsDeleted: 0, shardsDeleted: 0, failed: 0, remainingLikely: false };
   if (rateLimitParentCleanupClaim) {
@@ -1334,6 +1352,36 @@ Deno.serve(async (req: Request) => {
     );
   }
 
+  const communityCounterClaim = await claimScheduledJob(supabase, 'community_counter_reconciliation');
+  if (communityCounterClaim) {
+    try {
+      const result = await reconcileCommunityCounters();
+      await completeScheduledJob(supabase, communityCounterClaim, 'ok', result);
+    } catch (error) {
+      await completeScheduledJob(supabase, communityCounterClaim, 'failed', {}, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const scheduledMessageDispatchClaim = await claimScheduledJob(supabase, 'scheduled_message_dispatch');
+  if (scheduledMessageDispatchClaim) {
+    try {
+      const result = await dispatchDueScheduledMessages(supabase);
+      await completeScheduledJob(supabase, scheduledMessageDispatchClaim, 'ok', result);
+    } catch (error) {
+      await completeScheduledJob(supabase, scheduledMessageDispatchClaim, 'failed', {}, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const scheduledMessageRecoveryClaim = await claimScheduledJob(supabase, 'scheduled_message_recovery');
+  if (scheduledMessageRecoveryClaim) {
+    try {
+      const result = await recoverStuckScheduledMessages();
+      await completeScheduledJob(supabase, scheduledMessageRecoveryClaim, 'ok', result);
+    } catch (error) {
+      await completeScheduledJob(supabase, scheduledMessageRecoveryClaim, 'failed', {}, error instanceof Error ? error.message : String(error));
+    }
+  }
+
   const scheduledPostNotificationClaim = await claimScheduledJob(supabase, 'scheduled_post_notification_dispatch');
   let scheduledPostNotifications = { scanned: 0, completed: 0, skipped: 0, failed: 0 };
   if (scheduledPostNotificationClaim) {
@@ -1398,7 +1446,8 @@ Deno.serve(async (req: Request) => {
     (shareEventRetention.remainingLikely ? 1 : 0) +
     (rateLimitParentCleanup.remainingLikely ? 1 : 0) +
     (aiUsageRetention.remainingLikely ? 1 : 0) +
-    (financialIntegrity.status === 'failed' || Number(financialIntegrity.anomaly_count || 0) > 0 ? 1 : 0);
+    (financialIntegrity.status === 'failed' || Number(financialIntegrity.anomaly_count || 0) > 0 ? 1 : 0) +
+    (adCampaignExpiry.status === 'failed' ? 1 : 0);
   const workerPartial = warnings.length > 0 ||
     scheduledJobFailures > 0 ||
     deadLettered > 0 ||
@@ -1437,6 +1486,7 @@ Deno.serve(async (req: Request) => {
     supabaseTempRetention,
     mediaDeletionQueue,
     financialIntegrity,
+    adCampaignExpiry,
     rateLimitParentCleanup,
     aiUsageRetention,
     feedRanking,

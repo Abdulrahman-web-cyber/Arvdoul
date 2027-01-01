@@ -25,6 +25,7 @@ import {
   firestoreRunQuery as adminFirestoreRunQuery,
   getFirebaseAdminAvailability,
 } from '../_shared/firebaseAdminRest.ts';
+import { releaseUploadQuota, reserveUploadQuota } from '../_shared/uploadQuota.ts';
 
 const PUBLIC_BUCKETS = new Set([
   'avatars', 'posts', 'videos', 'thumbnails', 'sounds', 'comments', 'events',
@@ -941,7 +942,7 @@ Deno.serve(async (req: Request) => {
       const body = await req.json().catch(() => ({}));
       const parsed = parseMediaPath(body.path, String(body.bucket || ''));
       const rule = BUCKET_RULES[parsed.bucket];
-      await assertActiveUser(reader, caller.uid);
+      const userDoc = (await assertActiveUser(reader, caller.uid)) || {};
       if (rule?.scope === 'conversation') {
         const conv = await reader.getDoc(`conversations/${parsed.segments[0]}`);
         const participants = Array.isArray(conv?.participants) ? conv.participants : [];
@@ -958,6 +959,17 @@ Deno.serve(async (req: Request) => {
       if (!(await objectExists(supabaseUrl, serviceKey, parsed.bucket, parsed.objectKey))) {
         throw new HttpError(404, 'storage/object-not-found', 'Uploaded object not found in storage.');
       }
+      // Every media namespace consumes its own server-owned daily quota at
+      // confirm time. A retry of an already-active asset is idempotent, and the
+      // claim key makes concurrent confirms of the same object count once.
+      let quotaReservation: { date: string; bucket: string; claimId: string | null } | null = null;
+      const existingAsset = await getMediaAsset(supabaseUrl, serviceKey, parsed.bucket, parsed.objectKey).catch(() => null);
+      if (String(existingAsset?.status || '') !== 'active') {
+        quotaReservation = await reserveUploadQuota(caller.uid, userDoc, {
+          bucket: parsed.bucket,
+          claimKey: `${parsed.bucket}/${parsed.objectKey}`,
+        });
+      }
       const isPublic = PUBLIC_BUCKETS.has(parsed.bucket);
       const [asset, signed] = await Promise.all([
         upsertMediaAsset(supabaseUrl, serviceKey, {
@@ -973,7 +985,15 @@ Deno.serve(async (req: Request) => {
         !isPublic && body.returnSignedUrl
           ? createSignedDownloadUrl(supabaseUrl, serviceKey, parsed.bucket, parsed.objectKey, Number(body.expiresIn || 1800)).catch(() => null)
           : Promise.resolve(null),
-      ]);
+      ]).catch(async (err) => {
+        if (quotaReservation) {
+          await releaseUploadQuota(caller.uid, quotaReservation.date, {
+            bucket: quotaReservation.bucket,
+            claimId: quotaReservation.claimId,
+          }).catch(() => null);
+        }
+        throw err;
+      });
       return jsonResponse({
         success: true,
         path: parsed.fullPath,

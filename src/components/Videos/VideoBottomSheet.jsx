@@ -15,6 +15,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useAdaptiveMaterial } from '../../hooks/useAdaptiveMaterial.js';
 import { SPRING_ANIMATION, REPORT_REASONS, generateShareUrl } from '../../utils/videoUtils';
+import { copyToClipboard } from '../../utils/shareUtils.js';
 import { BRAND_GRADIENT } from '../../design-system/tokens.js';
 import { unknownNumber } from '../../lib/unknownNumber.js';
 import { useVideoStore } from '../../store/videoStore.js';
@@ -106,7 +107,7 @@ const VideoBottomSheet = memo(({
   const handleCopyLink = async () => {
     const url = generateShareUrl(canonicalId);
     try {
-      await navigator.clipboard.writeText(url);
+      await copyToClipboard(url);
       setCopied(true);
       toast.success('Spark link copied!');
       recordShare('copy_link');

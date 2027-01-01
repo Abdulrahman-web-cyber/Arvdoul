@@ -3,7 +3,7 @@
 // Digital assets, presets, sound packs, creator merchandise, and real Firestore transactions.
 
 import { svcLogger } from './ServiceKit.js';
-import { coinsToUsd } from '../shared/levelConfig.cjs';
+import { coinsToUsd, MAX_COIN_OPERATION } from '../shared/levelConfig.cjs';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { resolveActorName } from './profileReadModel.js';
 import localforage from 'localforage';
@@ -221,11 +221,12 @@ class MarketplaceService {
       return order;
     } catch (err) {
       const msg = err?.message || String(err);
-      throw new Error(
-        msg.includes('purchaseMarketplaceItem') || msg.includes('INTERNAL') || msg.includes('UNAVAILABLE')
-          ? 'Purchase requires the purchaseMarketplaceItem Cloud Function to be deployed.'
-          : msg
-      );
+      // Only a genuinely missing deployment gets the deployment message; a
+      // paused marketplace, quota error or deadline must surface as itself.
+      if (err?.code === 'functions/not-found' || /not deployed|function.*not found/i.test(msg)) {
+        throw new Error('Purchase requires the purchaseMarketplaceItem Cloud Function to be deployed.');
+      }
+      throw err;
     }
   }
 
@@ -244,7 +245,7 @@ class MarketplaceService {
     if (description.length > 2000) {
       throw new Error('A listing description is limited to 2000 characters.');
     }
-    const priceCoins = Math.max(0, Math.min(10_000_000, Math.trunc(Number(productData.priceCoins) || 0)));
+    const priceCoins = Math.max(0, Math.min(MAX_COIN_OPERATION, Math.trunc(Number(productData.priceCoins) || 0)));
     const stock = Math.max(0, Math.min(100_000, Math.trunc(Number(productData.stock) || 1)));
     const newProd = {
       title,

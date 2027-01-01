@@ -34,21 +34,24 @@ const CommunityDirectoryScreen = () => {
   const [filter, setFilter] = useState('all'); // all, public, private (secret communities are undiscoverable by design)
   const [sortBy, setSortBy] = useState('popular'); // popular, newest, active
   const [viewMode, setViewMode] = useState('grid'); // grid, list
-  const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(warmSnapshot ? Boolean(warmSnapshot.hasMore) : true);
   const [myCommunities, setMyCommunities] = useState([]);
   const [showFilters, setShowFilters] = useState(false);
   const nextCursorRef = useRef(warmSnapshot?.nextCursor || null);
+  const pageRef = useRef(1);
+  const requestIdRef = useRef(0);
+  const mountedSearchRef = useRef(false);
 
   // Load communities. `reset` reloads page 1 (filter/sort/search change or
   // first mount); otherwise it appends the next page via the doc-id cursor.
-  // Cursor state lives in a ref, not the render closure, so "Load More" cannot
-  // re-send a stale/null cursor while React re-renders.
+  // Cursor/page state lives in refs, not render closures: putting `page` in the
+  // callback deps made the effect re-fire after every load and fetch forever.
   const loadCommunities = useCallback(async (reset = false) => {
+    const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
       const startAfterId = reset ? null : nextCursorRef.current;
-      const currentPage = reset ? 1 : page;
+      const currentPage = reset ? 1 : pageRef.current;
 
       const result = await communityService.listCommunities({
         page: currentPage,
@@ -58,6 +61,7 @@ const CommunityDirectoryScreen = () => {
         searchQuery,
         viewerId: user?.uid || null,
       });
+      if (requestId !== requestIdRef.current) return;
 
       if (reset) {
         setCommunities(result.communities);
@@ -66,14 +70,17 @@ const CommunityDirectoryScreen = () => {
       }
       nextCursorRef.current = result.nextCursor ?? null;
       setHasMore(Boolean(result.hasMore));
-      setPage(currentPage + 1);
+      pageRef.current = currentPage + 1;
     } catch (error) {
+      if (requestId !== requestIdRef.current) return;
       __log.error('Failed to load communities:', error);
       toast.error('Failed to load communities');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [communityService, page, sortBy, filter, searchQuery, user?.uid]);
+  }, [communityService, sortBy, filter, searchQuery, user?.uid]);
+  const loadCommunitiesRef = useRef(loadCommunities);
+  loadCommunitiesRef.current = loadCommunities;
 
   // Load user's communities
   const loadMyCommunities = useCallback(async () => {
@@ -87,19 +94,27 @@ const CommunityDirectoryScreen = () => {
     }
   }, [communityService, user?.uid]);
 
-  // Initial load
+  // Initial load. The callback is read through a ref so a searchQuery change
+  // cannot fire this effect too (the debounce below owns search).
   useEffect(() => {
-    loadCommunities(true);
-    loadMyCommunities();
-  }, [sortBy, filter, loadCommunities, loadMyCommunities]);
+    loadCommunitiesRef.current(true);
+  }, [sortBy, filter]);
 
-  // Search debounce
   useEffect(() => {
+    loadMyCommunities();
+  }, [loadMyCommunities]);
+
+  // Search debounce (skip the first mount so page load does not double-fetch).
+  useEffect(() => {
+    if (!mountedSearchRef.current) {
+      mountedSearchRef.current = true;
+      return undefined;
+    }
     const timer = setTimeout(() => {
-      loadCommunities(true);
+      loadCommunitiesRef.current(true);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery, loadCommunities]);
+  }, [searchQuery]);
 
   // Load more
   const handleLoadMore = useCallback(() => {

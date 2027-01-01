@@ -16,6 +16,7 @@ import { LazyImage } from '../../components/Shared/LazyImage';
 import { RichText } from '../../components/Shared/RichText';
 import { TopAppLoadingBanner } from '../../components/Navigation/RouteProgressBar.jsx';
 import { ProfileContentSkeleton } from '../../components/UI/Skeleton.jsx';
+import ErrorState from '../../design-system/ErrorState.jsx';
 import { getPostUrl, shareUrl } from '../../utils/shareUtils.js';
 import { countersManager } from '../../utils/CountersManager.js';
 import { patchWarmFeedPost } from '../../utils/localContentCache.js';
@@ -78,6 +79,8 @@ const ProfileFeedGrid = memo(({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  error = null,
+  onRetry = null,
 }) => {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
@@ -449,7 +452,7 @@ const ProfileFeedGrid = memo(({
         disabled={loadingMore}
         className={cn(
           'inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-xl border transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait',
-          isDark ? 'bg-white/5 border-white/10 text-onmedia hover:bg-white/10' : 'bg-white border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
+          isDark ? 'bg-arv-surface-inset border-arv-line text-onmedia hover:bg-arv-surface-inset' : 'bg-arv-surface-inset border-arv-line text-arv-ink hover:bg-[var(--arv-surface-hover)]'
         )}
       >
         {loadingMore ? (
@@ -501,7 +504,7 @@ const ProfileFeedGrid = memo(({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-3 border-t border-arv-line dark:border-white/10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-3 border-t border-arv-line dark:border-arv-line">
           <div>
             <h4 className="text-xs font-bold text-arv-ink-secondary dark:text-arv-ink-secondary mb-3 uppercase tracking-wider">
               Citizen Dossier
@@ -671,6 +674,18 @@ const ProfileFeedGrid = memo(({
       <div aria-label="Loading profile content" aria-busy="true" className="w-full py-2 space-y-3">
         <TopAppLoadingBanner isAnimating={true} label="Loading profile content..." />
         <ProfileContentSkeleton isDark={isDark} viewMode={viewMode} activeTab={activeTab} />
+      </div>
+    );
+  }
+
+  if (error && displayItems.length === 0) {
+    return (
+      <div className="arv-glass-c my-2 w-full rounded-[24px] px-4 py-6">
+        <ErrorState
+          title="Could not load profile content"
+          message={error}
+          onRetry={onRetry || undefined}
+        />
       </div>
     );
   }
@@ -860,7 +875,7 @@ const ProfileFeedGrid = memo(({
               {/* Waveform: the stored bars when the track has them, otherwise a
                   flat idle line. A hardcoded decorative pattern made every track
                   look like it had real waveform data. */}
-              <div className="flex items-end gap-1 h-8 px-2 py-1 bg-black/5 dark:bg-white/5 rounded-xl overflow-hidden">
+              <div className="flex items-end gap-1 h-8 px-2 py-1 bg-black/5 dark:bg-arv-surface-inset rounded-xl overflow-hidden">
                 {(waveform || new Array(21).fill(12)).map((h, i) => {
                   const value = Number(h) || 0;
                   return (
@@ -879,7 +894,7 @@ const ProfileFeedGrid = memo(({
               </div>
 
               {/* Track Footer */}
-              <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1 border-t border-arv-line dark:border-white/5">
+              <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1 border-t border-arv-line dark:border-arv-line">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -976,7 +991,7 @@ const ProfileFeedGrid = memo(({
               key={item.id || idx}
               className={cn(
                 "group relative rounded-[20px] sm:rounded-[24px] overflow-hidden border backdrop-blur transition-all duration-300 hover:scale-[1.012] hover:shadow-[0_12px_28px_rgba(0,0,0,0.16)]",
-                isDark ? "border-white/[0.08] bg-white/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "border-white/90 bg-white/80",
+                isDark ? "border-arv-line bg-arv-surface-inset shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "border-arv-line bg-arv-canvas-elevated",
                 (isReel || isVibe) ? "aspect-[9/16]" : "aspect-square"
               )}
             >
@@ -1001,7 +1016,7 @@ const ProfileFeedGrid = memo(({
                       ? "bg-gradient-to-br from-[var(--arv-bg-dark)] via-[var(--arv-surface-raised)] to-[var(--arv-bg-dark)] text-onmedia"
                       : isDark
                         ? "bg-transparent text-arv-ink-muted"
-                        : "bg-white text-arv-ink"
+                        : "bg-arv-surface-inset text-arv-ink"
                   )}>
                     <div className="space-y-1.5 min-w-0">
                       {isPoll && (
@@ -1023,7 +1038,7 @@ const ProfileFeedGrid = memo(({
                         {item.content || item.caption || item.text || item.title || (isVibe ? 'Vibe' : 'Post')}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-medium text-arv-ink-secondary dark:text-arv-ink-secondary pt-2 border-t border-arv-line dark:border-white/[0.06]">
+                    <div className="flex items-center justify-between text-[10px] font-medium text-arv-ink-secondary dark:text-arv-ink-secondary pt-2 border-t border-arv-line dark:border-arv-line">
                       <div className="flex items-center gap-2.5 sm:hidden tabular-nums">
                         <span className="inline-flex items-center gap-1">
                           <Heart className="w-3 h-3" />
@@ -1147,7 +1162,7 @@ const ProfileFeedGrid = memo(({
               key={item.id || idx}
               className={cn(
                 "break-inside-avoid rounded-[24px] overflow-hidden border backdrop-blur transition-all duration-300 hover:shadow-lg group",
-                isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-[var(--arv-info)]"
+                isDark ? "bg-arv-surface-inset border-arv-line hover:border-arv-line shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-arv-canvas-elevated border-arv-line hover:border-[var(--arv-info)]"
               )}
             >
               <button
@@ -1186,7 +1201,7 @@ const ProfileFeedGrid = memo(({
               </button>
 
               <div className="px-3.5 pb-3 pt-1.5">
-                <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1.5 border-t border-arv-line dark:border-white/5">
+                <div className="flex items-center justify-between text-[11px] text-arv-ink-secondary dark:text-arv-ink-secondary pt-1.5 border-t border-arv-line dark:border-arv-line">
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -1299,7 +1314,7 @@ const ProfileFeedGrid = memo(({
             key={item.id || idx}
             className={cn(
               "rounded-[24px] border backdrop-blur transition-all duration-300 overflow-hidden",
-              isDark ? "bg-white/[0.025] border-white/[0.08] hover:border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-white/80 border-white/90 hover:border-[var(--arv-info)] shadow-[0_10px_28px_rgba(0,0,0,0.08)]"
+              isDark ? "bg-arv-surface-inset border-arv-line hover:border-arv-line shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "bg-arv-canvas-elevated border-arv-line hover:border-[var(--arv-info)] shadow-[0_10px_28px_rgba(0,0,0,0.08)]"
             )}
           >
             {/* Clickable Header + Body Button */}
@@ -1311,7 +1326,7 @@ const ProfileFeedGrid = memo(({
               {/* Header: Author Info */}
               <div className="p-4 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full overflow-hidden bg-[var(--arv-bg-dark-elevated)] border border-white/10 shrink-0">
+                  <div className="w-10 h-10 rounded-full overflow-hidden bg-[var(--arv-bg-dark-elevated)] border border-arv-line shrink-0">
                     {authorAvatar ? (
                       <LazyImage src={authorAvatar} alt={authorName} className="w-full h-full object-cover" />
                     ) : (
@@ -1362,7 +1377,7 @@ const ProfileFeedGrid = memo(({
                       key={opt?.id || optIdx}
                       className={cn(
                         "px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between",
-                        isDark ? "bg-white/[0.04] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
+                        isDark ? "bg-arv-surface-inset border-arv-line text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink"
                       )}
                     >
                       <span className="truncate">{typeof opt === 'string' ? opt : (opt?.text || opt?.label || `Option ${optIdx + 1}`)}</span>
@@ -1390,7 +1405,7 @@ const ProfileFeedGrid = memo(({
                 <div className="px-4 pb-3">
                   <div className={cn(
                     "px-3 py-2 rounded-xl border text-xs flex items-center gap-2 truncate",
-                    isDark ? "bg-white/[0.04] border-white/10 text-[var(--arv-info)]" : "bg-arv-canvas-elevated border-arv-line text-[var(--arv-info)]"
+                    isDark ? "bg-arv-surface-inset border-arv-line text-[var(--arv-info)]" : "bg-arv-canvas-elevated border-arv-line text-[var(--arv-info)]"
                   )}>
                     <Link2 className="w-3.5 h-3.5 shrink-0" />
                     <span className="truncate">{linkTarget}</span>
@@ -1402,7 +1417,7 @@ const ProfileFeedGrid = memo(({
                 <div className="px-4 pb-3">
                   <div className={cn(
                     "p-3 rounded-xl border text-xs space-y-1",
-                    isDark ? "bg-white/[0.03] border-white/10 text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary"
+                    isDark ? "bg-arv-surface-inset border-arv-line text-arv-ink-muted" : "bg-arv-canvas-elevated border-arv-line text-arv-ink-secondary"
                   )}>
                     <div className="flex items-center gap-1.5 font-semibold text-[11px] text-[var(--arv-info)]">
                       <Repeat2 className="w-3.5 h-3.5" />
@@ -1431,7 +1446,7 @@ const ProfileFeedGrid = memo(({
                   )}
                   {isVid && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/30 transition-colors">
-                      <div className="w-14 h-14 rounded-full bg-white/20 backdrop-blur flex items-center justify-center text-onmedia border border-white/30 shadow-lg">
+                      <div className="w-14 h-14 rounded-full bg-arv-surface-secondary backdrop-blur flex items-center justify-center text-onmedia border border-arv-line shadow-lg">
                         <Play className="w-6 h-6 fill-white ml-0.5" />
                       </div>
                     </div>
@@ -1441,7 +1456,7 @@ const ProfileFeedGrid = memo(({
             </button>
 
             {/* Footer Actions */}
-            <div className="p-4 flex items-center justify-between border-t border-arv-line dark:border-white/5 text-arv-ink-secondary dark:text-arv-ink-secondary">
+            <div className="p-4 flex items-center justify-between border-t border-arv-line dark:border-arv-line text-arv-ink-secondary dark:text-arv-ink-secondary">
               <div className="flex items-center gap-5">
                 <button
                   type="button"

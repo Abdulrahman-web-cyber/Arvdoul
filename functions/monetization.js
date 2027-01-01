@@ -41,17 +41,18 @@ const { validatePayoutJurisdiction } = require('./jurisdictionCatalog.cjs');
 // ----------------------------------------------------------------------
 // CONSTANTS & ENVIRONMENT CONFIG
 // ----------------------------------------------------------------------
-const MAX_COIN_OPERATION = Number(getRuntimeConfig('MAX_COIN_OPERATION', 'monetization.max_coin_operation', 10000)) || 10000;
+const {
+  BOOST_DAILY_RATE_COINS,
+  SUBSCRIPTION_GRACE_PERIOD_MS,
+  MAX_COIN_OPERATION: MAX_COIN_OPERATION_DEFAULT,
+  resolveSubscriptionEntitlement,
+} = require('./levelConfig.cjs');
+const MAX_COIN_OPERATION = Number(getRuntimeConfig('MAX_COIN_OPERATION', 'monetization.max_coin_operation', MAX_COIN_OPERATION_DEFAULT)) || MAX_COIN_OPERATION_DEFAULT;
 const SUSPICIOUS_NEW_ACCOUNT_HOURS = 24;
 const GIFT_SELF_SEND_FLAG = true;
 // Per-day coin price of a paid post promotion. Canonical value lives in
 // `levelConfig.cjs` (shared with the client preview); the config override stays
 // available for an operator to change the rate without a code deploy.
-const {
-  BOOST_DAILY_RATE_COINS,
-  SUBSCRIPTION_GRACE_PERIOD_MS,
-  resolveSubscriptionEntitlement,
-} = require('./levelConfig.cjs');
 const BOOST_DAILY_RATE = Number(getRuntimeConfig('BOOST_DAILY_RATE', 'app.boost_daily_rate')) ||
   BOOST_DAILY_RATE_COINS;
 
@@ -890,7 +891,10 @@ exports.boostPost = functions.https.onCall(callableOptions(), async (data, conte
       if (boostPostData.status && boostPostData.status !== 'published') {
         throw new functions.https.HttpsError('failed-precondition', 'Only published posts can be boosted.');
       }
-      if (boostPostData.authorIsPrivate === true) {
+      // The feed rail only serves `authorIsPrivate === false`; a legacy post
+      // missing the field must fail closed rather than charge for undeliverable
+      // impressions.
+      if (boostPostData.authorIsPrivate !== false) {
         throw new functions.https.HttpsError('failed-precondition', 'Posts from private accounts cannot be promoted.');
       }
       // The boosted-post rail only serves public posts; charging for a
@@ -1117,6 +1121,9 @@ exports.reportAd = functions.https.onCall(callableOptions(), async (data, contex
   const uid = getUserIdFromContext(context);
   const { adId, reason = '', details = '' } = data || {};
   if (!adId) throw new functions.https.HttpsError('invalid-argument', 'adId is required.');
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(adId))) {
+    throw new functions.https.HttpsError('invalid-argument', 'adId is invalid.');
+  }
 
   const cleanedReason = String(reason).replace(/<[^>]*>/g, '').trim().slice(0, 300) || 'unspecified';
   await checkRateLimit(uid, 'reportAd', 10, 60000);
@@ -1237,6 +1244,43 @@ exports.getSponsoredSearchResult = functions.https.onCall(callableOptions(), asy
   } catch (err) { throw handleError(err); }
 });
 
+async function resolveReversalUserId(db, { customerId = null, paymentIntentId = null, invoiceId = null, metadata = {} } = {}) {
+  let userId = metadata?.userId || null;
+  if (!userId && customerId) {
+    const custSnap = await db.collection('users_private').where('stripeCustomerId', '==', customerId).limit(1).get();
+    if (!custSnap.empty) userId = custSnap.docs[0].id;
+  }
+  if (!userId && paymentIntentId) {
+    try {
+      const orderSnap = await db.collection('payment_orders')
+        .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+      if (!orderSnap.empty) {
+        const order = orderSnap.docs[0].data() || {};
+        userId = order.userId || order.uid || order.firebaseUid || null;
+      }
+      if (!userId) {
+        const allocSnap = await db.collection('coin_allocations')
+          .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
+        if (!allocSnap.empty) userId = allocSnap.docs[0].data()?.uid || null;
+      }
+    } catch (resolveUserErr) {
+      logger.warn('Could not resolve reversal owner by payment intent', { paymentIntentId, error: resolveUserErr?.message });
+    }
+  }
+  // Subscription invoices create no payment_orders row and the renewal lot has
+  // providerPaymentId: null. Resolve the subscriber from the invoice itself.
+  if (!userId && invoiceId) {
+    try {
+      const subSnap = await db.collection('subscriptions')
+        .where('latestInvoice', '==', invoiceId).limit(1).get();
+      if (!subSnap.empty) userId = subSnap.docs[0].id;
+    } catch (subErr) {
+      logger.warn('Could not resolve reversal owner by subscription invoice', { invoiceId, error: subErr?.message });
+    }
+  }
+  return userId;
+}
+
 async function _applyStripeReversal({
   db,
   eventType,
@@ -1256,31 +1300,10 @@ async function _applyStripeReversal({
     ? String(currency).trim().toLowerCase()
     : 'usd';
 
-  let userId = metadata?.userId || null;
-  if (!userId && customerId) {
-    const custSnap = await db.collection('users_private').where('stripeCustomerId', '==', customerId).limit(1).get();
-    if (!custSnap.empty) userId = custSnap.docs[0].id;
-  }
   // A Stripe Dispute has no `customer` or PaymentIntent metadata. Resolve the
-  // owner from the server-written order/allocations instead of assuming either
-  // object carries metadata it does not have.
-  if (!userId && paymentIntentId) {
-    try {
-      const orderSnap = await db.collection('payment_orders')
-        .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
-      if (!orderSnap.empty) {
-        const order = orderSnap.docs[0].data() || {};
-        userId = order.userId || order.uid || order.firebaseUid || null;
-      }
-      if (!userId) {
-        const allocSnap = await db.collection('coin_allocations')
-          .where('providerPaymentId', '==', paymentIntentId).limit(1).get();
-        if (!allocSnap.empty) userId = allocSnap.docs[0].data()?.uid || null;
-      }
-    } catch (resolveUserErr) {
-      logger.warn('Could not resolve reversal owner', { eventType, objectId, error: resolveUserErr?.message });
-    }
-  }
+  // owner from the server-written order/allocations, then from a subscription
+  // invoice, instead of assuming the object carries metadata it does not have.
+  const userId = await resolveReversalUserId(db, { customerId, paymentIntentId, invoiceId, metadata });
 
   // Resolve the exact purchased-coin lot behind this charge. The legacy
   // `usdCentsToCoins` display rate (200 coins/$1) is not the purchase rate
@@ -1715,12 +1738,26 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
         const invoicePaid = Number(invoice.amount_paid || 0) > 0;
         if (!invoiceSettled) break;
         const periodEnd = Number(invoice.lines?.data?.[0]?.period?.end || invoice.period_end || 0);
+        const renewedPeriodEnd = periodEnd
+          ? admin.firestore.Timestamp.fromMillis(periodEnd * 1000)
+          : (subData.currentPeriodEnd || null);
         await subRef.set({
           status: 'active',
           latestInvoice: invoice.id,
-          ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd * 1000) } : {}),
+          currentPeriodEnd: renewedPeriodEnd,
+          gracePeriodEndsAt: null,
+          lastPaymentFailedAt: null,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
+        // Every other lifecycle branch mirrors the entitlement; this one used
+        // to leave users/{uid} at past_due after a successful renewal.
+        await syncUserSubscriptionEntitlement(userId, {
+          ...subData,
+          status: 'active',
+          currentPeriodEnd: renewedPeriodEnd,
+          gracePeriodEndsAt: null,
+          lastPaymentFailedAt: null,
+        });
         const tier = subData.tier;
         const coinAmount = SUBSCRIPTION_TIERS[tier]?.coinsPerMonth || subData.coinsPerMonth || 0;
         const grantsCoins = billingReason === 'subscription_cycle'
@@ -2014,12 +2051,27 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
 
     case 'charge.dispute.created': {
       const dispute = event.data.object || {};
+      // Disputes omit customer/metadata and subscription renewals have no
+      // payment_orders row. Retrieve the intent to learn its invoice so the
+      // subscriber and the renewal coin lot can be resolved.
+      let invoiceId = null;
+      if (dispute.payment_intent) {
+        try {
+          const intent = await getStripe().paymentIntents.retrieve(dispute.payment_intent);
+          invoiceId = intent?.invoice || null;
+        } catch (intentErr) {
+          logger.warn('Could not resolve disputed payment intent invoice', {
+            disputeId: dispute.id, error: intentErr?.message,
+          });
+        }
+      }
       await _applyStripeReversal({
         db,
         eventType: 'dispute',
         objectId: dispute.id,
         customerId: dispute.customer || null,
         paymentIntentId: dispute.payment_intent || null,
+        invoiceId,
         refundAmountCents: Number(dispute.amount || 0),
         currency: dispute.currency || 'usd',
         reason: dispute.reason || 'charge_dispute',
@@ -2040,38 +2092,39 @@ exports.stripeWebhook = functions.https.onRequest(async (req, res) => {
           paymentIntentId: dispute.payment_intent || null,
           grossCents: wonCents,
           disputeFeeCents: STRIPE_DISPUTE_FEE_CENTS,
-          netProfitCents: wonCents + STRIPE_DISPUTE_FEE_CENTS,
+          // The dispute fee is a cost even when the chargeback is won.
+          netProfitCents: wonCents - STRIPE_DISPUTE_FEE_CENTS,
           currency: dispute.currency || 'usd',
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
         }, { merge: true });
         await restoreDisputeClawback(dispute);
-        if (dispute.customer) {
-          const wonQuery = await db.collection('users_private')
-            .where('stripeCustomerId', '==', dispute.customer).limit(1).get();
-          if (!wonQuery.empty) {
-            const privateRef = wonQuery.docs[0].ref;
-            await db.runTransaction(async (t) => {
-              const privateSnap = await t.get(privateRef);
-              if (!privateSnap.exists) return;
-              const current = privateSnap.data() || {};
-              const sources = Array.isArray(current.payoutHoldSources)
-                ? current.payoutHoldSources
-                : null;
-              // Legacy holds have no source list; leave them for admin review.
-              if (!sources) return;
-              const remaining = sources.filter((source) => source !== `dispute_${dispute.id}`);
-              const patch = {
-                payoutHoldSources: remaining,
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-              };
-              if (remaining.length === 0) {
-                patch.payoutHold = false;
-                patch.payoutHoldClearedAt = admin.firestore.FieldValue.serverTimestamp();
-                patch.disputeHoldReason = admin.firestore.FieldValue.delete();
-              }
-              t.set(privateRef, patch, { merge: true });
-            });
-          }
+        const disputeUserId = await resolveReversalUserId(db, {
+          paymentIntentId: dispute.payment_intent || null,
+          metadata: dispute.metadata || {},
+        });
+        if (disputeUserId) {
+          const privateRef = db.collection('users_private').doc(disputeUserId);
+          await db.runTransaction(async (t) => {
+            const privateSnap = await t.get(privateRef);
+            if (!privateSnap.exists) return;
+            const current = privateSnap.data() || {};
+            const sources = Array.isArray(current.payoutHoldSources)
+              ? current.payoutHoldSources
+              : null;
+            // Legacy holds have no source list; leave them for admin review.
+            if (!sources) return;
+            const remaining = sources.filter((source) => source !== `dispute_${dispute.id}`);
+            const patch = {
+              payoutHoldSources: remaining,
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            };
+            if (remaining.length === 0) {
+              patch.payoutHold = false;
+              patch.payoutHoldClearedAt = admin.firestore.FieldValue.serverTimestamp();
+              patch.disputeHoldReason = admin.firestore.FieldValue.delete();
+            }
+            t.set(privateRef, patch, { merge: true });
+          });
         }
       }
       break;
@@ -2495,6 +2548,8 @@ async function creditVerifiedCoinPurchase({
   functionName = 'purchaseCoins',
 }) {
   const ledgerRef = admin.firestore().collection('idempotency_ledger').doc(key);
+  const allocationRef = admin.firestore().collection('coin_allocations').doc(`alloc_${key}`);
+  const orderRef = admin.firestore().collection('payment_orders').doc(`po_${key}`);
   return createFirestoreTransaction(async (t) => {
     const ledgerSnap = await t.get(ledgerRef);
     if (ledgerSnap.exists) {
@@ -2503,6 +2558,28 @@ async function creditVerifiedCoinPurchase({
         throw new functions.https.HttpsError('permission-denied', 'Idempotency key belongs to another user.');
       }
       return ledgerSnap.data().result;
+    }
+
+    // The ledger row expires after 30 days; the allocation and order are
+    // permanent financial records. A succeeded PaymentIntent can be confirmed
+    // again after that TTL, so these durable markers must also block a replay.
+    const [allocationSnap, orderSnap] = await Promise.all([t.get(allocationRef), t.get(orderRef)]);
+    if (allocationSnap.exists || orderSnap.exists) {
+      const existing = allocationSnap.exists ? allocationSnap.data() : orderSnap.data();
+      const existingUid = existing?.uid || existing?.userId || null;
+      if (existingUid && existingUid !== uid) {
+        throw new functions.https.HttpsError('permission-denied', 'Purchase record belongs to another user.');
+      }
+      const { coins: currentBalance } = await readCoinBalance(t, uid, { fallbackToPublic: true });
+      return {
+        success: true,
+        newBalance: currentBalance,
+        coinsAdded: 0,
+        duplicate: true,
+        alreadyProcessed: true,
+        allocationId: allocationSnap.exists ? allocationRef.id : null,
+        transactionId: null,
+      };
     }
 
     const userRef = admin.firestore().collection('users').doc(uid);
@@ -2530,7 +2607,6 @@ async function creditVerifiedCoinPurchase({
       0,
       pkg.priceUsdCents - coinEcon.stripeFeeCents - coinEcon.reserveCents
     );
-    const allocationRef = admin.firestore().collection('coin_allocations').doc(`alloc_${key}`);
     t.set(allocationRef, {
       uid,
       purchaseId: `po_${key}`,
@@ -2554,7 +2630,7 @@ async function creditVerifiedCoinPurchase({
       updatedAt: serverTS(),
       version: 1,
     });
-    t.set(admin.firestore().collection('payment_orders').doc(`po_${key}`), {
+    t.set(orderRef, {
       uid,
       productId: packageId,
       productType: 'coin_package',
@@ -2787,6 +2863,11 @@ exports.confirmCoinPurchaseIntent = functions.https.onCall(callableOptions(), as
       paymentIntent.metadata?.packageId !== packageId
     ) {
       throw new functions.https.HttpsError('permission-denied', 'PaymentIntent does not match this user or package.');
+    }
+    // The Supabase gateway stamps its PaymentIntents so only its ledger may
+    // credit them. Confirming one here would fund both ledgers from one charge.
+    if (paymentIntent.metadata?.gateway === 'supabase_coin_purchase') {
+      throw new functions.https.HttpsError('permission-denied', 'PaymentIntent belongs to another payment gateway.');
     }
 
     // The PaymentIntent is the money movement, so its server-stamped key is the
@@ -3538,14 +3619,28 @@ exports.getAd = functions.https.onCall(callableOptions(), async (data, context) 
     await checkRateLimit(uid, 'getAd', 30, 60000);
 
     const now = new Date();
+    const hiddenAdvertisers = await readMutualBlockIds(uid).catch(() => new Set());
+    const deliverable = (ad, requiredPlacement = null) => {
+      if (!ad || ad.active !== true) return false;
+      if (requiredPlacement && !(Array.isArray(ad.placements) && ad.placements.includes(requiredPlacement))) return false;
+      if (ad.advertiserId && hiddenAdvertisers.has(ad.advertiserId)) return false;
+      const started = !ad.startDate?.toDate || ad.startDate.toDate() <= now;
+      const notEnded = !ad.endDate?.toDate || ad.endDate.toDate() >= now;
+      if (!started || !notEnded) return false;
+      const budget = Number(ad.budgetCents || 0);
+      const spent = Number(ad.spentCents || 0);
+      if (budget > 0 && spent >= budget) return false;
+      const dailyBudget = Number(ad.dailyBudgetCents || 0);
+      const dailySpent = Number(ad.dailySpentCents || 0);
+      if (dailyBudget > 0 && dailySpent >= dailyBudget) return false;
+      return true;
+    };
     const requestedAdId = typeof adContext?.adId === 'string' ? adContext.adId.trim() : '';
     if (requestedAdId) {
       const adSnap = await admin.firestore().collection('ads').doc(requestedAdId).get();
       if (adSnap.exists) {
         const specific = { id: adSnap.id, ...adSnap.data() };
-        const started = !specific.startDate?.toDate || specific.startDate.toDate() <= now;
-        const notEnded = !specific.endDate?.toDate || specific.endDate.toDate() >= now;
-        if (specific.active === true && started && notEnded) {
+        if (deliverable(specific, placement)) {
           return {
             success: true,
             ad: {
@@ -3567,10 +3662,7 @@ exports.getAd = functions.https.onCall(callableOptions(), async (data, context) 
 
     const candidates = snap.docs
       .map(d => ({ id: d.id, ...d.data() }))
-      .filter(a =>
-        (!a.startDate || !a.startDate.toDate || a.startDate.toDate() <= now) &&
-        (!a.endDate || !a.endDate.toDate || a.endDate.toDate() >= now)
-      );
+      .filter((a) => deliverable(a, placement));
     if (candidates.length === 0) return { success: true, ad: null, cacheTTL: 300 };
 
     const ad = candidates[0];
@@ -3822,6 +3914,12 @@ exports.purchaseMarketplaceItem = functions.https.onCall(callableOptions(), asyn
       const sellerRef = db.collection('users').doc(sellerId);
       const sellerSnap = await t.get(sellerRef);
       if (!sellerSnap.exists) throw new functions.https.HttpsError('failed-precondition', 'The seller account is unavailable.');
+      // A marketplace sale is a coin transfer to the seller: the same block and
+      // gift-policy gate as every gift/tip path applies.
+      await assertGiftPolicyAllowed(sellerId, uid, {
+        transaction: t,
+        recipientData: sellerSnap.data(),
+      });
 
       const spend = await spendPurchasedCoins(t, {
         uid,

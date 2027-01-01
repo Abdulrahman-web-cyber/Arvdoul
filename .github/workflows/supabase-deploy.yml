@@ -1,7 +1,16 @@
 name: Deploy Supabase Backend
 
+# Validation runs on every change to the Supabase tree and needs no credentials.
+# Deployment is explicit: it only runs on a manual dispatch with the DEPLOY
+# confirmation, and it fails with a clear "missing configuration" message when
+# the Supabase secrets are not configured instead of pretending to deploy.
 on:
   workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: 'Type DEPLOY to authorise a Supabase backend deploy'
+        required: true
+        default: ''
   push:
     branches:
       - main
@@ -11,8 +20,27 @@ on:
       - 'supabase/config.toml'
 
 jobs:
-  deploy:
+  validate:
+    name: Validate backend structure (no credentials)
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify deployment configuration is structurally present
+        run: node scripts/check-deploy-readiness.mjs
+
+  deploy:
+    name: Deploy Supabase Backend
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == 'DEPLOY'
+    environment:
+      name: production
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -20,11 +48,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate deployment credentials
+      - name: Sync shared config into Edge
+        run: node scripts/sync-shared-config.mjs
+
+      - name: Verify deployment credentials
         shell: bash
         run: |
-          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "::error::SUPABASE_ACCESS_TOKEN is not configured in GitHub Actions secrets."; exit 1; }
-          test -n "$SUPABASE_DB_PASSWORD" || { echo "::error::SUPABASE_DB_PASSWORD is not configured in GitHub Actions secrets."; exit 1; }
+          missing=0
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing deployment configuration: $v is not set for the 'production' environment. Configure it before authorising a deploy."
+              missing=1
+            fi
+          done
+          exit $missing
 
       - uses: supabase/setup-cli@v1
         with:

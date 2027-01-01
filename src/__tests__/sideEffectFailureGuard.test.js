@@ -63,7 +63,6 @@ describe('server-owned side effects are not swallowed by a bare no-op catch', ()
       ['src/services/feedService.js', 'Ad prefetch failed'],
       ['src/services/authService.js', 'Server auth rate-limit check unreachable'],
       ['src/services/commentService.js', 'comment_created XP award failed'],
-      ['src/services/liveService.js', 'live_minute XP award failed'],
       ['src/services/userService.js', 'recordActiveDay failed'],
       ['src/screens/ChatScreen.jsx', 'mark-as-read failed'],
       ['src/screens/ReelsScreen.jsx', 'view not recorded'],

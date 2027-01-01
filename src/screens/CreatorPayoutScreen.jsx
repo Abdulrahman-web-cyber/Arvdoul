@@ -88,6 +88,7 @@ export default function CreatorPayoutScreen() {
 
   const [loading, setLoading] = useState(true);
   const [cashBalance, setCashBalance] = useState(null);
+  const [payoutsLoadFailed, setPayoutsLoadFailed] = useState(false);
   const [payouts, setPayouts] = useState([]);
   const [earnings, setEarnings] = useState({ gifts: null, ads: null, other: null });
   const [stripeConnected, setStripeConnected] = useState(false);
@@ -130,9 +131,9 @@ export default function CreatorPayoutScreen() {
     try {
       const monSvc = getMonetizationService();
       const anaSvc = getAnalyticsService();
-      const [histRes, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes, payoutSettingsRes] = await raceWithTimeout(
+      const [, earnRes, ledgerRes, assetsRes, cashRes, payoutRes, billingRes, payoutSettingsRes] = await raceWithTimeout(
         Promise.allSettled([
-          monSvc.getTransactionHistory(user.uid, 20),
+          Promise.resolve(null),
           anaSvc?.getCoinEarningHistory?.(user.uid, 200),
           creatorEarningsService.getEarningsLedger(30),
           creatorEarningsService.listAffiliateAssets(),
@@ -150,8 +151,10 @@ export default function CreatorPayoutScreen() {
       }
       if (payoutRes.status === 'fulfilled' && Array.isArray(payoutRes.value?.payouts)) {
         setPayouts(payoutRes.value.payouts);
-      } else if (histRes.status === 'fulfilled' && Array.isArray(histRes.value?.items)) {
-        setPayouts(histRes.value.items.filter(tx => tx.type === 'debit' || tx.type === 'withdrawal' || tx.reason?.includes('withdraw')));
+      } else {
+        // Coin ledger debits are not cash payouts; never relabel them as USD.
+        setPayouts([]);
+        setPayoutsLoadFailed(true);
       }
       let nextGifts = null;
       let nextAds = null;
@@ -386,7 +389,11 @@ export default function CreatorPayoutScreen() {
       return;
     }
     const amountMinor = Math.round(Number(withdrawAmount) * 100);
-    const availableMinor = Number(cashBalance?.availableMinor) || 0;
+    const availableMinor = unknownNumber(cashBalance?.availableMinor);
+    if (availableMinor == null) {
+      toast.error('Available creator earnings could not be read. Retry before requesting a payout.');
+      return;
+    }
     if (!Number.isFinite(amountMinor) || amountMinor < MIN_CREATOR_PAYOUT_MINOR) {
       toast.error(`Minimum payout is $${(MIN_CREATOR_PAYOUT_MINOR / 100).toFixed(2)}.`);
       return;
@@ -422,10 +429,12 @@ export default function CreatorPayoutScreen() {
     }
   };
 
-  const availableMinor = Math.max(0, Number(cashBalance?.availableMinor) || 0);
-  const estimatedUsd = (availableMinor / 100).toFixed(2);
-  const eligibleForPayout = availableMinor >= MIN_CREATOR_PAYOUT_MINOR;
-  const progressPercent = Math.min(100, Math.round((availableMinor / MIN_CREATOR_PAYOUT_MINOR) * 100));
+  const availableMinor = unknownNumber(cashBalance?.availableMinor);
+  const estimatedUsd = availableMinor == null ? null : (availableMinor / 100).toFixed(2);
+  const eligibleForPayout = availableMinor != null && availableMinor >= MIN_CREATOR_PAYOUT_MINOR;
+  const progressPercent = availableMinor == null
+    ? 0
+    : Math.min(100, Math.round((availableMinor / MIN_CREATOR_PAYOUT_MINOR) * 100));
 
   return (
     <div
@@ -503,7 +512,7 @@ export default function CreatorPayoutScreen() {
               <span className="text-[11px] uppercase font-bold tracking-widest text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">Available Creator Earnings</span>
               <div className="flex items-baseline gap-2.5 mt-1 flex-wrap">
                 <h2 className="text-4xl font-extrabold tracking-tight tabular-nums">
-                  ${estimatedUsd}
+                  {estimatedUsd == null ? '—' : `$${estimatedUsd}`}
                 </h2>
                 <span className="text-base font-medium text-[color-mix(in_srgb,var(--arv-text-on-media)_80%,transparent)]">USD</span>
                 {Number(cashBalance?.pendingMinor || 0) > 0 && (
@@ -877,7 +886,13 @@ export default function CreatorPayoutScreen() {
             </button>
           </div>
 
-          {payouts.length === 0 ? (
+          {payoutsLoadFailed ? (
+            <div className="text-center py-10">
+              <Wallet className="w-10 h-10 arv-text-secondary mx-auto mb-2 opacity-50" />
+              <p className="text-sm font-semibold">Payout history could not be loaded</p>
+              <p className="text-xs arv-text-secondary mt-1">This is a read failure, not an empty history. Retry before treating it as zero payouts.</p>
+            </div>
+          ) : payouts.length === 0 ? (
             <div className="text-center py-10">
               <Wallet className="w-10 h-10 arv-text-secondary mx-auto mb-2 opacity-50" />
               <p className="text-sm font-semibold">No withdrawals yet</p>

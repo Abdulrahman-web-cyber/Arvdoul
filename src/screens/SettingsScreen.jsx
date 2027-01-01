@@ -13,7 +13,7 @@ import { logger as __log } from '../utils/Logger.js';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Bell, BellOff, Shield, LogOut, Moon, Sun, Lock, Trash2, Volume2, Video, Sparkles, DollarSign, Database, Info, ChevronRight, AlertTriangle, Eye, User, ShieldCheck, ShieldOff, RefreshCw, Languages, Activity, Trophy, Zap, Gauge, Monitor, Smartphone, Check, Coins, Phone, Users, Gift, MessageSquare, AtSign, Crown, Calendar } from "lucide-react";
+import { Bell, BellOff, Shield, LogOut, Moon, Sun, Lock, Trash2, Volume2, Video, Sparkles, DollarSign, Database, Info, ChevronRight, AlertTriangle, Eye, User, ShieldCheck, ShieldOff, RefreshCw, Languages, Activity, Trophy, Zap, Gauge, Monitor, Smartphone, Check, Coins, Phone, Users, Gift, MessageSquare, AtSign, Crown, Calendar, Heart, UserPlus } from "lucide-react";
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
@@ -120,10 +120,7 @@ function SettingsJumpNav() {
     <nav
       aria-label="Settings sections"
       data-settings-jumpnav="true"
-      className={cn(
-        'sticky top-0 z-20 -mx-4 px-4 py-2 border-b backdrop-blur',
-        'border-arv-line bg-[color-mix(in_srgb,var(--arv-canvas)_92%,transparent)]'
-      )}
+      className="arv-glass-d sticky top-0 z-20 -mx-4 px-4 py-2"
     >
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {SETTINGS_SECTIONS.map((section) => {
@@ -260,7 +257,7 @@ export default function SettingsScreen() {
   }, []);
   // Real Do Not Disturb state, read back from `user_settings` — the server
   // gates every dispatch on `doNotDisturb` but nothing ever set it.
-  const [dnd, setDnd] = useState({ loading: true, enabled: false, until: null });
+  const [dnd, setDnd] = useState({ loading: true, enabled: false, until: null, error: null });
   const [dndBusy, setDndBusy] = useState(false);
 
   // Lite Mode / Data Saver: reactive read of the canonical device heuristics
@@ -359,9 +356,11 @@ export default function SettingsScreen() {
       try {
         const { default: notificationsService } = await import('../services/notificationsService.js');
         const prefs = await notificationsService.getUserNotificationPreferences(uid);
-        if (mounted) setDnd({ loading: false, enabled: !!prefs?.doNotDisturb?.enabled, until: prefs?.doNotDisturb?.until || null });
-      } catch {
-        if (mounted) setDnd({ loading: false, enabled: false, until: null });
+        if (mounted) setDnd({ loading: false, enabled: !!prefs?.doNotDisturb?.enabled, until: prefs?.doNotDisturb?.until || null, error: null });
+      } catch (err) {
+        // A failed read is not "Do Not Disturb is off"; leave the toggle
+        // unavailable instead of inviting a write from a guessed state.
+        if (mounted) setDnd({ loading: false, enabled: false, until: null, error: err?.message || 'Do Not Disturb status unavailable' });
       }
     })();
     return () => { mounted = false; };
@@ -371,7 +370,7 @@ export default function SettingsScreen() {
     if (!uid || dndBusy) return;
     setDndBusy(true);
     const prev = dnd;
-    setDnd({ loading: false, enabled: value, until: value ? prev.until : null });
+    setDnd({ loading: false, enabled: value, until: value ? prev.until : null, error: null });
     try {
       const { default: notificationsService } = await import('../services/notificationsService.js');
       if (value) await notificationsService.muteNotifications(uid, 24 * 60);
@@ -1108,7 +1107,7 @@ export default function SettingsScreen() {
                   try {
                     const { default: notificationsService } = await import('../services/notificationsService.js');
                     const res = await notificationsService.sendTestPush(uid);
-                    if (res?.via === 'edge' && Number(res?.activeDeviceCount || 0) > 0 && res?.fcmConfigured !== false) {
+                    if (res?.via === 'edge' && (Number(res?.activeDeviceCount || 0) > 0 || res?.pushQueued) && res?.fcmConfigured !== false) {
                       toast.success(
                         res.pushDispatchedNow
                           ? 'Test push delivered to your registered device.'
@@ -1136,9 +1135,9 @@ export default function SettingsScreen() {
           <ToggleRow
             icon={BellOff}
             label={t('settings.doNotDisturb')}
-            description={dnd.enabled ? t('settings.doNotDisturbOn') : t('settings.doNotDisturbDesc')}
+            description={dnd.error || (dnd.enabled ? t('settings.doNotDisturbOn') : t('settings.doNotDisturbDesc'))}
             checked={dnd.enabled}
-            disabled={dnd.loading || dndBusy}
+            disabled={dnd.loading || dndBusy || Boolean(dnd.error)}
             onChange={handleToggleDnd}
           />
           <ToggleRow
@@ -1161,6 +1160,20 @@ export default function SettingsScreen() {
             description="When someone mentions or replies to you"
             checked={settings?.notifications?.mentions !== false}
             onChange={(v) => handleNotificationCategory('mentions', v)}
+          />
+          <ToggleRow
+            icon={Heart}
+            label="Likes & reactions"
+            description="When someone likes or reacts to your posts and Vibes"
+            checked={settings?.notifications?.likes !== false}
+            onChange={(v) => handleNotificationCategory('likes', v)}
+          />
+          <ToggleRow
+            icon={UserPlus}
+            label="New followers & requests"
+            description="New followers, follow requests, and accepted connections"
+            checked={settings?.notifications?.followers !== false}
+            onChange={(v) => handleNotificationCategory('followers', v)}
           />
           <ToggleRow
             icon={Phone}

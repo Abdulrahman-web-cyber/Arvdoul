@@ -13,6 +13,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { getCallService, CALL_STATUS, CALL_TERMINAL_STATES } from '../services/callService';
+import { callFunction, FUNCTIONS } from '../services/callableService';
 import { CALL_LIMITS } from '../config/messagingContracts.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT, tokens } from '../design-system/tokens.js';
@@ -76,6 +77,8 @@ export default function CallScreen() {
   const isCallerRef = useRef(false);
   const handlingOfferRef = useRef(false);
   const handlingAnswerRef = useRef(false);
+  const incomingAcceptedRef = useRef(false);
+  const peerAcceptedRef = useRef(false);
 
   useEffect(() => {
     if (isAudioCall || !localRef.current) return;
@@ -161,6 +164,7 @@ export default function CallScreen() {
     if (callIdRef.current && user?.uid) {
       await getCallService().finishCall(callIdRef.current, user.uid, {
         connected: connectedRef.current,
+        accepted: connectedRef.current || incomingAcceptedRef.current || peerAcceptedRef.current,
         isCaller: isCallerRef.current,
         durationSeconds: elapsedRef.current,
         conversationId,
@@ -198,6 +202,8 @@ export default function CallScreen() {
     connectedRef.current = false;
     handlingOfferRef.current = false;
     handlingAnswerRef.current = false;
+    incomingAcceptedRef.current = false;
+    peerAcceptedRef.current = false;
     pendingIceRef.current = [];
     callIdRef.current = null;
     setError(null);
@@ -264,6 +270,22 @@ export default function CallScreen() {
             callId: incomingCallId,
           });
           callId = joined;
+          // Accept before creating the peer connection so the callee gets the
+          // same server-minted ICE/TURN set as the caller. Without this the
+          // callee used STUN only and could not connect behind a symmetric NAT.
+          const accepted = await svc.respondToCall(callId, 'accept');
+          if (accepted?.expired || accepted?.status === CALL_STATUS.TIMED_OUT) {
+            throw new Error('This call has expired.');
+          }
+          if (Array.isArray(accepted?.iceServers) && accepted.iceServers.length > 0) {
+            serverIceConfig = {
+              iceServers: accepted.iceServers,
+              turnConfigured: Boolean(accepted.turnConfigured),
+              turnExpiresAt: accepted.turnExpiresAt || null,
+              sfuConfigured: Boolean(accepted.sfuConfigured),
+            };
+          }
+          incomingAcceptedRef.current = true;
         } else {
           const started = await svc.startCall({
             conversationId,
@@ -307,6 +329,17 @@ export default function CallScreen() {
         const iceConfig = svc.getIceConfiguration(serverIceConfig);
         const pc = new RTCPeerConnection({ iceServers: iceConfig.iceServers });
         pcRef.current = pc;
+        const refreshIceAndRestart = async () => {
+          if (endedRef.current || pcRef.current !== pc) return;
+          try {
+            const fresh = await callFunction(FUNCTIONS.GET_ROOM_ICE_CONFIGURATION, {});
+            if (!Array.isArray(fresh?.iceServers) || fresh.iceServers.length === 0) return;
+            pc.setConfiguration({ iceServers: fresh.iceServers });
+            pc.restartIce?.();
+          } catch (iceErr) {
+            __log.warn('[Call] ICE refresh failed', { error: iceErr?.message });
+          }
+        };
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
         pc.ontrack = (e) => {
           if (remoteRef.current && e.streams[0]) {
@@ -336,11 +369,13 @@ export default function CallScreen() {
               reconnectTimerRef.current = setTimeout(() => {
                 reconnectTimerRef.current = null;
                 if (!endedRef.current && pcRef.current?.connectionState !== 'connected') {
+                  void refreshIceAndRestart();
                   setError('Connection lost.');
                 }
               }, 6000);
             }
           } else if (pc.connectionState === 'failed' && !endedRef.current) {
+            void refreshIceAndRestart();
             setError('Connection lost.');
           }
         };
@@ -407,6 +442,7 @@ export default function CallScreen() {
 
         unsubRef.current = await svc.subscribe(callId, async (data) => {
           if (cancelled || endedRef.current) return;
+          if (data.status === CALL_STATUS.ACCEPTED) peerAcceptedRef.current = true;
           if (CALL_TERMINAL_STATES.includes(data.status) && !endedRef.current) {
             const label =
               data.status === CALL_STATUS.REJECTED
@@ -428,11 +464,13 @@ export default function CallScreen() {
               await flushPendingIce();
               const answer = await pc.createAnswer();
               await pc.setLocalDescription(answer);
-              // Record server accept transition BEFORE/independently of SDP answer so
-              // `ringing -> accepted -> connected` never triggers failed-precondition.
-              await svc.respondToCall(callId, 'accept').catch((err) => {
-                __log.warn('Call accept could not be recorded', err?.message);
-              });
+              // The incoming path already recorded `accepted` when it joined
+              // (that response carried the callee's TURN credentials).
+              if (!incomingAcceptedRef.current) {
+                await svc.respondToCall(callId, 'accept').catch((err) => {
+                  __log.warn('Call accept could not be recorded', err?.message);
+                });
+              }
               await svc.setAnswer(callId, answer);
               stopRingTone();
               setStatus('connecting');
@@ -458,6 +496,19 @@ export default function CallScreen() {
           await svc.setOffer(callId, offer);
         }
       } catch (err) {
+        // A call document may already exist (and may already be accepted).
+        // Never leave it ringing/accepted just because local media or the peer
+        // connection failed to initialize.
+        if (callIdRef.current) {
+          await getCallService().finishCall(callIdRef.current, user.uid, {
+            connected: false,
+            accepted: incomingAcceptedRef.current,
+            isCaller: isCallerRef.current,
+            conversationId,
+            callType: isAudioCall ? 'audio' : 'video',
+          }).catch((finishErr) => __log.warn('[Call] init failure teardown skipped:', finishErr?.message));
+          callIdRef.current = null;
+        }
         stopMediaHardware();
         setError(err?.message || 'Could not start the call.');
         toast.error(err?.message || 'Could not start the call.');
@@ -494,7 +545,10 @@ export default function CallScreen() {
         getCallService()
           .finishCall(previousCallId, user.uid, {
             connected: connectedRef.current,
+            accepted: connectedRef.current || incomingAcceptedRef.current || peerAcceptedRef.current,
             isCaller: isCallerRef.current,
+            conversationId,
+            callType: isAudioCall ? 'audio' : 'video',
           })
           .catch((err) => __log.warn('[Call] teardown finishCall failed:', err?.message));
       }
@@ -593,7 +647,7 @@ export default function CallScreen() {
   return (
     <div className="min-h-[100dvh] text-onmedia flex flex-col" style={{ backgroundColor: tokens.color.bg.darkDeep }}>
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 bg-[var(--arv-media-overlay)] backdrop-blur">
+      <div className="arv-glass-d flex items-center justify-between gap-3 px-4 py-3 text-onmedia">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -648,7 +702,7 @@ export default function CallScreen() {
             )}
 
             {status === CALL_STATUS.ENDED ? (
-              <div className="space-y-3 max-w-xs">
+              <div className="arv-glass-f space-y-3 max-w-xs rounded-3xl p-5 text-onmedia">
                 <p className="text-base font-bold text-onmedia">{endReason || 'Call ended'}</p>
                 {elapsed > 0 && (
                   <p className="text-xs text-onmedia-muted tabular-nums">Duration · {fmt(elapsed)}</p>
@@ -673,7 +727,7 @@ export default function CallScreen() {
                 </div>
               </div>
             ) : error ? (
-              <div className="space-y-3 max-w-xs" role="alert">
+              <div className="arv-glass-f space-y-3 max-w-xs rounded-3xl p-5 text-onmedia" role="alert">
                 <p className="text-[var(--arv-error)] text-sm font-semibold">{error}</p>
                 <div className="flex items-center justify-center gap-3 pt-1">
                   <button
@@ -704,7 +758,7 @@ export default function CallScreen() {
 
         {/* Local video (PiP) — hidden for audio-only calls */}
         {!isAudioCall && status !== CALL_STATUS.ENDED && (
-          <div className="absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden border-2 border-white/20 bg-[var(--arv-bg-dark)] shadow-2xl">
+          <div className="arv-glass-c absolute bottom-4 right-4 w-28 h-40 rounded-xl overflow-hidden">
             <video ref={localRef} autoPlay playsInline muted className={cn('w-full h-full object-cover', cameraOff && !screenSharing && 'opacity-20')} />
           </div>
         )}
@@ -712,7 +766,7 @@ export default function CallScreen() {
 
       {/* Controls */}
       {status !== CALL_STATUS.ENDED && (
-        <div className="flex items-center justify-center gap-4 sm:gap-6 py-5 px-4 border-t border-white/10 bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] backdrop-blur">
+        <div className="arv-glass-e flex items-center justify-center gap-4 sm:gap-6 py-5 px-4 text-onmedia">
           <button
             type="button"
             onClick={toggleMute}

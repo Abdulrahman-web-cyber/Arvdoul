@@ -254,9 +254,6 @@ export default defineConfig(({ command, mode }) => {
           if (id.includes('node_modules/lucide-react')) {
             return 'lucide-vendor';
           }
-          if (id.includes('node_modules/konva') || id.includes('node_modules/react-konva')) {
-            return 'konva-vendor';
-          }
           if (id.includes('node_modules/@tiptap') || id.includes('node_modules/prosemirror-')) {
             return 'tiptap-vendor';
           }

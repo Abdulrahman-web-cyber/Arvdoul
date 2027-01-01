@@ -2479,8 +2479,9 @@ export async function aggregateVideoMetrics(now = new Date()): Promise<{
         if (resolved !== storedViews) patch.views = resolved;
       }
       if (likeShards !== undefined) {
-        const resolved = Math.max(storedLikes, likeShards);
-        if (resolved !== storedLikes) patch.likes = resolved;
+        // Likes can be removed; unlike views the shard sum is the exact
+        // current value and a max() would keep a stale higher total forever.
+        if (likeShards !== storedLikes) patch.likes = likeShards;
       }
       if (comments !== undefined && Number(stats.comments || 0) !== comments) {
         patch.comments = comments;
@@ -2970,6 +2971,9 @@ export async function reconcileUserFriendCounts(now = new Date()): Promise<{
                 ],
               },
             },
+            // Bounded: the IN filter is at most `chunk.length` (<=30) pairs; the
+            // cap guards against legacy duplicate edge documents.
+            limit: chunk.length * 10,
           }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
 
           const mutualIds = [...new Set(reverseEdges
@@ -3722,4 +3726,363 @@ export async function cleanupAndRetryFanoutTasks(now = new Date()): Promise<{
     continued,
     skipped,
   };
+}
+
+/**
+ * Completes ad campaigns whose `ends_at` has passed. Idempotent: it only
+ * transitions rows currently `active`, so a re-run is a no-op. The authoritative
+ * charge RPC also refuses an out-of-window campaign, so a missed run cannot let
+ * an expired campaign be billed.
+ */
+
+
+
+
+// Reconcile the community counters whose Firestore triggers were not migrated:
+// postCount (community-visible published posts) and eventCount (published
+// events). Bounded cursor over communities, one count() per row.
+export async function reconcileCommunityCounters(): Promise<{
+  processed: number; reconciled: number; nextCursor: string | null;
+}> {
+  const cursorPath = 'system/community_counter_cursor';
+  const cursorDoc = await firestoreGetDoc(cursorPath, { useAdmin: true }).catch(() => null);
+  const lastId = typeof cursorDoc?.lastId === 'string' ? cursorDoc.lastId : null;
+  const query: Record<string, unknown> = {
+    from: [{ collectionId: 'communities' }],
+    orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+    limit: 100,
+  };
+  if (lastId) {
+    query.startAt = {
+      values: [{ referenceValue: fullFirestoreDocResourceName(`communities/${lastId}`) }],
+      before: false,
+    };
+  }
+  const communities = await firestoreRunQuery('', query) as FirestoreDoc[];
+  const writes: Array<Record<string, unknown>> = [];
+  let reconciled = 0;
+  for (const community of communities) {
+    const id = String(community.__id || '');
+    if (!id) continue;
+    const [postAgg, eventAgg] = await Promise.all([
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'posts' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'communityId' }, op: 'EQUAL', value: { stringValue: id } } },
+                { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'community' } } },
+                { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+                { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+              ],
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }).catch(() => null),
+      firestoreRunAggregationQuery('', {
+        structuredQuery: {
+          from: [{ collectionId: 'events' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: 'communityId' }, op: 'EQUAL', value: { stringValue: id } } },
+                { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'published' } } },
+                { fieldFilter: { field: { fieldPath: 'isDeleted' }, op: 'EQUAL', value: { booleanValue: false } } },
+              ],
+            },
+          },
+        },
+        aggregations: [{ count: {}, alias: 'count' }],
+      }).catch(() => null),
+    ]);
+    // A failed count is not an empty community. Skipping preserves the stored
+    // value; writing a fabricated 0 would erase a real counter on a transient
+    // index/read failure.
+    if (!postAgg || !eventAgg) continue;
+    const postCount = Math.max(0, Math.floor(Number(postAgg.count || 0)));
+    const eventCount = Math.max(0, Math.floor(Number(eventAgg.count || 0)));
+    const stats = community.stats && typeof community.stats === 'object' ? community.stats as Record<string, unknown> : {};
+    if (Number(stats.postCount || 0) === postCount && Number(stats.eventCount || 0) === eventCount) continue;
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(`communities/${id}`),
+        fields: encodeFirestoreFields({
+          stats: { postCount, eventCount },
+          updatedAt: new Date(),
+        }),
+      },
+      updateMask: { fieldPaths: ['stats.postCount', 'stats.eventCount', 'updatedAt'] },
+      currentDocument: typeof community.__updateTime === 'string'
+        ? { updateTime: community.__updateTime }
+        : { exists: true },
+    });
+    reconciled += 1;
+  }
+  const nextCursor = communities.length < 100 ? null : String(communities[communities.length - 1]?.__id || '');
+  const cursorValues = { lastId: nextCursor, updatedAt: new Date() };
+  if (cursorDoc) {
+    writes.push(updateWrite(cursorPath, cursorValues,
+      typeof cursorDoc.__updateTime === 'string' ? cursorDoc.__updateTime : undefined));
+  } else {
+    writes.push({
+      update: {
+        name: fullFirestoreDocResourceName(cursorPath),
+        fields: encodeFirestoreFields(cursorValues),
+      },
+      currentDocument: { exists: false },
+    });
+  }
+  if (writes.length > 0) {
+    for (let i = 0; i < writes.length; i += 400) {
+      await firestoreCommitWrites(writes.slice(i, i + 400));
+    }
+  }
+  return { processed: communities.length, reconciled, nextCursor };
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled messages: dispatch due rows and recover a crashed claim.
+// ---------------------------------------------------------------------------
+const SCHEDULED_MESSAGE_BATCH = 100;
+const SCHEDULED_MESSAGE_STUCK_MS = 5 * 60 * 1000;
+
+function scheduledMessagePath(doc: FirestoreDoc): string {
+  return String(doc.__path || (doc.__id ? `scheduled_messages/${doc.__id}` : ''));
+}
+
+async function processScheduledMessageRow(row: FirestoreDoc, supabase: AnySupabaseClient): Promise<'sent' | 'failed' | 'skipped'> {
+  const path = scheduledMessagePath(row);
+  if (!path) return 'skipped';
+  const conversationId = String(row.conversationId || '');
+  const senderId = String(row.senderId || '');
+  const messageData = row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : null;
+  if (!conversationId || !senderId || !messageData) {
+    await firestoreCommitWrites([updateWrite(path, {
+      status: 'failed', error: 'Invalid metadata', updatedAt: new Date(),
+    })]).catch(() => null);
+    return 'failed';
+  }
+
+  const conv = await firestoreGetDoc(`conversations/${conversationId}`, { useAdmin: true }).catch(() => null);
+  if (!conv) {
+    await firestoreCommitWrites([updateWrite(path, {
+      status: 'failed', error: 'Conversation not found', updatedAt: new Date(),
+    })]).catch(() => null);
+    return 'failed';
+  }
+  const participants = Array.isArray(conv.participants) ? conv.participants.map(String) : [];
+  const silencedBy = Array.isArray(conv.silencedBy) ? conv.silencedBy.map(String) : [];
+  if (!participants.includes(senderId)) {
+    await firestoreCommitWrites([updateWrite(path, {
+      status: 'failed', error: 'Sender is no longer a participant', updatedAt: new Date(),
+    })]).catch(() => null);
+    return 'failed';
+  }
+  if (silencedBy.includes(senderId)) {
+    await firestoreCommitWrites([updateWrite(path, {
+      status: 'failed', error: 'Sender is muted in this conversation', updatedAt: new Date(),
+    })]).catch(() => null);
+    return 'failed';
+  }
+  if (String(conv.type || '') === 'channel') {
+    const admins = Array.isArray(conv.admins) ? conv.admins.map(String) : [];
+    const moderators = Array.isArray(conv.moderators) ? conv.moderators.map(String) : [];
+    if (!admins.includes(senderId) && !moderators.includes(senderId)) {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'failed', error: 'Channel posting denied', updatedAt: new Date(),
+      })]).catch(() => null);
+      return 'failed';
+    }
+  }
+  if (String(conv.type || '') === 'direct') {
+    const other = participants.find((id) => id !== senderId);
+    if (other) {
+      const [out, incoming] = await Promise.all([
+        firestoreGetDoc(`blocks/${senderId}_${other}`, { useAdmin: true }).catch(() => null),
+        firestoreGetDoc(`blocks/${other}_${senderId}`, { useAdmin: true }).catch(() => null),
+      ]);
+      if (out || incoming) {
+        await firestoreCommitWrites([updateWrite(path, {
+          status: 'failed', error: 'Blocked recipient', updatedAt: new Date(),
+        })]).catch(() => null);
+        return 'failed';
+      }
+    }
+  }
+
+  const sender = await firestoreGetDoc(`users/${senderId}`, { useAdmin: true }).catch(() => null);
+  const senderName = String(sender?.displayName || sender?.username || 'Someone');
+  const messageId = `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
+  const now = new Date();
+  const content = String(messageData.content || '').slice(0, 1000);
+  const message = {
+    id: messageId,
+    conversationId,
+    senderId,
+    senderName,
+    senderPhoto: sender?.photoURL || '',
+    type: String(messageData.type || 'text').slice(0, 24),
+    content,
+    mentions: Array.isArray(messageData.mentions) ? messageData.mentions.slice(0, 20) : [],
+    replyTo: messageData.replyTo || null,
+    forwardFrom: messageData.forwardFrom || null,
+    threadId: messageData.threadId || null,
+    threadDepth: Number(messageData.threadDepth) || 0,
+    reactions: {},
+    isEdited: false,
+    isDeleted: false,
+    deletedFor: [],
+    readBy: [],
+    deliveredTo: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  const lastMessagePath = `last_messages/${conversationId}`;
+  const lastMessageDoc = await firestoreGetDoc(lastMessagePath, { useAdmin: true }).catch(() => null);
+  const lastMessageValues = {
+    messageId,
+    text: content.length > 50 ? `${content.slice(0, 50)}…` : content,
+    senderId,
+    type: message.type,
+    timestamp: now,
+    updatedAt: now,
+  };
+  const lastMessageWrite = lastMessageDoc
+    ? updateWrite(lastMessagePath, lastMessageValues, typeof lastMessageDoc.__updateTime === 'string' ? lastMessageDoc.__updateTime : undefined)
+    : {
+        update: {
+          name: fullFirestoreDocResourceName(lastMessagePath),
+          fields: encodeFirestoreFields(lastMessageValues),
+        },
+        currentDocument: { exists: false },
+      };
+  const writes: Array<Record<string, unknown>> = [
+    {
+      update: {
+        name: fullFirestoreDocResourceName(`conversations/${conversationId}/messages/${messageId}`),
+        fields: encodeFirestoreFields(message),
+      },
+      currentDocument: { exists: false },
+    },
+    lastMessageWrite,
+    updateWrite(`conversations/${conversationId}`, { lastActivity: now, updatedAt: now }, typeof conv.__updateTime === 'string' ? conv.__updateTime : undefined),
+    updateWrite(path, { status: 'sent', sentAt: now, processingStartedAt: now }),
+  ];
+  try {
+    await firestoreCommitWrites(writes);
+  } catch (error) {
+    if (isFirestoreConflictError(error)) return 'skipped';
+    throw error;
+  }
+
+  const recipients = participants.filter((uid) => uid !== senderId);
+  const isGroup = String(conv.type || '') === 'group';
+  await Promise.allSettled(recipients.map((uid) => dispatchAuthoritativeNotification(supabase, {
+    recipientId: uid,
+    type: isGroup ? 'group_message' : 'message',
+    title: isGroup ? `${senderName} in ${String(conv.name || 'your group')}` : `Message from ${senderName}`,
+    message: content ? content.slice(0, 120) : 'Sent you a message',
+    senderId,
+    actionUrl: `/messages/${conversationId}`,
+    metadata: { conversationId, messageId },
+    idempotencyKey: `scheduled_message_${messageId}_${uid}`,
+    enqueuePush: false,
+    immediateDrain: false,
+  })));
+  return 'sent';
+}
+
+// dispatchDueScheduledMessages needs the Supabase client for notification
+// persistence; the worker passes it in so the job stays inside one entrypoint.
+export async function dispatchDueScheduledMessages(supabase: AnySupabaseClient): Promise<{
+  scanned: number; sent: number; failed: number; skipped: number;
+}> {
+  const now = new Date();
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'scheduled_messages' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'scheduleAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: now.toISOString() } } },
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+        ],
+      },
+    },
+    limit: SCHEDULED_MESSAGE_BATCH,
+  }, { useAdmin: true });
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+  for (const row of rows as FirestoreDoc[]) {
+    // Claim before doing any work. A second worker sees `processing`, not
+    // `pending`, and the recovery job returns a crashed claim to `pending`.
+    const path = scheduledMessagePath(row);
+    if (!path) { skipped += 1; continue; }
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'processing',
+        processingStartedAt: new Date(),
+        updatedAt: new Date(),
+      }, typeof row.__updateTime === 'string' ? row.__updateTime : undefined)]);
+    } catch (error) {
+      if (isFirestoreConflictError(error)) { skipped += 1; continue; }
+      throw error;
+    }
+    const outcome = await processScheduledMessageRow({ ...row, status: 'processing' }, supabase);
+    if (outcome === 'sent') sent += 1;
+    else if (outcome === 'failed') failed += 1;
+    else skipped += 1;
+  }
+  return { scanned: rows.length, sent, failed, skipped };
+}
+
+export async function recoverStuckScheduledMessages(now = new Date()): Promise<{
+  scanned: number; recovered: number;
+}> {
+  const cutoff = new Date(now.getTime() - SCHEDULED_MESSAGE_STUCK_MS);
+  const rows = await firestoreRunQuery('', {
+    from: [{ collectionId: 'scheduled_messages' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'processing' } } },
+          { fieldFilter: { field: { fieldPath: 'processingStartedAt' }, op: 'LESS_THAN', value: { timestampValue: cutoff.toISOString() } } },
+        ],
+      },
+    },
+    limit: 50,
+  }, { useAdmin: true });
+  let recovered = 0;
+  for (const row of rows as FirestoreDoc[]) {
+    const path = scheduledMessagePath(row);
+    if (!path) continue;
+    try {
+      await firestoreCommitWrites([updateWrite(path, {
+        status: 'pending',
+        processingError: 'Recovered from stuck processing',
+        updatedAt: new Date(),
+      }, typeof row.__updateTime === 'string' ? row.__updateTime : undefined)]);
+      recovered += 1;
+    } catch (error) {
+      if (!isFirestoreConflictError(error)) throw error;
+    }
+  }
+  return { scanned: rows.length, recovered };
+}
+
+export async function expireDueAdCampaigns(supabase: AnySupabaseClient): Promise<{
+  status: 'ok';
+  ended: number;
+}> {
+  const { data, error } = await supabase.rpc('arvdoul_expire_ad_campaigns');
+  if (error) throw new Error(`Ad campaign expiry failed: ${error.message}`);
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  const ended = Math.max(0, Number(row?.ended_count) || 0);
+  return { status: 'ok', ended };
 }

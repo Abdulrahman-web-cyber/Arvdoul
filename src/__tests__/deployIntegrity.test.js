@@ -83,8 +83,13 @@ function clientCalledFunctions() {
 describe('Cloud Functions deploy integrity', () => {
   const deployed = loadDeployedExports();
 
-  test('index.js exports every function the app calls', () => {
-    const missing = [...clientCalledFunctions()].filter((n) => !deployed.has(n)).sort();
+  test('every function the app calls is owned by Functions or an Edge route', () => {
+    const edgeSource = fs.readFileSync(
+      path.join(root, 'src', 'services', 'supabaseEdgeClient.js'),
+      'utf8'
+    );
+    const edgeNames = new Set([...edgeSource.matchAll(/^\s*([A-Za-z0-9_]+):\s*\{\s*fn:/gm)].map((m) => m[1]));
+    const missing = [...clientCalledFunctions()].filter((n) => !deployed.has(n) && !edgeNames.has(n)).sort();
     expect(missing).toEqual([]);
   });
 
@@ -152,7 +157,15 @@ describe('Client callable contract (FUNCTIONS map)', () => {
     );
     const names = [...callableService.matchAll(/^\s*[A-Z_]+:\s*'([^']+)'/gm)].map((m) => m[1]);
     expect(names.length).toBeGreaterThan(100);
-    const missing = names.filter((n) => !deployed.has(n)).sort();
+    const edgeSource = fs.readFileSync(
+      path.join(root, 'src', 'services', 'supabaseEdgeClient.js'),
+      'utf8'
+    );
+    const edgeNames = new Set([...edgeSource.matchAll(/^\s*([A-Za-z0-9_]+):\s*\{\s*fn:/gm)].map((m) => m[1]));
+    // Supabase is the primary runtime. A key is valid when either the legacy
+    // Functions export or the Edge route map implements it; the baseline test
+    // separately rejects an Edge mapping that does not exist.
+    const missing = names.filter((n) => !deployed.has(n) && !edgeNames.has(n)).sort();
     expect(missing).toEqual([]);
   });
 

@@ -13,7 +13,9 @@
 //
 // Deploy with `--no-verify-jwt`.
 
-import { buildCorsHeaders, constantTimeEqual, jsonResponse } from '../_shared/firebaseAuth.ts';
+import { buildCorsHeaders, constantTimeEqual, jsonResponse ,
+  verifyRequestAppCheck
+} from '../_shared/firebaseAuth.ts';
 import {
   handleAdminResolveAdDispute,
   handleBoostPost,
@@ -82,6 +84,12 @@ import {
   patchSubscriptionByStripeId,
   resolveStripeChargeInvoiceId,
 } from '../_shared/stripeAndMonetization.ts';
+import {
+  handleInitializePaystackPurchase,
+  handleVerifyPaystackPurchase,
+  paystackSecret,
+  settlePaystackReference,
+} from '../_shared/paystackHandlers.ts';
 import {
   handleAdminAdjustCoinBalance,
   handleAdminAdvanceHistoricalPnlRollup,
@@ -185,6 +193,20 @@ async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
   return Array.from(sig).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+async function hmacSha512Hex(secret: string, payload: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifyPaystackSignature(rawBody: string, signature: string, secret: string): Promise<boolean> {
+  if (!signature || !secret) return false;
+  const expected = await hmacSha512Hex(secret, rawBody);
+  return constantTimeEqual(expected, signature);
+}
+
 async function verifyStripeSignature(rawBody: string, sigHeader: string, secret: string): Promise<boolean> {
   if (!rawBody || !sigHeader || !secret) return false;
   const parts = Object.fromEntries(
@@ -222,6 +244,7 @@ Deno.serve(async (req: Request) => {
           ledger: 'postgresql_atomic',
           stripeApi: stripeSecretConfigured ? 'configured' : 'unconfigured',
           stripeWebhook: stripeWebhookSecret ? 'configured' : 'unconfigured',
+          paystack: paystackSecret() ? 'configured' : 'unconfigured',
           internalAdPlatform: 'configured',
           adsenseBoundary: 'strictly_separate_client_only',
         },
@@ -230,6 +253,29 @@ Deno.serve(async (req: Request) => {
     }
 
     const { supabase } = createServiceSupabaseClient();
+
+    // ------------------------------------------------------------------
+    // Paystack webhook (raw-body HMAC-SHA512 verification)
+    // ------------------------------------------------------------------
+    if (route === '/webhooks/paystack' && req.method === 'POST') {
+      const paystackKey = paystackSecret();
+      if (!paystackKey) {
+        return jsonResponse({ success: false, error: 'PAYSTACK_SECRET_KEY is not configured.' }, 503, req);
+      }
+      const rawBody = await req.text();
+      const signature = String(req.headers.get('x-paystack-signature') || '');
+      if (!await verifyPaystackSignature(rawBody, signature, paystackKey)) {
+        return jsonResponse({ success: false, error: 'Invalid Paystack webhook signature.' }, 400, req);
+      }
+      const evt = JSON.parse(rawBody) as { event?: string; data?: Record<string, unknown> };
+      if (String(evt.event || '') !== 'charge.success') {
+        return jsonResponse({ success: true, ignored: true }, 200, req);
+      }
+      const reference = String(evt.data?.reference || '').trim();
+      if (!reference) return jsonResponse({ success: false, error: 'Missing Paystack reference.' }, 400, req);
+      const result = await settlePaystackReference(supabase, reference);
+      return jsonResponse({ success: true, result }, 200, req);
+    }
 
     // ------------------------------------------------------------------
     // Stripe webhook (raw-body HMAC verification, NEVER Firebase bearer)
@@ -670,6 +716,9 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ received: true, eventId }, 200, req);
     }
 
+    if (!(await verifyRequestAppCheck(req))) {
+      return jsonResponse({ success: false, error: { code: 'functions/unauthenticated', message: 'Valid Firebase App Check attestation required.' } }, 401, req);
+    }
     // All RPC endpoints require verified Firebase user identity
     const caller = await authenticateFirebaseRequest(req, { requireVerified: true, checkRevocation: true });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
@@ -697,6 +746,12 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     // Stripe PaymentIntents & Subscriptions
     // ------------------------------------------------------------------
+    if (rpc === 'initializePaystackPurchase') {
+      return jsonResponse(await handleInitializePaystackPurchase(supabase, caller, body), 200, req);
+    }
+    if (rpc === 'verifyPaystackPurchase') {
+      return jsonResponse(await handleVerifyPaystackPurchase(supabase, caller, body), 200, req);
+    }
     if (rpc === 'purchaseCoins') {
       return jsonResponse(await handlePurchaseCoins(supabase, caller, body), 200, req);
     }

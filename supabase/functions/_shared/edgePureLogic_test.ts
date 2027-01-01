@@ -149,3 +149,66 @@ Deno.test('TURN credentials are short-lived, user-bound coturn REST credentials'
   equal(buildTurnCredentials({ urls: 'turn:relay', secret: '', uid: 'alice' }), null);
   equal(buildTurnCredentials({ urls: 'turn:relay', secret: 's3cret', uid: '' }), null);
 });
+
+import { expireDueAdCampaigns } from './firestoreScheduledJobs.ts';
+
+Deno.test('ad campaign expiry calls the authoritative RPC and returns ended_count', async () => {
+  let calledRpc = '';
+  const fake = {
+    rpc: (name: string) => {
+      calledRpc = name;
+      return Promise.resolve({ data: { ended_count: 3 }, error: null });
+    },
+  };
+  const result = await expireDueAdCampaigns(fake as never);
+  if (calledRpc !== 'arvdoul_expire_ad_campaigns') throw new Error(`unexpected rpc: ${calledRpc}`);
+  if (result.ended !== 3) throw new Error(`expected 3 ended, got ${result.ended}`);
+});
+
+Deno.test('ad campaign expiry throws so the job is recorded failed on rpc error', async () => {
+  const fake = { rpc: () => Promise.resolve({ data: null, error: { message: 'boom' } }) };
+  let threw = false;
+  try {
+    await expireDueAdCampaigns(fake as never);
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error('expected expiry to throw on rpc error');
+});
+
+
+import { canViewRelationshipList } from './relationshipHandlers.ts';
+
+Deno.test('relationship list visibility honors owner, private and scoped access', () => {
+  equal(canViewRelationshipList({ isOwner: true, isPrivate: true, scope: 'ONLY_ME', isFollower: false, isConnection: false }), true);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: true, scope: 'EVERYONE', isFollower: false, isConnection: false }), false);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: true, scope: 'EVERYONE', isFollower: true, isConnection: false }), true);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'EVERYONE', isFollower: false, isConnection: false }), true);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'FOLLOWERS', isFollower: false, isConnection: false }), false);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'FOLLOWERS', isFollower: true, isConnection: false }), true);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'CONNECTIONS', isFollower: true, isConnection: false }), false);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'CONNECTIONS', isFollower: true, isConnection: true }), true);
+  equal(canViewRelationshipList({ isOwner: false, isPrivate: false, scope: 'ONLY_ME', isFollower: true, isConnection: true }), false);
+});
+
+
+import { resolveDailyUploadLimit } from './uploadQuota.ts';
+
+Deno.test('upload quota resolves Spark tier limits and separate namespace ceilings', () => {
+  equal(resolveDailyUploadLimit({}, 'videos'), 15);
+  equal(resolveDailyUploadLimit({ isVerified: true }, 'videos'), 100);
+  equal(resolveDailyUploadLimit({}, 'comments'), 100);
+  equal(resolveDailyUploadLimit({}, 'messages'), 500);
+  equal(resolveDailyUploadLimit({}, 'avatars'), 50);
+  equal(resolveDailyUploadLimit({}, 'posts'), 200);
+});
+
+
+import { paystackAmountKobo } from './paystackHandlers.ts';
+
+Deno.test('Paystack NGN amount conversion is server-side and fails closed without a rate', () => {
+  equal(paystackAmountKobo(1000, 1500), 1500000);
+  let threw = false;
+  try { paystackAmountKobo(1000, 0); } catch { threw = true; }
+  equal(threw, true);
+});

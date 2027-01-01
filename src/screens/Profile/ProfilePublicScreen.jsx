@@ -1,4 +1,5 @@
 import { logger as __log } from '../../utils/Logger.js';
+import { adaptiveTimeoutMs } from '../../utils/networkQuality.js';
 import { logIgnored } from '../../utils/logIgnored.js';
 /**
  * Production-grade public profile viewing screen for other creators & users.
@@ -205,7 +206,7 @@ export default function ProfilePublicScreen() {
 
     const safetyTimer = setTimeout(() => {
       if (isMountedRef.current) setLocalLoading(false);
-    }, 6000);
+    }, adaptiveTimeoutMs(6000));
 
     try {
       const userService = getUserService();
@@ -922,7 +923,7 @@ export default function ProfilePublicScreen() {
             <button
               type="button"
               onClick={handleSafeBack}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-arv-surface-inset hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
             </button>
@@ -987,7 +988,7 @@ export default function ProfilePublicScreen() {
             <button
               type="button"
               onClick={handleSafeBack}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-white/10 hover:opacity-90 transition-opacity cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl font-semibold text-sm bg-arv-surface-secondary dark:bg-arv-surface-inset hover:opacity-90 transition-opacity cursor-pointer"
             >
               Go Back
             </button>
@@ -1273,6 +1274,7 @@ export default function ProfilePublicScreen() {
                     const list = (posts || []).filter(
                       (p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
                     );
+                    const pagesComplete = storePostsHasMore !== true;
                     const typeOf = (p) => String(p.type || '').toLowerCase();
                     const vibePosts = list.filter((p) => {
                       const t = typeOf(p);
@@ -1282,12 +1284,19 @@ export default function ProfilePublicScreen() {
                       ...((storiesForTarget || []).map((s) => s?.id).filter(Boolean)),
                       ...vibePosts.map((p) => p?.id).filter(Boolean),
                     ]);
+                    const derivedPosts = list.filter((p) => {
+                      const t = typeOf(p);
+                      return t !== 'audio' && t !== 'track' && t !== 'story' && t !== 'vibe' && p.isStory !== true && p.isVibe !== true;
+                    }).length;
+                    // A 12-post page is not the profile total. Use the server
+                    // aggregate, else omit the count until paging completes.
+                    const authoritativePosts = Number(effectiveProfile?.postCount);
+                    const postsCount = Number.isSafeInteger(authoritativePosts) && authoritativePosts >= derivedPosts
+                      ? authoritativePosts
+                      : (pagesComplete ? derivedPosts : undefined);
                     return {
-                      posts: list.filter((p) => {
-                        const t = typeOf(p);
-                        return t !== 'audio' && t !== 'track' && t !== 'story' && t !== 'vibe' && p.isStory !== true && p.isVibe !== true;
-                      }).length,
-                      videos: list.filter((p) => {
+                      posts: postsCount,
+                      videos: pagesComplete ? list.filter((p) => {
                         const t = typeOf(p);
                         return (
                           t === 'video' ||
@@ -1296,8 +1305,8 @@ export default function ProfilePublicScreen() {
                           Boolean(p.videoURL || p.videoUrl || p.mediaType === 'video') ||
                           (Array.isArray(p.media) && p.media.some((m) => m?.type === 'video'))
                         );
-                      }).length,
-                      reels: list.filter((p) => {
+                      }).length : undefined,
+                      reels: pagesComplete ? list.filter((p) => {
                         const t = typeOf(p);
                         return (
                           t === 'reel' ||
@@ -1306,8 +1315,8 @@ export default function ProfilePublicScreen() {
                           p.isSpark === true ||
                           (t === 'video' && (p.aspectRatio === '9:16' || p.isVertical))
                         );
-                      }).length,
-                      photos: list.filter((p) => {
+                      }).length : undefined,
+                      photos: pagesComplete ? list.filter((p) => {
                         const t = typeOf(p);
                         if (t === 'story' || t === 'vibe' || p.isStory === true || p.isVibe === true) return false;
                         const isVidOrAudio =
@@ -1342,12 +1351,12 @@ export default function ProfilePublicScreen() {
                             (Array.isArray(p.media) && p.media.length > 0)
                           )
                         );
-                      }).length,
+                      }).length : undefined,
                       stories: Math.max(mergedVibeIds.size, (storiesForTarget || []).length),
-                      audio: list.filter((p) => {
+                      audio: pagesComplete ? list.filter((p) => {
                         const t = typeOf(p);
                         return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl || p.soundUrl || p.waveform || p.bpm || p.genre);
-                      }).length,
+                      }).length : undefined,
                       saved: 0,
                       tagged: (() => {
                         const seenTagged = new Set();

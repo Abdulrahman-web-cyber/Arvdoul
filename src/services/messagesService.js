@@ -686,8 +686,8 @@ class UltimateMessagingService {
       const next = parsed && typeof parsed === 'object' ? parsed : {};
       next[flag] = Date.now();
       window.localStorage.setItem('arvdoul_spark_idx_hints', JSON.stringify(next));
-    } catch {
-      // Ignore storage quota / privacy mode errors
+    } catch (err) {
+      logIgnored('src/services/messagesService.js:sparkIndexHints')(err);
     }
   }
 
@@ -1187,6 +1187,18 @@ class UltimateMessagingService {
     if (blocked1 || blocked2) {
       const err = new Error('Message blocked'); err.code = 'messaging/blocked'; throw err;
     }
+    // A restrict is softer than a block: an existing accepted request still
+    // works, but new traffic is routed to the recipient's request inbox instead
+    // of landing in their main thread.
+    const userService = await this._getUserService();
+    const restricted = await userService.isRestricted(recipientId, senderId);
+    if (restricted?.restricted || restricted?.success === false) {
+      if (await this._hasAcceptedMessageRequest(senderId, recipientId)) return true;
+      const err = new Error('This user has restricted messages from you');
+      err.code = 'messaging/privacy';
+      err.privacyReason = 'restricted';
+      throw err;
+    }
     const settings = await this.getUserPrivacySettings(recipientId);
     const permission = settings.messagePermission || MESSAGING_CONFIG.PRIVACY.DEFAULT_MESSAGE_SETTING;
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.NOBODY) {
@@ -1197,7 +1209,6 @@ class UltimateMessagingService {
       throw err;
     }
     if (permission === MESSAGING_CONFIG.PRIVACY.MESSAGE_PERMISSIONS.FRIENDS_ONLY) {
-      const userService = await this._getUserService();
       const followStatus = await userService.getFollowStatus(senderId, recipientId);
       const reverseFollow = await userService.getFollowStatus(recipientId, senderId);
       if (!followStatus.isFollowing || !reverseFollow.isFollowing) {
@@ -1213,8 +1224,17 @@ class UltimateMessagingService {
 
   async getBlockedUsers(userId) {
     const { getSocialGraphService } = await import('./socialGraphService.js');
-    const res = await getSocialGraphService().listConnections(userId, 'blocked', { viewerId: userId, limit: 100 });
-    return res.connections.map((c) => c.id || c.uid).filter(Boolean);
+    const graph = getSocialGraphService();
+    const ids = [];
+    let cursor = null;
+    for (let page = 0; page < 10; page += 1) {
+      const res = await graph.listConnections(userId, 'blocked', { viewerId: userId, limit: 100, cursor });
+      if (res?.success === false) throw new Error('Blocked accounts are unavailable');
+      ids.push(...(res?.connections || []).map((c) => c.id || c.uid).filter(Boolean));
+      cursor = res?.nextCursor || null;
+      if (!cursor) break;
+    }
+    return ids;
   }
 
   /** Uids in a block relationship with `userId` in EITHER direction (viewer
@@ -1533,7 +1553,7 @@ class UltimateMessagingService {
         const cached = this.messagesCache.get(cacheKey);
         if (cached && options.cacheFirst !== false) {
           this.metrics.cacheHits++;
-          span.setOutcome('hit');
+          span?.setOutcome?.('hit');
           return { ...cached, cached: true };
         }
         this.metrics.cacheMisses++;
@@ -1588,26 +1608,65 @@ class UltimateMessagingService {
           }
           this._trackRead('getUserConversations', 1);
           const hasDirect = snap.docs.some((d) => d.data()?.type === 'direct');
-          let blockedPairs = new Set();
-          if (!options.includeHidden && hasDirect) {
-            const blocked = await this._getBlockedPairs(userId);
-            if (!blocked.complete) {
-              throw blocked.failure || new Error('messaging/block-filter-unavailable');
-            }
-            blockedPairs = blocked.ids;
-          }
-          let conversations = [];
+          // The safety graph read used to run serially before the four hydration
+          // batches, adding its full latency to every inbox load. Start it now and
+          // let it overlap them; the block filter is applied after the await.
+          const blockedPromise = (!options.includeHidden && hasDirect)
+            ? this._getBlockedPairs(userId)
+            : Promise.resolve({ complete: true, ids: new Set() });
+
+          let rawConversations = [];
           snap.forEach(doc => {
             const conv = { id: doc.id, ...doc.data() };
             if (conv.isActive === false) return;
             if (!options.includeHidden && conv.hiddenFor?.includes(userId)) return;
-            if (blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
-              const other = conv.participants.find(p => p !== userId);
-              if (other && blockedPairs.has(other)) return;
-            }
-            conversations.push(conv);
+            rawConversations.push(conv);
           });
-          conversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
+          rawConversations.sort((a, b) => (this._toMillis(b.lastActivity || b.updatedAt || b.createdAt) || 0) - (this._toMillis(a.lastActivity || a.updatedAt || a.createdAt) || 0));
+
+          const allParticipantIds = new Set();
+          rawConversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
+          const directCounterparts = [...new Set(
+            rawConversations
+              .filter(c => c.type === 'direct' && Array.isArray(c.participants))
+              .map(c => c.participants.find(p => p !== userId))
+              .filter(Boolean)
+          )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
+
+          const convIds = rawConversations.map(c => c.id);
+          const convIdsMissingLastMsg = rawConversations
+            .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
+            .map((c) => c.id);
+          const activityById = new Map(rawConversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
+          const readAtById = new Map(rawConversations.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
+
+          const [blocked, details, presenceMap, lastMessages, unreadByConv] = await Promise.all([
+            blockedPromise,
+            this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({})),
+            directCounterparts.length
+              ? import('./socialGraphService.js')
+                  .then(({ getSocialGraphService }) => getSocialGraphService().getPresenceMap(directCounterparts))
+                  .catch((err) => {
+                    logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
+                    return new Map();
+                  })
+              : Promise.resolve(new Map()),
+            convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
+            this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
+          ]);
+
+          if (!blocked.complete) {
+            throw blocked.failure || new Error('messaging/block-filter-unavailable');
+          }
+          const blockedPairs = blocked.ids;
+          let conversations = rawConversations.filter((conv) => {
+            if (!options.includeHidden && blockedPairs.size && conv.type === 'direct' && Array.isArray(conv.participants)) {
+              const other = conv.participants.find(p => p !== userId);
+              if (other && blockedPairs.has(other)) return false;
+            }
+            return true;
+          });
+
           if (usedFallback && options.startAfter) {
             const cursorIdx = conversations.findIndex((c) => c.id === String(options.startAfter));
             if (cursorIdx === -1) {
@@ -1621,36 +1680,6 @@ class UltimateMessagingService {
               conversations = conversations.slice(cursorIdx + 1);
             }
           }
-
-          const allParticipantIds = new Set();
-          conversations.forEach(c => (c.participants || []).forEach(p => allParticipantIds.add(p)));
-          const directCounterparts = [...new Set(
-            conversations
-              .filter(c => c.type === 'direct' && Array.isArray(c.participants))
-              .map(c => c.participants.find(p => p !== userId))
-              .filter(Boolean)
-          )].slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE);
-
-          const convIds = conversations.map(c => c.id);
-          const convIdsMissingLastMsg = conversations
-            .filter((c) => !c.lastMessage || (typeof c.lastMessage === 'object' && !c.lastMessage.messageId && !c.lastMessage.text))
-            .map((c) => c.id);
-          const activityById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastActivity || c.updatedAt || c.createdAt) || 0]));
-          const readAtById = new Map(conversations.map((c) => [c.id, this._toMillis(c.lastRead?.[userId]) || 0]));
-
-          const [details, presenceMap, lastMessages, unreadByConv] = await Promise.all([
-            this._getParticipantDetailsBatch([...allParticipantIds]).catch(() => ({})),
-            directCounterparts.length
-              ? import('./socialGraphService.js')
-                  .then(({ getSocialGraphService }) => getSocialGraphService().getPresenceMap(directCounterparts))
-                  .catch((err) => {
-                    logger.warn('[messagesService] inbox presence read failed; dots render offline', { error: err?.message });
-                    return new Map();
-                  })
-              : Promise.resolve(new Map()),
-            convIdsMissingLastMsg.length > 0 ? this._fetchLastMessages(convIdsMissingLastMsg).catch(() => new Map()) : Promise.resolve(new Map()),
-            this._fetchUnreadCounts(userId, convIds, { activityById, readAtById }).catch(() => new Map()),
-          ]);
 
           const enriched = conversations.map(c => {
             const other = c.type === 'direct' ? (c.participants || []).find(p => p !== userId) : null;
@@ -2425,7 +2454,7 @@ class UltimateMessagingService {
         const cached = this.messagesCache.get(cacheKey);
         if (cached && options.cacheFirst !== false) {
           this.metrics.cacheHits++;
-          span.setOutcome('hit');
+          span?.setOutcome?.('hit');
           return { ...cached, cached: true };
         }
         this.metrics.cacheMisses++;
@@ -5619,12 +5648,9 @@ class UltimateMessagingService {
         const results = await Promise.allSettled(promises);
         const failed = results.filter((res) => res.status === 'rejected');
         if (failed.length > 0) {
-          logger.warn('[messagesService] unread total shard read failed; badge may be low', {
-            userId,
-            failed: failed.length,
-            total: results.length,
-            error: failed[0].reason?.message,
-          });
+          // A partial shard sum is not the account's unread total. Throwing
+          // keeps the last known badge instead of showing a fabricated lower one.
+          throw new Error('Message unread total is unavailable');
         }
         let total = 0;
         results.forEach((res) => {
@@ -5702,13 +5728,8 @@ class UltimateMessagingService {
     const results = await Promise.allSettled(shardPromises);
     const failed = results.filter((res) => res.status === 'rejected');
     if (failed.length > 0) {
-      logger.warn('[messagesService] unread shard read failed; count may be low', {
-        userId,
-        conversationId,
-        failed: failed.length,
-        total: results.length,
-        error: failed[0].reason?.message,
-      });
+      // Never report a partial conversation unread count as the real one.
+      throw new Error('Conversation unread count is unavailable');
     }
     let total = 0;
     results.forEach((res) => {

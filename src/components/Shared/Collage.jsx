@@ -94,9 +94,13 @@ export default function Collage({
 
   // Add more images
   const handleAddImage = (e) => {
-    const files = Array.from(e.target.files || [])
+    const picked = Array.from(e.target.files || []);
+    const files = picked
       .filter((f) => isSupportedImageFile(f))
       .map((f) => normalizeImageFile(f));
+    if (files.length < picked.length) {
+      toast.error('Some files were skipped — use JPEG, PNG, WebP, GIF, HEIC or AVIF images.');
+    }
     if (!files.length) {
       e.target.value = '';
       return;
@@ -345,14 +349,18 @@ export default function Collage({
       const exportUrl = URL.createObjectURL(blob);
       const file = new File([blob], `collage_${Date.now()}.jpg`, { type: 'image/jpeg' });
 
-      toast.success('Collage created successfully', { id: 'collage_export' });
-      setIsExporting(false);
-
       if (saveDirectlyToPost && onSave) {
-        onSave({ file, blob, url: exportUrl });
+        const accepted = await onSave({ file, blob, url: exportUrl });
+        if (accepted === false) {
+          URL.revokeObjectURL(exportUrl);
+          setIsExporting(false);
+          return;
+        }
+        toast.success('Collage added to your post', { id: 'collage_export' });
+        setIsExporting(false);
         setTimeout(() => {
           try { URL.revokeObjectURL(exportUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:353')(error); /* noop */ }
-        }, 1500);
+        }, 30000);
       } else {
         // Download to device
         const a = document.createElement('a');
@@ -361,9 +369,11 @@ export default function Collage({
         document.body.appendChild(a);
         a.click();
         a.remove();
+        toast.success('Collage downloaded', { id: 'collage_export' });
+        setIsExporting(false);
         setTimeout(() => {
           try { URL.revokeObjectURL(exportUrl); } catch (error) { logIgnored('src/components/Shared/Collage.jsx:364')(error); /* noop */ }
-        }, 4000);
+        }, 30000);
       }
     } catch (err) {
       __log.error('Collage export error:', err);

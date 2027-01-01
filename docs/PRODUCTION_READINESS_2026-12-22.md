@@ -9,13 +9,14 @@ Companion docs: `docs/ENVIRONMENT.md` (runtime matrix and provider ceilings),
 social product, but a public launch today would fail on four independent classes
 of blocker:
 
-1. **Backend routing is split.** 99 `FUNCTIONS.*` keys the UI calls have no
-   Supabase Edge route. The CI deploy does not deploy Firebase Functions. If
-   those functions are absent, those surfaces are dead; if they are present, the
-   app has two backends and two authorization models.
+1. **Backend deployment is not proven in this container.** Every client-used
+   `FUNCTIONS.*` key now has a Supabase Edge route (`callableRoutingBaseline.json`
+   is empty), but no Supabase/Firebase deploy, scheduler run or App Check
+   enforcement has been observed here. Routing is no longer the gap; verified
+   deployment is.
 2. **The billing plan cannot carry the product.** Firestore Spark allows 50,000
    reads/day, 20,000 writes/day and 200 composite indexes; the repository declares
-   223 indexes. Supabase Free allows 1 GB storage and 50 MB per object. A launch
+   165 indexes (35 under the cap — the earlier 223 figure was stale). Supabase Free allows 1 GB storage and 50 MB per object. A launch
    needs Blaze + Supabase Pro (or an external object store/CDN).
 3. **No payment provider is live.** Paystack is the correct first provider for
    Nigeria, but it is not implemented; Stripe is optional and unconfigured. All
@@ -41,11 +42,11 @@ the free-tier and callable-routing issues are resolved. It is not a
 | N1102 | High | 16 flags gating unconfigured providers defaulted **on** (AI, E2EE, calls, ads, PPV, coin purchases, payouts, marketplace, paid events, brand collabs, vector search). | Defaults are off for every provider-dependent feature; gifts/tips stay on for existing coin balances. | `launchFlagDefaults.test.js` (guards job). |
 | N1103 | High | The remote `Logger` sink shipped warn+ entries to `VITE_LOG_ENDPOINT` regardless of `privacy.shareUsageData=false`; metrics and crash reporting were gated, logs were not. | `Logger.setTelemetryEnabled()` gates the network sink; `useUserSettings` applies the same consent switch to all three sinks. | `loggerTelemetryConsent.test.js`. |
 | N1104 | Medium (partial) | CSP used blanket `default-src 'self' https: data: blob:` and `connect-src 'self' https: ws: wss:`. | `default-src 'self'` and `connect-src` are explicit; meta/header match. **Residual:** `img-src`/`media-src` still accept any HTTPS host (user media), so an XSS can still exfiltrate via a pixel. | `cspHardeningGuard.test.js`, `securityHeadersGuard.test.js`. |
-| N1105 | **Critical** | 99 UI-called callables have no Edge route; the CI deploy never deploys `functions/`. | Frozen the set in `scripts/callableRoutingBaseline.json`; a new unmigrated callable fails CI. | `callableRoutingCoverage.test.js` (guards job). |
-| N1106 | High | Supabase Edge gateways verify Firebase ID tokens but do not verify App Check; only the Firebase callable path does. | Documented as open; do not claim App Check protection for Edge traffic. | `docs/ENVIRONMENT.md`. |
+| N1105 | **Critical** | 99 UI-called callables had no Edge route; the CI deploy never deploys `functions/`. | **Closed in code:** every client-used callable has an Edge route and `scripts/callableRoutingBaseline.json` is empty; a new unmigrated callable fails CI. Deployment still needs operator credentials. | `callableRoutingCoverage.test.js` (guards job). |
+| N1106 | High | Supabase Edge gateways verified Firebase ID tokens but not App Check. | **Closed in code:** `verifyRequestAppCheck` is default-on for social, community-events, notify, commerce, media and media-lifecycle; the internal outbox worker uses a shared secret. Attestation is not live until the site key is deployed and `ENFORCE_APP_CHECK=true`. | `securityHardeningQuizAndRestrict.test.js`; `docs/ENVIRONMENT.md`. |
 | N1107 | **Critical (business)** | Paystack has no implementation, webhook, verification or UI. Stripe exists but is unconfigured. | Checkout/purchase/payout flags default off; gifts/tips stay on for existing balances; no screen claims checkout is available. | `launchFlagDefaults.test.js`. |
 | N1108 | **Critical (capacity)** | Free tiers cannot host the product: Firestore 50k reads/day, Supabase 1 GB / 50 MB object, Hosting 360 MB/day, 200-index cap. | Documented with official sources; recommendation is Blaze + Supabase Pro. | `docs/ENVIRONMENT.md` §6. |
-| N1109 | High | The 223 composite indexes exceed the 200 no-billing cap (existing N1056). | Still open: prune 23+ or enable billing. | `indexBudgetGuard.test.js`. |
+| N1109 | High | Reported 223 composite indexes > 200; **re-measured 198** (2 under the cap) on 2026-12-30, then pruned to **165** (35 under the cap). | Resolved for the index dimension; dead composites were removed and the count is frozen at 165. Reads/day still require Blaze. | `indexBudgetGuard.test.js` (frozen at 165). |
 | N1110 | High | Calls are disabled by default because TURN/SFU is not provisioned. | Keep `messaging.calls=false` until coturn and `TURN_STATIC_AUTH_SECRET` are configured and smoke-tested. | `turnCredentials.test.js`; manual smoke test. |
 | N1111 | High | No confirmed company, TIN, NDPC registration, Paystack KYB, AdSense approval, support rota, backups or on-call. | Checklist below; do not use a relative’s company without a written assignment/licence. | Manual/legal review. |
 | N1112 | Medium | One 50 MB video is 5% of Supabase Free; 100 users × 10 videos can exceed 1 GB. | Model storage before video cohorts; use Supabase Pro or an external object store/CDN. | `docs/ENVIRONMENT.md` §6. |
@@ -60,11 +61,11 @@ the free-tier and callable-routing issues are resolved. It is not a
 
 | # | Blocker | Evidence | Minimum acceptable outcome |
 | --- | --- | --- | --- |
-| B1 | Callable routing | 99/237 UI-called functions have no Edge route; `functions/` is not deployed by CI | Migrate the core set or explicitly deploy Functions with a written decision. At minimum: `publishVibe`, `likeVideo`, `shareVideo`, `toggleVideoSave`, `recordVideoView`, `getVideoRecommendations`, `createCommunityPost`, channel read/send, `searchGlobalUsers`, `generateFriendRecommendations`, `getPersonalizedFeedML`, `deleteUserData`. |
-| B2 | Billing plan | 223 > 200 indexes; Firestore 50k reads/day | Enable Firebase Blaze (or prune to ≤200 and remove Functions fallback). Set budget alerts. |
+| B1 | Callable routing | 0 unmigrated UI-called functions; `callableRoutingBaseline.json` is empty | Routing is migrated. Remaining work is deployment evidence, not code: deploy the Edge gateways and run the smoke tests. |
+| B2 | Billing plan | Firestore 50k reads/day (indexes now 165 ≤ 200); no Functions execution | Enable Firebase Blaze (or otherwise own the background work). Set budget alerts. |
 | B3 | Supabase plan | 1 GB storage, 50 MB object | Supabase Pro (100 GB) or external object store/CDN; align the UI limit to the real object ceiling. |
 | B4 | Payments | No Paystack/Stripe implementation or credentials | Keep all paid flags off. If monetizing: implement Paystack initialize/verify/webhook + ledger idempotency, KYB, refunds, reconciliation, support. |
-| B5 | App Check on Edge | Edge gateways verify ID tokens only | Add App Check verification to the Edge gate (or document that Edge relies on ID token + rate limits; do not claim App Check). |
+| B5 | App Check on Edge | Verification is implemented and default-on; no live attestation observed | Deploy `VITE_FIREBASE_APPCHECK_SITE_KEY` and set `ENFORCE_APP_CHECK=true`, then smoke-test a replayed token. Do not claim attestation until that run exists. |
 | B6 | Calls relay | No TURN/SFU | Deploy coturn with `TURN_STATIC_AUTH_SECRET`, set `TURN_URLS`, smoke-test on two networks; then enable `messaging.calls`. |
 | B7 | Legal/company | No confirmed entity/TIN/NDPC | Incorporate Arvdoul (or a new entity), register TIN, NDPC/NDPA compliance, published privacy/terms, refund policy, support contact. |
 | B8 | Operations | No on-call/backups/alerts | Deploy monitoring, alert routes, backups and a restore drill; define incident and abuse-response ownership. |
@@ -127,7 +128,7 @@ provider ceilings and fixed plan prices:
 
 | Scenario | Minimum plan | Why | Order-of-magnitude monthly floor |
 | --- | --- | --- | --- |
-| Private beta (≤100 users) | Supabase Pro $25 + Firebase Blaze usage + domain | Free Supabase pauses after 1 week inactivity; 223 indexes need billing; media >1 GB | ~$30–80 + payment fees |
+| Private beta (≤100 users) | Supabase Pro $25 + Firebase Blaze usage + domain | Free Supabase pauses after 1 week inactivity; media >1 GB; indexes fit (165). Reads/day still need Blaze | ~$30–80 + payment fees |
 | 1,000 users | Supabase Pro + Small compute + Blaze | 100 GB storage, 250 GB egress, 2M Edge calls; Firestore reads/writes grow | ~$80–250 + media egress + fees |
 | 10,000 users | Supabase Pro/Team + Medium compute + Blaze + CDN | Media storage/egress dominates; search/feed reads grow | ~$300–1,200 + media + fees |
 | 100,000 users | Supabase Team/Enterprise + Firebase Blaze + CDN + on-call | Multi-region media, support, moderation, backups | ~$2,000–10,000+; measure with load test |
@@ -168,23 +169,61 @@ https://paystack.com/, Google AdSense https://support.google.com/adsense/.
   `envTemplateCoverage`, `turnCredentials`, `launchFlagDefaults`,
   `loggerTelemetryConsent`, `cspHardeningGuard`, `callableRoutingCoverage`,
   `sparksArchitecture`, `sharedConfigSync`, `monetizationFlows`.
-- Full Jest: **417/417 suites, 3,976 passed, 5 skipped, 0 failed**
-  (`npm run test:record`, 2026-12-22; `docs/verification/latest-run.json`).
-- Coverage (`npm run test:coverage`): 33.87% statements / 30.69% branches /
-  30.75% functions / 35.7% lines, above the 32/28/28/33 floors.
+- Full Jest: **472/472 suites, 4,586 passed, 5 skipped, 0 failed**
+  (`npm run test:record`, 2026-12-28; `docs/verification/latest-run.json`).
+- Coverage (`npm run test:coverage`): last measured 33.8% statements /
+  30.6% branches / 30.3% functions / 35.5% lines, above the 32/28/28/33 floors.
 - ESLint crash-bug gate: 0 errors. `npm run check:edge`: 7/7 Edge entrypoints
-  type-check cleanly, 11 Edge pure-logic tests pass. `npm run build`: clean;
-  bundle budget passes at 10,188.8 KiB total JS (650 KiB per chunk / 10.25 MiB total ceiling).
+  type-check cleanly, 13 Edge pure-logic tests pass. `npm run build`: clean;
+  bundle budget passes at 10,342.3 KiB total JS (750 KiB per chunk / 11 MiB total ceiling).
+- **Verified in this container:** the Firestore emulator journeys now run:
+  21 suites / 225 tests pass with rules loaded (`firebase emulators:exec --only
+  firestore`), including `firestoreRulesCompile`, `twoAccountJourneys` and the
+  rules-shape guards.
 - **Not verified in this container:** a deployed Supabase project, Firebase
-  Functions deployment, App Check enforcement, Paystack/Stripe checkout, TURN
-  relay, Firestore emulator journeys, browser/device UI, load test, backup
-  restore. Do not mark those green from this report.
+  Functions deployment, live App Check enforcement, Paystack/Stripe checkout,
+  TURN relay, browser/device UI, load test, backup restore. Do not mark those
+  green from this report.
+
+## Security hardening pass (2026-12-28)
+
+Closed in code and covered by `securityHardeningQuizAndRestrict.test.js`:
+
+- Quiz answer keys live only in server-only `quiz_answer_keys`; public quiz docs
+  no longer carry `correctOption`, and answer writes are an update-time-guarded
+  Edge callable (no direct client write, no double answer).
+- Direct-message create rules now deny a sender restricted by the other
+  participant, closing the client-side filter bypass.
+- Spark upload quota is one server-only atomic counter (Mux and media gateways);
+  the client shard writer and client access to `daily_upload_counters` are gone.
+- Firebase App Check is required (default enforcement) on every user gateway:
+  social, community-events, notify, commerce, media and media-lifecycle.
+- Creator-sponsored feed ads verify the referenced post in one batch and skip a
+  private/deleted/expired source; block filtering is one query per direction
+  instead of an N+1 pair check.
+- The legacy `firebase.json` `functions` deploy block was removed; Edge is the
+  only deploy target in this pipeline.
+- `firestore.rules` had a duplicated post-update block that made the ruleset fail
+  to compile; it was collapsed to one block. Several update/create guards also
+  read `request.resource.data.<field>` after a `get(field, []) == null` check that
+  can never be true, which raises an evaluation error when the field is absent;
+  they now use `get(field, []).size()` / `get(field, '').size()` directly.
+  The `follows` list rule no longer calls `get()` on an unconstrained field (that
+  is an evaluation error in a list query); a third party's *following* list is
+  therefore not readable through `follows`, while the owner's own following list
+  and a target's public followers list are.
+
+Still blocked on operator action (not code): a successful GitHub Actions
+scheduler run (`SUPABASE_URL`, `OUTBOX_CRON_SECRET`), App Check site key
+deployment plus `ENFORCE_APP_CHECK=true`, FCM/APNs/VAPID and Mux signing
+credentials. Until those exist, do not claim background delivery, App Check
+attestation or video processing is live.
 
 ## Recommendation
 
 Run a **closed beta** with the core social loop, all paid/AI/ads/calls flags off,
-Supabase Pro + Firebase Blaze, and a written decision on the 99 unmigrated
-callables. Do not open public registration or take money until B1–B10 are closed.
+Supabase Pro + Firebase Blaze, with routing deployed and smoke-tested. Do not
+open public registration or take money until B1–B10 are closed.
 The strongest part of this repository is its invariant/guard culture; the weakest
 part is the gap between “the code has a path” and “the deployed product has a
 working, paid, legally operable path.”

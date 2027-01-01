@@ -12,6 +12,7 @@ import { getSocialGraphService } from '../services/socialGraphService';
 import logger from '../utils/Logger.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 import { resolveActorName } from '../services/profileReadModel.js';
+import { copyToClipboard } from '../utils/shareUtils.js';
 import { cn } from '../lib/utils';
 import { BRAND_GRADIENT } from '../design-system/tokens.js';
 import { formatCountUnknown } from '../lib/displayValue.js';
@@ -332,11 +333,12 @@ export default function GroupInfoScreen() {
             .then((invRes) => setActiveInvites((invRes?.invites || []).filter((inv) => inv && !inv.revoked)))
             .catch((err) => __log.warn('[GroupInfo] invite links refresh failed:', err?.message));
         }
-        if (navigator?.clipboard?.writeText) {
-          await navigator.clipboard.writeText(res.link);
+        try {
+          await copyToClipboard(res.link);
           toast.success('Invite link copied to clipboard!');
-        } else {
-          toast.success('Invite link created');
+        } catch (copyError) {
+          __log.warn('[GroupInfo] invite link copy failed:', copyError?.message);
+          toast.info('Invite link created — copy it below.');
         }
       }
     } catch (error) {
@@ -361,9 +363,12 @@ export default function GroupInfoScreen() {
         if (err?.name === 'AbortError') return;
       }
     }
-    if (navigator?.clipboard?.writeText) {
-      await navigator.clipboard.writeText(target);
+    try {
+      await copyToClipboard(target);
       toast.success('Invite link copied to clipboard');
+    } catch (copyError) {
+      __log.warn('[GroupInfo] invite link copy failed:', copyError?.message);
+      toast.error('Could not copy the invite link.');
     }
   };
 
@@ -839,9 +844,12 @@ export default function GroupInfoScreen() {
                   <button
                     type="button"
                     onClick={async () => {
-                      if (navigator?.clipboard?.writeText) {
-                        await navigator.clipboard.writeText(inviteLink);
+                      try {
+                        await copyToClipboard(inviteLink);
                         toast.success('Invite link copied!');
+                      } catch (copyError) {
+                        __log.warn('[GroupInfo] invite link copy failed:', copyError?.message);
+                        toast.error('Could not copy the invite link.');
                       }
                     }}
                     className="min-h-[38px] px-3 rounded-lg bg-[var(--arv-brand-violet)] text-onmedia font-bold text-xs hover:bg-[var(--arv-surface-selected)] transition-colors inline-flex items-center gap-1"

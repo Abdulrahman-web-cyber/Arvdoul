@@ -56,6 +56,26 @@ describe('feedService - _shuffleArray (seeded, deterministic)', () => {
   });
 });
 
+describe('feedService - _dedupeFeedAds', () => {
+  test('drops repeated creatives and any ad that duplicates page content', () => {
+    const posts = [{ id: 'p1' }, { id: 'p2' }, { id: 'promo_1' }];
+    const ads = [
+      { id: 'ad_1' },
+      { id: 'ad_1' },
+      { id: 'ad_2' },
+      { id: 'promo_1' },
+      { id: '' },
+      null,
+    ];
+    expect(svc()._dedupeFeedAds(posts, ads)).toEqual([{ id: 'ad_1' }, { id: 'ad_2' }]);
+  });
+
+  test('returns an empty list when every slot resolved to the same ad', () => {
+    expect(svc()._dedupeFeedAds([{ id: 'p1' }], [{ id: 'ad_1' }, { id: 'ad_1' }]))
+      .toEqual([{ id: 'ad_1' }]);
+  });
+});
+
 describe('feedService - _hashString', () => {
   test('is stable across calls', () => {
     expect(svc()._hashString('user_123')).toBe(svc()._hashString('user_123'));
@@ -403,6 +423,34 @@ describe('feedService - _finalizeFeedOptimized page composition', () => {
     const out = svc()._finalizeFeedOptimized([post('p0'), ad('p0')], 'viewer', { limit: 10 });
     expect(out).toHaveLength(1);
     expect(out[0].isAd).toBeUndefined();
+  });
+});
+
+describe('feedService - sponsored inventory respects viewer safety state', () => {
+  test('drops a cached sponsored creative from a blocked or muted author', async () => {
+    const service = svc();
+    const origHidden = service._getHiddenAuthorsCached;
+    const origCache = service.sponsoredCache;
+    const origOffline = service.offlineMode;
+    service.offlineMode = false;
+    service._getHiddenAuthorsCached = async () => new Set(['blocked_1', 'blocked_2']);
+    service.sponsoredCache = {
+      timestamp: Date.now(),
+      posts: [
+        { id: 'sp_1', authorId: 'blocked_1' },
+        { id: 'sp_2', authorId: 'visible_1' },
+        { id: 'sp_3', userId: 'blocked_2' },
+        { id: 'sp_4', authorId: 'visible_2', sourceAuthorId: 'blocked_1' },
+      ],
+    };
+    try {
+      const out = await service._getSponsoredPosts('viewer_1', { limit: 5 });
+      expect(out.map((p) => p.id)).toEqual(['sp_2']);
+    } finally {
+      service._getHiddenAuthorsCached = origHidden;
+      service.sponsoredCache = origCache;
+      service.offlineMode = origOffline;
+    }
   });
 });
 

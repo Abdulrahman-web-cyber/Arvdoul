@@ -1,10 +1,10 @@
 // src/services/spacesService.js
 
-import { logIgnored } from '../utils/logIgnored.js';
 import { svcLogger } from './ServiceKit.js';
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { newIdempotencyKey } from '../utils/IdempotencyKey.js';
 import { pickDisplayName, resolveActorName } from './profileReadModel.js';
+import { GROUP_MAX_PARTICIPANTS } from '../shared/messagingLimits.cjs';
 import {
   hasSparkIndexHint,
   markSparkIndexMissing,
@@ -19,112 +19,7 @@ class SpacesService {
     this.activeRoomId = null;
     this.listeners = new Set();
 
-    // WebRTC signaling
-    this.peerConnection = null;
     this.localStream = null;
-    this.remoteStream = null;
-    this.signalingUnsubscribe = null;
-    this.spacesUnsubscribe = null;
-    this.candidateUnsubs = [];
-  }
-
-  _applyIceCandidates(changes, side) {
-    for (const change of changes) {
-      if (change.type !== 'added') continue;
-      const pc = this.peerConnection;
-      if (!pc) continue;
-      const data = change.doc.data();
-      Promise.resolve(pc.addIceCandidate(new RTCIceCandidate(data)))
-        .catch((error) => log.warn('ICE candidate rejected', { side, error: error?.message }));
-    }
-  }
-
-  /**
-   * Initializes RTCPeerConnection with STUN servers and links to Firestore signaling rooms.
-   */
-  async createSignalRoom(spaceId, isHost, onTrackCallback) {
-    const firestore = await getFirestoreInstance();
-    const { doc, setDoc, onSnapshot, collection, addDoc } = await import('firebase/firestore');
-
-    const configuration = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    };
-
-    this.peerConnection = new RTCPeerConnection(configuration);
-
-    if (isHost && this.localStream) {
-      this.localStream.getTracks().forEach(track => {
-        this.peerConnection.addTrack(track, this.localStream);
-      });
-    }
-
-    this.peerConnection.ontrack = (event) => {
-      if (onTrackCallback && event.streams[0]) {
-        this.remoteStream = event.streams[0];
-        onTrackCallback(this.remoteStream);
-      }
-    };
-
-    const roomRef = doc(firestore, 'signaling_rooms', spaceId);
-
-    this.peerConnection.onicecandidate = async (event) => {
-      if (event.candidate) {
-        const candidateCol = collection(roomRef, isHost ? 'hostCandidates' : 'clientCandidates');
-        await addDoc(candidateCol, event.candidate.toJSON());
-      }
-    };
-
-    if (isHost) {
-      const offer = await this.peerConnection.createOffer();
-      await this.peerConnection.setLocalDescription(offer);
-
-      await setDoc(roomRef, {
-        offer: {
-          type: offer.type,
-          sdp: offer.sdp
-        }
-      });
-
-      this.signalingUnsubscribe = onSnapshot(roomRef, async (snapshot) => {
-        const pc = this.peerConnection;
-        if (!pc) return;
-        const data = snapshot.data();
-        if (data?.answer && !pc.currentRemoteDescription) {
-          const rtcAnswer = new RTCSessionDescription(data.answer);
-          await pc.setRemoteDescription(rtcAnswer);
-        }
-      }, (err) => log.warn('[spacesService] subscription error', err));
-
-      const clientCandidatesCol = collection(roomRef, 'clientCandidates');
-      const candUnsub = onSnapshot(clientCandidatesCol, (snapshot) => {
-        this._applyIceCandidates(snapshot.docChanges(), 'client');
-      }, (err) => log.warn('[spacesService] subscription error', err));
-      this.candidateUnsubs.push(candUnsub);
-
-    } else {
-      const roomSnap = doc(firestore, 'signaling_rooms', spaceId);
-      this.signalingUnsubscribe = onSnapshot(roomSnap, async (snapshot) => {
-        const pc = this.peerConnection;
-        if (!pc) return;
-        const data = snapshot.data();
-        if (data?.offer && !pc.currentRemoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-
-          await setDoc(roomRef, { answer: { type: answer.type, sdp: answer.sdp } }, { merge: true });
-        }
-      }, (err) => log.warn('[spacesService] subscription error', err));
-
-      const hostCandidatesCol = collection(roomRef, 'hostCandidates');
-      const candUnsub = onSnapshot(hostCandidatesCol, (snapshot) => {
-        this._applyIceCandidates(snapshot.docChanges(), 'host');
-      }, (err) => log.warn('[spacesService] subscription error', err));
-      this.candidateUnsubs.push(candUnsub);
-    }
   }
 
   /**
@@ -209,23 +104,16 @@ class SpacesService {
   }
 
   async getSpaceById(spaceId, viewerId = null) {
-    try {
-      const firestore = await getFirestoreInstance();
-      const { doc, getDoc } = await import('firebase/firestore');
-      const docRef = doc(firestore, 'spaces', spaceId);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const space = { id: snap.id, ...snap.data() };
-        if (viewerId && space.hostId && space.hostId !== viewerId) {
-          const hidden = await this._getHiddenAuthors(viewerId);
-          if (hidden.has(space.hostId)) return null;
-        }
-        return space;
-      }
-    } catch (err) {
-      log.error('Error getting space by ID', err);
+    const firestore = await getFirestoreInstance();
+    const { doc, getDoc } = await import('firebase/firestore');
+    const snap = await getDoc(doc(firestore, 'spaces', spaceId));
+    if (!snap.exists()) return null;
+    const space = { id: snap.id, ...snap.data() };
+    if (viewerId && space.hostId && space.hostId !== viewerId) {
+      const hidden = await this._getHiddenAuthors(viewerId);
+      if (hidden.has(space.hostId)) return null;
     }
-    return null;
+    return space;
   }
 
   async createSpace({ title, category = 'General', hostUser }) {
@@ -236,7 +124,10 @@ class SpacesService {
     if (!cleanTitle || cleanTitle.length > 120) {
       throw new Error('A space needs a title of 1-120 characters.');
     }
-    log.info('Creating new live space in Firestore', { title: cleanTitle, category });
+    const cleanCategory = typeof category === 'string' && category.trim()
+      ? category.trim().slice(0, 60)
+      : 'General';
+    log.info('Creating new live space in Firestore', { title: cleanTitle, category: cleanCategory });
     const firestore = await getFirestoreInstance();
     const { collection, addDoc } = await import('firebase/firestore');
 
@@ -244,7 +135,7 @@ class SpacesService {
     // handles, avatars or "Verified" badges.
     const newSpace = {
       title: cleanTitle,
-      category,
+      category: cleanCategory,
       isLive: true,
       startedAt: Date.now(),
       hostId: hostUser.uid,
@@ -256,6 +147,7 @@ class SpacesService {
         isVerified: hostUser.isVerified === true
       },
       speakers: [],
+      speakerIds: [hostUser.uid],
       audienceCount: 1,
       listeners: [{
         id: hostUser.uid,
@@ -338,6 +230,63 @@ class SpacesService {
     }
   }
 
+  async promoteSpeaker(spaceId, hostUid, targetUser) {
+    if (!spaceId || !hostUid || !targetUser?.uid) return { success: false, error: 'Invalid speaker' };
+    try {
+      const firestore = await getFirestoreInstance();
+      const { doc, getDoc, updateDoc, arrayUnion } = await import('firebase/firestore');
+      const ref = doc(firestore, 'spaces', spaceId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) return { success: false, error: 'Space not found' };
+      const data = snap.data();
+      if (data.hostId !== hostUid && data.host?.id !== hostUid) {
+        return { success: false, error: 'Only the host can invite speakers' };
+      }
+      if ((data.speakers || []).some((sp) => sp?.id === targetUser.uid)) {
+        return { success: true };
+      }
+      await updateDoc(ref, {
+        speakerIds: arrayUnion(targetUser.uid),
+        speakers: arrayUnion({
+          id: targetUser.uid,
+          name: resolveActorName([targetUser.displayName, targetUser.username], targetUser.uid),
+          avatar: targetUser.photoURL || null,
+          isMuted: false,
+        }),
+      });
+      return { success: true };
+    } catch (err) {
+      log.error('Error promoting speaker', err);
+      return { success: false, error: err.message };
+    }
+  }
+
+  async demoteSpeaker(spaceId, hostUid, targetUid) {
+    if (!spaceId || !hostUid || !targetUid) return { success: false, error: 'Invalid speaker' };
+    try {
+      const firestore = await getFirestoreInstance();
+      const { doc, getDoc, updateDoc, arrayRemove } = await import('firebase/firestore');
+      const ref = doc(firestore, 'spaces', spaceId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) return { success: false, error: 'Space not found' };
+      const data = snap.data();
+      if (data.hostId !== hostUid && data.host?.id !== hostUid) {
+        return { success: false, error: 'Only the host can remove speakers' };
+      }
+      const existing = Array.isArray(data.speakers)
+        ? data.speakers.find((sp) => sp?.id === targetUid)
+        : null;
+      await updateDoc(ref, {
+        speakerIds: arrayRemove(targetUid),
+        ...(existing ? { speakers: arrayRemove(existing) } : {}),
+      });
+      return { success: true };
+    } catch (err) {
+      log.error('Error demoting speaker', err);
+      return { success: false, error: err.message };
+    }
+  }
+
   /**
    * Adds the member to the space roster and the `participants` array the
    * signaling rules read. Idempotent — re-joining keeps one roster entry.
@@ -366,13 +315,20 @@ class SpacesService {
         if (!snap.exists()) throw new Error('Space not found');
         const data = snap.data();
         if (data.isLive === false) throw new Error('This space has ended');
-        const already = (data.participants || []).includes(user.uid);
-        if (already) return;
-        const listeners = [...(data.listeners || []), listener];
+        const participants = Array.isArray(data.participants) ? data.participants : [];
+        const listeners = Array.isArray(data.listeners) ? data.listeners : [];
+        const alreadyParticipant = participants.includes(user.uid);
+        const alreadyListener = listeners.some((entry) => entry?.id === user.uid);
+        if ((!alreadyParticipant && participants.length >= GROUP_MAX_PARTICIPANTS)
+          || (!alreadyListener && listeners.length >= GROUP_MAX_PARTICIPANTS)) {
+          throw new Error('This space is full');
+        }
+        if (alreadyParticipant && alreadyListener) return;
+        const nextListeners = alreadyListener ? listeners : [...listeners, listener];
         tx.update(spaceRef, {
-          listeners,
+          listeners: nextListeners,
           participants: arrayUnion(user.uid),
-          audienceCount: listeners.length,
+          audienceCount: nextListeners.length,
         });
       });
       return { success: true };
@@ -419,13 +375,10 @@ class SpacesService {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     this.localStream = stream;
     this.activeRoomId = spaceId;
-    try {
-      await this.createSignalRoom(spaceId, isHost, onRemoteTrack);
-    } catch (err) {
-      stream.getTracks().forEach((t) => t.stop());
-      this.localStream = null;
-      throw err;
-    }
+    // The room transport owns the peer connection; the screen passes this
+    // stream to realtimeRoomClient.setLocalStream after it resolves.
+    void isHost;
+    void onRemoteTrack;
     return stream;
   }
 
@@ -439,24 +392,8 @@ class SpacesService {
   }
 
   destroy() {
-    if (this.peerConnection) {
-      this.peerConnection.close();
-      this.peerConnection = null;
-    }
-    if (this.signalingUnsubscribe) {
-      this.signalingUnsubscribe();
-      this.signalingUnsubscribe = null;
-    }
-    if (Array.isArray(this.candidateUnsubs) && this.candidateUnsubs.length > 0) {
-      this.candidateUnsubs.forEach((unsub) => {
-        try { unsub(); } catch (error) { logIgnored('src/services/spacesService.js:427')(error); /* noop */ }
-      });
-      this.candidateUnsubs = [];
-    }
-    if (this.spacesUnsubscribe) {
-      this.spacesUnsubscribe();
-      this.spacesUnsubscribe = null;
-    }
+    this.activeRoomId = null;
+    this.localStream = null;
   }
 }
 

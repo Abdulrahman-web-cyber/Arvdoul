@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHARED_MODULES = ['levelConfig.cjs', 'featureFlagRegistry.cjs', 'videoConfig.cjs', 'financialMath.cjs', 'jurisdictionCatalog.cjs', 'messagingLimits.cjs'];
+const EDGE_SHARED_MODULES = ['videoConfig.cjs'];
 
 mkdirSync(join(repoRoot, 'functions'), { recursive: true });
 
@@ -26,4 +27,11 @@ for (const name of SHARED_MODULES) {
   const contents = readFileSync(from, 'utf8');
   writeFileSync(to, contents);
   console.log(`synced src/shared/${name} -> functions/${name}`);
+}
+mkdirSync(join(repoRoot, 'supabase', 'functions', '_shared'), { recursive: true });
+for (const name of EDGE_SHARED_MODULES) {
+  const from = join(repoRoot, 'src', 'shared', name);
+  const to = join(repoRoot, 'supabase', 'functions', '_shared', name);
+  writeFileSync(to, readFileSync(from, 'utf8'));
+  console.log(`synced src/shared/${name} -> supabase/functions/_shared/${name}`);
 }

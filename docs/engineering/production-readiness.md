@@ -101,7 +101,9 @@ services were removed (`securityServices.test.js` bans their return).
   deploy Firebase Functions (`N1105`); the frozen baseline is
   `scripts/callableRoutingBaseline.json`.
 - The free tiers cannot host the product (Firestore 50k reads/day, Supabase 1 GB
-  storage / 50 MB object, 223 indexes > 200). See `docs/ENVIRONMENT.md` §6.
+  storage / 50 MB object). The repo now declares **165** composite indexes (35 under the
+  200 no-billing cap); the earlier "223 > 200" claim was stale. Reads/day still need
+  Blaze. See `docs/ENVIRONMENT.md` §6.
 - CSP is explicit-origin now, but `'unsafe-inline'` remains (N1070 partial).
 - Payment provider checkout is **not live**. Paystack is the preferred Nigerian
   provider but is not implemented; Stripe is optional and unconfigured. All paid

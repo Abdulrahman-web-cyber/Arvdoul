@@ -311,6 +311,14 @@ export function isFirebaseAppCheckEnforced(): boolean {
   return isAppCheckEnforced();
 }
 
+export async function verifyRequestAppCheck(req: Request): Promise<boolean> {
+  if (!isAppCheckEnforced()) return true;
+  const token = String(req.headers.get('x-firebase-appcheck') || '').trim();
+  if (!token) return false;
+  const appId = await verifyFirebaseAppCheckToken(token);
+  return Boolean(appId);
+}
+
 export function constantTimeEqual(a: string, b: string): boolean {
   if (!a || !b || a.length !== b.length) return false;
   let diff = 0;

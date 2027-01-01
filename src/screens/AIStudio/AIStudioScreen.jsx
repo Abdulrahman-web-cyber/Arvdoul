@@ -4,6 +4,7 @@
 // Viral Analyzer, Global Localization, and Voiceover TTS & Transcription.
 
 import { useState, useRef } from 'react';
+import { logIgnored } from '../../utils/logIgnored.js';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -126,12 +127,17 @@ export default function AIStudioScreen() {
   const AI_UNAVAILABLE_MSG =
     'AI Studio is not configured yet. The AI gateway (VITE_AI_GATEWAY_URL → functions/ai.js) must be set up before captions, scripts, prompts or analyses can be generated. Nothing was fabricated to hide this.';
 
-  const handleCopy = (text) => {
+  const handleCopy = async (text) => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast.success('Copied to clipboard');
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      toast.success('Copied to clipboard');
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      toast.error('Could not copy to the clipboard.');
+      logIgnored('AIStudio:clipboard')(error);
+    }
   };
 
   // 0. Streaming AI Co-Pilot
@@ -287,6 +293,11 @@ export default function AIStudioScreen() {
   const handleTranscribeFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error('Audio files must be 20 MB or smaller for transcription.');
+      e.target.value = '';
+      return;
+    }
     setLoading(true);
     setAiError(null);
     try {

@@ -8,6 +8,7 @@ import { rateLimiter } from '../utils/RateLimiter.js';
 import { openDB } from 'idb';
 import QuickLRU from 'quick-lru';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 import { playUiSound } from '../hooks/useSound.js';
 import { syncPushDeviceToSupabase } from './supabaseEdgeClient.js';
 import { logIgnored } from '../utils/logIgnored.js';
@@ -606,7 +607,7 @@ class UltimateNotificationsService {
         const cached = this.notificationsCache.get(cacheKey);
         if (cached && options.cacheFirst !== false) {
           this.metrics.cacheHits++;
-          span.setOutcome('hit');
+          span?.setOutcome?.('hit');
           return { ...cached, cached: true };
         }
         this.metrics.cacheMisses++;
@@ -722,17 +723,17 @@ class UltimateNotificationsService {
   async _fallbackMarkNotificationAsRead(notificationId, userId) {
     try {
       const notifRef = this.fs.doc(this.firestore, 'users', userId, 'notifications', notificationId);
-      let wasUnread = true;
+      // `null` means the pre-read failed; never claim the row was unread and
+      // subtract a badge the server may already have decremented.
+      let wasUnread = null;
       try {
         const snap = await this.fs.getDoc(notifRef);
-        if (snap.exists() && snap.data()?.read === true) {
-          wasUnread = false;
-        }
+        wasUnread = snap.exists() && snap.data()?.read !== true;
       } catch (error) { logIgnored('src/services/notificationsService.js:681')(error);
         // Proceed with update when pre-read fails.
       }
       await this.fs.updateDoc(notifRef, { read: true, readAt: this.fs.serverTimestamp() });
-      if (wasUnread) {
+      if (wasUnread === true) {
         const prev = this._readUnreadAdjustment(userId) || { zeroedAt: 0, delta: 0 };
         this._writeUnreadAdjustment(userId, { ...prev, delta: (prev.delta || 0) + 1 });
       }
@@ -822,7 +823,10 @@ class UltimateNotificationsService {
           const snap = await this.fs.getDoc(notifRef);
           wasUnread = snap.exists() && snap.data()?.read !== true;
         } catch (readErr) {
-          logger.debug('[Notifications] delete fallback pre-read skipped', { error: readErr?.message });
+          // Without the read we cannot know whether the shard counter must
+          // move. Fail instead of deleting and leaving the badge stale.
+          logger.warn('[Notifications] delete fallback pre-read failed', { error: readErr?.message });
+          throw new Error('Could not confirm notification state before deletion');
         }
         await this.fs.deleteDoc(notifRef);
         if (wasUnread) {
@@ -846,7 +850,8 @@ class UltimateNotificationsService {
   }
 
   async _readNotificationStatsFromShards(userId, options = {}) {
-    const unread = await this._getTotalUnreadCount(userId, options).catch(() => 0);
+    // A failed shard read is not an unread total of 0.
+    const unread = await this._getTotalUnreadCount(userId, options);
     return {
       success: true,
       // `openRate` is unknown without the totals; 0 would read as a real rate.
@@ -866,12 +871,12 @@ class UltimateNotificationsService {
         const force = Boolean(options?.force);
         const cached = !force ? this._statsCache.get(userId) : null;
         if (cached && Date.now() - cached.ts < 10000) {
-          span.setOutcome('hit');
+          span?.setOutcome?.('hit');
           return cached.value;
         }
         const inflight = !force ? this._inflightStats.get(userId) : null;
         if (inflight) {
-          span.setOutcome('coalesced');
+          span?.setOutcome?.('coalesced');
           return inflight;
         }
 
@@ -1114,12 +1119,12 @@ class UltimateNotificationsService {
           registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => null);
         }
         if (registration) {
-          await this._waitForServiceWorkerActive(registration, 4000);
+          await this._waitForServiceWorkerActive(registration, adaptiveTimeoutMs(8000));
         }
         if ((!registration || !registration.active) && navigator.serviceWorker.ready) {
           registration = await raceWithTimeout(
             navigator.serviceWorker.ready.catch(() => registration),
-            2000,
+            adaptiveTimeoutMs(4000),
             { fallback: registration },
           );
         }
@@ -1135,7 +1140,7 @@ class UltimateNotificationsService {
       };
       const token = await raceWithTimeout(
         this.messagingMethods.getToken(this.messaging, tokenOptions),
-        8000,
+        adaptiveTimeoutMs(8000),
         { fallback: null },
       );
       if (!token) {
@@ -1286,9 +1291,12 @@ class UltimateNotificationsService {
     );
     const pushType = payload?.data?.type || payload?.pushType || payload?.type || 'general';
     const convId = payload?.data?.conversationId || payload?.conversationId || null;
+    const isVisible = typeof document !== 'undefined' && document.visibilityState === 'visible';
     if (title || body || payload?.data?.notificationId) {
       if (title || body) {
-        if (payload?._alreadyShownBySw !== true) {
+        // The app itself is the alert when visible; an OS banner as well would
+        // double-alert. Only show the system banner when no tab is visible.
+        if (payload?._alreadyShownBySw !== true && !isVisible) {
           this._showNativeNotification({
             id: notifId,
             type: pushType,
@@ -1298,14 +1306,18 @@ class UltimateNotificationsService {
             actions: this._safeParseActions(payload.data?.actions),
           });
         }
-        this._emitForegroundNotification({
-          id: notifId,
-          type: pushType,
-          title: title || 'New notification',
-          message: body,
-          actionUrl,
-          conversationId: convId,
-        });
+        // A hidden tab already received the worker's system banner; do not
+        // also fire an in-app toast for the same push.
+        if (isVisible || payload?._alreadyShownBySw !== true) {
+          this._emitForegroundNotification({
+            id: notifId,
+            type: pushType,
+            title: title || 'New notification',
+            message: body,
+            actionUrl,
+            conversationId: convId,
+          });
+        }
       }
       const currentUid = this.authMethods?.getCurrentUser?.()?.uid;
       if (currentUid) {
@@ -1323,7 +1335,7 @@ class UltimateNotificationsService {
           }));
         }
       }
-      playUiSound('notification');
+      if (isVisible) playUiSound('notification');
     }
   }
 
@@ -1429,16 +1441,17 @@ class UltimateNotificationsService {
     if (!uid) {
       return { success: false, reason: 'unauthenticated' };
     }
+    const canShowLocal = hasNotification && Notification.permission === 'granted';
     let registration = null;
-    if (hasNotification && Notification.permission === 'granted') {
-      registration = await this.ensurePushRegistration(uid).catch(() => null);
+    if (canShowLocal) {
+      registration = await this.ensurePushRegistration(uid).catch((e) => logIgnored('src/services/notificationsService.js:ensurePushRegistration')(e) || null);
     }
     try {
       const { invokeSupabaseEdgeRpc } = await import('./supabaseEdgeClient.js');
       const edgeRes = await invokeSupabaseEdgeRpc('sendTestPush', {});
       const activeCount = Number(edgeRes?.activeDeviceCount || (registration?.token ? 1 : 0));
       const dispatchedViaFcm = Boolean(edgeRes?.pushDispatchedNow);
-      if (hasNotification && Notification.permission === 'granted' && !dispatchedViaFcm) {
+      if (canShowLocal && !dispatchedViaFcm) {
         this._showNativeNotification({
           id: `test_${Date.now()}`,
           type: 'system_alert',
@@ -1461,7 +1474,7 @@ class UltimateNotificationsService {
         registrationReason: registration?.reason || this._lastPushErrorReason || null,
       };
     } catch (err) {
-      if (hasNotification && Notification.permission === 'granted') {
+      if (canShowLocal) {
         this._showNativeNotification({
           id: `local_test_${Date.now()}`,
           type: 'system_alert',
@@ -1870,10 +1883,18 @@ class UltimateNotificationsService {
         }
         const snaps = await Promise.allSettled(reads);
         let total = 0;
+        let failedShards = 0;
         for (const res of snaps) {
-          if (res.status === 'fulfilled' && res.value.exists()) {
-            total += Number(res.value.data()?.count || 0);
+          if (res.status === 'fulfilled') {
+            if (res.value.exists()) total += Number(res.value.data()?.count || 0);
+          } else {
+            failedShards += 1;
           }
+        }
+        if (failedShards > 0) {
+          // A partial sum is not the account's unread total. Keep the last
+          // known badge instead of showing a fabricated lower number.
+          throw new Error('Notification unread total is unavailable');
         }
         const adj = this._readUnreadAdjustment(userId);
         let resolved = Math.max(0, total);

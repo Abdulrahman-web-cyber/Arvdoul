@@ -1092,6 +1092,9 @@ function PostCardContent({
   const uid = currentUser?.uid || currentUser?.id || null;
   const postId = post.id;
   const go = useCallback((path) => { if (typeof navigate === 'function') navigate(path); }, [navigate]);
+  const handleInlineViewAllComments = useCallback(() => {
+    onOpenComments?.(post);
+  }, [onOpenComments, post]);
 
   // Post-surface interaction telemetry sink for the sub-cards (stable module-level function).
   const handleAnalytics = trackAnalyticsEvent;
@@ -2985,7 +2988,7 @@ function PostCardContent({
       )}
 
       {canComment && (
-        <InlineComments postId={postId} totalComments={engagement.commentCount} onViewAll={() => onOpenComments?.(post)} isVisible={isVisible} currentUser={currentUser} />
+        <InlineComments postId={postId} totalComments={engagement.commentCount} onViewAll={handleInlineViewAllComments} isVisible={isVisible} currentUser={currentUser} />
       )}
 
       {/* ENGAGEMENT SUMMARY: only counts the post actually has */}

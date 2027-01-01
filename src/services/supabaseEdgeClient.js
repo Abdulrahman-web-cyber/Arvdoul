@@ -1,3 +1,4 @@
+import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 // src/services/supabaseEdgeClient.js
 //
 // Single source of truth for invoking Arvdoul's Supabase Edge Functions from
@@ -34,11 +35,19 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   respondToCall: { fn: 'social-gateway', path: '/rpc/respondToCall' },
   updateCallSessionState: { fn: 'social-gateway', path: '/rpc/updateCallSessionState' },
   getCallHistory: { fn: 'social-gateway', path: '/rpc/getCallHistory' },
+  getRoomIceConfiguration: { fn: 'social-gateway', path: '/rpc/getRoomIceConfiguration' },
+  startLiveStream: { fn: 'social-gateway', path: '/rpc/startLiveStream' },
+  endLiveStream: { fn: 'social-gateway', path: '/rpc/endLiveStream' },
+  joinLiveStream: { fn: 'social-gateway', path: '/rpc/joinLiveStream' },
+  leaveLiveStream: { fn: 'social-gateway', path: '/rpc/leaveLiveStream' },
+  sendLiveComment: { fn: 'social-gateway', path: '/rpc/sendLiveComment' },
   reactToVibe: { fn: 'social-gateway', path: '/rpc/reactToVibe' },
   replyToVibe: { fn: 'social-gateway', path: '/rpc/replyToVibe' },
   shareVibe: { fn: 'social-gateway', path: '/rpc/shareVibe' },
   recordVibeEngagement: { fn: 'social-gateway', path: '/rpc/recordVibeEngagement' },
   getVibeInsights: { fn: 'social-gateway', path: '/rpc/getVibeInsights' },
+  getQuiz: { fn: 'social-gateway', path: '/rpc/getQuiz' },
+  answerQuiz: { fn: 'social-gateway', path: '/rpc/answerQuiz' },
   createGroupConversation: { fn: 'social-gateway', path: '/rpc/createGroupConversation' },
   manageGroupMember: { fn: 'social-gateway', path: '/rpc/manageGroupMember' },
   updateGroupSettings: { fn: 'social-gateway', path: '/rpc/updateGroupSettings' },
@@ -119,6 +128,8 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   requestWithdrawal: { fn: 'commerce-gateway', path: '/rpc/requestWithdrawal' },
   purchaseCoins: { fn: 'commerce-gateway', path: '/rpc/purchaseCoins' },
   confirmCoinPurchaseIntent: { fn: 'commerce-gateway', path: '/rpc/confirmCoinPurchaseIntent' },
+  initializePaystackPurchase: { fn: 'commerce-gateway', path: '/rpc/initializePaystackPurchase' },
+  verifyPaystackPurchase: { fn: 'commerce-gateway', path: '/rpc/verifyPaystackPurchase' },
   fundAdAccount: { fn: 'commerce-gateway', path: '/rpc/fundAdAccount' },
   getSubscriptionStatus: { fn: 'commerce-gateway', path: '/rpc/getSubscriptionStatus' },
   createSubscription: { fn: 'commerce-gateway', path: '/rpc/createSubscription' },
@@ -255,6 +266,7 @@ export const SUPABASE_EDGE_ROUTES = Object.freeze({
   getPostSeparatedAnalytics: { fn: 'social-gateway', path: '/rpc/getPostSeparatedAnalytics' },
   searchGlobalUsers: { fn: 'social-gateway', path: '/rpc/searchGlobalUsers' },
   searchMessages: { fn: 'social-gateway', path: '/rpc/searchMessages' },
+  getRelationshipList: { fn: 'social-gateway', path: '/rpc/getRelationshipList' },
   migrateMessageShards: { fn: 'social-gateway', path: '/rpc/migrateMessageShards' },
   addCommunitySpace: { fn: 'community-events-gateway', path: '/rpc/addCommunitySpace' },
   removeCommunitySpace: { fn: 'community-events-gateway', path: '/rpc/removeCommunitySpace' },
@@ -411,6 +423,8 @@ function clearGatewayCircuit(fnName) {
 const LONG_TIMEOUT_RPCS = new Set([
   'purchaseCoins',
   'confirmCoinPurchaseIntent',
+  'initializePaystackPurchase',
+  'verifyPaystackPurchase',
   'createSubscription',
   'changeSubscriptionTier',
   'cancelSubscription',
@@ -498,11 +512,11 @@ function stableRpcKey(value) {
 function resolveEdgeTimeoutMs(functionName, explicitTimeoutMs) {
   const explicit = Number(explicitTimeoutMs);
   if (Number.isFinite(explicit) && explicit > 0) {
-    return Math.max(2000, explicit);
+    return adaptiveTimeoutMs(Math.max(2000, explicit));
   }
-  if (LONG_TIMEOUT_RPCS.has(functionName)) return 25_000;
-  if (MUTATION_TIMEOUT_RPCS.has(functionName)) return 12_000;
-  return 8_000;
+  if (LONG_TIMEOUT_RPCS.has(functionName)) return adaptiveTimeoutMs(25_000);
+  if (MUTATION_TIMEOUT_RPCS.has(functionName)) return adaptiveTimeoutMs(12_000);
+  return adaptiveTimeoutMs(8_000);
 }
 
 export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {}) {
@@ -536,7 +550,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
         detail: `${route.fn}${route.path} (coalesced)`,
       },
       (span) => {
-        span.setOutcome('coalesced');
+        span?.setOutcome?.('coalesced');
         return _inflightReadRpcs.get(dedupeKey);
       }
     );

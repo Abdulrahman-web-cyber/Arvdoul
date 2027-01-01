@@ -746,7 +746,7 @@ export const TopAppBar = ({
             )}
             style={{
               background: useGlassSurface ? tokens.glassBg : (isDark ? "var(--arv-surface-inset)" : "var(--arv-surface-raised)"),
-              borderColor: useGlassSurface ? tokens.border : (isDark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.10)"),
+              borderColor: useGlassSurface ? tokens.border : (isDark ? "rgba(255,255,255,0.10)" : "rgba(20,18,46,0.10)"),
               boxShadow: tokens.shadow,
               ...(useGlassSurface
                 ? {

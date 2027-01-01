@@ -629,8 +629,11 @@ async function flushOfflineQueue(postId, userId, onSuccess) {
           ...item.metadata,
           mediaUrl,
         });
-        if (onSuccess && result.success) onSuccess(result.comment, item.parentId, item.metadata.tempId);
-        if (result?.success && result?.comment) {
+        if (!result?.success) {
+          throw new Error(result?.error || 'Comment sync failed');
+        }
+        if (onSuccess) onSuccess(result.comment, item.parentId, item.metadata.tempId);
+        if (result?.comment) {
           saveLocalComment(item.postId, { ...result.comment, id: result.commentId || result.comment.id }, item.userId);
         }
         if (item.metadata?.tempId) {
@@ -916,7 +919,7 @@ const CommentComposer = memo(({
       {replyTarget && (
         <div
           className={`px-3.5 py-2 flex items-center justify-between gap-2 border-b text-xs ${
-            isDark ? 'border-white/[0.08] bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] text-[var(--arv-brand-violet)]' : 'border-arv-line bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]'
+            'border-arv-line bg-[var(--arv-surface-selected)] text-[var(--arv-brand-violet)]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
@@ -1107,7 +1110,7 @@ const SearchBar = ({ onSearch, onClose, isDark = true }) => {
 /* ═══════════════════════════════════════════════════════════
    EDIT HISTORY MODAL
    ═══════════════════════════════════════════════════════════ */
-const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true }) => {
+const EditHistoryModal = ({ comment, onClose, isDark = true }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -1132,11 +1135,9 @@ const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true 
     return () => { cancelled = true; };
   }, [comment.id]);
   return (
-    <div className={`fixed inset-0 z-[200] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80'}`} onClick={onClose}>
+    <div className="arv-media-overlay fixed inset-0 z-[200] flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className={`rounded-2xl max-w-md w-full max-h-[80vh] overflow-auto p-5 border shadow-2xl ${
-          isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
-        }`}
+        className={`arv-glass-f rounded-2xl max-w-md w-full max-h-[80vh] overflow-auto p-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
         onClick={e => e.stopPropagation()}
       >
         <h3 className="text-lg font-bold mb-3">Edit History</h3>
@@ -1172,12 +1173,10 @@ const EditHistoryModal = ({ comment, onClose, blurEnabled = true, isDark = true 
 /* ═══════════════════════════════════════════════════════════
    MANUAL COPY MODAL
    ═══════════════════════════════════════════════════════════ */
-const ManualCopyModal = ({ text, onClose, blurEnabled = true, isDark = true }) => (
-  <div className={`fixed inset-0 z-[250] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/70 backdrop-blur' : 'bg-black/85'}`} onClick={onClose}>
+const ManualCopyModal = ({ text, onClose, isDark = true }) => (
+  <div className="arv-media-overlay fixed inset-0 z-[250] flex items-center justify-center p-4" onClick={onClose}>
     <div
-      className={`rounded-2xl max-w-sm w-full p-5 shadow-2xl border ${
-        isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
-      }`}
+      className={`arv-glass-f rounded-2xl max-w-sm w-full p-5 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
       onClick={e => e.stopPropagation()}
     >
       <h3 className="font-bold mb-2">Copy link</h3>
@@ -1760,13 +1759,11 @@ const CommentItem = memo(({
 
       {showActionSheet && (
         <div
-          className={`fixed inset-0 z-[150] flex items-end justify-center ${blurEnabled ? 'bg-black/55 backdrop-blur-sm' : 'bg-black/75'}`}
+          className="arv-media-overlay fixed inset-0 z-[150] flex items-end justify-center"
           onClick={() => setShowActionSheet(false)}
         >
           <div
-            className={`rounded-t-2xl w-full max-w-md p-4 animate-slide-up shadow-2xl border-t space-y-1 ${
-              isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-surface-raised border-arv-line text-arv-ink'
-            }`}
+            className={`arv-glass-f rounded-t-2xl w-full max-w-md p-4 animate-slide-up space-y-1 ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
             onClick={e => e.stopPropagation()}
           >
             {canTogglePin && (
@@ -1926,6 +1923,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   const fetchLockTimeoutRef = useRef(null);
   const loadSeqRef = useRef(0);
   const deepLinkScrolledRef = useRef(false);
+  const liveErrorShownRef = useRef(false);
 
   useEffect(() => { drawerHeightRef.current = drawerHeight; }, [drawerHeight]);
   useEffect(() => {
@@ -1939,6 +1937,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     setShowSearch(false);
     setReplyTarget(null);
     setInitialLoadError(false);
+    setLoadMoreError(false);
     setIsSyncing(false);
     setRankingLocal(useCommentsStore.getState().getPostState(postId).ranking || 'best');
   }, [postId]);
@@ -2099,8 +2098,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       try {
         const localStored = getLocalComments(postId, currentUser?.uid);
         if (Array.isArray(localStored) && localStored.length > 0) {
+          // Safety read failure withholds the local fallback: showing cached
+          // comments without the hidden-author set can resurrect a blocked author.
           const hiddenAuthors = currentUser?.uid
-            ? await getSocialGraphService().getHiddenAuthorIds(currentUser.uid).catch(() => new Set())
+            ? await getSocialGraphService().getHiddenAuthorIds(currentUser.uid)
             : new Set();
           if (!mountedRef.current || loadSeqRef.current !== reqSeq) return;
           const filteredLocal = hiddenAuthors.size > 0
@@ -2185,7 +2186,16 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
   // ── Real‑time Subscription ──────────────────────────
   useEffect(() => {
     if (!isOpen || !postId) return;
+    liveErrorShownRef.current = false;
     unsubscribeRef.current = commentService.subscribeToPostComments(postId, (update) => {
+      if (update.type === 'error') {
+        setIsSyncing(false);
+        if (!liveErrorShownRef.current) {
+          liveErrorShownRef.current = true;
+          toast.error('Live comment updates are paused. Pull to refresh.');
+        }
+        return;
+      }
       if (update.type === 'update') {
         // The subscription reports the full visible set, so an id it used to
         const currentSnapshot = useCommentsStore.getState().getPostState(postId);
@@ -2225,7 +2235,10 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       }
     }, { parentId: null, limit: COMMENTS_PAGE_SIZE, viewerId: currentUser?.uid });
     return () => {
-      if (typeof unsubscribeRef.current === 'function') unsubscribeRef.current();
+      if (unsubscribeRef.current) {
+        commentService.unsubscribe?.(unsubscribeRef.current);
+        unsubscribeRef.current = null;
+      }
     };
   }, [isOpen, postId, prependRoot, addReply, updateComment, deleteCommentStore, currentUser?.uid]);
 
@@ -2419,7 +2432,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       if (isTransientNetworkError(err)) {
         __log.warn('Comment post error, queued for sync:', err);
         const qMeta = { tempId, type, mediaUrl: type === 'voice' ? blob : null, userName: activeUser.displayName, userUsername: activeUser.username, userAvatar: activeUser.photoURL };
-        await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta).catch((e) => __log.warn('Queue failed', e?.message));
+        try {
+          await addToOfflineQueue(postId, activeUser.uid, content || '', parentId, qMeta);
+        } catch (queueErr) {
+          __log.warn('Queue failed', queueErr?.message);
+          deleteCommentStore(postId, tempId);
+          onCommentDeleted?.(postId, tempId);
+          toast.error('Could not queue this comment. Please try again.');
+          return;
+        }
         if (type !== 'voice') {
           saveLocalComment(postId, optimistic, activeUser.uid);
         }
@@ -2656,7 +2677,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
       toast.error('You can only delete your own comments');
       return;
     }
-    const ok = await confirm({ title: 'Delete this comment?', description: 'This comment and its replies will be permanently removed.', confirmText: 'Delete', tone: 'danger' });
+    const ok = await confirm({ title: 'Delete this comment?', description: 'This comment and its replies will be removed from the thread.', confirmText: 'Delete', tone: 'danger' });
     if (!ok) return;
     triggerHaptic('light');
     deleteCommentStore(postId, commentId);
@@ -2730,7 +2751,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
   // ── Search ────────────────────────────────────────
   const handleSearch = useCallback(async (query, filterUser, dateRange) => {
-    const all = Object.values(useCommentsStore.getState().getPostState(postId).byId);
+    const all = Object.values(useCommentsStore.getState().getPostState(postId).byId)
+      .filter((c) => !blockedUserIds.has(c.userId));
     const normalizedQuery = (query || '').toLowerCase();
     let filtered = normalizedQuery
       ? all.filter(c => (c.content || '').toLowerCase().includes(normalizedQuery))
@@ -2747,7 +2769,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
     setSearchResultsState(filtered);
     setActiveSearchFilter({ query: query || '', filterUser: filterUser || '', dateRange: dateRange || 'all' });
     setShowSearch(false);
-  }, [postId]);
+  }, [postId, blockedUserIds]);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined' || !window.visualViewport) {
@@ -2885,7 +2907,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             onClick={onClose}
-            className={`fixed inset-0 z-[90] ${blurEnabled ? 'bg-black/55 backdrop-blur' : 'bg-black/75'}`}
+            className="arv-media-overlay fixed inset-0 z-[90]"
           />
           <motion.div
             drag="y"
@@ -2898,11 +2920,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
             data-material-tier={materialTier}
-            className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl shadow-2xl flex flex-col ${
-              blurEnabled
-                ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-onmedia backdrop-blur' : 'bg-[color-mix(in_srgb,var(--arv-canvas)_95%,transparent)] text-arv-ink backdrop-blur')
-                : ('arv-page')
-            } border-t sm:border-x border-arv-line dark:border-arv-line`}
+            className={`fixed bottom-0 left-0 right-0 sm:max-w-2xl sm:mx-auto z-[91] rounded-t-3xl flex flex-col arv-glass-f ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}
             style={{
               height: viewportHeight
                 ? `${Math.min(Math.round((drawerHeight / 100) * viewportHeight), viewportHeight)}px`
@@ -2938,10 +2956,15 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                   <p className="text-xs text-arv-ink-muted tabular-nums">
                     {(() => {
                       const rawStat = post?.stats?.comments;
-                      const loadedLen = rootIds.length;
-                      if (rawStat == null && loadedLen === 0) return isLoadingInitial ? 'Loading…' : '— total';
-                      const effectiveTotal = Math.max(Number(rawStat) || 0, loadedLen);
-                      return `${formatCount ? formatCount(effectiveTotal) : effectiveTotal} total`;
+                      if (rawStat != null) {
+                        const total = Math.max(0, Number(rawStat) || 0);
+                        return `${formatCount ? formatCount(total) : total} total`;
+                      }
+                      // Without an authoritative counter the loaded page is only a
+                      // page. It is a total only once there is no next page.
+                      if (postState.hasMore) return isLoadingInitial ? 'Loading…' : '— total';
+                      if (rootIds.length === 0) return isLoadingInitial ? 'Loading…' : '— total';
+                      return `${formatCount ? formatCount(rootIds.length) : rootIds.length} total`;
                     })()}
                   </p>
                 </div>
@@ -3198,8 +3221,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
 
             {/* Modals */}
             {reportingComment && (
-              <div className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${blurEnabled ? 'bg-black/60 backdrop-blur' : 'bg-black/80'}`}>
-                <div className={`p-6 rounded-3xl shadow-2xl max-w-sm w-full border ${isDark ? 'bg-arv-surface-raised border-arv-line text-onmedia' : 'bg-arv-canvas border-arv-line text-arv-ink'}`}>
+              <div className="arv-media-overlay fixed inset-0 z-[100] flex items-center justify-center p-4">
+                <div className={`arv-glass-f p-6 rounded-3xl max-w-sm w-full ${isDark ? 'text-onmedia' : 'text-arv-ink'}`}>
                   <h3 className="text-lg font-bold mb-4">Report comment</h3>
                   <select aria-label="Report comment"
                     value={reportReason}
@@ -3237,8 +3260,8 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
               </div>
             )}
 
-            {historyComment && <EditHistoryModal comment={historyComment} onClose={() => setHistoryComment(null)} blurEnabled={blurEnabled} isDark={isDark} />}
-            {manualCopyText && <ManualCopyModal text={manualCopyText} onClose={() => setManualCopyText(null)} blurEnabled={blurEnabled} isDark={isDark} />}
+            {historyComment && <EditHistoryModal comment={historyComment} onClose={() => setHistoryComment(null)} isDark={isDark} />}
+            {manualCopyText && <ManualCopyModal text={manualCopyText} onClose={() => setManualCopyText(null)} isDark={isDark} />}
           </motion.div>
         </>
       )}

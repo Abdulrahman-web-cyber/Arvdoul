@@ -119,11 +119,11 @@ as failures.
   Blocks/mutes/restricts are party-readable only (`firestore.rules`); a world-readable
   safety collection is an enumeration leak. A **mute must hide the author's content from
   the feed** (a mute that only persists is a dead control): `feedService._getHiddenAuthorsCached`
-  unions the `blocked`, `blocked_by` (reverse block) and `muted` edge lists through the spine,
+  unions the `blocked`, `blocked_by` (reverse block), `muted` and `restricted` edge lists through the spine,
   and every feed builder drops those authors — do not filter `blocks` alone, and do not read
   only the outgoing block direction. A block additionally denies messaging and profile access;
   a mute is a viewer preference only. Reuse `socialGraphService.getHiddenAuthorIds(uid)` (the
-  union of blocked + blocked_by + muted, bounded, fails open) rather than re-reading the three
+  union of blocked + blocked_by + muted + restricted, bounded, fails closed) rather than re-reading the three
   edge lists per surface — suggestions (`getSuggestions`) and the Sparks video fallback
   (`videoService.getVideoFeed`) already do. **A block hides content in both directions**: any
   surface that hides a blocked author must union the outgoing and reverse lists — use
@@ -154,6 +154,14 @@ as failures.
 - **Account deletion**: `userService.deleteAccount(uid)` schedules deletion locally and calls
   the `deleteUserData` cloud function. The cloud function name and the client method name are
   intentionally different — do not rename one to match the other.
+- **Rules must not read a field they did not prove exists.** `get('x', []) == null`
+  is never true (the default is an empty list), and the following
+  `request.resource.data.x.size()` raises an evaluation error when `x` is absent,
+  which denies the whole write. Use `request.resource.data.get('x', []).size()` /
+  `get('x', '').size()` directly. A `list` rule also cannot call `get()` on a
+  field the query does not constrain; `follows` therefore exposes the owner's
+  following list and a target's public followers list, not a third party's
+  following list (see `firestore.rules`).
 - **Firestore rules must cover every collection the client reads/writes.** Notably
   `previous_usernames` (old username -> userId) is read when resolving share/QR links, so it
   needs an explicit `match` block; a missing block silently denies those reads.
@@ -213,7 +221,7 @@ as failures.
   client's mutual-block model. `functionsModerationFilterGuard.test.js` (guards job) pins
   this; add a new read path to it rather than re-deriving the two-direction query.
 - **Every client content surface filters the same hidden set.** Use
-  `socialGraphService.getHiddenAuthorIds(uid)` (blocked + blocked_by + **muted**) or
+  `socialGraphService.getHiddenAuthorIds(uid)` (blocked + blocked_by + **muted** + **restricted**) or
   `userService.getBlockedUserIds(uid)` (blocked + blocked_by, ids only) — never read
   `blocks`/`mutes` directly, and never filter only the outgoing direction. Covered surfaces:
   home/service feed, Sparks video feed, the post `CommentsDrawer`, the `VideoComments`
@@ -302,14 +310,14 @@ as failures.
   `messagesService` must not re-implement `startCall`/`acceptCall`/`endCall`;
   the `/call/:conversationId` route takes a **conversationId**, not a uid — a
   caller with only a uid must resolve the direct conversation first.
-- **One call-document shape, one ring clock.** Every *writer* of `calls/{id}`
-  (`functions/calls.js#initiateCall`, `functions/messaging.js#callSignaling`)
-  writes `participants` (the full member list — the read rule proves
-  `uid() in participants`, so a caller-only list makes the call unreadable to
-  the callee), `calleeIds` (array), `ringTimeoutMs` and `expiresAt`.
-  `callService.ensureCall` only *joins* an existing live document — it must
-  never create or overwrite one, or the client bypasses `whoCanCall`, blocks,
-  the participant cap and the rate limit. The ring watcher resolves
+- **One call-document shape, one ring clock.** `functions/calls.js#initiateCall`
+  is the only *creator* of `calls/{id}`; it writes `participants` (the full
+  member list — the read rule proves `uid() in participants`, so a caller-only
+  list makes the call unreadable to the callee), `calleeIds` (array),
+  `ringTimeoutMs` and `expiresAt`. `functions/messaging.js#callSignaling` and
+  `callService.ensureCall` only *join* an existing live document and must never
+  create or overwrite one, or the caller bypasses `whoCanCall`, blocks, the
+  participant cap and the rate limit. The ring watcher resolves
   `calleeIds` (never the singular `calleeId` alone) and skips a call past its
   deadline. `functions/calls.js#expireStaleCalls` (pubsub, 1 min,
   `limit(200)`) sweeps an expired ring and skips a call with `connectedAt`; an
@@ -1820,6 +1828,26 @@ trip or re-add its docs on every keystroke. `SearchResults` shows per-tab counts
 a `N+` more-results hint and a filter-aware empty state; `aria-busy` reflects the
 loading state. `vibesSearchHomeUxGuard.test.js` pins the shape.
 
+## Discovery URL state is canonical
+Search and Explore are deep-linkable. `/search` owns `q`, `tab`, `type`, `date`,
+`sort` and `verified`; explicit search/tab/filter/suggestion/voice actions write
+those params, while typing only debounces. The URL effect is guarded by
+`lastHandledUrlStateRef` so a written URL does not fire a duplicate search, and
+bare `/search` clears the persisted query. `/explore` owns `scope`; invalid scopes
+fall back to `all`, and scope taps use `replace` so the back button moves between
+real views. `discoveryProductizationGuards.test.js` pins the shape.
+
+Saved searches live in the existing `arvdoul-search-store` (`saved`, max 10) so
+`purgeDeviceLocalContent` clears them on account switch. Recent and saved
+searches are display-only shortcuts; all actual searches still go through
+`searchService`. Clearing recent searches requires a second intentional action.
+`SearchResults` uses real tablist/tab/tabpanel semantics, exposes per-filter chips
+and reports `resultMeta` (`Cached` / `Ranked live` / `Fresh`) instead of claiming
+a live index that is not configured. Search/Explore emit counters through
+`metricsService` (`search_queries_total`, `search_result_clicks_total`,
+`explore_refresh_total`, `explore_scope_selected_total`); do not replace them
+with console logging.
+
 ## Create Story has one media picker per state
 The composer keeps exactly two `openMediaPicker` call sites: the event-cover
 control (event mode) and the bottom Gallery control (all other modes, including
@@ -2239,9 +2267,11 @@ A few fixes are operations, not commits — do not report them as shipped until 
   `turnCredentials`, `lazyChunkGuard`, `indexBudgetGuard`, `sitemapPublicRoutesGuard`,
   `securityHeadersGuard`, `secretScanScript`, `supabaseEdgeModuleGraph`,
   `edgeFinancialOwnershipGuard`.
-- **The Firestore index count is 223 against Spark's 200 cap.** `indexBudgetGuard` freezes
-  it; production deploy requires billing or pruning 23 indexes. Do not raise the guard
-  without a matching deploy decision.
+- **The Firestore index count is 165 against Spark's 200 cap.** `firestore.indexes.json`
+  declares 165 unique composites (measured 2026-12-30, after pruning dead indexes); the
+  earlier "223 > 200, deploy needs billing" figure was stale. 35 slots of headroom remain,
+  but still prune/merge before adding a new index. `indexBudgetGuard` freezes 165; do not
+  raise it without a matching deploy decision.
 
 ## Supabase Edge functions are type-checked, not just parsed
 `npm run check:edge` runs `scripts/check-edge-types.mjs`, which lints
@@ -2312,3 +2342,233 @@ green for the relative-import graph.
 - **Support tickets are shaped at create.** One user-authored message, bounded
   subject/body, and `resolved` only with `autoResolved: true`; replies stay
   server-only (`adminResolveSupportTicket`).
+
+## Firestore REST cursors have no `startAfter` field (verified against query.proto)
+`firestoreRunQuery` forwards a raw `StructuredQuery`. The proto defines `startAt`
+and `endAt` cursors (`Cursor start_at = 7; Cursor end_at = 8`) and **no
+`startAfter`**. Exclusivity is the `Cursor.before` flag: `before:true` =
+"START BEFORE" (inclusive), `before:false` = "START AFTER" (exclusive). The
+Supabase inbox pagination (`notify-gateway`) must stay `startAt: startAtClause`
+with `before:false`; renaming the key to `startAfter` sends an invalid query
+(400 / silently dropped cursor). Source of truth:
+`google/firestore/v1/query.proto`.
+
+## Background jobs need a clock, not just source
+`supabase/functions/outbox-worker` is request-driven and **imports/calls all 30**
+replacement jobs in `_shared/firestoreScheduledJobs.ts`, but with no `pg_cron`/
+`cron.schedule`/`pg_net` in `supabase/migrations` nothing invokes it on a clock;
+~61 legacy `functions/` jobs (of 50 scheduled + 29 trigger) have no same-name
+replacement. Neither the clock nor those replacements are deployed by CI. `node scripts/generate-engineering-registers.mjs` regenerates
+`docs/engineering/ARCHITECTURE_OWNERSHIP_MAP.md` and
+`docs/engineering/BACKGROUND_JOB_OWNERSHIP.md`; `check-deploy-readiness` prints a
+WARNING while the gap is open. The authorised-only fix is documented in
+`docs/runbooks/BACKGROUND_SCHEDULER.md` — do not claim a job works until a real
+trigger path is verified.
+
+## Cost numbers must be verifiable
+`scripts/cost-model.mjs` refuses to print monetary totals until every rate in
+`docs/economics/rates.json` is `verified:true` with a source URL and retrieval
+date. Do not put provider prices in docs from memory; record the official page.
+
+## Economics & deployment gates are refusal-first
+`scripts/unit-economics.mjs` (break-even) and `scripts/cost-model.mjs` refuse to
+print money until rates are `verified:true` with a source. Only
+`monetization.gifts_and_tips` is default-on; coin purchases/subscriptions,
+payouts, ads, PPV, marketplace, paid events, brand collabs are default-OFF
+(enforced server-side), so there is no paid revenue rail by default.
+`scripts/deploy-readiness-report.mjs` is the phase gate (repo evidence only;
+UNKNOWN != pass). See `docs/DEPLOYMENT_PHASES.md` and
+`docs/economics/REVENUE_AND_PROFITABILITY_MODEL.md`.
+
+## Cost surface & revenue arithmetic are computed, not hand-done
+`scripts/revenue-margins.mjs` computes the coin/subscription waterfall from
+`levelConfig.cjs` (fee is an assumption); `revenueMarginsModel.test.js` pins it.
+Never hand-compute margins. `scripts/firestore-cost-surface.mjs` inventories
+getDoc/getDocs/getCount/onSnapshot per file and classifies listeners (14 doc /
+5 bounded / 7 collection-candidate / 4 unknown at last measure) — "0 unbounded"
+is not "cheap". Signaling subcollection listeners (calls/ice, signaling_rooms
+candidates, live_rooms participants/signals) are unbounded collection listeners
+in code; bound them with `query(..., limit)` only with a WebRTC-correctness test.
+Expensive Edge handlers must call `enforceRateLimit` (edgeRateLimitCoverage pins
+recommendations, video events, ad conversion).
+
+## Profile and social-graph invariants (Session 19/20)
+
+- `validateProfileUpdate` has a `{ partialPrivacy: true }` mode for updates; only
+  creation may seed `DEFAULT_PROFILE_PRIVACY`. `updateUserProfile` deep-merges
+  supplied scopes onto the stored map before writing/search-token rebuild, and
+  `profileStore.updateProfile` deep-merges `privacy` optimistically.
+- Social *list* reads enforce the target's scope in the service:
+  `userService._connectionListGate` gates `getFollowers`, `getFollowing`,
+  `getFriends` and `getMutualFriends` on `canViewFollowersList` /
+  `canViewFollowingList` / `canViewFriendsList`. Hiding a tab is not an ACL.
+- A block is terminal for profile sections and presence: `profileSectionReadable`
+  checks `blockEdgeBetween`, and `canReadPresence` rejects blocked/blocking/
+  blocked-by edges even when the presence scope is `EVERYONE`.
+- A missing `getUserProfile` result is a not-found state (`profile: null` +
+  error), never a shell identity built from the uid. Only the owner may get a
+  local shell from AuthContext data.
+- `blockUser` closes pending friend requests (`cancelled` outgoing, `blocked`
+  incoming) because friend requests cannot be deleted by rule. Unblock/unmute/
+  unrestrict use `_deletePairEdgeDocs` so legacy arbitrary-id edges are removed,
+  not just the canonical id.
+- Recommendation cache keys are `${uid}_${limit}`; invalidation must clear every
+  key for the uid, and a failed recommendation read is never cached as empty.
+- Any graph mutation that changes capabilities must invalidate the profile
+  store's SWR projection (`invalidateProfileCache`) and the feed caches.
+- A username rename must update `usernameCache` for both the freed and claimed
+  handles; account deletion must remove `previous_usernames/{old}` redirect rows
+  as well as the current `usernames/{name}` mapping.
+
+## Calls: the callee needs the same ICE/TURN set as the caller
+`initiateCall` returns server-minted `iceServers` (STUN + time-limited TURN) and
+`respondToCall` returns the same shape for the responding uid. The caller used
+its copy; the callee used to create `RTCPeerConnection` before accepting and
+therefore had STUN only, so a call between two NATed peers never connected.
+`CallScreen` now accepts the incoming call before creating the peer connection,
+uses `respondToCall`'s `iceServers`, and tracks local/peer acceptance so an
+accepted-but-not-connected hang-up writes `ended` (never the illegal
+`accepted -> rejected`). `ensureCall({ selfUid })` also rejects a call that is
+not addressed to the callee, already answered by another callee, or past
+`expiresAt` while ringing. `callFlowWiring.test.js` pins all of it.
+
+## Glass belongs on the tier classes, including media overlays
+Call stage chrome, call history, profile options/report, settings jump nav,
+notification tabs/search, wallet ledger cards, Live theater/celebration overlays
+and the Spaces stage use `arv-glass-*`; do not reintroduce a
+`blurEnabled ? 'bg-black/70 backdrop-blur' : ...` branch or a raw white/dark fill
+on a surface that already carries a glass tier. `liquidGlassTokenUsageGuard` and
+`callFlowWiring` pin the call surfaces.
+
+
+## Update paths are bounded like create paths (Round 5)
+
+A create-side limit is not a document limit: `updateDoc` is a second write path. These
+collections now pin identity/foreign keys and bound the payload on update (and, where the
+collection had no create bound, on create):
+
+- `posts` — media/taggedUsers/mentions/hashtags/tags arrays; nested video/audio/link/event copy.
+- `comments` — edit content <=1000; `userId`/`postId`/`targetId`/`targetType`/`parentId`/`replyToId` pinned.
+- Vibe `stories/{id}/comments` — edit content <=1000; author and parent ids pinned.
+- `story_replies` — create/update text/content <=1000; both parties and the Vibe pinned.
+- conversation `messages` — create/edit `content`/`text` <=5000.
+- `conversations` — name <=100, description <=500, photoURL <=2048, preview text <=200.
+- `events` — title <=160, description <=5000, location <=200, media <=10, tickets <=20.
+- community subcollections — author/user/createdAt pinned; content/text <=1000; media <=10.
+- `live_streams` — title <=160, description <=2000, pinned comment <=500, tags <=20.
+- `sounds` — creator pinned; title <=120, description <=1000, https audio URL <=2048.
+- `marketplace_items` — creator pinned; title <=160, description <=5000, price bounded.
+- `polls` — question <=300 and options <=10 after edit.
+- `drafts` — content <=10000 and media items <=10 on create and update.
+- `event_feedback` — event/user pinned, rating 1..5, comment <=1000.
+- `user_feedback` — user/post pinned, reason <=500, details <=2000.
+- `ai_creations` — owner pinned, prompt <=5000, result <=20000.
+- `incidents` — reporter pinned, description/details <=5000.
+- `creator_profiles` — bio <=2000, tagline <=200, website <=300, links <=10.
+- every `*_reports` create — shared `reason` <=200, `details`/`description` <=2000.
+- `firestoreService.updatePost` and `commentService.updateComment` enforce the same bounds and
+  strip unsafe remote URLs before the write, so a rejected edit fails in the service rather than
+  as a rules denial.
+
+`round5UpdateHardening.test.js` pins all 20. When adding a new client-writable collection, bound
+its create **and** update path, pin every foreign key, and add the row to this suite.
+
+## Composer, draft and Vibe hardening (Round 4)
+
+- **Every client-writable post/story array is bounded in `firestore.rules`.** `posts` create/update
+  caps `media`/`taggedUsers`/`collaborators`/`hashtags`/`mentions` (10/20/10/30/20), and `stories`
+  caps `stickers`/`textOverlays`/`drawingPaths`/`selectedUserIds`. A composer `maxLength` is not a
+  boundary; a modified client can still write a 1 MiB array.
+- **Post publish never trusts client author metadata.** `postPublishPipeline` rejects anonymous
+  sessions and uses only `currentUser.uid`; `firestoreService.createPost` derives the handle from
+  `users/{uid}` and no longer falls back to `postData.authorUsername`. The persisted video object is
+  rebuilt from safe `http(s)` URLs with a clamped duration, never spread from the composer payload.
+- **Video alt text is a real field.** `CreateVideo` writes `mediaItems[].alt` through
+  `UPDATE_MEDIA_ITEM` (bounded by `MAX_ALT_TEXT_LENGTH`), and `ReviewSummary` reports how many
+  image/video items still lack a description. Do not let a filename stand in for alt text.
+- **Post draft filters are recoverable and counted.** The launcher shows `visible/total` and a Clear
+  action resets search, format and sort. A filtered count presented as the collection total is the
+  recurring "truncated list as total" bug.
+- **Templates are deletable owner-scoped.** `deleteTemplateRecord` removes only the caller's template;
+  the templates modal uses a two-step Delete/Cancel. A saved draft can be promoted to a template
+  without opening it (`saveDraftAsTemplate`).
+- **Vibe prompt fields are bounded everywhere.** `VIBE_STICKER_LIMITS` owns `SLIDER_PROMPT_MAX`
+  (120), `QUESTION_PROMPT_MAX` (140) and `MENTION_HANDLE_MAX` (50); `validateVibePrompt` runs in the
+  publish preflight for all three, and each input slices/maxLengths the same literal. Do not add a
+  prompt input without a preflight check. `functions/stories.js#publishVibe` rebuilds the sticker array
+  with the same bounds, so a modified client cannot persist an unbounded prompt.
+- **Vibe draft restore repairs legacy state.** A poll draft missing `pollOption1/2` restores `Yes`/`No`
+  so it is immediately publishable instead of failing validation. A corrupted/blocked media blob
+  fails honestly (toast + no preview) rather than throwing out of `handleResumeDraft`.
+- **Vibe drawer search resets on close and never hides the total.** The drawer shows `visible/total`,
+  offers Clear, and clears the query when closed.
+
+## Composer and Vibe studio hygiene (Round 3)
+
+- **A saved schedule must be in the future when publish starts, not only when the picker renders.**
+  `SchedulingPanel` warns about a past time, but `executePostPublish` now rejects it before affiliate
+  setup, media upload, or any write. Otherwise a stale picker value silently published immediately
+  instead of scheduling.
+- **Post drafts are manageable, not write-only.** The launcher searches content/type metadata,
+  filters by format, sorts newest/oldest, duplicates a draft under a fresh id (clearing any old
+  `clientPostId`), and deletes through a two-step confirmation. `duplicateDraft` keeps the blob
+  references shared; `deleteDraftRecord`'s blob GC is reference-counted across drafts.
+- **Alt text is editable per selected image.** `CreateImage` writes `mediaItems[].alt` through
+  `UPDATE_MEDIA_ITEM` with `MAX_ALT_TEXT_LENGTH` (200) and the server bounds the stored field to the
+  same length. Do not add a second alt field or let a file name stand in for a written description.
+- **Vibe captions and stickers validate before upload.** `vibeContracts.js` owns
+  `validateVibeCaption`, `validateVibePoll`, `validateVibeQuiz`, `validateVibeLink`,
+  `validateVibeLocation`, `validateVibeCountdown` and `validateVibeStickerSet`. `CreateStory`
+  runs them before creating the upload AbortController, so an over-limit caption or unsafe link
+  cannot upload media and then fail server-side. The media caption shares
+  `VIBE_LIMITS.TEXT_MAX_LENGTH` (500); poll/quiz/link/location/countdown inputs are bounded by
+  `VIBE_STICKER_LIMITS`.
+- **Vibe drafts are manageable.** The saved-drafts drawer searches type/audience/caption/media
+  metadata, sorts newest/oldest, duplicates a draft under a fresh id + idempotency key, and
+  requires a second intentional tap before deleting. Do not turn delete back into one-tap.
+- **A Vibe link is a same-origin path or an http(s) URL, never protocol-relative.** Both `validateVibeLink`/
+  `validateVibeEvent` and `functions/stories.js#requireSafeLinkUrl` reject `//host`; internal `/path` links
+  are accepted by both, so a valid sticker cannot fail only after upload.
+- **Story payload bounds live in the rules, not only the composer.** `stories` create and the
+  affected update path cap `content` at 500, `textOverlays` at 10, `drawingPaths` at 120 and
+  `selectedUserIds` at 100, mirroring `VIBE_LIMITS` / `VIBE_STICKER_LIMITS`. A client-side
+  `maxLength` is not a boundary.
+
+## Round 6 monetization integrity (2026-12-28)
+- `functions/monetization.js#resolveReversalUserId` resolves the owning uid for a Stripe reversal from
+  `customerId`, `paymentIntentId`, `invoiceId`, PaymentIntent metadata, and the stored order
+  (`userId`/`uid`/`firebaseUid`) before any wallet/ledger write. Do not fall back to writing a reversal
+  with an empty uid.
+- `confirmCoinPurchaseIntent` is the only Firebase coin-confirm path: verify the PaymentIntent's
+  `metadata.userId`, `metadata.packageId`, and that it is not a Supabase-gateway intent; key the ledger on
+  the server-stamped `metadata.idempotencyKey` (or the intent id), never the client's key.
+- A Stripe Checkout redirect is not a completed purchase. `purchaseCoins` returns
+  `{ success: false, redirecting: true }`, `CoinsScreen`/`WalletScreen` keep the screen open, and a
+  `redirectToCheckout` error throws. `purchaseKeyRef` survives a failed attempt so a retry is idempotent.
+- Ads require `status === 'active'` and a live date window; a boost requires `authorIsPrivate === false`
+  (missing privacy is not public); affiliate tracking rejects inactive/deleted links, self-tracking, and
+  duplicate events.
+- Wallet/tip reads fail honest: `walletService.getWalletOverview` throws on a failed ledger read (UI shows
+  an error, not "no transactions"), and `ProfileTipModal` uses `spendablePurchasedCoins` with `null` for
+  unknown, never `0`.
+- Billing history derives `subscriptionInvoices` from `payment_orders` rows with
+  `productType === 'subscription_grant'`; do not render an empty invoice list while those rows exist.
+- Keep `round6MonetizationIntegrity.test.js` green; it pins these contracts.
+
+## Backend ownership addendum (2026-12-28)
+
+- Third-party relationship lists (`followers`/`following`/`friends`) are resolved by
+  `social-gateway` `getRelationshipList`, not by a client Firestore list. The server
+  re-checks both block directions, the target's `followersList`/`followingList` privacy
+  scope and the viewer's relationship before returning ids; the owner path stays direct.
+- `uploadQuota.ts` is per-namespace. Every media-gateway bucket reserves through an
+  idempotent Firestore claim (not only Sparks/Mux), and a failed release must use the
+  same claim id.
+- `scheduled_messages` dispatch/recovery and community post/event counter reconciliation
+  run from `outbox-worker`. Do not rely on the legacy Firebase triggers; they are not
+  deployed. A failed count must skip the row, never write a fabricated `0`.
+- Paystack is the initial Nigerian rail. `paystackHandlers.ts` initializes and verifies
+  transactions, the commerce webhook validates `x-paystack-signature` (HMAC-SHA512),
+  and coins are credited only from a server-verified reference priced by the canonical
+  coin table with the server-only `PAYSTACK_NGN_PER_USD` rate. `payment_events` now
+  admits `paystack` and the `initialized` status.

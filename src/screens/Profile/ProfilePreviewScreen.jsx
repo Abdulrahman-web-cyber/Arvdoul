@@ -65,11 +65,18 @@ export default function ProfilePreviewScreen({
   const storePostsLoading = useProfileStore((state) => state.postsLoading);
   const storePostsCount = useProfileStore((state) => state.postsCount);
   const storePostsHasMore = useProfileStore((state) => state.postsHasMore);
+  const storePostsError = useProfileStore((state) => state.postsError);
   const storeTaggedPosts = useProfileStore((state) => state.taggedPosts);
   const storeTaggedLoading = useProfileStore((state) => state.taggedLoading);
   const storeHighlights = useProfileStore((state) => state.highlights);
+  const storeHighlightsError = useProfileStore((state) => state.highlightsError);
   const storeStories = useProfileStore((state) => state.stories);
   const storeStoriesLoading = useProfileStore((state) => state.storiesLoading);
+  const storeStoriesError = useProfileStore((state) => state.storiesError);
+  const storeTaggedError = useProfileStore((state) => state.taggedError);
+  const storeSavedPosts = useProfileStore((state) => state.savedPosts);
+  const storeSavedLoading = useProfileStore((state) => state.savedLoading);
+  const storeSavedError = useProfileStore((state) => state.savedError);
   const storeFollowStatus = useProfileStore((state) => state.followStatus);
   const loadProfile = useProfileStore((state) => state.loadProfile);
 
@@ -108,6 +115,7 @@ export default function ProfilePreviewScreen({
   const loadHighlights = useProfileStore((state) => state.loadHighlights);
   const loadStories = useProfileStore((state) => state.loadStories);
   const loadTaggedPosts = useProfileStore((state) => state.loadTaggedPosts);
+  const loadSavedPosts = useProfileStore((state) => state.loadSavedPosts);
 
   useEffect(() => {
     if (!currentUserId) return;
@@ -137,6 +145,15 @@ export default function ProfilePreviewScreen({
       loadTaggedPosts(currentUserId);
     }
   }, [rawProfile, currentUserId, viewPerspective, loadProfile, loadPosts, loadHighlights, loadStories, loadTaggedPosts]);
+
+  useEffect(() => {
+    if (!currentUserId || viewPerspective !== 'owner' || activeTab !== 'saved') return;
+    const snap = useProfileStore.getState();
+    const ownerMatches = snap.profile && (snap.profile.uid === currentUserId || snap.profile.id === currentUserId);
+    if (ownerMatches && !snap.savedLoading && !snap.savedPosts?.length && !snap.savedError) {
+      loadSavedPosts(currentUserId);
+    }
+  }, [activeTab, currentUserId, viewPerspective, loadSavedPosts]);
 
   const effectiveProfile = useMemo(() => {
     if (!rawProfile && !currentUserId) return null;
@@ -222,10 +239,28 @@ export default function ProfilePreviewScreen({
   );
 
   const canViewContent = isOwnerMode || capabilities?.canViewContent === true;
-  const visibleHighlights = canViewContent ? (storeHighlights || []) : [];
-  const visiblePosts = canViewContent ? (storePosts || []) : [];
-  const visibleTaggedPosts = canViewContent ? (storeTaggedPosts || []) : [];
-  const visibleStories = canViewContent ? (storeStories || []) : [];
+  // The store may still hold the previously viewed member's content on the
+  // first paint. Never attribute it to the signed-in owner.
+  const storeBelongsToOwner = Boolean(currentUserId && storeProfileId === currentUserId);
+  const visibleHighlights = canViewContent && storeBelongsToOwner ? (storeHighlights || []) : [];
+  const visiblePosts = canViewContent && storeBelongsToOwner ? (storePosts || []) : [];
+  const visibleTaggedPosts = canViewContent && storeBelongsToOwner ? (storeTaggedPosts || []) : [];
+  const visibleStories = canViewContent && storeBelongsToOwner ? (storeStories || []) : [];
+  const visibleSavedPosts = isOwnerMode && storeBelongsToOwner ? (storeSavedPosts || []) : [];
+  const activeContentError = (() => {
+    if (!canViewContent) return null;
+    if (activeTab === 'saved') return storeSavedError;
+    if (activeTab === 'stories') return storeStoriesError;
+    if (activeTab === 'tagged') return storeTaggedError;
+    return storePostsError || storeHighlightsError;
+  })();
+  const retryActiveContent = () => {
+    if (!currentUserId) return;
+    if (activeTab === 'saved') return loadSavedPosts(currentUserId);
+    if (activeTab === 'stories') return loadStories(currentUserId);
+    if (activeTab === 'tagged') return loadTaggedPosts(currentUserId);
+    return loadPosts(currentUserId, { limit: 12, force: true });
+  };
 
   const handleBack = () => {
     if (onBack) {
@@ -276,8 +311,8 @@ export default function ProfilePreviewScreen({
                 'flex items-center justify-between gap-2.5 flex-wrap px-3 sm:px-4 py-2.5 rounded-2xl border',
                 blurEnabled ? 'backdrop-blur' : '',
                 isDark
-                  ? 'bg-white/[0.025] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                  : 'bg-white/90 border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-xs'
+                  ? 'bg-arv-surface-inset border-arv-line shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'bg-arv-canvas-elevated border-[color-mix(in_srgb,var(--arv-border-subtle)_90%,transparent)] shadow-xs'
               )}
             >
               <div
@@ -285,7 +320,7 @@ export default function ProfilePreviewScreen({
                 aria-label="Preview perspective"
                 className={cn(
                   'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
-                  isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
+                  isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                 )}
               >
                 {PERSPECTIVES.map((p) => {
@@ -331,7 +366,7 @@ export default function ProfilePreviewScreen({
                   aria-label="Preview perspective"
                   className={cn(
                     'flex items-center gap-1 p-1 rounded-2xl border overflow-x-auto no-scrollbar',
-                    isDark ? 'bg-white/[0.04] border-white/10' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
+                    isDark ? 'bg-arv-surface-inset border-arv-line' : 'bg-[color-mix(in_srgb,var(--arv-surface-inset)_90%,transparent)] border-[color-mix(in_srgb,var(--arv-border-subtle)_80%,transparent)]'
                   )}
                 >
                   {PERSPECTIVES.map((p) => {
@@ -418,6 +453,7 @@ export default function ProfilePreviewScreen({
             highlights={visibleHighlights}
             userId={currentUserId}
             isOwner={isOwnerMode}
+            managedByParent
             theme={theme}
           />
 
@@ -433,6 +469,7 @@ export default function ProfilePreviewScreen({
               const list = visiblePosts.filter(
                 (p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled'
               );
+              const pagesComplete = storePostsHasMore !== true;
               const typeOf = (p) => String(p.type || '').toLowerCase();
               const vibePosts = list.filter((p) => {
                 const t = typeOf(p);
@@ -442,30 +479,37 @@ export default function ProfilePreviewScreen({
                 ...(visibleStories.map((s) => s?.id).filter(Boolean)),
                 ...vibePosts.map((p) => p?.id).filter(Boolean),
               ]);
+              const derivedPosts = list.filter((p) => {
+                const t = typeOf(p);
+                return t !== 'audio' && t !== 'track' && t !== 'story' && t !== 'vibe' && p.isStory !== true && p.isVibe !== true;
+              }).length;
+              // A page of 12 is not the total. Prefer the server aggregate;
+              // otherwise omit the count until pagination has finished.
+              const authoritativePosts = Number(projectedProfile?.postCount);
+              const postsCount = Number.isSafeInteger(authoritativePosts) && authoritativePosts >= derivedPosts
+                ? authoritativePosts
+                : (pagesComplete ? derivedPosts : undefined);
               return {
-                posts: list.filter((p) => {
-                  const t = typeOf(p);
-                  return t !== 'audio' && t !== 'track' && t !== 'story' && t !== 'vibe' && p.isStory !== true && p.isVibe !== true;
-                }).length,
-                videos: list.filter((p) => {
+                posts: postsCount,
+                videos: pagesComplete ? list.filter((p) => {
                   const t = typeOf(p);
                   return t === 'video' || t === 'reel' || t === 'spark' || Boolean(p.videoURL || p.videoUrl || p.mediaType === 'video');
-                }).length,
-                reels: list.filter((p) => {
+                }).length : undefined,
+                reels: pagesComplete ? list.filter((p) => {
                   const t = typeOf(p);
                   return t === 'reel' || t === 'spark' || p.isReel === true || p.isSpark === true;
-                }).length,
-                photos: list.filter((p) => {
+                }).length : undefined,
+                photos: pagesComplete ? list.filter((p) => {
                   const t = typeOf(p);
                   const isVidOrAudio = t === 'video' || t === 'reel' || t === 'spark' || t === 'audio' || t === 'track' || Boolean(p.videoURL || p.videoUrl || p.audioURL || p.audioUrl);
                   return !isVidOrAudio && (t === 'image' || t === 'photo' || t === 'gallery' || Boolean(p.mediaURL || p.imageUrl || (Array.isArray(p.media) && p.media.length > 0)));
-                }).length,
+                }).length : undefined,
                 stories: Math.max(mergedVibeIds.size, visibleStories.length),
-                audio: list.filter((p) => {
+                audio: pagesComplete ? list.filter((p) => {
                   const t = typeOf(p);
                   return t === 'audio' || t === 'track' || t === 'music' || Boolean(p.audioURL || p.audioUrl);
-                }).length,
-                saved: 0,
+                }).length : undefined,
+                saved: visibleSavedPosts.filter((p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled').length,
                 tagged: visibleTaggedPosts.filter((p) => p && typeof p === 'object' && p.isDeleted !== true && p.status !== 'deleted' && p.status !== 'scheduled').length,
               };
             })()}
@@ -474,18 +518,21 @@ export default function ProfilePreviewScreen({
           {/* 6. Feed & Tab Content */}
           <ProfileFeedGrid
             posts={visiblePosts}
-            savedPosts={[]}
+            savedPosts={visibleSavedPosts}
             taggedPosts={visibleTaggedPosts}
             stories={visibleStories}
             activeTab={activeTab}
             viewMode={viewMode}
             loading={Boolean(
               canViewContent && (
+                (activeTab === 'saved' && storeSavedLoading) ||
                 (activeTab === 'stories' && storeStoriesLoading) ||
                 (activeTab === 'tagged' && storeTaggedLoading) ||
-                (activeTab !== 'stories' && activeTab !== 'tagged' && storePostsLoading)
+                (activeTab !== 'saved' && activeTab !== 'stories' && activeTab !== 'tagged' && storePostsLoading)
               )
             )}
+            error={activeContentError}
+            onRetry={retryActiveContent}
             theme={theme}
             profile={projectedProfile}
             isOwner={isOwnerMode}

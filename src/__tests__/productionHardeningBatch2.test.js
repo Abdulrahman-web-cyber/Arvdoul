@@ -83,7 +83,7 @@ describe('Production hardening batch 2', () => {
     const screen = read('src/screens/SearchScreen.jsx');
     expect(hook).toContain('requestSeqRef.current += 1;');
     expect(hook).toContain('abortControllerRef.current.abort();');
-    expect(screen).toContain("import { useSearchStore } from '../store/searchStore';");
+    expect(screen).toContain("import { useSearchStore, DEFAULT_FILTERS as DEFAULT_SEARCH_FILTERS } from '../store/searchStore';");
     expect(screen).toContain('store.setResults(store.results.filter((item) => !belongsToHidden(item)));');
     expect(screen).toContain('store.setSuggestions(store.suggestions.filter((item) => !belongsToHidden(item)));');
   });

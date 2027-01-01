@@ -23,7 +23,9 @@ export default function IncomingCallBanner() {
   const [incoming, setIncoming] = useState(null);
   const [caller, setCaller] = useState(null);
   const onCallRouteRef = useRef(false);
+  const activeCallIdRef = useRef(null);
   onCallRouteRef.current = location.pathname.startsWith('/call/');
+  activeCallIdRef.current = new URLSearchParams(location.search).get('callId');
 
   useEffect(() => {
     const uid = user?.uid;
@@ -38,8 +40,10 @@ export default function IncomingCallBanner() {
       .watchIncomingCalls(
         uid,
         (call) => {
-          // Already on the call route for this call — the CallScreen owns it.
-          if (cancelled || onCallRouteRef.current) return;
+          // Already on the call route for *this* call — the CallScreen owns it.
+          // A different active call must not suppress a new ring.
+          if (cancelled) return;
+          if (onCallRouteRef.current && activeCallIdRef.current === call.callId) return;
           setIncoming(call);
         },
         {

@@ -51,6 +51,22 @@ describe('firestore.rules syntax', () => {
     expect(offenders).toEqual([]);
   });
 
+  test('no match block is followed by a second orphan block', () => {
+    // A stale duplicate block left `match /x { ... } { ... }` in the ruleset.
+    // The regex-only checks did not catch it, but the rules compiler rejects
+    // the whole file. This is a cheap structural tripwire.
+    expect(rules).not.toMatch(/^\s*}\s*\{\s*$/m);
+  });
+
+  test('no defaulted get() is compared to null before reading the property', () => {
+    // `get('x', []) == null` is never true (the default is an empty list), and
+    // the following `request.resource.data.x.size()` raises an evaluation error
+    // when `x` is absent. That denies the write, which is how post/comment/
+    // story/event updates silently failed for payloads without the field.
+    expect(rules).not.toMatch(/get\('[^']+', \[\]\) == null/);
+    expect(rules).not.toMatch(/get\('[^']+', ''\) == null\s*\|\|\s*request\.resource\.data\.[A-Za-z_]+\.[a-z]+\(\)/);
+  });
+
   test('the supergroup message shard layout is matched via a validated wildcard', () => {
     // The monthly shard collections must still be covered (deny-by-default
     // would silently break supergroup messaging), but through a single
@@ -207,16 +223,12 @@ describe('firestore.rules content-moderation ownership (regression guards)', () 
     expect(body).toMatch(/request\.resource\.data\.isDeleted == true/);
   });
 
-  test('story quizzes: a viewer may only record their own answer, never rewrite the quiz', () => {
+  test('story quizzes: only the server can record an answer', () => {
     const body = blockBody('quizzes');
     expect(body).toBeTruthy();
-    // A viewer update must be field-scoped to the answer fields...
-    expect(body).toMatch(/hasOnly\(\[\s*'answers', 'userAnswers', 'updatedAt'\s*\]\)/);
-    // ...and must add their own answer (no rewriting the existing one).
-    expect(body).toMatch(/'userAnswers' in request\.resource\.data/);
-    // The old blanket `allow update` let any viewer change `correctOption`
-    // or `coinReward` and mint the reward on someone else's quiz.
-    expect(body).not.toMatch(/allow update: if isSignedIn\(\) && vibeIsActive\(vibeData\(\)\) && vibeVisibleToViewer\(vibeData\(\), uid\(\)\);\s*$/m);
+    expect(body).toMatch(/allow update: if false;/);
+    expect(rules).toContain('match /quiz_answer_keys/{keyId}');
+    expect(rules).toContain('match /quiz_responses/{responseId}');
   });
 
   test('story emoji sliders: a viewer may only record their own response (N202)', () => {
@@ -304,12 +316,14 @@ describe('firestore.rules economy accounting (regression guards)', () => {
     expect(daily).toMatch(/statId\.matches\(uid\(\) \+ '_\.\*'\)/);
     const viewers = blockBody('live_viewers');
     expect(viewers).toBeTruthy();
-    expect(viewers).toMatch(/viewerId\.matches\('\.\*_' \+ uid\(\)\)/);
-    // N210: the daily upload counter was gated only on the `userId` FIELD, so a
-    // user could write a shard under another user's id and defeat their limit.
+    // Admission now goes through the server callable, which enforces the
+    // level-based concurrent-viewer cap and visibility transactionally.
+    expect(viewers).toMatch(/allow create, update, delete: if false;/);
+    // N210/N1109: the upload counter is now server-only. No client may read or
+    // write a shard, so another user's limit cannot be touched at all.
     const uploads = blockBody('daily_upload_counters');
     expect(uploads).toBeTruthy();
-    expect(uploads).toMatch(/shardId\.matches\('upload_' \+ uid\(\)/);
+    expect(uploads).toMatch(/allow read, write: if false;/);
   });
 
   test('request docs pin their deterministic id to the payload (N205)', () => {
@@ -1262,7 +1276,7 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       console.warn(`[firestoreRulesCompile] emulator not reachable at ${emulatorHost}; skipping live checks`);
       return;
     }
-    const { initializeTestEnvironment, assertFails, assertSucceeds } = await import('@firebase/rules-unit-testing');
+    const { initializeTestEnvironment, assertFails } = await import('@firebase/rules-unit-testing');
     const { doc, setDoc } = await import('firebase/firestore');
 
     const env = await initializeTestEnvironment({
@@ -1274,27 +1288,20 @@ describe('firestore.rules adversarial checks (emulator)', () => {
       const alice = env.authenticatedContext('alice', { email_verified: true }).firestore();
       const mallory = env.authenticatedContext('mallory', { email_verified: true }).firestore();
 
-      // The owner increments their own shard.
-      await assertSucceeds(setDoc(doc(alice, 'daily_upload_counters/upload_alice_2026-11-08_shard_0'), {
+      // Every client write is denied, including the owner's own shard: the
+      // counter is reserved by the server only.
+      await assertFails(setDoc(doc(alice, 'daily_upload_counters/upload_alice_2026-11-08_shard_0'), {
         userId: 'alice', date: '2026-11-08', shard: 0, count: 1,
       }));
-      // A different user cannot create a shard under alice's id…
       await assertFails(setDoc(doc(mallory, 'daily_upload_counters/upload_alice_2026-11-08_shard_1'), {
         userId: 'alice', date: '2026-11-08', shard: 1, count: 0,
       }));
-      // …nor an arbitrary id that merely carries alice's userId field.
       await assertFails(setDoc(doc(mallory, 'daily_upload_counters/upload_mallory_2026-11-08_shard_0'), {
         userId: 'alice', date: '2026-11-08', shard: 0, count: 0,
       }));
-      // N370: the VALUE is bounded too — a fresh shard may not start above the
-      // per-shard window, so the limit cannot be pre-saturated in one write.
       await assertFails(setDoc(doc(alice, 'daily_upload_counters/upload_alice_2026-11-08_shard_2'), {
         userId: 'alice', date: '2026-11-08', shard: 2, count: 999999,
       }));
-      // …and an update may only step the count by a small delta.
-      await assertFails(setDoc(doc(alice, 'daily_upload_counters/upload_alice_2026-11-08_shard_0'), {
-        userId: 'alice', date: '2026-11-08', shard: 0, count: 999999,
-      }, { merge: true }));
     } finally {
       await env.cleanup();
     }

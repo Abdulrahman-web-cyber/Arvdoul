@@ -43,6 +43,7 @@ import { TopAppLoadingBanner } from '../components/Navigation/RouteProgressBar.j
 import { ChatSkeleton } from '../components/UI/Skeleton.jsx';
 import { patchWarmConversationPreview, patchWarmConversationUnread, readWarmThread, writeWarmThread, removeWarmThread } from '../utils/localContentCache.js';
 import { filterLiveMessages } from '../utils/messageExpiry.js';
+import { copyToClipboard } from '../utils/shareUtils.js';
 import { asArray } from '../utils/collectionShape.js';
 import EmptyState from '../design-system/EmptyState.jsx';
 import ErrorState from '../design-system/ErrorState.jsx';
@@ -262,6 +263,7 @@ export default function ChatScreen() {
   const [editingMessage, setEditingMessage] = useState(null);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const handleDeleteRequest = useCallback((msg) => setDeleteTarget(msg), []);
   const [deletingMessage, setDeletingMessage] = useState(false);
   const [historyModal, setHistoryModal] = useState(null); // { message, entries, loading, error }
   const [requestNotice, setRequestNotice] = useState(null);
@@ -305,6 +307,16 @@ export default function ChatScreen() {
   const [showAddMembersModal, setShowAddMembersModal] = useState(false);
   const [themeConfig, setThemeConfig] = useState(() => getConversationThemeConfig(uidSeed, conversationId));
   const [lightboxMediaId, setLightboxMediaId] = useState(null);
+  // Stable handlers: an inline arrow here would change identity every render and
+  // defeat React.memo(MessageBubble), re-rendering the whole thread on each
+  // parent update (typing/receipt/new-message state).
+  const handleReportRequest = useCallback((msg) => {
+    setReportTarget(msg);
+    setReportReason('');
+    setReportDetails('');
+  }, []);
+  const handleMessageInfoRequest = useCallback((msg) => setInfoTarget(msg), []);
+  const handleOpenMediaLightboxRequest = useCallback((msg) => setLightboxMediaId(msg.id), []);
   const [droppedFiles, setDroppedFiles] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const dragDepthRef = useRef(0);
@@ -2516,7 +2528,7 @@ export default function ChatScreen() {
       .join('\n');
     if (!text) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await copyToClipboard(text);
       toastSuccess('Copied selected messages');
       setSelectionMode(false);
       setSelectedIds({});
@@ -3367,7 +3379,7 @@ export default function ChatScreen() {
               senderName={resolveSenderLabel(msg, isOwn)}
               senderAvatar={resolveParticipantProfile(msg.senderId)?.photoURL || msg.senderPhoto || null}
               onReaction={handleReaction}
-              onDelete={(m) => setDeleteTarget(m)}
+              onDelete={handleDeleteRequest}
               onRetry={handleRetryMessage}
               onRemoveFailed={handleRemoveFailed}
               onViewHistory={handleOpenHistory}
@@ -3388,15 +3400,15 @@ export default function ChatScreen() {
               openedViewOnceIds={openedViewOnceIds}
               onNavigate={navigate}
               isPinned={pinnedIds.includes(msg.id)}
-              onReport={(m) => { setReportTarget(m); setReportReason(''); setReportDetails(''); }}
+              onReport={handleReportRequest}
               onVotePoll={handleVotePoll}
               onClosePoll={handleClosePoll}
               selectionMode={selectionMode}
               isSelected={Boolean(selectedIds[msg.id])}
               onToggleSelect={toggleSelectMessage}
               onEnterSelectionMode={enterSelectionMode}
-              onMessageInfo={(m) => setInfoTarget(m)}
-              onOpenMediaLightbox={(m) => setLightboxMediaId(m.id)}
+              onMessageInfo={handleMessageInfoRequest}
+              onOpenMediaLightbox={handleOpenMediaLightboxRequest}
               isGroup={conversation?.participantCount > 2}
               isGroupStart={item.groupStart}
               isGroupEnd={item.groupEnd}

@@ -18,13 +18,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 describe('Master Mandate Hardening — Edge Client & Gateway Parity', () => {
-  test('supabaseEdgeClient never trips circuit on 404 and requires 2 transient failures with 7000ms default timeout', () => {
+  test('supabaseEdgeClient never trips circuit on 404 and requires 2 transient failures with an adaptive 8s default timeout', () => {
     const src = read('src/services/supabaseEdgeClient.js');
     expect(src).toContain('EDGE_GATEWAY_FAILURE_THRESHOLD = 2');
     expect(src).toContain('EDGE_GATEWAY_CIRCUIT_TTL_MS = 45_000');
     expect(src).toContain('res.status === 502 || res.status === 503 || res.status === 504');
     expect(src).not.toMatch(/res\.status\s*===\s*404.*recordTransientFailure/s);
-    expect(src).toContain('options.timeoutMs || 7000');
+    expect(src).toContain('resolveEdgeTimeoutMs(functionName, options.timeoutMs)');
+    expect(src).toContain('return adaptiveTimeoutMs(8_000)');
     expect(src).toContain('clearGatewayCircuit(route.fn)');
   });
 
@@ -62,7 +63,7 @@ describe('Master Mandate Hardening — Edge Client & Gateway Parity', () => {
     expect(src).toContain('typingChannelId');
   });
 
-  test('notify-gateway implements startAfter cursor pagination and positive-shard unread decrements', () => {
+  test('notify-gateway implements exclusive (startAt+before:false) cursor pagination and positive-shard unread decrements', () => {
     const src = read('supabase/functions/notify-gateway/index.ts');
     expect(src).toContain('cursorExpired');
     expect(src).toContain('before: false');

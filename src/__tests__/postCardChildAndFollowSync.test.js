@@ -146,7 +146,10 @@ describe('PostCard author follow detection & child card contracts', () => {
     expect(postCardSrc).toContain('isFollower: isFollowerRef.current');
 
     // PostCard child card adapters
-    expect(postCardSrc).toContain("isDark={theme === 'dark'}");
+    // The child card receives the resolved dark flag (dark OR midnight), not a
+    // raw `theme === 'dark'` comparison, so midnight does not render light.
+    expect(postCardSrc).toContain("const isDark = theme === 'dark' || theme === 'midnight'");
+    expect(postCardSrc).toContain('isDark={isDark}');
     expect(postCardSrc).toContain('isPollClosed={Boolean(pollWithVote?.isClosed || pollWithVote?.closed)}');
     expect(postCardSrc).toContain('getEvent(linkedId, { viewerId: uid })');
     expect(postCardSrc).toContain('linkedEventExists !== false');

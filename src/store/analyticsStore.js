@@ -34,6 +34,9 @@ const initialState = {
   topPosts: [],
   ranking: null,
   demographics: null,
+  dailyStatsError: null,
+  rankingError: null,
+  demographicsError: null,
   
   // Summary metrics
   growthRate: 0,
@@ -166,9 +169,14 @@ export const useAnalyticsStore = create(
         
         set((state) => {
           state.dailyStats = dailyStats.dailyStats || [];
+          state.dailyStatsError = null;
         });
       } catch (error) {
         logger.error('Load daily stats failed', { error: error?.message });
+        set((state) => {
+          state.dailyStats = [];
+          state.dailyStatsError = error?.message || 'Daily stats unavailable';
+        });
       }
     },
     
@@ -185,9 +193,14 @@ export const useAnalyticsStore = create(
         
         set((state) => {
           state.ranking = ranking;
+          state.rankingError = null;
         });
       } catch (error) {
         logger.error('Load ranking failed', { error: error?.message });
+        set((state) => {
+          state.ranking = null;
+          state.rankingError = error?.message || 'Ranking unavailable';
+        });
       }
     },
     
@@ -204,9 +217,14 @@ export const useAnalyticsStore = create(
         
         set((state) => {
           state.demographics = demographics;
+          state.demographicsError = null;
         });
       } catch (error) {
         logger.error('Load demographics failed', { error: error?.message });
+        set((state) => {
+          state.demographics = null;
+          state.demographicsError = error?.message || 'Demographics unavailable';
+        });
       }
     },
     

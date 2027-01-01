@@ -13,7 +13,9 @@
 //
 // Deploy with `--no-verify-jwt`.
 
-import { buildCorsHeaders, jsonResponse } from '../_shared/firebaseAuth.ts';
+import { buildCorsHeaders, jsonResponse ,
+  verifyRequestAppCheck
+} from '../_shared/firebaseAuth.ts';
 import {
   encodeFirestoreFields,
   firestoreCommitWrites,
@@ -210,6 +212,9 @@ Deno.serve(async (req: Request) => {
       }, 200, req);
     }
 
+    if (!(await verifyRequestAppCheck(req))) {
+      return jsonResponse({ success: false, error: { code: 'functions/unauthenticated', message: 'Valid Firebase App Check attestation required.' } }, 401, req);
+    }
     const caller = await authenticateFirebaseRequest(req, { requireVerified: true });
     if (!caller) throw new GatewayHttpError(401, 'functions/unauthenticated', 'Authentication required.');
     const callerDoc = await assertActiveFirestoreAccount(caller.uid, caller.token);
@@ -489,6 +494,8 @@ Deno.serve(async (req: Request) => {
             { field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' },
             { field: { fieldPath: '__name__' }, direction: 'DESCENDING' },
           ],
+          // Firestore REST StructuredQuery uses startAt + a Cursor{values, before};
+          // before:false means "START AFTER" (exclusive), so the boundary row is not re-emitted.
           ...(startAtClause ? { startAt: startAtClause } : {}),
           limit: limitNum,
         },

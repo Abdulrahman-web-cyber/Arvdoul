@@ -1,6 +1,7 @@
 // src/screens/CreatePost.jsx
 
 import { logger as __log } from '../utils/Logger.js';
+import { emitSyncProgress } from '../utils/syncProgress.js';
 import { lazyWithRetry } from '../utils/lazyWithRetry.js';
 import React, {
   useReducer,
@@ -14,7 +15,7 @@ import React, {
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { toast } from 'sonner';
-import { AlertCircle, ArrowLeft, ArrowRight, BarChart2, Calendar, CheckCircle2, ChevronDown, LayoutTemplate, Megaphone, RotateCcw, Save, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, BarChart2, Calendar, CheckCircle2, ChevronDown, Copy, LayoutTemplate, Megaphone, RotateCcw, Save, Search, Trash2, X } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useLayoutChrome } from '../context/LayoutChromeContext.jsx';
@@ -50,6 +51,7 @@ import {
   listDraftVersionsForOwner,
   listTemplatesForOwner,
   saveTemplateRecord,
+  deleteTemplateRecord,
   getTemplateForOwner,
   listOfflineQueueForOwner,
   getOfflineQueueItemForOwner,
@@ -706,6 +708,35 @@ function CreatePostProvider({ children }) {
     [ensureDB, refreshDraftsList, ensureFirestoreService]
   );
 
+  const duplicateDraft = useCallback(
+    async (draftId) => {
+      const uid = userRef.current?.uid;
+      if (!uid || !draftId) return false;
+      const db = await ensureDB();
+      if (!db) return false;
+      const draft = await getDraftForOwner(db, draftId, uid);
+      if (!draft) {
+        toast.error('Draft not found');
+        return false;
+      }
+      const copyId = `draft_${uid}_${draft.postType}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      await saveDraftRecord(db, {
+        ...draft,
+        id: copyId,
+        updatedAt: Date.now(),
+        data: {
+          ...(draft.data || {}),
+          draftId: undefined,
+          clientPostId: undefined,
+        },
+      }, uid);
+      await refreshDraftsList(uid);
+      toast.success('Draft duplicated');
+      return true;
+    },
+    [ensureDB, refreshDraftsList]
+  );
+
   const resumeLatestDraft = useCallback(async () => {
     if (draftsListRef.current.length === 0) return;
     await loadDraft(draftsListRef.current[0].id);
@@ -733,6 +764,36 @@ function CreatePostProvider({ children }) {
       ownerUid: uid,
     });
     toast.success('Template saved');
+  }, [ensureDB, promptDialog]);
+
+  const saveDraftAsTemplate = useCallback(async (draftId) => {
+    const uid = userRef.current?.uid;
+    if (!uid || !draftId) return false;
+    const db = await ensureDB();
+    if (!db) {
+      toast.error('Local template storage unavailable');
+      return false;
+    }
+    const draft = await getDraftForOwner(db, draftId, uid);
+    if (!draft) {
+      toast.error('Draft not found');
+      return false;
+    }
+    const name = await promptDialog({
+      title: 'Save Draft as Template',
+      message: 'Enter a name for this reusable post template:',
+      placeholder: 'e.g. Weekly Update',
+      confirmText: 'Save Template',
+    });
+    if (!name || !name.trim()) return false;
+    await saveTemplateRecord(db, {
+      name,
+      postType: draft.postType,
+      state: draft.data || {},
+      ownerUid: uid,
+    });
+    toast.success('Template saved from draft');
+    return true;
   }, [ensureDB, promptDialog]);
 
   const loadTemplate = useCallback(async (templateId) => {
@@ -830,6 +891,7 @@ function CreatePostProvider({ children }) {
       if (publishLockRef.current) return null;
       publishLockRef.current = true;
       dispatch({ type: 'SET_LOADING', payload: true });
+      emitSyncProgress('post_publish', true, 'Publishing post…');
       dispatch({ type: 'CLEAR_ERROR' });
 
       const current = overrideState || stateRef.current;
@@ -910,6 +972,7 @@ function CreatePostProvider({ children }) {
       } finally {
         dispatch({ type: 'SET_LOADING', payload: false });
         publishLockRef.current = false;
+        emitSyncProgress('post_publish', false);
       }
     },
     [communityIdParam, deleteDraft, addToOfflineQueue, navigate, ensureFirestoreService, ensureStorageService]
@@ -1076,6 +1139,7 @@ function CreatePostProvider({ children }) {
   const [unsavedAction, setUnsavedAction] = useState(null);
   const [showTemplates, setShowTemplates] = useState(false);
   const [templates, setTemplates] = useState([]);
+  const [pendingDeleteTemplateId, setPendingDeleteTemplateId] = useState(null);
   const [showVersions, setShowVersions] = useState(false);
   const [versions, setVersions] = useState([]);
   const [selectedDraftId, setSelectedDraftId] = useState(null);
@@ -1213,7 +1277,27 @@ function CreatePostProvider({ children }) {
     const db = await ensureDB();
     const all = db ? await listTemplatesForOwner(db, uid) : [];
     setTemplates(all);
+    setPendingDeleteTemplateId(null);
     setShowTemplates(true);
+  }, [ensureDB]);
+
+  const deleteTemplate = useCallback(async (templateId) => {
+    const uid = userRef.current?.uid;
+    if (!uid || !templateId) return false;
+    const db = await ensureDB();
+    if (!db) {
+      toast.error('Local template storage unavailable');
+      return false;
+    }
+    const deleted = await deleteTemplateRecord(db, templateId, uid);
+    if (!deleted) {
+      toast.error('Template was not found');
+      return false;
+    }
+    setTemplates((prev) => prev.filter((tpl) => tpl.id !== templateId));
+    setPendingDeleteTemplateId(null);
+    toast.success('Template deleted');
+    return true;
   }, [ensureDB]);
 
   const loadVersions = useCallback(
@@ -1408,6 +1492,7 @@ function CreatePostProvider({ children }) {
       saveDraft,
       loadDraft,
       deleteDraft,
+      duplicateDraft,
       publishPost,
       uploadMedia,
       selectPostType,
@@ -1419,6 +1504,7 @@ function CreatePostProvider({ children }) {
       retryOfflineItem,
       deleteOfflineItem,
       saveAsTemplate,
+      saveDraftAsTemplate,
       loadTemplate,
       loadTemplates,
       getDraftVersions,
@@ -1442,6 +1528,7 @@ function CreatePostProvider({ children }) {
       saveDraft,
       loadDraft,
       deleteDraft,
+      duplicateDraft,
       publishPost,
       uploadMedia,
       selectPostType,
@@ -1453,6 +1540,7 @@ function CreatePostProvider({ children }) {
       retryOfflineItem,
       deleteOfflineItem,
       saveAsTemplate,
+      saveDraftAsTemplate,
       loadTemplate,
       loadTemplates,
       getDraftVersions,
@@ -1528,7 +1616,7 @@ function CreatePostProvider({ children }) {
           )}
 
           {showTemplates && (
-            <Modal onClose={() => setShowTemplates(false)} labelledBy="templates-modal-title">
+            <Modal onClose={() => { setShowTemplates(false); setPendingDeleteTemplateId(null); }} labelledBy="templates-modal-title">
               <div className="flex items-center justify-between mb-3">
                 <h3 id="templates-modal-title" className="text-lg font-bold">
                   Saved Templates
@@ -1559,17 +1647,48 @@ function CreatePostProvider({ children }) {
                         {tpl.postType}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        loadTemplate(tpl.id);
-                        setShowTemplates(false);
-                      }}
-                      className="min-h-[44px] px-4 py-2 text-xs font-semibold text-onmedia rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
-                      style={{ background: BRAND_GRADIENT }}
-                    >
-                      Use
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {pendingDeleteTemplateId === tpl.id ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => deleteTemplate(tpl.id)}
+                            className="min-h-[44px] px-3 py-2 text-xs font-semibold text-onmedia rounded-xl bg-[var(--arv-error)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteTemplateId(null)}
+                            className="min-h-[44px] px-3 py-2 text-xs font-semibold rounded-xl border border-arv-line dark:border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadTemplate(tpl.id);
+                              setShowTemplates(false);
+                            }}
+                            className="min-h-[44px] px-4 py-2 text-xs font-semibold text-onmedia rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                            style={{ background: BRAND_GRADIENT }}
+                          >
+                            Use
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteTemplateId(tpl.id)}
+                            aria-label={`Delete template ${tpl.name}`}
+                            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                          >
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1727,6 +1846,9 @@ const LauncherGrid = React.memo(() => {
     loadTemplates,
     loadVersions,
     loadDraft,
+    deleteDraft,
+    duplicateDraft,
+    saveDraftAsTemplate,
   } = useCreatePostServices();
   const { draftsList } = useCreatePostState();
 
@@ -1747,9 +1869,46 @@ const LauncherGrid = React.memo(() => {
   );
 
   const [draftsOpen, setDraftsOpen] = useState(true);
+  const [draftSearch, setDraftSearch] = useState('');
+  const [draftFormat, setDraftFormat] = useState('all');
+  const [draftSort, setDraftSort] = useState('recent');
+  const [pendingDeleteDraftId, setPendingDeleteDraftId] = useState(null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [activeSidePanel, setActiveSidePanel] = useState(null); // 'analytics' | 'schedule' | null
   const totalScheduled = scheduledDrafts.length;
+  const draftFormats = useMemo(
+    () => [...new Set(draftsList.map((draft) => draft.postType).filter(Boolean))].sort(),
+    [draftsList]
+  );
+  const visibleDrafts = useMemo(() => {
+    const needle = draftSearch.trim().toLowerCase();
+    const filtered = draftsList.filter((draft) => {
+      if (draftFormat !== 'all' && draft.postType !== draftFormat) return false;
+      if (!needle) return true;
+      const haystack = [
+        draft.postType,
+        draft.data?.content,
+        draft.data?.typeData?.link?.title,
+        draft.data?.typeData?.event?.title,
+        draft.data?.typeData?.audio?.title,
+        Array.isArray(draft.data?.typeData?.poll?.options)
+          ? draft.data.typeData.poll.options
+              .map((option) => (typeof option === 'string' ? option : option?.text || ''))
+              .join(' ')
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+    return [...filtered].sort((a, b) => (
+      draftSort === 'oldest'
+        ? (a.updatedAt || 0) - (b.updatedAt || 0)
+        : (b.updatedAt || 0) - (a.updatedAt || 0)
+    ));
+  }, [draftsList, draftSearch, draftFormat, draftSort]);
+  const hasDraftFilters = draftSearch.trim().length > 0 || draftFormat !== 'all' || draftSort !== 'recent';
 
   const secondaryWorkspace = (
     <div className="space-y-3.5">
@@ -1841,7 +2000,7 @@ const LauncherGrid = React.memo(() => {
             className="w-full min-h-[44px] flex items-center justify-between text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
           >
             <span className="text-sm font-semibold text-arv-ink dark:text-arv-ink tabular-nums">
-              Saved Drafts ({draftsList.length})
+              Saved Drafts ({visibleDrafts.length === draftsList.length ? draftsList.length : `${visibleDrafts.length}/${draftsList.length}`})
             </span>
             <ChevronDown
               aria-hidden="true"
@@ -1850,6 +2009,60 @@ const LauncherGrid = React.memo(() => {
               }`}
             />
           </button>
+          {draftsOpen && (
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-[1fr_auto_auto_auto] gap-2">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-arv-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={draftSearch}
+                  onChange={(e) => setDraftSearch(e.target.value)}
+                  aria-label="Search saved drafts"
+                  placeholder="Search drafts…"
+                  className="w-full min-h-[40px] pl-9 pr-3 rounded-xl border border-arv-line bg-arv-surface-inset text-xs font-medium text-arv-ink outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                />
+              </div>
+              <select
+                value={draftFormat}
+                onChange={(e) => setDraftFormat(e.target.value)}
+                aria-label="Filter drafts by format"
+                className="min-h-[40px] px-3 rounded-xl border border-arv-line bg-arv-surface-inset text-xs font-semibold text-arv-ink outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <option value="all">All formats</option>
+                {draftFormats.map((format) => (
+                  <option key={format} value={format}>{format}</option>
+                ))}
+              </select>
+              <select
+                value={draftSort}
+                onChange={(e) => setDraftSort(e.target.value)}
+                aria-label="Sort saved drafts"
+                className="min-h-[40px] px-3 rounded-xl border border-arv-line bg-arv-surface-inset text-xs font-semibold text-arv-ink outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+              >
+                <option value="recent">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+              {hasDraftFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSearch('');
+                    setDraftFormat('all');
+                    setDraftSort('recent');
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl border border-arv-line bg-arv-surface-inset text-xs font-semibold text-arv-ink inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+          {draftsOpen && visibleDrafts.length === 0 && (
+            <p className="mt-2 text-xs text-arv-ink-muted" role="status">
+              No drafts match those filters.
+            </p>
+          )}
           <AnimatePresence>
             {draftsOpen && (
               <motion.div
@@ -1867,33 +2080,82 @@ const LauncherGrid = React.memo(() => {
                     }
                   >
                     <LazyVirtuoso
-                      data={draftsList}
+                      data={visibleDrafts}
                       itemContent={(_index, draft) => (
                         <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-arv-surface-inset dark:bg-arv-surface-raised border border-[color-mix(in_srgb,var(--arv-border-subtle)_60%,transparent)] dark:border-white/[0.08] mb-2">
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-arv-ink-secondary dark:text-arv-ink-secondary tabular-nums">
                               <span className="font-semibold capitalize text-arvdoul-indigo dark:text-[var(--arv-brand-soft-violet)]">
                                 {draft.postType}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{new Date(draft.updatedAt).toLocaleDateString()}</span>
+                              {draft.data?.scheduledTime && (
+                                <span className="rounded-full bg-[color-mix(in_srgb,var(--arv-info)_14%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--arv-info)]">
+                                  Scheduled
+                                </span>
+                              )}
                             </div>
                             <p className="text-sm text-arv-ink dark:text-arv-ink truncate mt-0.5">
-                              {draft.data?.content?.slice(0, 60) || 'Untitled draft'}
+                              {String(draft.data?.content || '').slice(0, 60) || draft.data?.typeData?.event?.title || draft.data?.typeData?.link?.title || draft.data?.typeData?.audio?.title || 'Untitled draft'}
                             </p>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               onClick={() => loadVersions(draft.id)}
-                              className="min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-lg border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_60%,transparent)] dark:hover:bg-[var(--arv-surface-selected)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                              aria-label={`View version history for ${draft.postType} draft`}
+                              className="min-h-[44px] px-2.5 py-1.5 text-xs font-medium rounded-lg border border-arv-line dark:border-white/[0.1] bg-white dark:bg-arv-surface-raised text-arv-ink dark:text-arv-ink hover:bg-[color-mix(in_srgb,var(--arv-surface-pressed)_60%,transparent)] dark:hover:bg-[var(--arv-surface-selected)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                             >
                               History
                             </button>
                             <button
                               type="button"
+                              onClick={() => saveDraftAsTemplate(draft.id)}
+                              aria-label="Save draft as template"
+                              className="min-h-[44px] min-w-[36px] rounded-lg border border-arv-line bg-arv-surface-inset text-arv-ink-secondary hover:text-arv-ink flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                            >
+                              <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => duplicateDraft(draft.id)}
+                              aria-label="Duplicate draft"
+                              className="min-h-[44px] min-w-[36px] rounded-lg border border-arv-line bg-arv-surface-inset text-arv-ink-secondary hover:text-arv-ink flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            {pendingDeleteDraftId === draft.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => { deleteDraft(draft.id); setPendingDeleteDraftId(null); }}
+                                  className="min-h-[44px] px-2.5 rounded-lg bg-[var(--arv-error)] text-onmedia text-[11px] font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteDraftId(null)}
+                                  className="min-h-[44px] px-2 rounded-lg text-[11px] font-semibold text-arv-ink-muted hover:text-arv-ink cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteDraftId(draft.id)}
+                                aria-label="Delete draft"
+                                className="min-h-[44px] min-w-[36px] rounded-lg border border-arv-line bg-arv-surface-inset text-[var(--arv-error)] hover:bg-[color-mix(in_srgb,var(--arv-error)_10%,transparent)] flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
                               onClick={() => loadDraft(draft.id)}
-                              className="min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-lg text-onmedia whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
+                              className="min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-lg text-onmedia whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-arvdoul-purple"
                               style={{ background: BRAND_GRADIENT }}
                             >
                               Open

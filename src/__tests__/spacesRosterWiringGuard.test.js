@@ -8,12 +8,9 @@
  *     update `spaces/{id}`, but the rules only let the *host* update the doc,
  *     so a member's "raise hand" was silently DENIED and the screen still
  *     toasted "Hand raised ✋".
- *  2. `signaling_rooms/{roomId}` resolves membership from
- *     `live_streams/{id}.participants` OR `spaces/{id}.participants`, but no
- *     code ever wrote `participants`, so every WebRTC signaling read/write was
- *     denied. A room id names exactly one parent, so the other `get()` returns
- *     null and a bare `.data` read throws and denies — the lookup must be
- *     `exists()`-guarded.
+ *  2. Spaces signaling uses `space_rooms/{spaceId}` (separate from
+ *     `live_rooms/{streamId}`), so the rule resolves the `spaces/{id}` parent
+ *     without parsing a prefixed room id.
  *  3. The mic button only flipped local React state; no `getUserMedia`, no
  *     peer connection, no remote audio element.
  *
@@ -63,14 +60,11 @@ describe('spaces rules grant the non-authoritative roster write', () => {
     expect(body).toMatch(/allow delete: if isSignedIn\(\)/);
   });
 
-  test('signaling membership lookups are exists()-guarded before .data', () => {
-    const body = blockBody('signaling_rooms');
+  test('space signaling resolves the space parent', () => {
+    const body = blockBody('space_rooms');
     expect(body).toBeTruthy();
-    // A room id names one parent; the other lookup is null. Without exists()
-    // the `.data.participants` read throws and denies the request.
-    expect(body).toMatch(/exists\(\/databases\/\$\(database\)\/documents\/live_streams\/\$\(roomId\)\)/);
-    expect(body).toMatch(/exists\(\/databases\/\$\(database\)\/documents\/spaces\/\$\(roomId\)\)/);
-    expect(body).toMatch(/\.data\.participants/);
+    expect(body).toMatch(/documents\/spaces\/\$\(roomId\)/);
+    expect(body).toMatch(/spaceRoomJoinable/);
   });
 });
 
@@ -93,10 +87,10 @@ describe('spacesService is wired to the roster + real audio', () => {
     expect(src).toMatch(/return \{ success: false, error: err\.message \}/);
   });
 
-  test('startAudio opens a real microphone and a signaling room', () => {
+  test('startAudio opens a real microphone; the room client owns signaling', () => {
     expect(src).toContain('async startAudio(');
     expect(src).toMatch(/navigator\.mediaDevices\.getUserMedia/);
-    expect(src).toMatch(/this\.createSignalRoom\(/);
+    expect(src).not.toMatch(/createSignalRoom\(/);
   });
 
   test('the discover list is scoped to live spaces and a space can end', () => {
@@ -183,20 +177,21 @@ describe('spaces roster rules (emulator)', () => {
     ).rejects.toThrow();
   });
 
-  test('signaling works for a space-only room (no live_streams doc)', async () => {
+  test('signaling works for a space room', async () => {
     if (!reachable) return;
     await env.clearFirestore();
     await env.withSecurityRulesDisabled(async (ctx) => {
       await fsMod.setDoc(fsMod.doc(ctx.firestore(), 'spaces/room2'), {
         host: { id: 'host' },
         participants: ['host', 'member'],
+        isLive: true,
       });
     });
     const member = env.authenticatedContext('member', { email_verified: true }).firestore();
-    // The room id exists only as a space; the live_streams lookup is null.
-    // Without the exists() guard this write is denied.
-    await fsMod.setDoc(fsMod.doc(member, 'signaling_rooms/room2'), {
-      offer: { type: 'offer', sdp: 'x' },
+    await fsMod.setDoc(fsMod.doc(member, 'space_rooms/room2/participants/peer_member'), {
+      uid: 'member',
+      peerId: 'peer_member',
+      role: 'listener',
     });
   });
 });

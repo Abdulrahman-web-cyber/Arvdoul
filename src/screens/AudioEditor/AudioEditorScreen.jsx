@@ -60,14 +60,16 @@ function computeWaveformPeaks(audioBuffer, samples = 240) {
   const blockSize = Math.max(1, Math.floor(data.length / samples));
   const peaks = [];
   for (let i = 0; i < samples; i += 1) {
-    let maxVal = 0;
+    let min = 1;
+    let max = -1;
     const start = i * blockSize;
     const end = Math.min(data.length, start + blockSize);
     for (let j = start; j < end; j += 1) {
-      const abs = Math.abs(data[j]);
-      if (abs > maxVal) maxVal = abs;
+      const value = data[j];
+      if (value < min) min = value;
+      if (value > max) max = value;
     }
-    peaks.push(Number(maxVal.toFixed(4)));
+    peaks.push({ min: min === 1 ? 0 : min, max: max === -1 ? 0 : max });
   }
   return peaks;
 }
@@ -118,6 +120,8 @@ export default function AudioEditorScreen() {
   historyIndexRef.current = historyIndex;
   const rafRef = useRef(null);
   const positionRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => () => { mountedRef.current = false; }, []);
 
   // Load the handed-over source once. No source means an empty, honest project.
   useEffect(() => {
@@ -204,8 +208,22 @@ export default function AudioEditorScreen() {
         micStreamRef.current.getTracks().forEach((tr) => tr.stop());
         micStreamRef.current = null;
       }
+      audioStudioEngine.dispose().catch(logIgnored('AudioEditorScreen:dispose-engine'));
+      audioEditorService.destroy?.();
     };
   }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = (event) => {
+      const hasWork = tracksRef.current.some((track) => (track.clips || []).length > 0) || isRecording;
+      if (!hasWork) return undefined;
+      event.preventDefault();
+      event.returnValue = '';
+      return '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isRecording]);
 
   const playbackTopology = getPlaybackTopologySignature(tracks);
 
@@ -271,7 +289,8 @@ export default function AudioEditorScreen() {
       const trackEnd = (tr.clips || []).reduce((m, c) => Math.max(m, (c.start || 0) + (c.duration || 0)), 0);
       return Math.max(acc, trackEnd);
     }, 0);
-    const nextHistory = [...historyRef.current.slice(0, historyIndexRef.current + 1), next];
+    const nextHistory = [...historyRef.current.slice(0, historyIndexRef.current + 1), next]
+      .slice(-50);
     historyRef.current = nextHistory;
     historyIndexRef.current = nextHistory.length - 1;
     setTracks(next);
@@ -360,8 +379,14 @@ export default function AudioEditorScreen() {
       return;
     }
 
+    let cancelled = false;
+    let stream = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (cancelled || !mountedRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       micStreamRef.current = stream;
       recordedChunksRef.current = [];
       const recorder = new MediaRecorder(stream);
@@ -377,10 +402,15 @@ export default function AudioEditorScreen() {
         toast.error('Microphone recording failed.');
       };
       recorder.onstop = async () => {
+        mediaRecorderRef.current = null;
         stream.getTracks().forEach((tr) => tr.stop());
+        if (!mountedRef.current) return;
         if (micStreamRef.current === stream) micStreamRef.current = null;
         const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        if (blob.size === 0) return;
+        if (blob.size === 0) {
+          toast.error('Recording produced no audio. Check the selected input device and try again.');
+          return;
+        }
         let tempCtx = null;
         try {
           await audioStudioEngine.resume();
@@ -399,8 +429,19 @@ export default function AudioEditorScreen() {
       recorder.start();
       setIsRecording(true);
       toast.info('Recording from microphone — tap Stop when finished.');
-    } catch {
-      toast.error('Microphone permission denied or unavailable.');
+    } catch (error) {
+      cancelled = true;
+      if (stream) stream.getTracks().forEach((tr) => tr.stop());
+      micStreamRef.current = null;
+      mediaRecorderRef.current = null;
+      setIsRecording(false);
+      const name = error?.name;
+      toast.error(
+        name === 'NotAllowedError' ? 'Microphone permission was denied.'
+          : name === 'NotFoundError' ? 'No microphone was found on this device.'
+            : name === 'NotReadableError' ? 'The microphone is already in use by another app.'
+              : 'Could not start microphone recording.'
+      );
     }
   };
 
@@ -413,6 +454,8 @@ export default function AudioEditorScreen() {
       return Math.max(acc, trackEnd);
     }, 0);
     setHistoryIndex(idx);
+    historyIndexRef.current = idx;
+    tracksRef.current = snapshot;
     setTracks(snapshot);
     setTotalDuration(maxDur);
     setSelectedClip((cur) => {
@@ -434,6 +477,8 @@ export default function AudioEditorScreen() {
       return Math.max(acc, trackEnd);
     }, 0);
     setHistoryIndex(idx);
+    historyIndexRef.current = idx;
+    tracksRef.current = snapshot;
     setTracks(snapshot);
     setTotalDuration(maxDur);
     setSelectedClip((cur) => {
@@ -450,22 +495,30 @@ export default function AudioEditorScreen() {
     const clamped = Math.max(0, Math.min(totalDuration, time));
     setCurrentTime(clamped);
     positionRef.current = clamped;
+  };
+
+  const handleSeekCommit = useCallback((time) => {
+    const clamped = Math.max(0, Math.min(totalDuration, Number(time) || 0));
+    setCurrentTime(clamped);
+    positionRef.current = clamped;
     if (isPlaying) {
       audioStudioEngine.stop();
       audioStudioEngine.start({
         position: clamped,
-        tracks,
+        tracks: tracksRef.current,
         duration: totalDuration,
         loop: isLooping,
         tempo,
         metronome: isMetronome,
       });
     }
-  };
+  }, [totalDuration, isPlaying, isLooping, tempo, isMetronome]);
 
   const handlePlayPause = () => {
     if (!isPlaying) {
-      positionRef.current = currentTime;
+      const from = currentTime >= totalDuration - 0.001 ? 0 : currentTime;
+      positionRef.current = from;
+      setCurrentTime(from);
     }
     setIsPlaying((p) => !p);
   };
@@ -515,6 +568,9 @@ export default function AudioEditorScreen() {
         mimeType: 'audio/wav',
         extension: 'wav',
       });
+      if (!uploaded?.url) {
+        throw new Error('upload_unverified');
+      }
       const a = document.createElement('a');
       a.href = uploaded.url;
       a.download = `${projectName}.wav`;
@@ -522,11 +578,21 @@ export default function AudioEditorScreen() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      toast.success(`Exported mixdown (${(wavBlob.size / 1024).toFixed(0)} KB WAV)`);
+      toast.success(`Mix rendered and exported (${(wavBlob.size / 1024).toFixed(0)} KB WAV). Check your downloads.`);
     } catch (error) {
-      toast.error(error?.message === 'sign_in_required'
-        ? 'Sign in to export and save your mix.'
-        : 'Export failed — ensure at least one audible track clip is active.');
+      if (error?.message === 'no_audible_clips') {
+        toast.error('Every track is muted or soloed out — nothing would be exported.');
+      } else if (error?.message === 'sign_in_required') {
+        toast.error('Sign in to export and save your mix.');
+      } else if (error?.message === 'upload_unverified' || error?.code === 'audio_editor/upload_unverified') {
+        toast.error('The mix rendered, but the upload did not return a file. Nothing was downloaded.');
+      } else if (/exceeds maximum allowed/i.test(error?.message || '')) {
+        toast.error(error.message);
+      } else if (error?.code === 'audio_editor/load_failed') {
+        toast.error('Could not read the audio source. Check the file and try again.');
+      } else {
+        toast.error(error?.message || 'Export failed.');
+      }
     } finally {
       setExporting(false);
     }
@@ -546,12 +612,17 @@ export default function AudioEditorScreen() {
   shortcutsRef.current = {
     isPlaying,
     totalDuration,
+    exporting,
     showSettingsModal,
     canUndo: historyIndex > 0,
     canRedo: historyIndex < history.length - 1,
     onPlayPause: () => {
       if (totalDuration <= 0) return;
-      if (!isPlaying) positionRef.current = currentTime;
+      if (!isPlaying) {
+        const from = currentTime >= totalDuration - 0.001 ? 0 : currentTime;
+        positionRef.current = from;
+        setCurrentTime(from);
+      }
       setIsPlaying((p) => !p);
     },
     onUndo: () => {
@@ -563,6 +634,8 @@ export default function AudioEditorScreen() {
         return Math.max(acc, trackEnd);
       }, 0);
       setHistoryIndex(idx);
+      historyIndexRef.current = idx;
+      tracksRef.current = snapshot;
       setTracks(snapshot);
       setTotalDuration(maxDur);
     },
@@ -575,6 +648,8 @@ export default function AudioEditorScreen() {
         return Math.max(acc, trackEnd);
       }, 0);
       setHistoryIndex(idx);
+      historyIndexRef.current = idx;
+      tracksRef.current = snapshot;
       setTracks(snapshot);
       setTotalDuration(maxDur);
     },
@@ -582,8 +657,11 @@ export default function AudioEditorScreen() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (e.repeat) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if (e.target?.closest?.('button, a, [role="button"], [role="slider"], [role="menuitem"], [aria-modal="true"]')) return;
+      if (shortcutsRef.current.exporting) return;
       const cmd = e.ctrlKey || e.metaKey;
       if (cmd && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -692,7 +770,7 @@ export default function AudioEditorScreen() {
             positionRef.current = 0;
             audioStudioEngine.stop();
           }}
-          onSeek={handleSeek}
+          onSeek={handleSeekCommit}
           tempo={tempo}
           setTempo={setTempo}
           isLooping={isLooping}
@@ -707,6 +785,7 @@ export default function AudioEditorScreen() {
           setTracks={handleTracksChange}
           currentTime={currentTime}
           setCurrentTime={handleSeek}
+          onSeekCommit={handleSeekCommit}
           totalDuration={totalDuration}
           isDark={isDark}
           selectedClipId={selectedClip?.id}
@@ -824,9 +903,7 @@ export default function AudioEditorScreen() {
         isRecording={isRecording}
         onOpenMedia={() => audioInputRef.current?.click()}
         onOpenPlugins={() => {
-          setEqEnabled(true);
           eqSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          toast.info('Master 5-band parametric EQ active');
         }}
         onRecord={handleToggleRecord}
         onOpenSettings={() => setShowSettingsModal(true)}

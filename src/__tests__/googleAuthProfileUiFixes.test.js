@@ -166,7 +166,7 @@ describe('Counters, sharded likes, profile views, and friend-request synchroniza
     expect(fsSvc).toContain("this.invalidateCachePattern('user_posts_*');");
     expect(profileStore).toContain('p?.likes ?? p?.likesCount ?? 0');
     expect(profileStore).toContain('_trackedProfileViews');
-    expect(analyticsSvc).toContain("fields: ['likes', 'comments', 'shares']");
+    expect(analyticsSvc).toContain("fields: ['likes', 'comments', 'saves', 'shares', 'gifts', 'giftValue']");
   });
 
   test('functions/analytics.js checks blocks bidirectionally on both profile and post views', () => {

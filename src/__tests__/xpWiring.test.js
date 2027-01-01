@@ -39,7 +39,7 @@ describe('XP award wiring', () => {
     civic_vote_cast: ['functions/polls.js'],
     daily_login: ['functions/levelSystem.js'],
     streak_milestone: ['functions/levelSystem.js'],
-    live_minute: ['src/services/liveService.js'],
+    live_minute: ['functions/live.js'],
     story_created: ['src/services/storyService.js', 'functions/stories.js'],
     story_viewed: ['functions/stories.js'],
     vibe_reaction_sent: ['functions/stories.js'],

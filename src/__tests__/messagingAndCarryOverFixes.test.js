@@ -43,7 +43,8 @@ describe('push notification, Vibes visibility, feed ranking, likes, and missed c
   test('service worker never sets literal null tag that overwrites notifications', () => {
     const sw = read('public/sw.js');
     expect(sw).not.toMatch(/tag:\s*data\.tag\s*\|\|\s*null/);
-    expect(sw).toMatch(/\.\.\.\(data\.tag \? \{ tag: String\(data\.tag\) \} : \{\}\)/);
+    expect(sw).toContain('data.tag\n    ? String(data.tag)');
+    expect(sw).toMatch(/\.\.\.\(resolvedTag \? \{ tag: resolvedTag \} : \{\}\)/);
   });
 
   test('feedService For You and Discover use engagement ranking instead of collapsing to _score: 0', () => {

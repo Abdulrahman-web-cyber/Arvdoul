@@ -484,6 +484,8 @@ export async function creditPurchasedCoinPackage(
     invoiceId?: string | null;
     idempotencyKey: string;
     sourceType: string;
+    provider?: string;
+    providerFeeMinor?: number;
   },
 ): Promise<{ ledgerId: string | null; applied: boolean; newBalance: number | null }> {
   const {
@@ -495,6 +497,8 @@ export async function creditPurchasedCoinPackage(
     invoiceId = null,
     idempotencyKey,
     sourceType,
+    provider = 'stripe',
+    providerFeeMinor = null,
   } = params;
   const safeCoins = Math.max(0, Math.round(Number(coins) || 0));
   if (!uid || safeCoins <= 0) {
@@ -528,7 +532,7 @@ export async function creditPurchasedCoinPackage(
   const { error: orderErr } = await supabase.from('payment_orders').upsert({
     order_key: orderKey,
     firebase_uid: uid,
-    provider: 'stripe',
+    provider,
     provider_payment_id: paymentIntentId,
     product_type: sourceType,
     product_id: packageId,
@@ -560,7 +564,7 @@ export async function creditPurchasedCoinPackage(
     reference_id: paymentIntentId,
     currency: 'USD',
     gross_minor: isSubscriptionGrant ? 0 : grossMinor,
-    stripe_fee_minor: isSubscriptionGrant ? 0 : saleEcon.stripeFeeCents,
+    stripe_fee_minor: isSubscriptionGrant ? 0 : (providerFeeMinor ?? saleEcon.stripeFeeCents),
     reserve_minor: isSubscriptionGrant ? 0 : saleEcon.reserveCents,
     coin_liability_minor: eligibleNet,
     net_revenue_minor: 0,
@@ -977,7 +981,13 @@ export async function handlePurchaseCoins(
     .maybeSingle();
   if (existingEvent && existingEvent.firebase_uid === caller.uid && existingEvent.status === 'processed') {
     const cached = (existingEvent.payload as Record<string, unknown>)?.result;
-    if (cached && typeof cached === 'object') return cached;
+    if (cached && typeof cached === 'object') {
+      // A caller-chosen key must not replay a different package's receipt.
+      if ((cached as Record<string, unknown>).packageId !== packageId) {
+        throw new GatewayHttpError(409, 'functions/failed-precondition', 'Idempotency key was used for a different coin package.');
+      }
+      return cached;
+    }
   }
 
   const customerId = await getOrCreateStripeCustomerId(caller.uid, caller.token);
@@ -1087,6 +1097,12 @@ export async function handleConfirmCoinPurchaseIntent(
   if (!pi || (pi.metadata?.userId !== caller.uid && pi.metadata?.firebaseUid !== caller.uid) || pi.metadata?.packageId !== packageId) {
     throw new GatewayHttpError(403, 'functions/permission-denied', 'PaymentIntent does not match this user or package.');
   }
+  // The legacy Firebase webhook credits a PI without a gateway marker. Only a
+  // PI minted by this gateway may be credited into the PostgreSQL ledger, or
+  // one payment funds both ledgers.
+  if (pi.metadata?.gateway !== 'supabase_coin_purchase') {
+    throw new GatewayHttpError(403, 'functions/permission-denied', 'PaymentIntent was not created by this gateway.');
+  }
   if (Number(pi.amount) !== pkg.priceUsdCents || String(pi.currency || '').toLowerCase() !== 'usd') {
     throw new GatewayHttpError(409, 'functions/failed-precondition', 'PaymentIntent amount or currency mismatch.');
   }
@@ -1138,6 +1154,11 @@ export async function handleFundAdAccount(
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'amountCents must be an integer between 100 ($1) and 50,000,000.');
   }
   const currency = String(body.currency || 'USD').trim().toUpperCase().slice(0, 8) || 'USD';
+  // Ad balances are stored as USD cents; a EUR/JPY deposit must not be
+  // credited 1:1 as dollars.
+  if (currency !== 'USD') {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Ad account funding is supported in USD only.');
+  }
   const paymentMethodId = typeof body.paymentMethodId === 'string' ? body.paymentMethodId.trim() : '';
   const paymentIntentId = typeof body.paymentIntentId === 'string' ? body.paymentIntentId.trim() : '';
   const allow3ds = Boolean(body.allow3ds);
@@ -1804,6 +1825,12 @@ export async function handlePayPerView(
   const price = Math.round(Number(mon.price ?? vMon.price ?? 0));
   if (!Number.isInteger(price) || price < 0 || price > 100_000) {
     throw new GatewayHttpError(400, 'functions/invalid-argument', 'This Spark has an invalid price.');
+  }
+  if (price > 0) {
+    const expectedPrice = Number(body.expectedPrice);
+    if (!Number.isInteger(expectedPrice) || expectedPrice !== price) {
+      throw new GatewayHttpError(409, 'functions/failed-precondition', 'This Spark price changed. Review the new price before unlocking.');
+    }
   }
 
   if (price <= 0) {
@@ -2817,6 +2844,7 @@ export async function handleGetUserBillingHistory(
     batchDocs,
     allocDocs,
     orderDocs,
+    orderDocsLegacy,
     videoPurchases,
     eventTickets,
     marketOrders,
@@ -2832,6 +2860,12 @@ export async function handleGetUserBillingHistory(
       where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
       limit: 200,
     }, { callerToken: caller.token }).catch(() => []),
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'payment_orders' }],
+      where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+      limit: 30,
+    }, { callerToken: caller.token }).catch(() => []),
+    // Legacy Firebase writers stamped `uid`; keep those orders visible.
     firestoreRunQuery('', {
       from: [{ collectionId: 'payment_orders' }],
       where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
@@ -2861,12 +2895,13 @@ export async function handleGetUserBillingHistory(
 
   const { data: walletRow } = await supabase
     .from('wallet_balances')
-    .select('coin_balance')
+    .select('available_minor')
     .eq('firebase_uid', caller.uid)
+    .eq('currency', 'COIN')
     .maybeSingle();
 
-  const rawCoins = walletRow?.coin_balance != null
-    ? Number(walletRow.coin_balance)
+  const rawCoins = walletRow?.available_minor != null
+    ? Number(walletRow.available_minor)
     : (priv.coins !== undefined ? Number(priv.coins) : Number(pub.coins || 0));
   const rawLocked = priv.lockedCoins !== undefined ? Number(priv.lockedCoins) : Number(pub.lockedCoins || 0);
   const totalCoins = Math.max(0, Math.round(rawCoins || 0));
@@ -2882,7 +2917,12 @@ export async function handleGetUserBillingHistory(
     purchasedRemainingValueMinor += Math.max(0, Math.round(Number(row.remainingValueMinor) || 0));
   }
 
-  const paymentOrders = orderDocs.map((row) => ({
+  const orderById = new Map<string, Record<string, unknown>>();
+  for (const row of [...orderDocs, ...orderDocsLegacy]) {
+    const id = row?.__id ? String(row.__id) : '';
+    if (id && !orderById.has(id)) orderById.set(id, row);
+  }
+  const paymentOrders = [...orderById.values()].map((row) => ({
     id: row.__id,
     productId: row.productId || null,
     productType: row.productType || 'coin_package',
@@ -2897,6 +2937,23 @@ export async function handleGetUserBillingHistory(
     createdAt: toIsoSafe(row.createdAt),
     verifiedAt: toIsoSafe(row.verifiedAt),
   })).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 30);
+
+  // Subscription grants are recorded as `payment_orders` rows under the
+  // invoice id. The wallet rendered an empty "Membership invoices" list while
+  // the real invoices sat in `paymentOrders`, so derive the list from them.
+  const subscriptionInvoices = paymentOrders
+    .filter((order) => order.productType === 'subscription_grant')
+    .map((order) => ({
+      id: order.id,
+      invoiceId: order.id,
+      tier: String(order.productId || '').replace(/^sub_/, '') || null,
+      billingReason: 'subscription_cycle',
+      grossCents: order.amountMinor,
+      taxCents: order.taxMinor,
+      currency: order.currency,
+      status: order.status,
+      createdAt: order.createdAt,
+    }));
 
   const contentPurchases = [
     ...videoPurchases.map((row) => ({
@@ -2949,7 +3006,7 @@ export async function handleGetUserBillingHistory(
         }
       : null,
     paymentOrders,
-    subscriptionInvoices: [],
+    subscriptionInvoices,
     contentPurchases,
     creatorTaxProfile: taxData
       ? {

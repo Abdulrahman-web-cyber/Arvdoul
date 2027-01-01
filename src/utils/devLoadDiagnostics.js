@@ -5,6 +5,7 @@
 // Surfaces exact real-time reasons why any boot step, chunk load, Firestore query,
 // Edge RPC, or screen hydration is taking time when running in development mode.
 
+import { logIgnored } from './logIgnored.js';
 import { useSyncExternalStore } from 'react';
 
 const IS_DEV =
@@ -131,8 +132,8 @@ function emitChange() {
   listeners.forEach((cb) => {
     try {
       cb(snap);
-    } catch {
-      // Listener errors must never disrupt runtime operations
+    } catch (err) {
+      logIgnored('src/utils/devLoadDiagnostics.js:listenerFanout')(err);
     }
   });
 }
@@ -337,6 +338,7 @@ export async function trackLoadSpan(meta, asyncFn) {
       markCacheHit: () => {},
       markCoalesced: () => {},
       setReason: () => {},
+      setOutcome: () => {},
     });
   }
 
@@ -359,6 +361,14 @@ export async function trackLoadSpan(meta, asyncFn) {
     },
     setTarget: (target) => {
       if (target) targetOverride = target;
+    },
+    // Services call `span?.setOutcome?.('hit'|'coalesced'|...)`; without this the
+    // cache-hit path threw `setOutcome is not a function` in every environment.
+    setOutcome: (outcome) => {
+      if (outcome === 'hit') cacheStatusOverride = 'hit';
+      else if (outcome === 'coalesced') cacheStatusOverride = 'coalesced';
+      else if (outcome === 'network') cacheStatusOverride = 'network';
+      else if (outcome) reasonOverride = outcome;
     },
   };
 

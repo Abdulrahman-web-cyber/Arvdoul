@@ -377,7 +377,16 @@ export async function handlePublishVibe(
     font: typeof body.font === 'string' ? body.font : 'display',
     isSponsored: false,
     moderationStatus: 'pending',
-    stickers: Array.isArray(body.stickers) ? body.stickers.slice(0, 10) : null,
+    stickers: Array.isArray(body.stickers)
+      ? body.stickers.slice(0, 10).map((sticker) => {
+        const shape = sticker && typeof sticker === 'object' ? sticker as Record<string, unknown> : {};
+        const data = shape.data && typeof shape.data === 'object' ? { ...(shape.data as Record<string, unknown>) } : {};
+        // A sticker is a public story field. Never let a client put a quiz
+        // answer key there; the private key is written separately below.
+        delete data.correctOption;
+        return { ...shape, data };
+      })
+      : null,
     collaborators: Array.isArray(body.collaborators) ? body.collaborators.slice(0, 10) : [],
     linkUrl: rawLinkUrl,
     ctaText: typeof body.ctaText === 'string' ? body.ctaText.slice(0, 40) : (typeof eventData?.ctaText === 'string' ? eventData.ctaText : null),
@@ -445,16 +454,29 @@ export async function handlePublishVibe(
         ? rawQuiz.quizId
         : randomFirestoreLikeId('vq_');
       const correctOption = Math.max(0, Math.min(cleanOpts.length - 1, Math.trunc(Number(rawQuiz.correctOption) || 0)));
+      // The public quiz carries questions and aggregates only. The answer key
+      // is server-only so a Firestore read cannot reveal the solution.
       writes.push({
         update: {
           name: fullFirestoreDocResourceName(`stories/${requestedStoryId}/quizzes/${quizId}`),
           fields: encodeFirestoreFields({
             question: rawQuiz.question.trim().slice(0, 140),
             options: cleanOpts,
-            correctOption,
             answers: {},
             userAnswers: {},
             coinReward: 0,
+            createdAt: now,
+          }),
+        },
+      });
+      writes.push({
+        update: {
+          name: fullFirestoreDocResourceName(`quiz_answer_keys/${requestedStoryId}_${quizId}`),
+          fields: encodeFirestoreFields({
+            storyId: requestedStoryId,
+            quizId,
+            correctOption,
+            ownerId: caller.uid,
             createdAt: now,
           }),
         },

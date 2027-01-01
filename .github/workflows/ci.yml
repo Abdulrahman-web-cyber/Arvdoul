@@ -6,6 +6,21 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
+  # Deployment is never triggered by a push. It requires an explicit dispatch,
+  # the staging/production environment, and (production) the literal DEPLOY
+  # confirmation. Ordinary CI never needs deployment credentials.
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Deployment target (none | staging | production)'
+        required: false
+        default: none
+        type: choice
+        options: [none, staging, production]
+      confirm_production:
+        description: 'Type DEPLOY to authorise a production deploy'
+        required: false
+        default: ''
 
 env:
   NODE_VERSION: '22'
@@ -53,15 +68,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Validation builds use the committed public web config
+      # (firebase-applet-config.json); they must not require deployment secrets.
       - name: Build application
         run: npm run build
-        env:
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
       - name: Validate production artifact
         run: npm run validate:artifact
 
@@ -118,7 +128,7 @@ jobs:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     needs: [build, test, guards]
-    if: github.ref == 'refs/heads/develop'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_target == 'staging'
     environment:
       name: staging
     env:
@@ -176,7 +186,7 @@ jobs:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: [build, test, guards]
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_target == 'production' && inputs.confirm_production == 'DEPLOY' && github.ref == 'refs/heads/main'
     environment:
       name: production
     env:
@@ -291,7 +301,14 @@ jobs:
           npm run test -- --watchAll=false
           src/__tests__/architectureBoundaries.test.js
           src/__tests__/firebaseCostGuard.test.js
+          src/__tests__/edgeQueryBudgetGuard.test.js
+          src/__tests__/schedulerExecutionWiring.test.js
+          src/__tests__/revenueMarginsModel.test.js
+          src/__tests__/unitEconomicsModel.test.js
+          src/__tests__/edgeRateLimitCoverage.test.js
+          src/__tests__/loadSpanContract.test.js
           src/__tests__/auditBatchN591N620.test.js
+          src/__tests__/fiftyBugHardening.test.js
           src/__tests__/groupJoinLifecycleGuard.test.js
           src/__tests__/serviceSurfaceGuard.test.js
           src/__tests__/eventAttendeeNotifyGuard.test.js
@@ -572,6 +589,20 @@ jobs:
           src/__tests__/messageDedupeGuard.test.js
           src/__tests__/storyShardForgeryGuard.test.js
           src/__tests__/communityPrivacyRules.test.js"
+
+  # ========== DEPLOYMENT READINESS (structure only, no credentials) ==========
+  # Proves the deploy configuration is structurally present without touching
+  # any production secret. Missing credentials are reported by the deploy job's
+  # `validate-build-env --strict` step, never as an ordinary CI failure.
+  deploy-readiness:
+    name: Deployment Readiness (structure)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify deployment configuration is structurally present
+        run: node scripts/check-deploy-readiness.mjs
 
   # ========== SECURITY CHECK ==========
   security:

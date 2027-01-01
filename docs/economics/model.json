@@ -1,0 +1,19 @@
+{
+  "scenario": "baseline assumptions — CALIBRATE from real analytics before trusting",
+  "populations": [100, 1000, 10000, 100000, 1000000, 10000000, 100000000],
+  "operations_per_dau_per_day": {
+    "feed_refreshes": 5,
+    "reads_per_feed": 40,
+    "profile_views": 3,
+    "reads_per_profile": 10,
+    "posts": 0.1,
+    "writes_per_post": 3,
+    "messages": 30,
+    "writes_per_message": 2,
+    "calls_per_user": 1,
+    "message_route_share": 0.2,
+    "media_views_per_day": 10,
+    "avg_media_mb": 3,
+    "uploads_per_dau_per_month": 2
+  }
+}

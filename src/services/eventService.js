@@ -1,4 +1,5 @@
 import { logger } from '../utils/Logger.js';
+import { logIgnored } from '../utils/logIgnored.js';
 
 import { getFirestoreInstance } from '../firebase/firebase.js';
 import { callFunction, FUNCTIONS } from './callableService.js';
@@ -52,12 +53,30 @@ class EventService {
    */
   async createEvent(userId, data) {
     await this.initialize();
-    
+    if (!userId) throw new Error('A signed-in organizer is required');
+    const title = typeof data?.title === 'string' ? data.title.trim() : '';
+    if (!title || title.length > 160) {
+      throw new Error('An event needs a title of 1-160 characters.');
+    }
+    const startMs = data?.startDate?.toMillis?.()
+      ?? data?.startDate?.toDate?.()?.getTime?.()
+      ?? new Date(data?.startDate).getTime();
+    if (!Number.isFinite(startMs)) {
+      throw new Error('An event needs a valid start date.');
+    }
+    const capacity = Number(data?.capacity);
+    if (data?.capacity != null && (!Number.isFinite(capacity) || capacity < 0)) {
+      throw new Error('Event capacity must be zero or a positive number.');
+    }
+    const tiers = Array.isArray(data?.tickets?.tiers) ? data.tickets.tiers.slice(0, 10) : [];
+    const media = Array.isArray(data?.media) ? data.media.slice(0, 10) : [];
+    const schedule = Array.isArray(data?.schedule) ? data.schedule.slice(0, 30) : [];
+
     const eventId = doc(collection(this.db, 'events')).id;
     const eventData = {
       id: eventId,
-      title: data.title,
-      description: data.description || '',
+      title,
+      description: typeof data.description === 'string' ? data.description.slice(0, 5000) : '',
       coverImage: data.coverImage || '',
       startDate: data.startDate,
       endDate: data.endDate || null,
@@ -66,9 +85,9 @@ class EventService {
       locationLat: data.locationLat || null,
       locationLng: data.locationLng || null,
       type: data.type || 'digital', // digital, physical, hybrid
-      capacity: data.capacity || 0,
+      capacity: data.capacity == null ? 0 : Math.floor(capacity),
       tickets: {
-        tiers: data.tickets?.tiers || [],
+        tiers,
         isFree: data.tickets?.isFree !== false,
         registrationRequired: data.tickets?.registrationRequired !== false
       },
@@ -80,8 +99,8 @@ class EventService {
         waitlistCount: 0,
         feedbackScore: 0
       },
-      schedule: data.schedule || [],
-      media: data.media || [],
+      schedule,
+      media,
       status: 'draft', // draft, published, open, live, ended, archived, cancelled
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
@@ -185,10 +204,29 @@ class EventService {
     ];
     
     const updateData = { updatedAt: serverTimestamp() };
-    
+    const validStatuses = new Set(['draft', 'published', 'open', 'live', 'ended', 'archived', 'cancelled']);
+    if (data?.status !== undefined && !validStatuses.has(String(data.status))) {
+      throw new Error('Invalid event status');
+    }
+    if (data?.capacity !== undefined) {
+      const nextCapacity = Number(data.capacity);
+      if (!Number.isFinite(nextCapacity) || nextCapacity < 0) {
+        throw new Error('Event capacity must be zero or a positive number.');
+      }
+    }
+    if (data?.title !== undefined) {
+      const nextTitle = typeof data.title === 'string' ? data.title.trim() : '';
+      if (!nextTitle || nextTitle.length > 160) throw new Error('An event needs a title of 1-160 characters.');
+    }
+    if (data?.startDate !== undefined) {
+      const nextStartMs = data.startDate?.toMillis?.()
+        ?? data.startDate?.toDate?.()?.getTime?.()
+        ?? new Date(data.startDate).getTime();
+      if (!Number.isFinite(nextStartMs)) throw new Error('An event needs a valid start date.');
+    }
     Object.keys(data).forEach(key => {
       if (allowedFields.includes(key)) {
-        updateData[key] = data[key];
+        updateData[key] = key === 'capacity' ? Math.floor(Number(data[key])) : data[key];
       }
     });
 
@@ -255,6 +293,12 @@ class EventService {
     if (event.organizerId !== userId) {
       throw new Error('Only the organizer can publish this event');
     }
+    const startMs = event.startDate?.toMillis?.()
+      ?? event.startDate?.toDate?.()?.getTime?.()
+      ?? new Date(event.startDate).getTime();
+    if (!Number.isFinite(startMs)) {
+      throw new Error('Set a valid start date before publishing this event.');
+    }
 
     await updateDoc(doc(this.db, 'events', eventId), {
       status: 'published',
@@ -263,6 +307,20 @@ class EventService {
     this._invalidateEvent(eventId, userId);
 
     return true;
+  }
+
+  async _invalidateBalanceCache(uid = null) {
+    try {
+      const { getMonetizationService } = await import('./monetizationService.js');
+      getMonetizationService()?.invalidateBalanceCache?.(uid);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('arvdoul:balance_updated', {
+          detail: uid ? { userId: uid } : {},
+        }));
+      }
+    } catch (error) {
+      logIgnored('src/services/eventService.js:balance-cache')(error);
+    }
   }
 
   /**
@@ -284,6 +342,9 @@ class EventService {
     if (idempotencyKey) payload.idempotencyKey = idempotencyKey;
     const result = await callFunction(FUNCTIONS.REGISTER_FOR_EVENT, payload);
     this._invalidateEvent(eventId, userId);
+    if (result?.ticket?.paymentStatus === 'paid' || result?.paid === true) {
+      await this._invalidateBalanceCache(userId);
+    }
     return {
       success: true,
       status: result?.status || (status === 'interested' ? 'interested' : 'registered'),
@@ -303,6 +364,7 @@ class EventService {
       reason,
     });
     if (eventId) this._invalidateEvent(eventId);
+    await this._invalidateBalanceCache();
     return result;
   }
 
@@ -315,8 +377,11 @@ class EventService {
     try {
       const snap = await getDoc(doc(this.db, 'event_tickets', `${eventId}_${userId}`));
       return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-    } catch {
-      return null;
+    } catch (err) {
+      logger.warn('[Event] ticket read failed', { eventId, userId, error: err?.message });
+      // A failed ticket read is not "no ticket": the RSVP UI would offer a
+      // second purchase or hide the pass the viewer already owns.
+      throw err;
     }
   }
 
@@ -330,6 +395,7 @@ class EventService {
     await this.initialize();
     const res = await callFunction(FUNCTIONS.CANCEL_EVENT_REGISTRATION, { eventId });
     this._invalidateEvent(eventId, _userId);
+    if (res?.refunded) await this._invalidateBalanceCache(_userId);
     return { success: true, refunded: Boolean(res?.refunded) };
   }
 
@@ -698,7 +764,8 @@ class EventService {
       includeWaitlist: options.includeWaitlist === true,
     });
     const attendees = Array.isArray(result?.attendees) ? result.attendees : [];
-    const totalCount = Number(result?.totalCount) || attendees.length;
+    const reportedTotal = Number(result?.totalCount);
+    const totalCount = Number.isFinite(reportedTotal) ? Math.max(0, reportedTotal) : attendees.length;
     if (!options.viewerId) {
       attendees.totalCount = totalCount;
       attendees.truncated = result?.truncated === true;
@@ -777,21 +844,21 @@ class EventService {
     const registered = attendees.filter(a => a.status === 'registered' || a.status === 'checked_in').length;
     const waitlisted = attendees.filter(a => a.status === 'waitlisted').length;
     const checkedIn = attendees.filter(a => a.status === 'checked_in').length;
+    const capacity = event.capacity == null || event.capacity === '' ? null : Number(event.capacity);
+    const hasCapacity = Number.isFinite(capacity) && capacity > 0;
 
     return {
       totalRegistrations: attendees.length,
       registered,
       waitlisted,
       checkedIn,
-      capacity: event.capacity,
-      isFull: event.capacity > 0 && registered >= event.capacity,
+      capacity: Number.isFinite(capacity) ? capacity : null,
+      isFull: hasCapacity && registered >= capacity,
       // An absent counter stays unknown (null), never a fabricated 0 — the
       // event document only carries `stats.feedbackScore` once feedback exists.
       feedbackScore: unknownNumber(event.stats?.feedbackScore),
       // No capacity means no percentage to report — never a fabricated 100%.
-      attendeePercentage: event.capacity > 0
-        ? Math.round((registered / event.capacity) * 100)
-        : null
+      attendeePercentage: hasCapacity ? Math.round((registered / capacity) * 100) : null
     };
   }
 }

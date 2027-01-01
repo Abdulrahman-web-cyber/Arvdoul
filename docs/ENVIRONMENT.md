@@ -81,6 +81,9 @@ Optional / feature-specific:
   server-side with a 10-minute TTL. There is no static TURN username/credential.
 - `SFU_ENDPOINT` — SFU media server; P2P still works without it.
 - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` — disabled until payments launch.
+- `PAYSTACK_SECRET_KEY`, `PAYSTACK_NGN_PER_USD` — Paystack is the initial Nigerian
+  rail. The NGN conversion rate is server-side only; a zero/missing rate fails
+  closed. The webhook validates `x-paystack-signature` (HMAC-SHA512).
 - `AI_OPENAI_API_KEY`, `AI_MODEL`, `AI_DAILY_BUDGET_USD`,
   `AI_RATE_LIMIT_PER_MIN` — AI gateway; AI Studio is off by default.
 - `ALLOW_INSECURE_MEDIA_FALLBACK` — keep `false` in production.
