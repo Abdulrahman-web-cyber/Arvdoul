@@ -39,6 +39,8 @@ describe('Phase 2 identity, profile and social graph contracts', () => {
     expect(read('src/screens/Profile/ProfilePublicScreen.jsx')).toContain('handleRemoveFriend');
     expect(read('src/components/profile/ProfileOptionsMenu.jsx')).toContain('Remove Friend');
     expect(read('src/services/messagesService.js')).toContain('return us.removeFriend(uid, fid);');
+    expect(service).toContain("['declined', 'cancelled', 'accepted']");
+    expect(read('firestore.rules')).toContain("status in ['cancelled', 'declined', 'accepted']");
   });
 
   test('QR identity resolution is verified server-side before the profile read', () => {

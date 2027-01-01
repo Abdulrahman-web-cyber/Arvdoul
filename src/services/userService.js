@@ -3172,7 +3172,9 @@ class ProfessionalUserService {
         // request fields so immutable sender/recipient identity and any
         // compatible historical metadata remain intact under Firestore rules.
         const previousStatus = snap.data().status;
-        if (!['declined', 'cancelled'].includes(previousStatus)) {
+        // An accepted request is historical once the friendship is removed;
+        // allow the sender to open it again as a fresh pending request.
+        if (!['declined', 'cancelled', 'accepted'].includes(previousStatus)) {
           throw new Error('This friend request can no longer be re-sent.');
         }
         transaction.update(requestRef, requestData);
