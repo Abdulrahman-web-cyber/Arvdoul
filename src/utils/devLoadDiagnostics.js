@@ -15,11 +15,12 @@ const IS_DEV =
 
 const SLOW_SPAN_THRESHOLD_MS = 220;
 const CRITICAL_SPAN_THRESHOLD_MS = 900;
+const MAX_ACTIVE_SPAN_AGE_MS = 120000;
 const MAX_RECENT_SPANS = 90;
 const MAX_BOOT_TIMELINE = 24;
 // Bumped when the trace shape or timing semantics change. A trace without the
 // current version cannot be compared with a trace captured after a fix.
-export const DIAGNOSTICS_SCHEMA_VERSION = 3;
+export const DIAGNOSTICS_SCHEMA_VERSION = 4;
 
 const BOOT_T0 = typeof performance !== 'undefined' && typeof performance.now === 'function'
   ? performance.now()
@@ -37,6 +38,25 @@ function nowMs() {
 
 function absNowMs() {
   return Date.now();
+}
+
+/**
+ * Resolve a span's monotonic origin. A caller may inherit the start of the
+ * shared/coalesced operation, but only when that value is a real performance
+ * timestamp from this session. A missing, zero, negative or future value is a
+ * broken origin, not "the beginning of time"; using it made every active span
+ * report the same multi-minute elapsed time.
+ */
+export function resolveSpanStart({ startedAtPerf = null, currentPerf, bootT0 } = {}) {
+  const perf = Number(startedAtPerf);
+  const hasUsablePerf = Number.isFinite(perf) && perf > 0 && perf <= currentPerf + 1;
+  const effectiveStartPerf = hasUsablePerf ? perf : currentPerf;
+  // `startedAtRel` is derived from the monotonic origin. Never trust a caller
+  // copy: a stale/zero relative value was how active spans lost their origin.
+  return {
+    startedAtPerf: effectiveStartPerf,
+    startedAtRel: Math.round((effectiveStartPerf - bootT0) * 10) / 10,
+  };
 }
 
 const BOTTLENECK_HINTS = {
@@ -188,6 +208,34 @@ export function getDevLoadSnapshot() {
   if (!snapshotDirty) return cachedSnapshot;
 
   const currentPerf = perfNow();
+  // No diagnostic span may stay "active" forever. A leaked promise is still a
+  // bug, but it must become evidence (status `stale`) rather than a permanent
+  // blocker that makes the whole trace look like one multi-minute wait.
+  for (const [id, entry] of activeMap) {
+    const elapsed = Math.max(0, currentPerf - entry.startedAtPerf);
+    if (elapsed > MAX_ACTIVE_SPAN_AGE_MS) {
+      activeMap.delete(id);
+      recentSpans.unshift({
+        id,
+        category: entry.category,
+        label: entry.label,
+        reason: entry.reason || 'Span exceeded the maximum active age without finishing',
+        target: entry.target,
+        cacheStatus: entry.cacheStatus,
+        startedAtRel: entry.startedAtRel,
+        durationMs: elapsed,
+        stages: entry.stages.map((stage, index) => ({
+          ...stage,
+          deltaMs: Math.max(0, Math.round((stage.atPerf - (index > 0 ? entry.stages[index - 1].atPerf : entry.startedAtPerf)) * 10) / 10),
+        })),
+        status: 'stale',
+        bottleneckHint: 'Inferred: the operation never called finish; inspect the promise/abort path.',
+        error: null,
+        finishedAtAbs: absNowMs(),
+      });
+      if (recentSpans.length > MAX_RECENT_SPANS) recentSpans.length = MAX_RECENT_SPANS;
+    }
+  }
   const activeSpans = Array.from(activeMap.values())
     .map((entry) => {
       const elapsedMs = Math.max(0, currentPerf - entry.startedAtPerf);
@@ -293,13 +341,12 @@ export function startLoadSpan({
   const id = nextId++;
   const epoch = diagnosticsEpoch;
   const currentPerf = perfNow();
-  const inheritedPerf = Number.isFinite(Number(startedAtPerf)) ? Number(startedAtPerf) : null;
-  const effectiveStartPerf = inheritedPerf !== null && inheritedPerf <= currentPerf
-    ? inheritedPerf
-    : currentPerf;
-  const effectiveStartRel = Number.isFinite(Number(startedAtRel))
-    ? Number(startedAtRel)
-    : Math.round((effectiveStartPerf - BOOT_T0) * 10) / 10;
+  const { startedAtPerf: effectiveStartPerf, startedAtRel: effectiveStartRel } = resolveSpanStart({
+    startedAtPerf,
+    startedAtRel,
+    currentPerf,
+    bootT0: BOOT_T0,
+  });
   let ended = false;
 
   const stages = [];
@@ -337,6 +384,7 @@ export function startLoadSpan({
     const durationMs = Math.max(0, Math.round((endPerf - effectiveStartPerf) * 10) / 10);
     const resolvedCacheStatus = finishMeta.cacheStatus || spanRecord.cacheStatus || 'network';
     const resolvedReason = finishMeta.reason || spanRecord.reason;
+    const explicitStatus = typeof finishMeta.status === 'string' ? finishMeta.status : null;
     const errorMsg = finishMeta.error
       ? (typeof finishMeta.error === 'string' ? finishMeta.error : finishMeta.error?.message || 'failed')
       : null;
@@ -362,13 +410,13 @@ export function startLoadSpan({
         ...stage,
         deltaMs: Math.max(0, Math.round((stage.atPerf - (index > 0 ? stages[index - 1].atPerf : effectiveStartPerf)) * 10) / 10),
       })),
-      status: errorMsg
+      status: explicitStatus || (errorMsg
         ? 'error'
         : durationMs >= CRITICAL_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit'
           ? 'critical'
           : isSlow
             ? 'slow'
-            : 'done',
+            : 'done'),
       bottleneckHint: classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus, finishMeta.error),
       error: errorMsg,
       finishedAtAbs: absNowMs(),
@@ -468,11 +516,13 @@ export async function trackLoadSpan(meta, asyncFn) {
     });
     return result;
   } catch (err) {
+    const cancelled = err?.name === 'AbortError';
     finish({
-      cacheStatus: err?.name === 'AbortError' ? 'coalesced' : cacheStatusOverride,
-      reason: err?.name === 'AbortError' ? 'Cancelled by caller' : reasonOverride,
+      cacheStatus: cancelled ? 'network' : cacheStatusOverride,
+      reason: cancelled ? 'Cancelled by caller' : reasonOverride,
       target: targetOverride,
-      error: err?.name === 'AbortError' ? null : err,
+      status: cancelled ? 'cancelled' : undefined,
+      error: cancelled ? null : err,
     });
     throw err;
   } finally {

@@ -51,14 +51,14 @@ function formatDuration(ms) {
 }
 
 function StatusIcon({ status, cacheStatus }) {
-  if (cacheStatus === 'hit' || cacheStatus === 'coalesced') {
-    return <Zap className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
-  }
-  if (status === 'critical' || status === 'error') {
+  if (status === 'critical' || status === 'error' || status === 'stale') {
     return <AlertTriangle className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" aria-hidden="true" />;
   }
-  if (status === 'slow') {
+  if (status === 'slow' || status === 'cancelled') {
     return <Clock className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />;
+  }
+  if (cacheStatus === 'hit' || cacheStatus === 'coalesced') {
+    return <Zap className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'active') {
     return <RefreshCw className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] animate-spin shrink-0" aria-hidden="true" />;
@@ -290,9 +290,9 @@ export default function DevLoadInspector() {
                       key={span.id}
                       className={cn(
                         'p-2 rounded-xl border space-y-0.5',
-                        span.status === 'error' || span.status === 'critical'
+                        span.status === 'error' || span.status === 'critical' || span.status === 'stale'
                           ? 'border-[color-mix(in_srgb,var(--arv-error)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-error)_5%,transparent)]'
-                          : span.status === 'slow'
+                          : span.status === 'slow' || span.status === 'cancelled'
                             ? 'border-[color-mix(in_srgb,var(--arv-warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--arv-warning)_5%,transparent)]'
                             : 'border-[var(--arv-border-subtle)] arv-surface-inset'
                       )}
@@ -304,14 +304,14 @@ export default function DevLoadInspector() {
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="text-[10px] uppercase tracking-wide text-arv-ink-muted">
-                            {span.cacheStatus === 'hit' ? 'CACHE' : span.cacheStatus === 'coalesced' ? 'DEDUP' : CATEGORY_LABELS[span.category] || span.category}
+                            {span.status === 'cancelled' ? 'CANCELLED' : span.status === 'stale' ? 'STALE' : span.cacheStatus === 'hit' ? 'CACHE' : span.cacheStatus === 'coalesced' ? 'DEDUP' : CATEGORY_LABELS[span.category] || span.category}
                           </span>
                           <span className="text-[11px] font-mono font-bold tabular-nums">
                             {formatDuration(span.durationMs)}
                           </span>
                         </div>
                       </div>
-                      {(span.error || span.reason || (span.status === 'slow' || span.status === 'critical') && span.bottleneckHint) && (
+                      {(span.error || span.reason || (span.status === 'slow' || span.status === 'critical' || span.status === 'stale') && span.bottleneckHint) && (
                         <p className="text-[10px] text-arv-ink-muted leading-snug pl-5">
                           {span.error ? `Error: ${span.error}` : span.reason || span.bottleneckHint}
                         </p>

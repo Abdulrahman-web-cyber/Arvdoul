@@ -113,8 +113,8 @@ Optional / feature-specific:
 ## 5. Legacy Firebase Functions (`functions/`)
 
 The current deploy workflow deploys Hosting + Firestore/Storage/RTDB rules and
-indexes, **not** `functions/`. `firebase.json` still declares the source because
-local emulation and manual operations use it. Do not treat a `functions/` change
+indexes, **not** `functions/`. `firebase.json` no longer declares a `functions/` deploy block; the source is kept for
+local emulation and manual operations only. Do not treat a `functions/` change
 as deployed until it is either:
 
 1. migrated to a Supabase Edge route, or

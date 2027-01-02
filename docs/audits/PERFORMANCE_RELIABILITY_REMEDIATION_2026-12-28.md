@@ -83,7 +83,7 @@ remaining lifecycle holes and adds provenance to the trace itself.
 | P15 | Several timeout races left their timer alive after the work won | Bare `Promise.race([work, new Promise(setTimeout)])` in auth/profile, bootstrap, Firestore, search, Storage, Splash, SetupProfile and ad sync. The timer retained its closure until the deadline and could fire after the component or session was gone. | Use the shared `raceWithTimeout` helper, which always clears the timer in `finally`; keep the explicit adaptive/fixed budget at each call site. | The startup suite now checks every migrated module and the helper's `clearTimeout` contract; `adaptiveTimeoutPolicy` and `profileHardeningSession17` keep the budget assertions. |
 | P16 | Warm boots still awaited Firestore/IndexedDB initialization before returning from the auth callback | The profile listener setup was `await`ed even when the warm profile had already painted the shell. | Warm boots start the listener setup in the background and log a failure; cold boots still await it. The in-flight/generation guards keep one listener per account. | `startupAndDataLoadingReliability.test.js` pins the `void profileSetup.catch(...)` branch. |
 | P17 | Aborting a Sparks load closed the UI span but the service kept reading and formatting the whole page | `activeAbortControllers` existed but the feed never checked the controller signal; the abort listener was also re-added without `once`, and the map entry was never removed. | The feed checks `assertActive()` after cursor resolution, graph resolution and page construction; the inner catch rethrows `AbortError`; the caller signal is bound `{ once: true }`; the controller is deleted in `finally` when it is still the active one. | `startupAndDataLoadingReliability.test.js` pins the checks, the rethrow, the `once` handler and the map cleanup. |
-| P18 | A copied trace could not be compared with a trace captured after a fix, and stages were invisible | The snapshot had no schema version and spans had no causal phase marks. | `DIAGNOSTICS_SCHEMA_VERSION = 3`, exported and stamped on every snapshot; copied traces include the schema version and session epoch; spans carry optional `markStage` marks (Firestore init, listener registration, first snapshot) with per-stage deltas. | `startupAndDataLoadingReliability.test.js` checks the version, the stage API and the copied payload fields. |
+| P18 | A copied trace could not be compared with a trace captured after a fix, and stages were invisible | The snapshot had no schema version and spans had no causal phase marks. | `DIAGNOSTICS_SCHEMA_VERSION = 4`, exported and stamped on every snapshot; copied traces include the schema version and session epoch; spans carry optional `markStage` marks (Firestore init, listener registration, first snapshot) with per-stage deltas. | `startupAndDataLoadingReliability.test.js` checks the version, the stage API and the copied payload fields. |
 
 ### Honest limits after the second pass
 
@@ -159,3 +159,42 @@ deployed credential exists in this workspace.
 
 `npm test -- --runInBand` is the full measurement. `npm run lint` and `npm run check:edge`
 remain the static gates; this pass did not change edge TypeScript.
+
+
+## Fourth pass: trace provenance and span lifecycle (2026-12-28)
+
+The January 2 trace also contained active spans with `startedAtPerf: 0` and
+identical multi-minute elapsed values. That is not a measurement of those
+operations; it is a broken monotonic origin inherited by coalesced work. The
+same pass found that an aborted span was reported as a successful `coalesced`
+operation and that a leaked span could remain active indefinitely.
+
+| ID | Finding | Root cause | Fix | Guard |
+| --- | --- | --- | --- | --- |
+| P43 | Active spans could all report the same 3+ minute duration | `startLoadSpan` accepted a caller `startedAtPerf` of `0`/negative/future, and accepted a caller `startedAtRel` that did not match the monotonic origin | `resolveSpanStart` rejects unusable origins, derives `startedAtRel` from `performance.now()` and `BOOT_T0`, and is exported for unit testing | `devLoadDiagnosticsSpanOrigin.test.js` |
+| P44 | An aborted operation was reported as a successful coalesced request | The abort catch set `cacheStatus: 'coalesced'` and left status to the duration classifier | Aborted work keeps its real cache status, reports `status: 'cancelled'` and reason `Cancelled by caller`; the inspector renders CANCELLED | same |
+| P45 | A leaked promise could remain in `activeSpans` forever | There was no upper bound on active span age | At snapshot time, a span older than 120 s is removed from active state and emitted as `status: 'stale'` with an explicit "never called finish" hint; this is evidence of a leak, not a successful completion | same |
+| P46 | `reactMount` was measured before React rendered anything | The entry file marked `reactMount` immediately before `root.render()`, which only requests a render; the trace therefore reported a request time as a commit time | The entry marks `reactRootRenderRequested` before `root.render()`; `AppBootstrap` marks `reactMount` from its first post-commit effect, and `markAppMilestone` keeps the first write | `devLoadDiagnosticsSpanOrigin.test.js` |
+
+### Android/native evidence gap
+
+There is **no Android project or APK in this checkout**. Verified by searching for
+`AndroidManifest.xml`, `capacitor.config.*`, `build.gradle*`, Java/Kotlin sources,
+`*.apk` and `*.aab`; `package.json` declares no Capacitor or Cordova dependency.
+Runtime code checks `window.Capacitor` (AdMob/AdSense eligibility), but that is a
+defensive browser check, not an installed native wrapper. Therefore this workspace
+cannot measure native process start, Activity first draw, splash hand-off, WebView
+creation, APK size or native memory, and no Android change is claimed. The prior
+premium UX audit already records native Capacitor profiling as unverified. Providing
+the actual Android project/APK (or authorising a packaging decision) is an external
+blocker for that part of the programme.
+
+### Contract-route observation
+
+The trace's `/rpc/searchGlobalUsers`, `/rpc/getReferralCode` and
+`/rpc/getReferralSummary` failures do **not** reproduce against the checked-in
+contract: `social-gateway/index.ts` dispatches all three and
+`supabaseGatewayDispatchCoverage.test.js` covers gateway dispatch. A deployed
+gateway older than the client bundle would produce exactly the observed 404s.
+Deploy the matching gateway and capture a new trace before treating these as code
+defects; do not add a second route or a silent fallback to hide the mismatch.

@@ -37,11 +37,11 @@ remain `blocked` until an operator supplies evidence.
 | P15 | Reliability | Migrated bare timeout races to `raceWithTimeout` in auth, profile, bootstrap, Firestore, search, Storage, Splash, SetupProfile and ad sync so timers are cleared when the work wins. | startup contract test; adaptive-timeout/source tests |
 | P16 | Performance | A warm boot no longer holds the auth callback open while Firestore/IndexedDB initializes the live listener; the listener attaches in the background behind the same single-flight/generation guard. | startup contract test |
 | P17 | Performance | Sparks abort now stops downstream work (`assertActive`), rethrows `AbortError`, binds the caller signal once and releases the active controller in `finally`. | startup contract test |
-| P18 | Observability | Diagnostics carry `DIAGNOSTICS_SCHEMA_VERSION = 3`, a session epoch and optional per-span stage marks, so a copied trace is comparable and a slow stage is visible. | startup contract test |
+| P18 | Observability | Diagnostics carry `DIAGNOSTICS_SCHEMA_VERSION = 4`, a session epoch and optional per-span stage marks, so a copied trace is comparable and a slow stage is visible. | startup contract test + `devLoadDiagnosticsSpanOrigin.test.js` |
 
 ## Verification executed here
 
-- Full Jest: **477/477 suites, 4,633 passed, 5 skipped, 0 failed**.
+- Full Jest: **479/479 suites, 4,656 passed, 5 skipped, 0 failed**.
 - Coverage: **34.17% statements / 30.37% branches / 31.88% functions / 36.06% lines**, above the 32/28/28/33 floors.
 - ESLint: **0 errors**.
 - Firestore emulator and deployed-backend evidence are not available in this container;
@@ -69,3 +69,17 @@ The authoritative list remains `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B1
 - It does not hide residual risk: Firestore reads are not transport-cancellable,
   client-writable counter shards remain a documented residual risk, and the live
   Supabase migrations/scheduler are not applied in the observed project.
+
+
+## Fifth pass: trace provenance (2026-12-28)
+
+| ID | Area | Change | Evidence |
+| --- | --- | --- | --- |
+| P43 | Observability | Span origins now reject zero/negative/future `startedAtPerf` and derive the relative value from the monotonic clock; a broken coalesced origin can no longer make unrelated spans look like one 3-minute operation. | `devLoadDiagnosticsSpanOrigin.test.js` |
+| P44 | Observability | Aborted work is `cancelled`, not a successful coalesced request. | same |
+| P45 | Observability | A span left active beyond 120 s becomes `stale` evidence instead of a permanent blocker. | same |
+| P46 | Observability | `reactMount` is now stamped after React's first commit, not before `root.render()`. | same |
+
+The Android/native launch lifecycle cannot be measured here: this checkout has no
+`android/` project, `AndroidManifest.xml`, Capacitor/Cordova dependency, APK or AAB.
+That is an external evidence gap, not a verified native implementation.
