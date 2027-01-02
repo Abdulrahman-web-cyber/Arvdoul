@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { useTheme } from "@context/ThemeContext";
+import { useTranslation } from 'react-i18next';
 import { useAuth } from "@context/AuthContext";
 import { useAnalytics } from "../../hooks/useAnalytics";
 import { useAppStore } from "../../store/appStore";
@@ -15,6 +16,7 @@ import GoldCoinsIcon from '../UI/GoldCoinsIcon.jsx';
 import { prefetchCreatePostAll, prefetchRoute } from "../../utils/routePrefetcher.js";
 import { useAdaptiveMaterial } from "../../hooks/useAdaptiveMaterial.js";
 import { logIgnored } from "../../utils/logIgnored.js";
+import { formatCompactNumber } from '../../i18n/format.js';
 
 /* ==========================================================================
    ARVDOUL BOTTOM NAVIGATION
@@ -54,6 +56,7 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "home",
     label: "Home",
+    labelKey: "nav.home",
     path: NAVIGATION_PATHS.home,
     icon: "home",
     matchPaths: ["/", "/home/*"],
@@ -61,6 +64,7 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "sparks",
     label: "Sparks",
+    labelKey: "nav.sparks",
     path: NAVIGATION_PATHS.sparks,
     icon: "sparks",
     matchPaths: ["/sparks", "/sparks/*", "/videos", "/videos/*", "/video/*", "/reels", "/reels/*"],
@@ -68,6 +72,7 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "chat",
     label: "Chat",
+    labelKey: "nav.chat",
     path: NAVIGATION_PATHS.messages,
     icon: "chat",
     matchPaths: ["/messages/*", "/chat/*"],
@@ -76,12 +81,14 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "create",
     label: "Create",
+    labelKey: "nav.create",
     path: NAVIGATION_PATHS.createPost,
     isCreate: true,
   },
   {
     id: "profile",
     label: "Profile",
+    labelKey: "nav.profile",
     path: NAVIGATION_PATHS.profile,
     icon: "profile",
     matchPaths: ["/profile", "/profile/*", "/user/*"],
@@ -89,6 +96,7 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "vibes",
     label: "Vibes",
+    labelKey: "nav.vibes",
     path: NAVIGATION_PATHS.vibes,
     icon: "vibes",
     matchPaths: ["/vibes", "/vibes/*", "/stories", "/stories/*"],
@@ -96,6 +104,7 @@ const NAV_ITEMS = Object.freeze([
   {
     id: "alerts",
     label: "Alerts",
+    labelKey: "nav.alerts",
     path: NAVIGATION_PATHS.notifications,
     icon: "alerts",
     matchPaths: ["/notifications/*", "/alerts/*"],
@@ -124,18 +133,16 @@ const formatBadge = (value) => {
   return count > 99 ? "99+" : String(count);
 };
 
-const formatCoins = (value) => {
+const formatCoins = (value, locale) => {
   // An absent balance is *unknown*, not zero — rendering "0" in the nav claims
   // the account holds no coins while the profile document has not loaded.
   if (value === null || value === undefined) return "—";
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) return "—";
-  if (amount < 1000) return Math.floor(amount).toLocaleString();
-  if (amount < 1_000_000)
-    return `${(amount / 1000).toFixed(amount >= 10_000 ? 0 : 1)}K`;
-  if (amount < 1_000_000_000)
-    return `${(amount / 1_000_000).toFixed(amount >= 10_000_000 ? 0 : 1)}M`;
-  return `${(amount / 1_000_000_000).toFixed(1)}B`;
+  return formatCompactNumber(Math.floor(amount), {
+    locale,
+    maximumFractionDigits: amount >= 10_000 ? 0 : 1,
+  });
 };
 
 const pathMatches = (pathname, patterns = []) =>
@@ -161,7 +168,7 @@ const NavBadge = memo(function NavBadge({ count, dark, reducedMotion }) {
       animate={{ opacity: 1, scale: 1 }}
       transition={{ type: "spring", stiffness: 520, damping: 28, mass: 0.45 }}
       className="
-        absolute -right-[6px] -top-[6px] z-30 flex min-h-[20px] min-w-[20px]
+        absolute -top-[6px] end-[-6px] z-30 flex min-h-[20px] min-w-[20px]
         items-center justify-center rounded-full px-[5px] text-[9px] font-bold
         leading-none text-white border
       "
@@ -458,13 +465,14 @@ const NavigationItem = memo(function NavigationItem({
   reducedMotion,
   onNavigate,
 }) {
+  const { t, i18n } = useTranslation();
   const handleClick = useCallback(() => {
     onNavigate(item.path, item.id);
   }, [item.id, item.path, onNavigate]);
 
   const isProfile = item.id === "profile";
   const userAvatar = isProfile && user ? getSafeAvatarUrl(user.photoURL, user.displayName || user.username || 'You', user.id || user.uid) : null;
-  const labelText = item.label;
+  const labelText = t(item.labelKey, item.label);
 
   const handlePrefetch = useCallback(() => {
     prefetchRoute(item.path);
@@ -477,7 +485,7 @@ const NavigationItem = memo(function NavigationItem({
       onPointerEnter={handlePrefetch}
       onTouchStart={handlePrefetch}
       onFocus={handlePrefetch}
-      aria-label={badgeCount > 0 ? `${item.label}, ${formatBadge(badgeCount)} unread` : item.label}
+      aria-label={badgeCount > 0 ? `${labelText}, ${formatBadge(badgeCount)} ${t('nav.unread', 'unread')}` : labelText}
       aria-current={active ? "page" : undefined}
       whileTap={reducedMotion ? undefined : { scale: 0.96 }}
       whileHover={reducedMotion ? undefined : { y: -1 }}
@@ -504,7 +512,7 @@ const NavigationItem = memo(function NavigationItem({
               }`}
             />
             {user?.isCreator && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#030633]" />
+              <span className="absolute -top-0.5 end-[-2px] w-2.5 h-2.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 border border-white dark:border-[#030633]" />
             )}
           </div>
         ) : (
@@ -521,7 +529,7 @@ const NavigationItem = memo(function NavigationItem({
           ].join(" ")}
           aria-hidden="true"
         >
-          {formatCoins(coinBalance)}
+          {formatCoins(coinBalance, i18n.language)}
         </span>
       )}
 
@@ -663,6 +671,7 @@ const NavigationHandle = memo(function NavigationHandle({
   onToggleNavigation,
   onOpenQuickAccess,
 }) {
+  const { t } = useTranslation();
   const handleRef = useRef(null);
   const longPressTimerRef = useRef(null);
   const pointerRef = useRef({
@@ -794,8 +803,8 @@ const NavigationHandle = memo(function NavigationHandle({
       type="button"
       aria-label={
         navigationVisible
-          ? "Hide bottom navigation. Long press for quick access."
-          : "Show bottom navigation. Long press for quick access."
+          ? t('nav.hideNavigation', 'Hide bottom navigation. Long press for quick access.')
+          : t('nav.showNavigation', 'Show bottom navigation. Long press for quick access.')
       }
       aria-expanded={navigationVisible}
       aria-controls="arvdoul-bottom-navigation"
@@ -837,6 +846,7 @@ function BottomNav() {
   const location = useLocation();
   const { theme: themeMode, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { trackEvent } = useAnalytics();
+  const { t } = useTranslation();
 
   const { user: authUser, userProfile } = useAuth();
   const currentUser = useAppStore((state) => state.currentUser);
@@ -1106,7 +1116,7 @@ function BottomNav() {
   return (
     <>
       <motion.nav
-        aria-label="Primary navigation"
+        aria-label={t('nav.primaryLabel', 'Primary navigation')}
         initial={false}
         animate={{
           y: isNavVisible ? -keyboardOffset : 130,

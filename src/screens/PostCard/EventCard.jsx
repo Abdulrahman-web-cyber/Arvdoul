@@ -16,7 +16,8 @@
 //   event. Counts are never adjusted locally.
 // - Public props, callback signatures and the default export are unchanged.
 
-import { logIgnored } from '../../utils/logIgnored.js';
+import { formatCompactNumber } from '../../i18n/format.js';
+import { useLocaleVersion } from '../../i18n/useLocale.js';
 import { logger as __log } from '../../utils/Logger.js';
 import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -255,12 +256,9 @@ const firstCount = (...candidates) => {
   return null;
 };
 
-let compactFormatter = null;
-try { compactFormatter = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }); } catch { compactFormatter = null; }
 const formatCompact = (n) => {
   if (n < 1000) return String(n);
-  try { if (compactFormatter) return compactFormatter.format(n); } catch (error) { logIgnored('src/screens/PostCard/EventCard.jsx:261')(error); /* fall through */ }
-  return n.toLocaleString('en-US');
+  return formatCompactNumber(n, { maximumFractionDigits: 1 });
 };
 
 const normalizeStatus = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
@@ -359,6 +357,7 @@ const EventCard = React.memo(({
   hostUsername = null,
   hostVerified = false,
 }) => {
+  useLocaleVersion();
   const { blurEnabled } = useAdaptiveMaterial();
   const reducedMotion = useReducedMotion();
   const uid = useId();
@@ -623,11 +622,11 @@ const EventCard = React.memo(({
 
             <div className="ev-foot">
               <div className="ev-stats">
-                <span aria-label={attendeeCount === null ? 'Attendance unavailable' : `${attendeeCount.toLocaleString('en-US')} going`}>
+                <span aria-label={attendeeCount === null ? 'Attendance unavailable' : `${formatCompactNumber(attendeeCount)} going`}>
                   <b>{attendeeCount === null ? '—' : formatCompact(attendeeCount)}</b> going
                 </span>
                 {interestedCount !== null && interestedCount > 0 && (
-                  <span aria-label={`${interestedCount.toLocaleString('en-US')} interested`}>
+                  <span aria-label={`${formatCompactNumber(interestedCount)} interested`}>
                     <b>{formatCompact(interestedCount)}</b> interested
                   </span>
                 )}

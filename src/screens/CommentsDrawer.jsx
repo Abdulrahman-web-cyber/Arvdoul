@@ -7,8 +7,6 @@ import { useConfirm } from '../components/Shared/ConfirmProvider.jsx';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { Virtuoso } from 'react-virtuoso';
 import { toast } from 'sonner';
-import { formatDistanceToNow } from 'date-fns';
-import { enUS } from 'date-fns/locale';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MessageCircle, X, Send, Loader2, Flag, Reply, Edit3, Trash2, Pin, Heart, ThumbsDown, MoreHorizontal, AlertTriangle, Search, ChevronDown, ChevronUp, Mic, StopCircle, ChevronsDown, RefreshCw, Link, Lock, SmilePlus, Play, Pause, Volume2 } from "lucide-react";
 import { useTheme } from '../context/ThemeContext';
@@ -33,6 +31,8 @@ import { useShallow } from 'zustand/react/shallow';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
 import { LazyImage } from '../components/Shared/LazyImage';
+import { formatRelativeTime } from '../i18n/format.js';
+import { useLocaleVersion } from '../i18n/useLocale.js';
 import {
   LOCAL_COMMENTS_PREFIX,
   getLocalComments,
@@ -1152,7 +1152,7 @@ const EditHistoryModal = ({ comment, onClose, isDark = true }) => {
           <div key={edit.id || idx} className="mb-3 p-2.5 border-l-2 border-[var(--arv-brand-violet)] rounded-r-xl bg-arv-surface-inset dark:bg-arv-surface-inset">
             <div className="text-xs text-arv-ink-muted mb-1">
               Version {edit.version ?? (history.length - idx)}
-              {edit.editedAt ? ` - ${formatDistanceToNow(new Date(edit.editedAt), { addSuffix: true, locale: enUS })}` : ''}
+              {edit.editedAt ? ` - ${formatRelativeTime(edit.editedAt) || ''}` : ''}
             </div>
             <div className="text-sm whitespace-pre-wrap">{edit.previousContent ?? edit.content ?? ''}</div>
           </div>
@@ -1320,6 +1320,7 @@ const CommentItem = memo(({
   expandedReplies = new Set(),
   blurEnabled = true,
   isDark = true,
+  locale = 'en',
 }) => {
   const navigate = useNavigate();
   // Stable selectors: only the needed comment fields and childrenIds
@@ -1397,9 +1398,9 @@ const CommentItem = memo(({
     try {
       const date = comment.createdAt?.toDate?.() || new Date(comment.createdAt);
       if (Number.isNaN(date.getTime())) return '';
-      return formatDistanceToNow(date, { addSuffix: true, locale: enUS });
+      return formatRelativeTime(date, { locale }) || '';
     } catch { return ''; }
-  }, [comment?.createdAt]);
+  }, [comment?.createdAt, locale]);
 
   const commentDisplayName = resolveActorName([comment?.userName], comment?.userId);
 
@@ -1740,6 +1741,7 @@ const CommentItem = memo(({
                   expandedReplies={expandedReplies}
                   blurEnabled={blurEnabled}
                   isDark={isDark}
+                  locale={locale}
                 />
               ))}
               {loadingReplies && <CommentsSkeleton count={2} compact label="Loading replies..." />}
@@ -1852,6 +1854,7 @@ const CommentItem = memo(({
 });
 
 export default function CommentsDrawer({ isOpen, onClose, post, currentUser, theme, onCommentAdded = undefined, onCommentDeleted = undefined }) {
+  const locale = useLocaleVersion();
   const [searchParams] = useSearchParams();
   const confirm = useConfirm();
   const { theme: ctxTheme, resolvedTheme: ctxResolvedTheme, isDark: ctxIsDark } = useTheme() || {};
@@ -3166,6 +3169,7 @@ export default function CommentsDrawer({ isOpen, onClose, post, currentUser, the
                               expandedReplies={expandedReplies}
                               blurEnabled={blurEnabled}
                               isDark={isDark}
+                              locale={locale}
                             />
                           </div>
                         )}

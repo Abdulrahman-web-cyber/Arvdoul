@@ -540,6 +540,8 @@ jobs:
           src/__tests__/discoveryReachabilityGuard.test.js
           src/__tests__/platformPolishPassV5.test.js
           src/__tests__/i18nScopeHonesty.test.js
+          src/__tests__/i18nArchitecture.test.js
+          src/__tests__/i18n.test.js
           src/__tests__/messagingLimitsGuard.test.js
           src/__tests__/liveRoomTransportLifecycle.test.js
           src/__tests__/realtimeRoomTransport.test.js

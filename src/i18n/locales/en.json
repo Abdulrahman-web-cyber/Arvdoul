@@ -14,7 +14,14 @@
     "close": "Close",
     "offline": "You are offline",
     "online": "You are back online",
-    "back": "Back"
+    "back": "Back",
+    "goBack": "Go back",
+    "about": "About",
+    "help": "Help",
+    "contact": "Contact",
+    "messages": "Messages",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "Home",
@@ -25,7 +32,13 @@
     "alerts": "Alerts",
     "profile": "Profile",
     "openQuickMenu": "Open quick menu",
-    "closeQuickMenu": "Close quick menu"
+    "closeQuickMenu": "Close quick menu",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "unread",
+    "primaryLabel": "Primary navigation",
+    "hideNavigation": "Hide bottom navigation. Long press for quick access.",
+    "showNavigation": "Show bottom navigation. Long press for quick access."
   },
   "crash": {
     "title": "System Crash Detected",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "Page not found",
     "description": "The link you followed may be broken or the page may have been removed.",
-    "goHome": "Go Home"
+    "goHome": "Go Home",
+    "badge": "Cosmic anomaly",
+    "goBack": "Go back"
   },
   "intro": {
     "loading": "Loading Arvdoul...",
@@ -206,5 +221,33 @@
     "maxLevelDesc": "You have reached the highest level. Legend!",
     "rewardsEarned": "Rewards earned",
     "noPerksYet": "Level up to unlock perks"
+  },
+  "notifications": {
+    "actions": {
+      "like": "liked your post",
+      "comment": "commented on your post",
+      "reply": "replied to your comment",
+      "follow": "started following you",
+      "followRequest": "requested to follow you",
+      "followAccepted": "accepted your follow request",
+      "friendRequest": "sent you a friend request",
+      "friendAccepted": "accepted your friend request",
+      "mention": "mentioned you",
+      "gift": "sent you a gift",
+      "message": "sent you a message",
+      "storyReply": "replied to your Vibe",
+      "vibeReaction": "reacted to your Vibe",
+      "missedCall": "missed call",
+      "called": "called you",
+      "tip": "sent you a tip",
+      "default": "interacted with your content",
+      "newActivity": "New activity"
+    },
+    "actors": {
+      "pair": "{{latest}} and {{previous}} {{action}}",
+      "others": "{{latest}} and {{count}} others {{action}}",
+      "other": "other",
+      "unknown": "A member"
+    }
   }
 }

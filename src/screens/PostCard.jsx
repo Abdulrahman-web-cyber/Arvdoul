@@ -36,7 +36,6 @@ let _creatorEarningsServicePromise = null;
 const loadCreatorEarningsService = () => (_creatorEarningsServicePromise ||= import('../services/creatorEarningsService').then((m) => m.default || m));
 import { triggerHaptic } from '../utils/haptics';
 import { downloadMediaFile } from '../utils/mediaDownload.js';
-import { formatDistanceToNow } from 'date-fns';
 import { resolveActorName } from '../services/profileReadModel.js';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Gift, MapPin, Globe, CheckCircle, Zap, Crown, TrendingUp, BarChart3, Coins, Send, AlertTriangle, Download, RefreshCw, Quote, PlusCircle, Copy, X, Users, ShoppingBag, ExternalLink, Handshake, Tag, Eye, ShieldAlert, FileText, Clock, UserPlus, UserCheck } from "lucide-react";
 import { FaHeart, FaWhatsapp, FaTelegram, FaTwitter, FaFacebook, FaInstagram } from 'react-icons/fa6';
@@ -53,6 +52,8 @@ const LinkCard = lazyWithRetry(() => import('./PostCard/LinkCard'), 'LinkCard');
 import { VIRTUAL_GIFTS } from '../data/videoData';
 // One count formatter for the whole app (unknown -> '—'); a local copy drifted.
 import { formatCount } from '../lib/searchUtils';
+import { formatRelativeTime } from '../i18n/format.js';
+import { useLocaleVersion } from '../i18n/useLocale.js';
 import { LazyImage } from '../components/Shared/LazyImage';
 import RichText from '../components/Shared/RichText.jsx';
 import { enqueueAction } from '../offline/syncEngine.js';
@@ -1079,6 +1080,7 @@ function PostCardContent({
   deferViewerHydration = false,
   enableRealtimeStats = false,
 }) {
+  const locale = useLocaleVersion();
   const { theme: rawTheme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
   const { userProfile: authUserProfile } = useAuth();
   const isDark = typeof ctxIsDark === 'boolean'
@@ -2519,8 +2521,8 @@ function PostCardContent({
   }, [post.createdAt]);
   const postedDateTime = useMemo(() => {
     if (!postedDate) return null;
-    try { return formatDistanceToNow(postedDate, { addSuffix: true }); } catch { return null; }
-  }, [postedDate]);
+    return formatRelativeTime(postedDate, { locale });
+  }, [postedDate, locale]);
 
   const normalizedLink = useMemo(() => {
     const raw = post.link;

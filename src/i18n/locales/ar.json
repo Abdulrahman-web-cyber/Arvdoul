@@ -14,7 +14,14 @@
     "close": "إغلاق",
     "offline": "أنت غير متصل",
     "online": "عدت إلى الاتصال",
-    "back": "رجوع"
+    "back": "رجوع",
+    "goBack": "رجوع",
+    "about": "حول",
+    "help": "مساعدة",
+    "contact": "اتصل",
+    "messages": "الرسائل",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "الرئيسية",
@@ -25,7 +32,13 @@
     "alerts": "التنبيهات",
     "profile": "الملف الشخصي",
     "openQuickMenu": "فتح القائمة السريعة",
-    "closeQuickMenu": "إغلاق القائمة السريعة"
+    "closeQuickMenu": "إغلاق القائمة السريعة",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "غير مقروء",
+    "primaryLabel": "التنقل الرئيسي",
+    "hideNavigation": "إخفاء شريط التنقل السفلي. اضغط مطولًا للوصول السريع.",
+    "showNavigation": "إظهار شريط التنقل السفلي. اضغط مطولًا للوصول السريع."
   },
   "crash": {
     "title": "تم اكتشاف عطل في النظام",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "الصفحة غير موجودة",
     "description": "قد يكون الرابط الذي تبعته معطلاً أو ربما تمت إزالة الصفحة.",
-    "goHome": "العودة إلى الرئيسية"
+    "goHome": "العودة إلى الرئيسية",
+    "badge": "شذوذ كوني",
+    "goBack": "رجوع"
   },
   "intro": {
     "loading": "جارٍ تحميل Arvdoul...",
@@ -206,5 +221,33 @@
     "maxLevelDesc": "لقد وصلت إلى أعلى مستوى. أسطورة!",
     "rewardsEarned": "المكافآت المكتسبة",
     "noPerksYet": "ارتقِ بالمستوى لفتح المزايا"
+  },
+  "notifications": {
+    "actions": {
+      "like": "أعجب بمنشورك",
+      "comment": "علّق على منشورك",
+      "reply": "ردّ على تعليقك",
+      "follow": "بدأ متابعتك",
+      "followRequest": "طلب متابعتك",
+      "followAccepted": "قبل طلب متابعتك",
+      "friendRequest": "أرسل لك طلب صداقة",
+      "friendAccepted": "قبل طلب صداقتك",
+      "mention": "أشار إليك",
+      "gift": "أرسل لك هدية",
+      "message": "أرسل لك رسالة",
+      "storyReply": "ردّ على Vibe الخاص بك",
+      "vibeReaction": "تفاعل مع Vibe الخاص بك",
+      "missedCall": "مكالمة فائتة",
+      "called": "اتصل بك",
+      "tip": "أرسل لك إكرامية",
+      "default": "تفاعل مع محتواك",
+      "newActivity": "نشاط جديد"
+    },
+    "actors": {
+      "pair": "{{latest}} و{{previous}} {{action}}",
+      "others": "{{latest}} و{{count}} آخرين {{action}}",
+      "other": "آخر",
+      "unknown": "عضو"
+    }
   }
 }

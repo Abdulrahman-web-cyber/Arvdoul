@@ -30,7 +30,7 @@ import { callFunction, FUNCTIONS } from '../services/callableService.js';
 import { VISIBILITY_SCOPES, DEFAULT_PROFILE_PRIVACY } from '../config/profileContracts.js';
 import { VIBE_POLICY_SCOPES, VIBE_POLICY_SCOPE_OPTIONS } from '../config/vibeContracts.js';
 import { ProfileSystemRoadmapModal } from '../components/profile/ProfileSystemRoadmapModal.jsx';
-import { SUPPORTED_LOCALES } from '../i18n/index.js';
+import { SUPPORTED_LOCALES, applyUserLanguage } from '../i18n/index.js';
 import { getAdaptiveTuning, setLiteModePreference, getDeviceCapabilities } from '../utils/deviceCapabilities.js';
 import { Dialog } from '../components/UI/Dialog.jsx';
 import { Skeleton } from '../components/UI/Skeleton.jsx';
@@ -726,11 +726,12 @@ export default function SettingsScreen() {
   const handleLanguage = async (code) => {
     const prevLang = i18n.language;
     try {
-      await i18n.changeLanguage(code);
+      const applied = await applyUserLanguage(code);
+      if (!applied) throw new Error('Locale could not be loaded');
       await updateSetting('appearance.language', code);
       toast.success(t('settings.languageChanged'));
     } catch {
-      try { if (prevLang) await i18n.changeLanguage(prevLang); } catch (error) { logIgnored('src/screens/SettingsScreen.jsx:653')(error); /* ignore */ }
+      try { if (prevLang) await applyUserLanguage(prevLang); } catch (error) { logIgnored('src/screens/SettingsScreen.jsx:653')(error); /* ignore */ }
       toast.error(t('settings.saveFailed'));
     }
   };

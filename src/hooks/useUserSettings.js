@@ -16,19 +16,27 @@ import { setSoundFxEnabled } from './useSound.js';
  */
 export function useUserSettings(uid) {
   const [settings, setSettings] = useState(() => mergeSettings(null));
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
 
   useEffect(() => {
     if (!uid) {
       setSettings(mergeSettings(null));
+      setSettingsLoaded(false);
       return undefined;
     }
     let mounted = true;
     settingsService.getSettings(uid)
-      .then((loaded) => { if (mounted) setSettings(loaded); })
+      .then((loaded) => {
+        if (mounted) {
+          setSettings(loaded);
+          setSettingsLoaded(true);
+        }
+      })
       .catch((err) => __log.warn('[Settings] load failed; showing defaults', err?.message));
     const onSettingsUpdated = (e) => {
       if (mounted && e?.detail?.userId === uid && e?.detail?.settings) {
         setSettings(mergeSettings(e.detail.settings));
+        setSettingsLoaded(true);
       }
     };
     if (typeof window !== 'undefined') {
@@ -53,6 +61,28 @@ export function useUserSettings(uid) {
   useEffect(() => {
     setSoundFxEnabled(settings?.notifications?.soundFx !== false);
   }, [settings?.notifications?.soundFx]);
+
+  // The account setting is canonical across devices. Apply it once the real
+  // settings document has loaded, not while `settings` is still the default
+  // object, and never reset the locale on sign-out.
+  useEffect(() => {
+    if (!uid || !settingsLoaded) return undefined;
+    const language = settings?.appearance?.language;
+    if (!language) return undefined;
+    let cancelled = false;
+    import('../i18n/index.js')
+      .then(({ applyUserLanguage }) => {
+        if (!cancelled) {
+          return applyUserLanguage(language).then((applied) => {
+            if (!applied) __log.warn('[Settings] account language is not shipped', { language });
+            return applied;
+          });
+        }
+        return false;
+      })
+      .catch((err) => __log.warn('[Settings] account language could not be applied', err?.message));
+    return () => { cancelled = true; };
+  }, [uid, settingsLoaded, settings?.appearance?.language]);
 
   // Telemetry consent. Both services are imported dynamically so the settings
   // hook stays out of their module graph, and both default to enabled only

@@ -12,7 +12,7 @@ describe('auth/profile listener ownership', () => {
   test('route changes cannot tear down and rebuild the auth/profile listeners', () => {
     const source = readSource('src/context/AuthContext.jsx');
     expect(source).toContain('const navigateRef = useRef(navigate)');
-    expect(source).toContain('}, [authService, clearSessionStores]);');
+    expect(source).toContain('}, [authService, clearSessionStores, initialWarmSession]);');
     expect(source).not.toContain('}, [authService, navigate, clearSessionStores]);');
     expect(source).toContain('const unsubscribeAuth = onAuthStateChanged(auth');
     expect(source).toContain('unsubscribeAuthRef.current = unsubscribeAuth;');

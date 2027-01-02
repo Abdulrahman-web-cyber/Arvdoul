@@ -432,6 +432,7 @@ export function writeWarmProfile(userId, profile) {
     isProfileComplete: Boolean(profile.isProfileComplete || profile.profileCompletedAt),
     profileCompletedAt: profile.profileCompletedAt || null,
     accountStatus: profile.accountStatus || 'active',
+    isDeleted: Boolean(profile.isDeleted),
     authProvider: profile.authProvider || null,
     xp: Number(profile.xp) || 0,
     experience: Number(profile.experience ?? profile.xp) || 0,

@@ -14,7 +14,14 @@
     "close": "Fermer",
     "offline": "Vous êtes hors ligne",
     "online": "Vous êtes de nouveau en ligne",
-    "back": "Retour"
+    "back": "Retour",
+    "goBack": "Retour",
+    "about": "À propos",
+    "help": "Aide",
+    "contact": "Contact",
+    "messages": "Messages",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "Accueil",
@@ -25,7 +32,13 @@
     "alerts": "Alertes",
     "profile": "Profil",
     "openQuickMenu": "Ouvrir le menu rapide",
-    "closeQuickMenu": "Fermer le menu rapide"
+    "closeQuickMenu": "Fermer le menu rapide",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "non lu",
+    "primaryLabel": "Navigation principale",
+    "hideNavigation": "Masquer la navigation inférieure. Appuyez longuement pour un accès rapide.",
+    "showNavigation": "Afficher la navigation inférieure. Appuyez longuement pour un accès rapide."
   },
   "crash": {
     "title": "Défaillance système détectée",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "Page introuvable",
     "description": "Le lien que vous avez suivi est peut-être cassé ou la page a pu être supprimée.",
-    "goHome": "Retour à l'accueil"
+    "goHome": "Retour à l'accueil",
+    "badge": "Anomalie cosmique",
+    "goBack": "Retour"
   },
   "intro": {
     "loading": "Chargement d’Arvdoul...",
@@ -206,5 +221,33 @@
     "maxLevelDesc": "Vous avez atteint le niveau le plus élevé. Légende !",
     "rewardsEarned": "Récompenses obtenues",
     "noPerksYet": "Montez de niveau pour débloquer des avantages"
+  },
+  "notifications": {
+    "actions": {
+      "like": "a aimé votre publication",
+      "comment": "a commenté votre publication",
+      "reply": "a répondu à votre commentaire",
+      "follow": "a commencé à vous suivre",
+      "followRequest": "a demandé à vous suivre",
+      "followAccepted": "a accepté votre demande",
+      "friendRequest": "vous a envoyé une demande d’ami",
+      "friendAccepted": "a accepté votre demande d’ami",
+      "mention": "vous a mentionné",
+      "gift": "vous a envoyé un cadeau",
+      "message": "vous a envoyé un message",
+      "storyReply": "a répondu à votre Vibe",
+      "vibeReaction": "a réagi à votre Vibe",
+      "missedCall": "appel manqué",
+      "called": "vous a appelé",
+      "tip": "vous a envoyé un pourboire",
+      "default": "a interagi avec votre contenu",
+      "newActivity": "Nouvelle activité"
+    },
+    "actors": {
+      "pair": "{{latest}} et {{previous}} {{action}}",
+      "others": "{{latest}} et {{count}} autres {{action}}",
+      "other": "autre",
+      "unknown": "Un membre"
+    }
   }
 }

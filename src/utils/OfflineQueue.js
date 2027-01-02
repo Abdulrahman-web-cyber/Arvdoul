@@ -395,7 +395,13 @@ class OfflineQueue {
             }
           })
         );
-        await this._refreshClaim(db);
+        const stillOwner = await this._refreshClaim(db);
+        if (!stillOwner) {
+          // Another tab acquired the claim while this batch ran. Do not start
+          // the next batch under an ownership we no longer hold.
+          claimLost = true;
+          break;
+        }
         this._emitStatus(ownerUid);
       }
     } finally {

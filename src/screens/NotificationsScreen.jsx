@@ -1,5 +1,8 @@
 import { logger as __log } from '../utils/Logger.js';
 import { formatNotificationActors } from '../utils/notificationText.js';
+import { formatDateTime } from '../i18n/format.js';
+import i18n from '../i18n/index.js';
+import { useLocaleVersion } from '../i18n/useLocale.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
@@ -91,6 +94,7 @@ const SYSTEM_NOTIFICATION_TYPES = new Set([
 ]);
 
 export default function NotificationsScreen() {
+  const locale = useLocaleVersion();
   const navigate = useNavigate();
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();
@@ -813,24 +817,29 @@ export default function NotificationsScreen() {
     let cancelled = false;
     let fallbackRunning = false;
 
+    const notificationActionKey = (routedType) => {
+      if (routedType === 'post_like') return 'notifications.actions.like';
+      if (routedType === 'comment') return 'notifications.actions.comment';
+      if (routedType === 'reply') return 'notifications.actions.reply';
+      if (routedType === 'follow') return 'notifications.actions.follow';
+      if (routedType === 'follow_request') return 'notifications.actions.followRequest';
+      if (routedType === 'follow_accepted') return 'notifications.actions.followAccepted';
+      if (routedType === 'friend_request') return 'notifications.actions.friendRequest';
+      if (routedType === 'friend_accepted') return 'notifications.actions.friendAccepted';
+      if (routedType === 'mention' || routedType === 'channel_mention') return 'notifications.actions.mention';
+      if (routedType === 'coin_gift' || routedType === 'live_gift') return 'notifications.actions.gift';
+      if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'notifications.actions.message';
+      if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'notifications.actions.storyReply';
+      if (routedType === 'vibe_reaction') return 'notifications.actions.vibeReaction';
+      if (routedType === 'missed_call') return 'notifications.actions.missedCall';
+      if (routedType === 'incoming_call' || routedType === 'voice_call' || routedType === 'video_call') return 'notifications.actions.called';
+      if (routedType === 'tip' || routedType === 'tip_received') return 'notifications.actions.tip';
+      return null;
+    };
     const getFallbackNotificationMessage = (routedType, fn) => {
-      if (routedType === 'post_like') return 'liked your post';
-      if (routedType === 'comment') return 'commented on your post';
-      if (routedType === 'reply') return 'replied to your comment';
-      if (routedType === 'follow') return 'started following you';
-      if (routedType === 'follow_request') return 'requested to follow you';
-      if (routedType === 'follow_accepted') return 'accepted your follow request';
-      if (routedType === 'friend_request') return 'sent you a friend request';
-      if (routedType === 'friend_accepted') return 'accepted your friend request';
-      if (routedType === 'mention' || routedType === 'channel_mention') return 'mentioned you';
-      if (routedType === 'coin_gift' || routedType === 'live_gift') return 'sent you a gift';
-      if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'sent you a message';
-      if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'replied to your vibe';
-      if (routedType === 'vibe_reaction') return 'reacted to your vibe';
-      if (routedType === 'missed_call') return 'missed call';
-      if (routedType === 'incoming_call' || routedType === 'voice_call' || routedType === 'video_call') return 'called you';
-      if (routedType === 'tip' || routedType === 'tip_received') return 'sent you a tip';
-      return fn.title || 'New activity';
+      const key = notificationActionKey(routedType);
+      if (key) return i18n.t(key);
+      return fn.title || i18n.t('notifications.actions.newActivity');
     };
 
     const formatNotification = (fn, idx) => {
@@ -841,7 +850,7 @@ export default function NotificationsScreen() {
         || (rawCreatedAt ? new Date(rawCreatedAt) : null);
       const createdAtMs = createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.getTime() : 0;
       const ts = createdAt && !Number.isNaN(createdAt.getTime())
-        ? createdAt.toLocaleString()
+        ? formatDateTime(createdAt)
         : (fn.timestamp ? String(fn.timestamp) : '');
       const type = normalizeNotificationType(fn.type);
       const isStoryOrConversationReply = fn.type === 'reply' &&
@@ -908,7 +917,7 @@ export default function NotificationsScreen() {
         // An aggregated row ("Alice and 3 others liked your post") is composed
         // from the stored actor list; the server message describes only the
         // first actor, which is wrong once a second person joins the row.
-        message: formatNotificationActors(fn)
+        message: formatNotificationActors(fn, i18n.t.bind(i18n))
           || fn.body
           || fn.message
           || getFallbackNotificationMessage(routedType, fn),
@@ -1043,7 +1052,7 @@ export default function NotificationsScreen() {
       clearTimeout(safetyTimer);
       if (typeof unsub === 'function') unsub();
     };
-  }, [user?.uid, authLoading, streamNonce]);
+  }, [user?.uid, authLoading, streamNonce, locale]);
 
   const hydratedSenderProfilesRef = useRef(new Set());
   useEffect(() => {

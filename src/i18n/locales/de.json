@@ -14,7 +14,14 @@
     "close": "Schließen",
     "offline": "Sie sind offline",
     "online": "Sie sind wieder online",
-    "back": "Zurück"
+    "back": "Zurück",
+    "goBack": "Zurück",
+    "about": "Über",
+    "help": "Hilfe",
+    "contact": "Kontakt",
+    "messages": "Nachrichten",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "Start",
@@ -25,7 +32,13 @@
     "alerts": "Alarme",
     "profile": "Profil",
     "openQuickMenu": "Schnellmenü öffnen",
-    "closeQuickMenu": "Schnellmenü schließen"
+    "closeQuickMenu": "Schnellmenü schließen",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "ungelesen",
+    "primaryLabel": "Hauptnavigation",
+    "hideNavigation": "Untere Navigation ausblenden. Lang drücken für Schnellzugriff.",
+    "showNavigation": "Untere Navigation anzeigen. Lang drücken für Schnellzugriff."
   },
   "crash": {
     "title": "Systemfehler erkannt",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "Seite nicht gefunden",
     "description": "Der Link, dem Sie gefolgt sind, ist möglicherweise defekt oder die Seite wurde entfernt.",
-    "goHome": "Zur Startseite"
+    "goHome": "Zur Startseite",
+    "badge": "Kosmische Anomalie",
+    "goBack": "Zurück"
   },
   "intro": {
     "loading": "Arvdoul wird geladen...",
@@ -206,5 +221,33 @@
     "maxLevelDesc": "Sie haben das höchste Level erreicht. Legende!",
     "rewardsEarned": "Belohnungen verdient",
     "noPerksYet": "Steige auf, um Vorteile freizuschalten"
+  },
+  "notifications": {
+    "actions": {
+      "like": "hat deinen Beitrag geliked",
+      "comment": "hat deinen Beitrag kommentiert",
+      "reply": "hat auf deinen Kommentar geantwortet",
+      "follow": "folgt dir jetzt",
+      "followRequest": "möchte dir folgen",
+      "followAccepted": "hat deine Folgeanfrage angenommen",
+      "friendRequest": "hat dir eine Freundschaftsanfrage gesendet",
+      "friendAccepted": "hat deine Freundschaftsanfrage angenommen",
+      "mention": "hat dich erwähnt",
+      "gift": "hat dir ein Geschenk gesendet",
+      "message": "hat dir eine Nachricht gesendet",
+      "storyReply": "hat auf deine Vibe geantwortet",
+      "vibeReaction": "hat auf deine Vibe reagiert",
+      "missedCall": "verpasster Anruf",
+      "called": "hat dich angerufen",
+      "tip": "hat dir ein Trinkgeld gesendet",
+      "default": "hat mit deinem Inhalt interagiert",
+      "newActivity": "Neue Aktivität"
+    },
+    "actors": {
+      "pair": "{{latest}} und {{previous}} {{action}}",
+      "others": "{{latest}} und {{count}} weitere {{action}}",
+      "other": "weitere",
+      "unknown": "Ein Mitglied"
+    }
   }
 }

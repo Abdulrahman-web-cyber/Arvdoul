@@ -14,7 +14,14 @@
     "close": "Cerrar",
     "offline": "Estás sin conexión",
     "online": "Has vuelto a estar en línea",
-    "back": "Atrás"
+    "back": "Atrás",
+    "goBack": "Volver",
+    "about": "Acerca de",
+    "help": "Ayuda",
+    "contact": "Contacto",
+    "messages": "Mensajes",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "Inicio",
@@ -25,7 +32,13 @@
     "alerts": "Alertas",
     "profile": "Perfil",
     "openQuickMenu": "Abrir menú rápido",
-    "closeQuickMenu": "Cerrar menú rápido"
+    "closeQuickMenu": "Cerrar menú rápido",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "sin leer",
+    "primaryLabel": "Navegación principal",
+    "hideNavigation": "Ocultar la navegación inferior. Mantén pulsado para acceder rápido.",
+    "showNavigation": "Mostrar la navegación inferior. Mantén pulsado para acceder rápido."
   },
   "crash": {
     "title": "Se detectó un fallo del sistema",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "Página no encontrada",
     "description": "El enlace que seguiste puede estar roto o la página puede haber sido eliminada.",
-    "goHome": "Ir al inicio"
+    "goHome": "Ir al inicio",
+    "badge": "Anomalía cósmica",
+    "goBack": "Volver"
   },
   "intro": {
     "loading": "Cargando Arvdoul...",
@@ -206,5 +221,33 @@
     "maxLevelDesc": "Alcanzaste el nivel más alto. ¡Leyenda!",
     "rewardsEarned": "Recompensas obtenidas",
     "noPerksYet": "Sube de nivel para desbloquear ventajas"
+  },
+  "notifications": {
+    "actions": {
+      "like": "le gustó tu publicación",
+      "comment": "comentó tu publicación",
+      "reply": "respondió a tu comentario",
+      "follow": "empezó a seguirte",
+      "followRequest": "solicitó seguirte",
+      "followAccepted": "aceptó tu solicitud para seguirte",
+      "friendRequest": "te envió una solicitud de amistad",
+      "friendAccepted": "aceptó tu solicitud de amistad",
+      "mention": "te mencionó",
+      "gift": "te envió un regalo",
+      "message": "te envió un mensaje",
+      "storyReply": "respondió a tu Vibe",
+      "vibeReaction": "reaccionó a tu Vibe",
+      "missedCall": "llamada perdida",
+      "called": "te llamó",
+      "tip": "te envió una propina",
+      "default": "interactuó con tu contenido",
+      "newActivity": "Nueva actividad"
+    },
+    "actors": {
+      "pair": "{{latest}} y {{previous}} {{action}}",
+      "others": "{{latest}} y {{count}} personas más {{action}}",
+      "other": "otra",
+      "unknown": "Un miembro"
+    }
   }
 }

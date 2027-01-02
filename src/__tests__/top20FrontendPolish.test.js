@@ -54,7 +54,7 @@ describe('top-20 frontend polish', () => {
     expect(notFound).toContain("const homePath = user ? '/home' : '/'");
     expect(notFound).toContain("to: '/about'");
     expect(notFound).toContain("to: '/help'");
-    expect(notFound).toContain("document.title = 'Page not found · Arvdoul'");
+    expect(notFound).toContain("document.title = `${t('notFound.title', 'Page not found')} · Arvdoul`");
     expect(notFound).not.toContain('ARVDOUL_GRADIENT');
   });
 
