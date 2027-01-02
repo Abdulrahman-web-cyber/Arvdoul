@@ -640,8 +640,9 @@ exports.sendNotification = functions.https.onCall(callableOptions(), async (data
       throw new functions.https.HttpsError('permission-denied', 'The message does not belong to the sender.');
     }
   }
-  const hidePreview = Boolean(prefs?.hidePreview);
-  const pushBody = isMessageType && hidePreview ? 'Sent you a new message' : rawMessage;
+  // Legacy profiles wrote `hidePreview`; new Settings write `messagePreview`.
+  const messagePreview = prefs?.messagePreview !== false && prefs?.hidePreview !== true;
+  const pushBody = isMessageType && !messagePreview ? 'Sent you a new message' : rawMessage;
   const inferredRoute = (() => {
     if (type === 'friend_request') return '/notifications?tab=network';
     if (type === 'follow_request') return '/notifications?tab=network&networkTab=follow_requests';
@@ -655,7 +656,7 @@ exports.sendNotification = functions.https.onCall(callableOptions(), async (data
   const clickAction = isMessageType && conversationId
     ? (metadata.kind === 'message_request' ? '/messages?tab=requests' : `/messages/${conversationId}`)
     : (normalizeActionUrl(metadata.clickAction) || actionUrl);
-  const message = rawMessage;
+  const message = isMessageType && !messagePreview ? pushBody : rawMessage;
   const payload = {
     title: (typeof notificationData.title === 'string' && notificationData.title.trim()) || 'New Notification',
     body: pushBody,

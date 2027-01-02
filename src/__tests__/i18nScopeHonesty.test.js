@@ -15,7 +15,7 @@ describe('i18n documentation states its measured scope', () => {
   const keyCount = flattenKeys(catalog).length;
 
   test('the catalog has the documented key count', () => {
-    expect(keyCount).toBe(214);
+    expect(keyCount).toBe(216);
   });
 
   test('the documented consumer count matches the code', () => {
@@ -23,9 +23,9 @@ describe('i18n documentation states its measured scope', () => {
       .filter((name) => name.endsWith('.jsx'))
       .filter((name) => read(`src/screens/${name}`).includes('useTranslation'));
     expect(screens.sort()).toEqual(['NotFoundScreen.jsx', 'SettingsScreen.jsx']);
-    expect(read('docs/ENGINEERING_READINESS.md')).toContain('214');
+    expect(read('docs/ENGINEERING_READINESS.md')).toContain('216');
     expect(read('docs/ENGINEERING_READINESS.md')).toMatch(/2 screens plus the bottom navigation/);
-    expect(read('README.md')).toMatch(/214-key catalog/);
+    expect(read('README.md')).toMatch(/216-key catalog/);
   });
 
   test('no doc claims the product is localized', () => {

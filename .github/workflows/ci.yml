@@ -333,6 +333,7 @@ jobs:
           src/__tests__/frontendInventoryCoverageGuard.test.js
           src/__tests__/frontendComponentInventoryGuard.test.js
           src/__tests__/surfaceTokenDriftGuard.test.js
+          src/__tests__/androidShellGuard.test.js
           src/__tests__/firebaseEmulatorWiringGuard.test.js
           src/__tests__/accountSecurityHardening.test.js
           src/__tests__/deployIntegrity.test.js

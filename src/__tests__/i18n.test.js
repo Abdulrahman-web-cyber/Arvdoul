@@ -63,6 +63,28 @@ describe('i18n locale integrity', () => {
     });
   }
 
+  test('every locale preserves the interpolation variables of the source string', () => {
+    const placeholders = (value) => {
+      const found = new Set();
+      for (const match of String(value).matchAll(/\{\{(\w+)\}\}/g)) found.add(match[1]);
+      return [...found].sort();
+    };
+    const visit = (source, translated, prefix = '') => {
+      for (const [key, value] of Object.entries(source)) {
+        const path = prefix ? `${prefix}.${key}` : key;
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          visit(value, translated?.[key] || {}, path);
+          continue;
+        }
+        expect(placeholders(translated?.[key])).toEqual(placeholders(value));
+      }
+    };
+    for (const [code, locale] of Object.entries(LOCALES)) {
+      if (code === 'en') continue;
+      visit(en, locale);
+    }
+  });
+
   test('every supported locale ships a bundle', () => {
     for (const locale of SUPPORTED_LOCALES) {
       expect(LOCALES[locale.code]).toBeDefined();

@@ -91,6 +91,7 @@ const SYSTEM_NOTIFICATION_TYPES = new Set([
   'popularity_promotion', 'post_approved', 'post_denied', 'creator_request',
   'event_invite', 'poll_ending', 'promotional', 'digest',
   'content_removed', 'account_warning', 'account_restored', 'support_reply',
+  'group_join_decision',
 ]);
 
 export default function NotificationsScreen() {
@@ -99,6 +100,7 @@ export default function NotificationsScreen() {
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();
   const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const t = i18n.t.bind(i18n);
   const { hasTopAppBar } = useLayoutChrome();
   const { motionEnabled } = useAdaptiveMaterial();
   const isDark = typeof ctxIsDark === 'boolean'
@@ -864,6 +866,7 @@ export default function NotificationsScreen() {
       const category = (
         routedType === 'message' ||
         routedType === 'group_message' ||
+        routedType === 'group_join_request' ||
         routedType === 'message_request' ||
         routedType === 'story_reply' ||
         routedType === 'vibe_reply' ||
@@ -2549,7 +2552,7 @@ export default function NotificationsScreen() {
                             {item.unread && (
                               <span
                                 aria-hidden="true"
-                                className="absolute left-1 top-3.5 bottom-3.5 w-[3px] rounded-full"
+                                className="absolute start-1 top-3.5 bottom-3.5 w-[3px] rounded-full"
                                 style={{ background: BRAND_GRADIENT }}
                               />
                             )}
@@ -2574,61 +2577,61 @@ export default function NotificationsScreen() {
                                 onPress={() => handleNotificationClick(item)}
                               />
                               {item.type === 'friend_request' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-success)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-success)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'follow' || item.type === 'follow_request') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'coin_gift' || item.type === 'tip' || item.type === 'tip_received' || item.type === 'ad_revenue' || item.type === 'creator_payout') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <DollarSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'missed_call' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <PhoneMissed className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'story_reply' || item.type === 'vibe_reply' || item.type === 'comment' || item.type === 'reply') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <MessageCircle className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'post_like' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Heart className="w-2.5 h-2.5 fill-current" />
                                 </div>
                               )}
                               {(item.type === 'mention' || item.type === 'channel_mention') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <AtSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'story_view' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Eye className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'royal_promotion' || item.type === 'royalty_promotion' || item.type === 'royal_announcement') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Crown className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned' || item.type === 'daily_streak') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Sparkles className="w-2.5 h-2.5" />
                                 </div>
                               )}
                             </div>
 
                             {/* Center Details */}
-                            <div className="flex-1 min-w-0 pr-2">
+                            <div className="flex-1 min-w-0 pe-2">
                               <div className="flex items-center gap-1.5">
-                                <span className={cn("font-semibold text-xs sm:text-sm truncate", "text-arv-ink")}>
+                                <span dir="auto" className={cn("font-semibold text-xs sm:text-sm truncate", "text-arv-ink")}>
                                   {item.user.name}
                                 </span>
                                 {item.user.verified && (
@@ -2636,7 +2639,7 @@ export default function NotificationsScreen() {
                                 )}
                               </div>
 
-                              <p className={cn("text-xs mt-0.5 leading-relaxed break-words line-clamp-3", "text-arv-ink-secondary")}>
+                              <p dir="auto" className={cn("text-xs mt-0.5 leading-relaxed break-words line-clamp-3", "text-arv-ink-secondary")}>
                                 {item.message}
                               </p>
 

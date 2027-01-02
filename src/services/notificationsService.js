@@ -1512,6 +1512,7 @@ class UltimateNotificationsService {
       prefs = {
         push: true,
         inApp: true,
+        messagePreview: true,
         types: Object.values(NOTIFICATIONS_CONFIG.TYPES).reduce((acc, t) => ({ ...acc, [t]: true }), {}),
         doNotDisturb: { enabled: false, start: 22, end: 8, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
         digestEnabled: true,

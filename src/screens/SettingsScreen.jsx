@@ -1149,6 +1149,13 @@ export default function SettingsScreen() {
             onChange={(v) => handleNotificationCategory('directMessages', v)}
           />
           <ToggleRow
+            icon={MessageSquare}
+            label={t('settings.messagePreview')}
+            description={t('settings.messagePreviewDesc')}
+            checked={settings?.notifications?.messagePreview !== false}
+            onChange={(v) => handleNotificationCategory('messagePreview', v)}
+          />
+          <ToggleRow
             icon={Users}
             label="Group messages"
             description="Alerts for group chats and spaces"

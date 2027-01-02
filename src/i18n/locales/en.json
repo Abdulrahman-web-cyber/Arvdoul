@@ -89,7 +89,7 @@
     "features": {
       "smartFeed": {
         "title": "Smart Feed",
-        "desc": "AI-curated content feed that learns your preferences and shows what matters most."
+        "desc": "Interest-ranked content feed that uses your activity to prioritise what matters most."
       },
       "privacy": {
         "title": "Privacy Control",
@@ -114,8 +114,8 @@
     },
     "pillars": {
       "e2ee": {
-        "title": "End-to-End Encrypted",
-        "desc": "Messaging secured with modern cryptography by default."
+        "title": "Encrypted in transit",
+        "desc": "Traffic between the app and its services uses TLS. Messages are not end-to-end encrypted."
       },
       "privacy": {
         "title": "Privacy by Design",
@@ -209,7 +209,9 @@
     "mfaDisable": "Disable 2FA",
     "mfaError": "Something went wrong. Please try again.",
     "mfaDisabled": "Two-factor authentication disabled.",
-    "mfaStatusUnavailable": "Two-factor status is unavailable right now. Reopen this dialog to retry."
+    "mfaStatusUnavailable": "Two-factor status is unavailable right now. Reopen this dialog to retry.",
+    "messagePreview": "Message previews",
+    "messagePreviewDesc": "Show message text in notifications"
   },
   "level": {
     "title": "Level & Progress",

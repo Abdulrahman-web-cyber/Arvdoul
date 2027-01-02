@@ -89,7 +89,7 @@
     "features": {
       "smartFeed": {
         "title": "Fil intelligent",
-        "desc": "Fil de contenu organisé par IA qui apprend vos préférences et montre ce qui compte."
+        "desc": "Fil de contenu classé par intérêts qui utilise votre activité pour prioriser ce qui compte."
       },
       "privacy": {
         "title": "Contrôle de la confidentialité",
@@ -114,8 +114,8 @@
     },
     "pillars": {
       "e2ee": {
-        "title": "Chiffrement de bout en bout",
-        "desc": "Messagerie sécurisée par cryptographie moderne par défaut."
+        "title": "Chiffré en transit",
+        "desc": "Le trafic entre l’app et ses services utilise TLS. Les messages ne sont pas chiffrés de bout en bout."
       },
       "privacy": {
         "title": "Confidentialité dès la conception",
@@ -209,7 +209,9 @@
     "mfaDisable": "Désactiver la 2FA",
     "mfaError": "Une erreur est survenue. Veuillez réessayer.",
     "mfaDisabled": "Authentification à deux facteurs désactivée.",
-    "mfaStatusUnavailable": "L'état de l'authentification à deux facteurs est indisponible. Rouvrez cette fenêtre pour réessayer."
+    "mfaStatusUnavailable": "L'état de l'authentification à deux facteurs est indisponible. Rouvrez cette fenêtre pour réessayer.",
+    "messagePreview": "Aperçus des messages",
+    "messagePreviewDesc": "Afficher le texte du message dans les notifications"
   },
   "level": {
     "title": "Niveau et progression",

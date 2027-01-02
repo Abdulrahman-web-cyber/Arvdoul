@@ -51,6 +51,20 @@ describe('settings wiring', () => {
     expect(src).toMatch(/if \(inAppEnabled\)/);
   });
 
+  test('message preview opt-out reaches the server push body', () => {
+    expect(read('src/services/settingsService.js')).toContain('messagePreview: true');
+    const screen = read('src/screens/SettingsScreen.jsx');
+    expect(screen).toContain("handleNotificationCategory('messagePreview'");
+    expect(screen).toContain("t('settings.messagePreview')");
+    const server = read('functions/notifications.js');
+    expect(server).toContain('prefs?.messagePreview !== false');
+    expect(server).toContain("'Sent you a new message'");
+    expect(server).toContain('const message = isMessageType && !messagePreview ? pushBody : rawMessage;');
+    const scheduled = read('functions/messaging.js');
+    expect(scheduled).toContain("notificationPreferences?.messagePreview === false");
+    expect(scheduled).toContain("body: previewDisabled.has(uid) ? 'Sent you a new message' : preview");
+  });
+
   test('autoPlayVideos gates the feed autoplay, not just persists', () => {
     expect(read('src/components/Videos/VideoFeed.jsx')).toMatch(/autoPlay=\{autoPlayEnabled && index === safeIndex\}/);
     expect(read('src/screens/ReelsScreen.jsx')).toMatch(/autoPlay=\{autoPlayEnabled\}/);

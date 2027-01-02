@@ -5161,3 +5161,13 @@ describe('N510 — SavedScreen share links resolve per source', () => {
     expect(src).not.toMatch(/writeText\(`\$\{window\.location\.origin\}\/post\/\$\{item\.id\}`\)/);
   });
 });
+
+describe('The shipped catalog does not advertise end-to-end encryption', () => {
+  test('no locale claims E2EE in the intro pillars', () => {
+    for (const locale of ['en', 'es', 'fr', 'de', 'pt', 'hi', 'ar']) {
+      const catalog = JSON.parse(fs.readFileSync(path.join(root, `src/i18n/locales/${locale}.json`), 'utf8'));
+      const title = catalog?.intro?.pillars?.e2ee?.title || '';
+      expect(title).not.toMatch(/end-to-end|Ende-zu-Ende|ponta a ponta|de extremo a extremo|طرف إلى طرف|एंड-टू-एंड/i);
+    }
+  });
+});

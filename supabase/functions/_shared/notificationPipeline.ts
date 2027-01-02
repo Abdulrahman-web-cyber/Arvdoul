@@ -46,6 +46,7 @@ export const CATEGORY_PREF_MAP: Record<string, string> = {
   vibe_reply: 'directMessages',
   group_message: 'groupMessages',
   group_join_request: 'groupMessages',
+  group_join_decision: 'groupMessages',
   mention: 'mentions',
   channel_mention: 'mentions',
   comment: 'mentions',
@@ -155,6 +156,20 @@ export async function shouldDeliverNotification(
   return { deliver: true };
 }
 
+async function shouldIncludeMessagePreview(recipientId: string): Promise<boolean> {
+  try {
+    const snap = await firestoreGetDoc(`user_settings/${recipientId}`, { useAdmin: true });
+    const prefs = (snap?.notificationPreferences as Record<string, unknown>) || null;
+    return prefs?.messagePreview !== false && prefs?.hidePreview !== true;
+  } catch (err) {
+    logStructured('WARN', 'notification-pipeline', 'pref_read_failed_preview_allowed', {
+      recipientId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return true;
+  }
+}
+
 export function deriveCollapseKey(payload: {
   type?: string;
   targetId?: string;
@@ -221,6 +236,12 @@ export async function dispatchAuthoritativeNotification(
     ? { deliver: false, reason: 'push_not_requested' }
     : await shouldDeliverNotification(recipientId, type, 'push');
 
+  const isMessageType = type === 'message' || type === 'group_message' || type === 'message_request';
+  const messagePreviewAllowed = !isMessageType || await shouldIncludeMessagePreview(recipientId);
+  const messageBody = isMessageType && !messagePreviewAllowed
+    ? 'Sent you a new message'
+    : String(input.message || '');
+
   const meta = input.metadata || {};
   const target = String(
     meta.postId || meta.videoId || meta.storyId || meta.vibeId ||
@@ -261,7 +282,7 @@ export async function dispatchAuthoritativeNotification(
       userId: recipientId,
       type,
       title: String(input.title || 'Notification').slice(0, 140),
-      message: String(input.message || '').slice(0, 500),
+      message: messageBody.slice(0, 500),
       read: false,
       clicked: false,
       senderId: input.senderId || null,
@@ -320,7 +341,7 @@ export async function dispatchAuthoritativeNotification(
                   lastActorName: actor.name,
                   lastActorAvatar: actor.avatar,
                   title: String(input.title || existing.title || 'Notification').slice(0, 140),
-                  message: String(input.message || existing.message || '').slice(0, 500),
+                  message: String(messageBody || existing.message || '').slice(0, 500),
                   updatedAt: nowIso,
                   ...(wasRead ? { read: false, clicked: false } : {}),
                 }),
@@ -386,7 +407,7 @@ export async function dispatchAuthoritativeNotification(
           channel: 'fcm',
           payload: {
             title: String(input.title || 'Notification').slice(0, 120),
-            body: String(input.message || '').slice(0, 300),
+            body: messageBody.slice(0, 300),
             type,
             priority: input.priority || 'normal',
             collapseKey,

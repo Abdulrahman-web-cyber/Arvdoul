@@ -130,6 +130,13 @@ describe('N625 · group settings are written where the server reads them', () =>
   });
 });
 
+describe('join decisions route the requester somewhere they can open', () => {
+  test('a declined request does not open the members-only conversation', () => {
+    expect(server).toContain("actionUrl: approved ? `/messages/${conversationId}` : '/messages'");
+    expect(server).toContain("type: 'group_join_decision'");
+  });
+});
+
 describe('Edge gateway must enforce the same group consent contract', () => {
   const edge = read('supabase/functions/social-gateway/index.ts');
 

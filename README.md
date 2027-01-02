@@ -18,7 +18,7 @@ current CI**.
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (binds 0.0.0.0)
-npm test             # 4,691 unit/integration/a11y tests across 485 suites
+npm test             # 4,707 unit/integration/a11y tests across 486 suites
 npm run test:coverage # same + enforced coverage floor (see jest.config.cjs)
 npm run lint         # ESLint (0 errors is the CI gate)
 npm run build        # production bundle (dist/)
@@ -37,7 +37,7 @@ Firebase Functions is not a production fallback.
 | **Security** | Server-enforced controls — `firestore.rules`, Edge Firebase ID-token verification, `functions/rateLimit.js`, an explicit-origin CSP and App Check on the Firebase callable path (the Edge gateways do **not** verify App Check yet). Messaging is **not** end-to-end encrypted: no key provisioning exists, so no lock badge or E2EE claim is rendered. Browser-side WAF/CSRF/DDoS "services" were removed as theatre (§11). |
 | **Observability** | Prometheus-format metrics + RUM web vitals (`metricsService`, `rumService`), `ops/` stack (Prometheus + Grafana + alerts) — see [OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | **Feature flags** | `src/services/featureFlagService.js` — Firebase Remote Config with static fallback and admin kill-switches |
-| **i18n** | Scaffolding, not a localized product: a 214-key catalog (en, es, fr, de, pt, hi, ar — key-parity tested, Arabic sets `dir="rtl"`, non-English bundles lazy-loaded) wired into the 404, Settings, bottom-navigation, notification-action and feed/comment date-number surfaces. Most UI copy is still hardcoded English. `src/i18n/` |
+| **i18n** | Scaffolding, not a localized product: a 216-key catalog (en, es, fr, de, pt, hi, ar — key-parity tested, Arabic sets `dir="rtl"`, non-English bundles lazy-loaded) wired into the 404, Settings, bottom-navigation, notification action/filter/group copy and feed/comment date-number surfaces. A loaded non-English catalog is copied to a bounded 30-day device cache so an offline first paint can use the last selected locale. Most UI copy is still hardcoded English. `src/i18n/` |
 | **CI/CD** | `.github/workflows/` — lint, test (coverage-gated), build, `npm audit`, Firebase rules syntax check, staging/production deploys |
 | **Infra** | `firestore.rules`, `firestore.indexes.json`, `storage.rules`, Firebase configs |
 
@@ -65,3 +65,4 @@ Firebase Functions is not a production fallback.
 - [Disaster recovery](docs/DISASTER_RECOVERY.md)
 - [Cost budget](docs/COST_BUDGET.md)
 - [Messaging](src/MESSAGING_README.md)
+- [Native mobile delivery decision and status (Android/iOS)](docs/MOBILE.md)

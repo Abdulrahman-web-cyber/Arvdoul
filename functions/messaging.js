@@ -407,6 +407,22 @@ async function processScheduledMessage(docRef) {
   const notificationType = isGroup ? 'group_message' : 'message';
   const title = isGroup ? `${senderName} in ${conversationName || 'your group'}` : `Message from ${senderName}`;
   const preview = content ? String(content).replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  // Scheduled messages are a server producer, so the client-side push path's
+  // message-preview opt-out must be applied here too. One batched read avoids a
+  // per-recipient lookup; a failed read fails open like shouldDeliver().
+  let previewDisabled = new Set();
+  if (recipients.length > 0) {
+    try {
+      const prefSnaps = await db.getAll(...recipients.map((uid) => db.collection('user_settings').doc(uid)));
+      previewDisabled = new Set(
+        prefSnaps
+          .filter((snap) => snap.exists && (snap.data()?.notificationPreferences?.messagePreview === false || snap.data()?.notificationPreferences?.hidePreview === true))
+          .map((snap) => snap.id)
+      );
+    } catch (error) {
+      log('WARN', 'Scheduled message preview preference read failed', { error: error.message });
+    }
+  }
   // A scheduled send never goes through the client `sendNotification` path, so
   // this dispatcher is the only producer of its inbox row. `writeNotification`
   // applies block, preference and DND gates; the push below is gated separately.
@@ -414,7 +430,7 @@ async function processScheduledMessage(docRef) {
     id: `msg_${messageId}`,
     type: notificationType,
     title,
-    message: preview || 'Sent you a message',
+    message: previewDisabled.has(uid) ? 'Sent you a new message' : (preview || 'Sent you a message'),
     senderId,
     senderName,
     actionUrl: `/messages/${conversationId}`,
@@ -428,7 +444,7 @@ async function processScheduledMessage(docRef) {
       enqueuePush(uid, {
         type: notificationType,
         title,
-        body: preview,
+        body: previewDisabled.has(uid) ? 'Sent you a new message' : preview,
         senderId,
         data: { conversationId, messageId, senderId, actionUrl: `/messages/${conversationId}` },
       }).catch(err => log('WARN', 'Push failed for scheduled msg', { uid, error: err.message }));
@@ -1638,15 +1654,18 @@ exports.respondGroupJoinRequest = functions.https.onCall(callableOptions(), asyn
   } catch (err) {
     log('WARN', 'Join reviewer name lookup failed', { reviewerId: uid, error: err.message });
   }
+  const approved = decision === 'approve';
   await writeNotification(requesterId, {
-    type: 'group_message',
-    title: decision === 'approve' ? 'Join request approved' : 'Join request declined',
-    message: decision === 'approve'
+    type: 'group_join_decision',
+    title: approved ? 'Join request approved' : 'Join request declined',
+    message: approved
       ? 'Your request to join the group has been approved.'
       : 'Your request to join the group was declined.',
     senderId: uid,
     senderName: reviewerName,
-    actionUrl: `/messages/${conversationId}`,
+    // A declined requester is not a participant, so the conversation URL would
+    // be a dead tap. Send them back to the requests surface instead.
+    actionUrl: approved ? `/messages/${conversationId}` : '/messages',
     metadata: { conversationId },
   }).catch((err) => log('WARN', 'Join decision notification failed', { requesterId, error: err.message }));
 

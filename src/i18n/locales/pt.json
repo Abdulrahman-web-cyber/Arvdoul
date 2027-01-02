@@ -89,7 +89,7 @@
     "features": {
       "smartFeed": {
         "title": "Feed inteligente",
-        "desc": "Feed de conteúdo curado por IA que aprende suas preferências e mostra o que importa."
+        "desc": "Feed de conteúdo ordenado por interesses que usa sua atividade para priorizar o que importa."
       },
       "privacy": {
         "title": "Controle de privacidade",
@@ -114,8 +114,8 @@
     },
     "pillars": {
       "e2ee": {
-        "title": "Criptografia de ponta a ponta",
-        "desc": "Mensagens protegidas com criptografia moderna por padrão."
+        "title": "Criptografado em trânsito",
+        "desc": "O tráfego entre o app e os serviços usa TLS. As mensagens não são criptografadas de ponta a ponta."
       },
       "privacy": {
         "title": "Privacidade por design",
@@ -209,7 +209,9 @@
     "mfaDisable": "Desativar 2FA",
     "mfaError": "Algo deu errado. Tente novamente.",
     "mfaDisabled": "Autenticação de dois fatores desativada.",
-    "mfaStatusUnavailable": "O status da autenticação de dois fatores está indisponível agora. Reabra esta caixa de diálogo para tentar novamente."
+    "mfaStatusUnavailable": "O status da autenticação de dois fatores está indisponível agora. Reabra esta caixa de diálogo para tentar novamente.",
+    "messagePreview": "Pré-visualizações de mensagens",
+    "messagePreviewDesc": "Mostrar o texto da mensagem nas notificações"
   },
   "level": {
     "title": "Nível e progresso",

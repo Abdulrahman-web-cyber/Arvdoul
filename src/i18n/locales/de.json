@@ -89,7 +89,7 @@
     "features": {
       "smartFeed": {
         "title": "Intelligenter Feed",
-        "desc": "KI-kuratierter Inhaltsfeed, der Ihre Vorlieben lernt und zeigt, was wichtig ist."
+        "desc": "Interessenbasierter Inhaltsfeed, der Ihre Aktivität nutzt, um Wichtiges zu priorisieren."
       },
       "privacy": {
         "title": "Datenschutzkontrolle",
@@ -114,8 +114,8 @@
     },
     "pillars": {
       "e2ee": {
-        "title": "Ende-zu-Ende-Verschlüsselung",
-        "desc": "Messaging standardmäßig mit moderner Kryptografie geschützt."
+        "title": "Verschlüsselte Übertragung",
+        "desc": "Der Datenverkehr zwischen App und Diensten nutzt TLS. Nachrichten sind nicht Ende-zu-Ende-verschlüsselt."
       },
       "privacy": {
         "title": "Datenschutz by Design",
@@ -209,7 +209,9 @@
     "mfaDisable": "2FA deaktivieren",
     "mfaError": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
     "mfaDisabled": "Zwei-Faktor-Authentifizierung deaktiviert.",
-    "mfaStatusUnavailable": "Der Status der Zwei-Faktor-Authentifizierung ist derzeit nicht verfügbar. Öffne diesen Dialog erneut, um es noch einmal zu versuchen."
+    "mfaStatusUnavailable": "Der Status der Zwei-Faktor-Authentifizierung ist derzeit nicht verfügbar. Öffne diesen Dialog erneut, um es noch einmal zu versuchen.",
+    "messagePreview": "Nachrichtenvorschau",
+    "messagePreviewDesc": "Nachrichtentext in Benachrichtigungen anzeigen"
   },
   "level": {
     "title": "Level & Fortschritt",

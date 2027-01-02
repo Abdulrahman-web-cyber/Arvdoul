@@ -68,6 +68,7 @@ const CATEGORY_PREF_MAP = {
   vibe_reply: 'directMessages',
   group_message: 'groupMessages',
   group_join_request: 'groupMessages',
+  group_join_decision: 'groupMessages',
   mention: 'mentions',
   channel_mention: 'mentions',
   likes: 'likes',

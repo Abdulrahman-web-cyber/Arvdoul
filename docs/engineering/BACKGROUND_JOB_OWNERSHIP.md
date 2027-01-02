@@ -6,59 +6,62 @@ Regenerate after changing `functions/` or `supabase/functions/`.
 ## Reconciliation (the numbers must add up)
 
 - Legacy `functions/` jobs (scheduled + document/RTDB triggers): **79** = 50 scheduled + 29 triggers.
-- Supabase job implementations (`_shared/firestoreScheduledJobs.ts`): **34**, of which **34** are imported AND called by `outbox-worker`.
+- Supabase job implementations (`_shared/firestoreScheduledJobs.ts`): **35**, of which **35** are imported AND called by `outbox-worker`.
 - Legacy jobs whose name exactly matches a wired Supabase implementation: **17**.
 - Legacy jobs referenced in Edge source but not exact-mapped: **1**.
 - Legacy jobs with **no replacement at all**: **61**.
 
-> **What `34/34 wired` means:** exports of the shared job module that `outbox-worker` calls. It is **not** proof that any legacy job executes.
-> None of these jobs executes today: there is no scheduler (no `pg_cron`/`cron.schedule`/`pg_net`),
-> and the legacy `functions/` tree is not deployed by CI. Source =/= execution.
+> **What `35/35 wired` means:** exports of the shared job module that `outbox-worker` calls. It is **not** proof that any legacy job executes.
+> Neither the checked-in pg_cron script nor the GitHub Actions workflow is proved active in the observed project.
+> The legacy `functions/` tree is not deployed by CI. Source =/= execution.
 
 ## Execution environment
 
-- Scheduler in migrations (`pg_cron`/`cron.schedule`/`pg_net`): **NO**.
+- Scheduler in applied migrations (`pg_cron`/`cron.schedule`/`pg_net`): **NO**.
+- Checked-in cron script `supabase/cron/schedule_workers.sql`: **present; not applied**.
+- GitHub Actions scheduler workflow: **present; execution unverified**.
 - `outbox-worker` present: **yes** (request-driven).
 - Legacy `functions/` modules: **65**; not deployed by CI.
 
-## Supabase job implementations (34) — wired into outbox-worker
+## Supabase job implementations (35) — wired into outbox-worker
 
 | Implementation | Called by outbox-worker | Execution owner | Scheduling |
 | --- | --- | --- | --- |
-| `publishDueScheduledPosts` | yes | outbox-worker | NONE |
-| `archiveExpiredPosts` | yes | outbox-worker | NONE |
-| `dispatchScheduledPostNotifications` | yes | outbox-worker | NONE |
-| `reconcileUserPostCounts` | yes | outbox-worker | NONE |
-| `aggregateUserCounters` | yes | outbox-worker | NONE |
-| `purgeExpiredOperationalRows` | yes | outbox-worker | NONE |
-| `sweepLiveRoomTransport` | yes | outbox-worker | NONE |
-| `expireStaleLiveStreams` | yes | outbox-worker | NONE |
-| `drainBulkNotificationJobs` | yes | outbox-worker | NONE |
-| `reconcileExpiredCallsToOutbox` | yes | outbox-worker | NONE |
-| `purgeExpiredSupabaseTemp` | yes | outbox-worker | NONE |
-| `bridgeLegacyFirestorePushQueue` | yes | outbox-worker | NONE |
-| `drainMediaDeletionQueue` | yes | outbox-worker | NONE |
-| `cleanupExpiredRateLimitDocuments` | yes | outbox-worker | NONE |
-| `cleanupExpiredAiUsage` | yes | outbox-worker | NONE |
-| `cleanupOldCalls` | yes | outbox-worker | NONE |
-| `aggregateStoryStats` | yes | outbox-worker | NONE |
-| `recoverStuckStoryModerations` | yes | outbox-worker | NONE |
-| `updateFeedRankingScores` | yes | outbox-worker | NONE |
-| `aggregateVideoMetrics` | yes | outbox-worker | NONE |
-| `updateVideoRankingScores` | yes | outbox-worker | NONE |
-| `cleanupOldShareEvents` | yes | outbox-worker | NONE |
-| `aggregatePostCounters` | yes | outbox-worker | NONE |
-| `reconcileUserFriendCounts` | yes | outbox-worker | NONE |
-| `writeSystemHealthSnapshot` | yes | outbox-worker | NONE |
-| `cleanupOldCommentData` | yes | outbox-worker | NONE |
-| `deleteOldRateLimitShards` | yes | outbox-worker | NONE |
-| `processPendingPostFanoutTasks` | yes | outbox-worker | NONE |
-| `recoverStuckFanoutTasks` | yes | outbox-worker | NONE |
-| `cleanupAndRetryFanoutTasks` | yes | outbox-worker | NONE |
-| `reconcileCommunityCounters` | yes | outbox-worker | NONE |
-| `dispatchDueScheduledMessages` | yes | outbox-worker | NONE |
-| `recoverStuckScheduledMessages` | yes | outbox-worker | NONE |
-| `expireDueAdCampaigns` | yes | outbox-worker | NONE |
+| `publishDueScheduledPosts` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `archiveExpiredPosts` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `dispatchScheduledPostNotifications` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `reconcileUserPostCounts` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `aggregateUserCounters` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `purgeExpiredOperationalRows` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `sweepLiveRoomTransport` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `expireStaleLiveStreams` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `drainBulkNotificationJobs` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `reconcileExpiredCallsToOutbox` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `purgeExpiredSupabaseTemp` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `bridgeLegacyFirestorePushQueue` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `drainMediaDeletionQueue` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupExpiredRateLimitDocuments` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupExpiredAiUsage` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupOldCalls` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `aggregateStoryStats` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `recoverStuckStoryModerations` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `updateFeedRankingScores` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `aggregateVideoMetrics` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `updateVideoRankingScores` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupOldShareEvents` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupOldUserEvents` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `aggregatePostCounters` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `reconcileUserFriendCounts` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `writeSystemHealthSnapshot` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupOldCommentData` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `deleteOldRateLimitShards` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `processPendingPostFanoutTasks` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `recoverStuckFanoutTasks` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `cleanupAndRetryFanoutTasks` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `reconcileCommunityCounters` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `dispatchDueScheduledMessages` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `recoverStuckScheduledMessages` | yes | outbox-worker | pg_cron script checked in (unapplied) |
+| `expireDueAdCampaigns` | yes | outbox-worker | pg_cron script checked in (unapplied) |
 
 ## Scheduled jobs in `functions/` (50)
 
@@ -66,12 +69,12 @@ Regenerate after changing `functions/` or `supabase/functions/`.
 | --- | --- | --- | --- | --- | --- | --- |
 | `expireEndedAdCampaigns` | `functions/advertising.js:2042` | every 15 minutes | no | NONE | none | unverified |
 | `expireStaleCalls` | `functions/calls.js:633` | every 1 minutes | no | NONE | none | unverified |
-| `cleanupOldCommentData` | `functions/comments.js:332` | every 24 hours | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `deleteOldRateLimitShards` | `functions/comments.js:397` | every 12 hours | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `cleanupOldCommentData` | `functions/comments.js:332` | every 24 hours | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `deleteOldRateLimitShards` | `functions/comments.js:397` | every 12 hours | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `reconcileCommunityPostCounts` | `functions/communityPostCounters.js:127` | every 6 hours | no | NONE | none | unverified |
 | `releaseCreatorEarnings` | `functions/creatorFinance.js:655` | every 10 minutes | no | NONE | none | unverified |
-| `cleanupAndRetryFanoutTasks` | `functions/feed.js:292` | every 15 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `recoverStuckFanoutTasks` | `functions/feed.js:254` | every 5 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `cleanupAndRetryFanoutTasks` | `functions/feed.js:292` | every 15 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `recoverStuckFanoutTasks` | `functions/feed.js:254` | every 5 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `updatePersonalizationScores` | `functions/feed.js:478` | every 30 minutes | no | NONE | none | unverified |
 | `updateTrendingScores` | `functions/feed.js:482` | every 15 minutes | no | NONE | none | unverified |
 | `dailyFinancialReconciliation` | `functions/financialEngine.js:1113` | every 24 hours | no | NONE | none | unverified |
@@ -80,40 +83,40 @@ Regenerate after changing `functions/` or `supabase/functions/`.
 | `cleanupSoftDeletedVideos` | `functions/index.js:509` | every 24 hours | no | NONE | none | unverified |
 | `auditCoinBalanceDrift` | `functions/ledgerReconciliation.js:26` | every 24 hours | no | NONE | none | unverified |
 | `auditLedgerDoubleEntryIntegrity` | `functions/ledgerReconciliation.js:98` | every 12 hours | no | NONE | none | unverified |
-| `expireStaleLiveStreams` | `functions/live.js:432` | every 10 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `sweepLiveRoomTransport` | `functions/liveRooms.js:44` | every 5 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `cleanupOldCalls` | `functions/messaging.js:583` | every 24 hours | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `recoverStuckScheduledDispatch` | `functions/messaging.js:472` | every 15 minutes | no | NONE | none | unverified |
-| `scheduledMessageDispatcher` | `functions/messaging.js:439` | every 1 minutes | no | NONE | none | unverified |
+| `expireStaleLiveStreams` | `functions/live.js:432` | every 10 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `sweepLiveRoomTransport` | `functions/liveRooms.js:44` | every 5 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `cleanupOldCalls` | `functions/messaging.js:599` | every 24 hours | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `recoverStuckScheduledDispatch` | `functions/messaging.js:488` | every 15 minutes | no | NONE | none | unverified |
+| `scheduledMessageDispatcher` | `functions/messaging.js:455` | every 1 minutes | no | NONE | none | unverified |
 | `auditCoins` | `functions/monetization.js:2231` | every 24 hours | no | NONE | none | unverified |
 | `recoverStuckWithdrawals` | `functions/monetization.js:2273` | every 5 minutes | no | NONE | none | unverified |
-| `drainBulkNotificationJobs` | `functions/notifications.js:1129` | every 5 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `generateNotificationDigest` | `functions/notifications.js:1204` | every 6 hours | no | NONE | none | unverified |
+| `drainBulkNotificationJobs` | `functions/notifications.js:1130` | every 5 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `generateNotificationDigest` | `functions/notifications.js:1205` | every 6 hours | no | NONE | none | unverified |
 | `retryAndRecoverPushTasks` | `functions/notifications.js:338` | every 5 minutes | no | NONE | none | unverified |
 | `systemHealthSnapshot` | `functions/observability.js:67` | every 5 minutes | no | supabase-edge (referenced, unmapped) | unknown | unverified |
-| `aggregatePostCounters` | `functions/postCounters.js:158` | every 5 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `archiveExpiredPosts` | `functions/postLifecycle.js:62` | every 5 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `aggregatePostCounters` | `functions/postCounters.js:158` | every 5 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `archiveExpiredPosts` | `functions/postLifecycle.js:62` | every 5 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `reconcilePrivacyBoundary` | `functions/privacyMigration.js:247` | every 24 hours | no | NONE | none | unverified |
-| `purgeExpiredOperationalRows` | `functions/retention.js:54` | every 24 hours | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `purgeExpiredOperationalRows` | `functions/retention.js:54` | every 24 hours | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `publishScheduledPosts` | `functions/scheduledPosts.js:93` | every 5 minutes | no | NONE | none | unverified |
 | `batchReindex` | `functions/search.js:335` | every 24 hours | no | NONE | none | unverified |
 | `processMediaDeletionQueue` | `functions/storageCleanup.js:207` | every 1 hours | no | NONE | none | unverified |
 | `purgeTempStorage` | `functions/storageCleanup.js:341` | every 6 hours | no | NONE | none | unverified |
-| `aggregateStoryStats` | `functions/stories.js:752` | every 30 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `cleanupAbandonedVibeMedia` | `functions/stories.js:1848` | every 24 hours | no | NONE | none | unverified |
+| `aggregateStoryStats` | `functions/stories.js:752` | every 30 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `cleanupAbandonedVibeMedia` | `functions/stories.js:1899` | every 24 hours | no | NONE | none | unverified |
 | `cleanupExpiredStories` | `functions/stories.js:895` | every 60 minutes | no | NONE | none | unverified |
 | `recoverStuckModerations` | `functions/stories.js:1018` | every 15 minutes | no | NONE | none | unverified |
 | `retryFailedFanoutTasks` | `functions/stories.js:987` | every 15 minutes | no | NONE | none | unverified |
 | `processDeletionTasks` | `functions/user.js:606` | every 15 minutes | no | NONE | none | unverified |
-| `aggregateUserCounters` | `functions/userCounters.js:134` | every 15 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `reconcileUserFriendCounts` | `functions/userCounters.js:483` | every 60 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
-| `reconcileUserPostCounts` | `functions/userCounters.js:301` | every 60 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `aggregateUserCounters` | `functions/userCounters.js:134` | every 15 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `reconcileUserFriendCounts` | `functions/userCounters.js:483` | every 60 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
+| `reconcileUserPostCounts` | `functions/userCounters.js:301` | every 60 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `aggregateVideoComments` | `functions/video.js:2545` | every 5 minutes | no | NONE | none | unverified |
 | `aggregateVideoLikes` | `functions/video.js:2529` | every 5 minutes | no | NONE | none | unverified |
 | `aggregateVideoViews` | `functions/video.js:2512` | every 5 minutes | no | NONE | none | unverified |
-| `cleanupOldShareEvents` | `functions/video.js:2648` | every 24 hours | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `cleanupOldShareEvents` | `functions/video.js:2648` | every 24 hours | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 | `detectStuckVideos` | `functions/video.js:2595` | every 24 hours | no | NONE | none | unverified |
-| `updateVideoRankingScores` | `functions/video.js:2560` | every 15 minutes | yes | outbox-worker (Supabase) | NONE (no clock) | static only (Deno absent) |
+| `updateVideoRankingScores` | `functions/video.js:2560` | every 15 minutes | yes | outbox-worker (Supabase) | pg_cron script checked in (unapplied) | type-checked with `npm run check:edge` |
 
 ## Document/RTDB-triggered jobs in `functions/` (29)
 
@@ -128,11 +131,11 @@ Regenerate after changing `functions/` or `supabase/functions/`.
 | `feedInvalidationOnPostUpdate` | `functions/feed.js:509` | firestore.onUpdate (v1) | no | NONE | unverified |
 | `onLiveStreamStarted` | `functions/live.js:374` | firestore.onWrite (v1) | no | NONE | unverified |
 | `onLiveViewerCreate` | `functions/live.js:343` | firestore.onCreate (v1) | no | NONE | unverified |
-| `onMessageCreated` | `functions/messaging.js:727` | firestore.onCreate (v1) | no | NONE | unverified |
-| `onMessageDeletedForEveryone` | `functions/messaging.js:799` | firestore.onUpdate (v1) | no | NONE | unverified |
-| `onShardedMessageCreated` | `functions/messaging.js:737` | firestore.onCreate (v1) | no | NONE | unverified |
-| `onShardedMessageDeletedForEveryone` | `functions/messaging.js:810` | firestore.onUpdate (v1) | no | NONE | unverified |
-| `processBulkNotifications` | `functions/notifications.js:1123` | firestore.onCreate (v1) | no | NONE | unverified |
+| `onMessageCreated` | `functions/messaging.js:743` | firestore.onCreate (v1) | no | NONE | unverified |
+| `onMessageDeletedForEveryone` | `functions/messaging.js:815` | firestore.onUpdate (v1) | no | NONE | unverified |
+| `onShardedMessageCreated` | `functions/messaging.js:753` | firestore.onCreate (v1) | no | NONE | unverified |
+| `onShardedMessageDeletedForEveryone` | `functions/messaging.js:826` | firestore.onUpdate (v1) | no | NONE | unverified |
+| `processBulkNotifications` | `functions/notifications.js:1124` | firestore.onCreate (v1) | no | NONE | unverified |
 | `sendPushNotification` | `functions/notifications.js:323` | firestore.onCreate (v1) | no | NONE | unverified |
 | `onCommentProgression` | `functions/progressionTriggers.js:38` | firestore.onCreate (v1) | no | NONE | unverified |
 | `onFollowProgression` | `functions/progressionTriggers.js:58` | firestore.onCreate (v1) | no | NONE | unverified |
@@ -144,7 +147,7 @@ Regenerate after changing `functions/` or `supabase/functions/`.
 | `indexVideo` | `functions/search.js:279` | firestore.onWrite (v1) | no | NONE | unverified |
 | `ensureStoryFanoutTask` | `functions/stories.js:442` | firestore.onCreate (v1) | no | NONE | unverified |
 | `moderateStory` | `functions/stories.js:473` | firestore.onCreate (v1) | no | NONE | unverified |
-| `onStoryReactionCreate` | `functions/stories.js:1879` | firestore.onCreate (v1) | no | NONE | unverified |
+| `onStoryReactionCreate` | `functions/stories.js:1930` | firestore.onCreate (v1) | no | NONE | unverified |
 | `processFanoutTask` | `functions/stories.js:454` | firestore.onCreate (v1) | no | NONE | unverified |
 | `onFollowWrite` | `functions/userCounters.js:400` | firestore.onWrite (v1) | no | NONE | unverified |
 | `onPostWrite` | `functions/userCounters.js:244` | firestore.onWrite (v1) | no | NONE | unverified |
@@ -183,16 +186,16 @@ mapped to a real execution mechanism or explicitly retired before it can be clai
 - `auditLedgerDoubleEntryIntegrity` (`functions/ledgerReconciliation.js:98`, schedule: every 12 hours)
 - `onLiveStreamStarted` (`functions/live.js:374`, firestore.onWrite (v1))
 - `onLiveViewerCreate` (`functions/live.js:343`, firestore.onCreate (v1))
-- `onMessageCreated` (`functions/messaging.js:727`, firestore.onCreate (v1))
-- `onMessageDeletedForEveryone` (`functions/messaging.js:799`, firestore.onUpdate (v1))
-- `onShardedMessageCreated` (`functions/messaging.js:737`, firestore.onCreate (v1))
-- `onShardedMessageDeletedForEveryone` (`functions/messaging.js:810`, firestore.onUpdate (v1))
-- `recoverStuckScheduledDispatch` (`functions/messaging.js:472`, schedule: every 15 minutes)
-- `scheduledMessageDispatcher` (`functions/messaging.js:439`, schedule: every 1 minutes)
+- `onMessageCreated` (`functions/messaging.js:743`, firestore.onCreate (v1))
+- `onMessageDeletedForEveryone` (`functions/messaging.js:815`, firestore.onUpdate (v1))
+- `onShardedMessageCreated` (`functions/messaging.js:753`, firestore.onCreate (v1))
+- `onShardedMessageDeletedForEveryone` (`functions/messaging.js:826`, firestore.onUpdate (v1))
+- `recoverStuckScheduledDispatch` (`functions/messaging.js:488`, schedule: every 15 minutes)
+- `scheduledMessageDispatcher` (`functions/messaging.js:455`, schedule: every 1 minutes)
 - `auditCoins` (`functions/monetization.js:2231`, schedule: every 24 hours)
 - `recoverStuckWithdrawals` (`functions/monetization.js:2273`, schedule: every 5 minutes)
-- `generateNotificationDigest` (`functions/notifications.js:1204`, schedule: every 6 hours)
-- `processBulkNotifications` (`functions/notifications.js:1123`, firestore.onCreate (v1))
+- `generateNotificationDigest` (`functions/notifications.js:1205`, schedule: every 6 hours)
+- `processBulkNotifications` (`functions/notifications.js:1124`, firestore.onCreate (v1))
 - `retryAndRecoverPushTasks` (`functions/notifications.js:338`, schedule: every 5 minutes)
 - `sendPushNotification` (`functions/notifications.js:323`, firestore.onCreate (v1))
 - `reconcilePrivacyBoundary` (`functions/privacyMigration.js:247`, schedule: every 24 hours)
@@ -208,11 +211,11 @@ mapped to a real execution mechanism or explicitly retired before it can be clai
 - `indexVideo` (`functions/search.js:279`, firestore.onWrite (v1))
 - `processMediaDeletionQueue` (`functions/storageCleanup.js:207`, schedule: every 1 hours)
 - `purgeTempStorage` (`functions/storageCleanup.js:341`, schedule: every 6 hours)
-- `cleanupAbandonedVibeMedia` (`functions/stories.js:1848`, schedule: every 24 hours)
+- `cleanupAbandonedVibeMedia` (`functions/stories.js:1899`, schedule: every 24 hours)
 - `cleanupExpiredStories` (`functions/stories.js:895`, schedule: every 60 minutes)
 - `ensureStoryFanoutTask` (`functions/stories.js:442`, firestore.onCreate (v1))
 - `moderateStory` (`functions/stories.js:473`, firestore.onCreate (v1))
-- `onStoryReactionCreate` (`functions/stories.js:1879`, firestore.onCreate (v1))
+- `onStoryReactionCreate` (`functions/stories.js:1930`, firestore.onCreate (v1))
 - `processFanoutTask` (`functions/stories.js:454`, firestore.onCreate (v1))
 - `recoverStuckModerations` (`functions/stories.js:1018`, schedule: every 15 minutes)
 - `retryFailedFanoutTasks` (`functions/stories.js:987`, schedule: every 15 minutes)

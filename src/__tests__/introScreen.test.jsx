@@ -59,7 +59,7 @@ i18n.use(initReactI18next).init({
             platform: { title: 'Multi-platform', desc: 'Everywhere.' },
           },
           pillars: {
-            e2ee: { title: 'End-to-End Encrypted', desc: 'Modern cryptography.' },
+            e2ee: { title: 'Encrypted in transit', desc: 'TLS transport.' },
             privacy: { title: 'Privacy by Design', desc: 'You control your data.' },
             creator: { title: 'Creator-First', desc: 'Monetize.' },
             realtime: { title: 'Real-Time Everything', desc: 'Live streams.' },

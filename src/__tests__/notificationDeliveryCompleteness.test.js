@@ -33,6 +33,15 @@ describe('notification delivery completeness', () => {
     expect([...supabase.entries()].sort()).toEqual([...firestore.entries()].sort());
   });
 
+  it('honours the message-preview privacy setting on both push pipelines', () => {
+    expect(read('src/services/settingsService.js')).toContain('messagePreview: true');
+    expect(read('functions/notifications.js')).toContain('prefs?.messagePreview !== false');
+    expect(read('functions/messaging.js')).toContain('messagePreview');
+    const supabase = read('supabase/functions/_shared/notificationPipeline.ts');
+    expect(supabase).toContain('shouldIncludeMessagePreview');
+    expect(supabase).toContain('messageBody');
+  });
+
   it('routes likes and follows to real preference categories', () => {
     const map = parseCategoryMap('functions/notificationWriter.js');
     for (const type of ['like', 'post_like', 'story_like', 'vibe_like', 'reaction']) {

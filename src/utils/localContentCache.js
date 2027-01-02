@@ -75,7 +75,7 @@ const MARKETPLACE_WARM_TTL_MS = 5 * 60 * 1000;
 const SPACES_WARM_TTL_MS = 2 * 60 * 1000;
 const SAFETY_GRAPH_WARM_TTL_MS = 15 * 60 * 1000;
 const ANALYTICS_WARM_TTL_MS = 3 * 60 * 1000;
-const WARM_CACHE_SCHEMA_VERSION = 2;
+const WARM_CACHE_SCHEMA_VERSION = 3;
 const COMMENTS_STORE_KEY = 'arvdoul_comments_store_v63';
 const COMMENT_DRAFT_PREFIX = 'arvdoul_comment_draft';
 const COMMENTS_OFFLINE_DB_NAME = 'arvdoul_comments_offline_v63';
@@ -410,6 +410,7 @@ export function writeWarmProfile(userId, profile) {
   const identityPublic = scopeIsPublic('profileInfo');
   const linksPublic = scopeIsPublic('links');
   const creatorInfoPublic = scopeIsPublic('creatorInfo');
+  const locationPublic = identityPublic && (profile.locationPrivacy || 'public') === 'public';
 
   // This is a device-local cache, not a second profile document. It must not
   // retain identity fields whose profile scope is narrower than EVERYONE, or
@@ -445,7 +446,7 @@ export function writeWarmProfile(userId, profile) {
       bio: typeof profile.bio === 'string' ? profile.bio : '',
       tagline: typeof profile.tagline === 'string' ? profile.tagline : '',
       heraldicMotto: typeof profile.heraldicMotto === 'string' ? profile.heraldicMotto : '',
-      location: typeof profile.location === 'string' ? profile.location : '',
+      ...(locationPublic ? { location: typeof profile.location === 'string' ? profile.location : '' } : {}),
       locationPrivacy: profile.locationPrivacy || 'public',
       website: typeof profile.website === 'string' ? profile.website : (typeof profile.websiteUrl === 'string' ? profile.websiteUrl : ''),
       pronouns: typeof profile.pronouns === 'string' ? profile.pronouns : '',
