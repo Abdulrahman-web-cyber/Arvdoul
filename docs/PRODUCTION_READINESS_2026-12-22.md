@@ -171,13 +171,13 @@ https://paystack.com/, Google AdSense https://support.google.com/adsense/.
   `envTemplateCoverage`, `turnCredentials`, `launchFlagDefaults`,
   `loggerTelemetryConsent`, `cspHardeningGuard`, `callableRoutingCoverage`,
   `sparksArchitecture`, `sharedConfigSync`, `monetizationFlows`.
-- Full Jest (2026-12-28 follow-up): **483/483 suites, 4,667 passed, 5 skipped, 0 failed**
+- Full Jest (2026-12-28 follow-up): **485/485 suites, 4,691 passed, 5 skipped, 0 failed**
   (`npm run test:record`, 2026-12-28; `docs/verification/latest-run.json`).
 - Coverage (`npm run test:coverage`, follow-up run): 34.37% statements /
   30.58% branches / 32.17% functions / 36.25% lines, above the 32/28/28/33 floors.
 - ESLint crash-bug gate: 0 errors. `npm run check:edge`: 7/7 Edge entrypoints
   type-check cleanly, 19 Edge pure-logic tests pass. `npm run build`: clean;
-  bundle budget passes at 10,405.0 KiB total JS (750 KiB per chunk / 11 MiB total ceiling).
+  bundle budget passes at 10,419.1 KiB total JS (750 KiB per chunk / 11 MiB total ceiling).
 - **Verified in this container:** the Firestore emulator journeys now run:
   21 suites / 225 tests pass with rules loaded (`firebase emulators:exec --only
   firestore`), including `firestoreRulesCompile`, `twoAccountJourneys` and the

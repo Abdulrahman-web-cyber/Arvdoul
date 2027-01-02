@@ -41,7 +41,7 @@ remain `blocked` until an operator supplies evidence.
 
 ## Verification executed here
 
-- Full Jest: **483/483 suites, 4,667 passed, 5 skipped, 0 failed**.
+- Full Jest: **485/485 suites, 4,691 passed, 5 skipped, 0 failed**.
 - Coverage: **34.37% statements / 30.58% branches / 32.17% functions / 36.25% lines**, above the 32/28/28/33 floors.
 - ESLint: **0 errors**.
 - Firestore emulator and deployed-backend evidence are not available in this container;
