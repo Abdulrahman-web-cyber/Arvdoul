@@ -41,7 +41,7 @@ remain `blocked` until an operator supplies evidence.
 
 ## Verification executed here
 
-- Full Jest: **479/479 suites, 4,655 passed, 5 skipped, 0 failed**.
+- Full Jest: **479/479 suites, 4,656 passed, 5 skipped, 0 failed**.
 - Coverage: **34.17% statements / 30.37% branches / 31.88% functions / 36.06% lines**, above the 32/28/28/33 floors.
 - ESLint: **0 errors**.
 - Firestore emulator and deployed-backend evidence are not available in this container;
@@ -78,6 +78,7 @@ The authoritative list remains `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B1
 | P43 | Observability | Span origins now reject zero/negative/future `startedAtPerf` and derive the relative value from the monotonic clock; a broken coalesced origin can no longer make unrelated spans look like one 3-minute operation. | `devLoadDiagnosticsSpanOrigin.test.js` |
 | P44 | Observability | Aborted work is `cancelled`, not a successful coalesced request. | same |
 | P45 | Observability | A span left active beyond 120 s becomes `stale` evidence instead of a permanent blocker. | same |
+| P46 | Observability | `reactMount` is now stamped after React's first commit, not before `root.render()`. | same |
 
 The Android/native launch lifecycle cannot be measured here: this checkout has no
 `android/` project, `AndroidManifest.xml`, Capacitor/Cordova dependency, APK or AAB.

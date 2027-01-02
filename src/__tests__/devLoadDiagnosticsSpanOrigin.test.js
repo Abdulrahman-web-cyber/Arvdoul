@@ -47,6 +47,15 @@ describe('dev load diagnostics span origins', () => {
     expect(resolved.startedAtRel).toBe(1500);
   });
 
+  it('stamps reactMount after the first commit, not before render', () => {
+    const entry = fs.readFileSync('src/main.jsx', 'utf8');
+    const bootstrap = fs.readFileSync('src/app/AppBootstrap.jsx', 'utf8');
+    expect(entry).toContain("markAppMilestone('reactRootRenderRequested'");
+    expect(entry).not.toContain("markAppMilestone('reactMount'");
+    expect(entry.indexOf("markAppMilestone('reactRootRenderRequested'")).toBeLessThan(entry.indexOf('root.render('));
+    expect(bootstrap).toContain("markAppMilestone('reactMount', 'React root committed first frame')");
+  });
+
   it('pins stale pruning, cancellation status and the new trace schema', () => {
     const source = fs.readFileSync('src/utils/devLoadDiagnostics.js', 'utf8');
     expect(DIAGNOSTICS_SCHEMA_VERSION).toBe(4);

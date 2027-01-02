@@ -140,7 +140,7 @@ const removeStaleBootNodes = () => {
 try {
 
   // Render app
-  markAppMilestone('reactMount', 'React root mounted');
+  markAppMilestone('reactRootRenderRequested', 'React root render requested');
   root.render(
     <React.StrictMode>
       <AppBootstrap />

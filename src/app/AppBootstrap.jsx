@@ -357,6 +357,10 @@ export default function AppBootstrap() {
   const [liteMotion, setLiteMotion] = useState(() => getAdaptiveTuning().isLiteMode);
 
   useEffect(() => {
+    // This effect runs after React's first committed render, which is the real
+    // mount point. The entry file used to stamp `reactMount` before calling
+    // root.render(), so the metric measured a render request, not a commit.
+    markAppMilestone('reactMount', 'React root committed first frame');
     captureReferralFromLocation();
     const syncMotion = () => setLiteMotion(getAdaptiveTuning().isLiteMode);
     window.addEventListener('arvdoul-litemode-change', syncMotion);
