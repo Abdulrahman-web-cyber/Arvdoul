@@ -43,5 +43,23 @@ describe('service-worker update flow is user-driven', () => {
     expect(banner).toMatch(/postMessage\(\{\s*type:\s*'SKIP_WAITING'\s*\}\)/);
     expect(banner).toMatch(/addEventListener\('controllerchange'/);
     expect(banner).toMatch(/if \(acceptedRef\.current\) window\.location\.reload\(\)/);
+    // A long-lived tab must actively ask the browser to check for a new worker.
+    expect(banner).toMatch(/reg\.update\(\)/);
+    expect(banner).toMatch(/removeEventListener\('updatefound'/);
+    expect(banner).toContain('navigator.serviceWorker.ready');
+  });
+
+  test('a static asset response cannot be cached as the SPA shell', () => {
+    expect(sw).toMatch(/function isHtmlResponseForStatic/);
+    expect(sw).toMatch(/isHtmlResponseForStatic\(response\)/);
+    expect(sw).toMatch(/status:\s*404/);
+    const assetHandler = sw.slice(
+      sw.indexOf('if (isVersionedStatic(url))'),
+      sw.indexOf('// Everything else'),
+    );
+    const guardIndex = assetHandler.indexOf('isHtmlResponseForStatic(response)');
+    const cacheIndex = assetHandler.indexOf('cache.put(request, copy)');
+    expect(guardIndex).toBeGreaterThan(-1);
+    expect(cacheIndex).toBeGreaterThan(guardIndex);
   });
 });

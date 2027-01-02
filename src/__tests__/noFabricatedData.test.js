@@ -833,7 +833,11 @@ describe('firebase.json - global CDN caching', () => {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'firebase.json'), 'utf8'));
     const headers = cfg.hosting.headers || [];
     const assets = headers.find((h) => h.source === '/assets/**');
-    expect(assets.headers.find((x) => x.key === 'Cache-Control').value).toContain('immutable');
+    // Non-hashed assets may be replaced under the same URL, so they are not
+    // immutable; only the content-hashed regex rule is.
+    expect(assets.headers.find((x) => x.key === 'Cache-Control').value).toBe('public, max-age=86400');
+    const hashedAssets = headers.find((h) => h.regex && h.regex.includes('/assets/'));
+    expect(hashedAssets.headers.find((x) => x.key === 'Cache-Control').value).toContain('immutable');
     const sw = headers.find((h) => h.source === '/sw.js');
     expect(sw.headers.find((x) => x.key === 'Cache-Control').value).toContain('no-cache');
   });

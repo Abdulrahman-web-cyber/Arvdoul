@@ -248,25 +248,46 @@ class OfflineQueue {
   async _tryClaim(db) {
     if (!db) return true; // single-instance (memory) mode
     const now = Date.now();
-    const claim = await db.get(META_STORE, 'drain_claim');
-    if (claim && claim.expiresAt > now && claim.tabId !== this._tabId) return false;
-    await db.put(META_STORE, { tabId: this._tabId, expiresAt: now + CLAIM_TTL_MS }, 'drain_claim');
+    // get-then-put across two transactions is a race: two tabs can both see no
+    // claim and both start draining. Keep the check and the claim in one
+    // readwrite transaction so IndexedDB serialises the decision.
+    const tx = db.transaction(META_STORE, 'readwrite');
+    const claim = await tx.store.get('drain_claim');
+    if (claim && claim.expiresAt > now && claim.tabId !== this._tabId) {
+      await tx.done;
+      return false;
+    }
+    await tx.store.put(
+      { tabId: this._tabId, expiresAt: now + CLAIM_TTL_MS },
+      'drain_claim'
+    );
+    await tx.done;
     return true;
   }
 
   async _refreshClaim(db) {
-    if (!db) return;
-    await db.put(
-      META_STORE,
+    if (!db) return false;
+    // Never steal a claim another tab acquired after our TTL expired.
+    const tx = db.transaction(META_STORE, 'readwrite');
+    const claim = await tx.store.get('drain_claim');
+    if (!claim || claim.tabId !== this._tabId) {
+      await tx.done;
+      return false;
+    }
+    await tx.store.put(
       { tabId: this._tabId, expiresAt: Date.now() + CLAIM_TTL_MS },
       'drain_claim'
     );
+    await tx.done;
+    return true;
   }
 
   async _releaseClaim(db) {
     if (!db) return;
-    const claim = await db.get(META_STORE, 'drain_claim');
-    if (claim && claim.tabId === this._tabId) await db.delete(META_STORE, 'drain_claim');
+    const tx = db.transaction(META_STORE, 'readwrite');
+    const claim = await tx.store.get('drain_claim');
+    if (claim && claim.tabId === this._tabId) await tx.store.delete('drain_claim');
+    await tx.done;
   }
 
   /**
@@ -291,6 +312,19 @@ class OfflineQueue {
     let processed = 0;
     let failed = 0;
     let skipped = 0;
+    let claimLost = false;
+    // A handler can legitimately take longer than the 30 s claim TTL. Refresh
+    // while work is in flight; otherwise a second tab takes the expired claim
+    // and replays the same operations concurrently.
+    const claimHeartbeat = db
+      ? setInterval(() => {
+          this._refreshClaim(db)
+            .then((stillOwner) => {
+              if (!stillOwner) claimLost = true;
+            })
+            .catch((err) => __log.warn('Offline queue claim refresh failed', err?.message));
+        }, Math.max(1000, Math.floor(CLAIM_TTL_MS / 2)))
+      : null;
     try {
       const pending = db
         ? await db.getAllFromIndex(QUEUE_STORE, 'status', 'pending')
@@ -302,6 +336,7 @@ class OfflineQueue {
       );
 
       for (let i = 0; i < pending.length; i += DRAIN_CONCURRENCY) {
+        if (claimLost) break;
         const batch = pending.slice(i, i + DRAIN_CONCURRENCY);
         await Promise.all(
           batch.map(async (op) => {
@@ -364,6 +399,7 @@ class OfflineQueue {
         this._emitStatus(ownerUid);
       }
     } finally {
+      if (claimHeartbeat) clearInterval(claimHeartbeat);
       this._syncingIds.clear();
       this._draining = false;
       await this._releaseClaim(db);

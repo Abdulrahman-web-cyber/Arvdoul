@@ -54,6 +54,22 @@ describe('startup and auth reliability', () => {
     ]);
   });
 
+  test.each([
+    ['warm session does not fabricate verification', [
+      "email: '',",
+      'emailVerified: warmProfile.emailVerified === true || providerProvesVerification,',
+      "const providerProvesVerification = /google|apple|phone/i.test(warmProvider);",
+    ]],
+    ['null ID-token event signs out instead of no-oping', [
+      'const currentUser = currentAuth.currentUser;',
+      'if (currentUser) {',
+      'await currentUser.getIdToken(true);',
+      "logger.warn('auth token expired or account disabled; signing out');",
+    ]],
+  ])('%s', (_label, snippets) => {
+    expectSourceContains('src/context/AuthContext.jsx', snippets);
+  });
+
   test('auth/profile milestones are not overwritten by later auth callbacks', () => {
     expectSourceContains('src/context/AuthContext.jsx', [
       'if (!authResolutionMilestoneRef.current) {',
@@ -121,6 +137,8 @@ describe('diagnostics report observations separately from inferred hints', () =>
       'const signal = options.signal || null',
       'const assertActive = () => {',
       "if (error?.name === 'AbortError') throw error",
+      'assertActive();',
+      'feedSources = await this._fetchOptimizedSources',
     ]);
     expectSourceContains('src/screens/HomeScreen.jsx', [
       'signal,',

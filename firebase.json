@@ -45,6 +45,15 @@
         "headers": [
           {
             "key": "Cache-Control",
+            "value": "public, max-age=86400"
+          }
+        ]
+      },
+      {
+        "regex": "^/assets/[^/]+-[A-Za-z0-9_-]{8,}\\.(js|css|png|jpg|jpeg|gif|webp|svg|avif|woff|woff2|ttf|otf|eot|ico|mp4|webm|mp3|m4a|ogg|wasm|json)$",
+        "headers": [
+          {
+            "key": "Cache-Control",
             "value": "public, max-age=31536000, immutable"
           }
         ]
@@ -72,7 +81,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "public, max-age=31536000, immutable"
+            "value": "public, max-age=86400"
           }
         ]
       },
@@ -145,7 +154,8 @@
     ],
     "rewrites": [
       {
-        "source": "**",
+        "//": "Keep SPA deep links working, but never rewrite a request that names a static asset. Without this negative glob a removed hashed chunk or image returned index.html with HTTP 200 and could be cached under a .js/.css URL.",
+        "source": "!/**/*.@(js|mjs|css|map|json|txt|xml|png|jpg|jpeg|gif|webp|svg|avif|ico|woff|woff2|ttf|otf|eot|mp4|webm|mp3|m4a|ogg|wasm)",
         "destination": "/index.html"
       }
     ]

@@ -17,7 +17,7 @@
  * in-app SWUpdateBanner posts SKIP_WAITING, so "Update available" is reachable.
  */
 
-const CACHE_NAME = 'arvdoul-v8';
+const CACHE_NAME = 'arvdoul-v9';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/assets/default-profile.png'];
 // A navigation must not wait indefinitely for a slow network before showing
 // the cached shell. Network-first remains the update path, but after this
@@ -44,6 +44,18 @@ function safeNotificationUrl(value) {
 
 // File extensions safe for cache-first (versioned bundles + static media).
 const STATIC_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|avif|woff2?|ttf|otf|eot|ico|mp4|webm|mp3|m4a|ogg|wasm|json)$/i;
+
+/** A static URL must never accept the SPA shell as its response.
+ *  Firebase Hosting used to rewrite a removed /assets/chunk.js request to
+ *  index.html with HTTP 200. Caching that under the .js URL made the failure
+ *  survive reloads and produced a misleading MIME/syntax error. Treat an HTML
+ *  response for a static extension as an unavailable asset and do not cache it.
+ */
+function isHtmlResponseForStatic(response) {
+  if (!response) return false;
+  const contentType = response.headers.get('content-type') || '';
+  return /(?:^|\/|\s)text\/html\b/i.test(contentType);
+}
 
 /** True only for URLs that are safe to serve cache-first: production hashed
  *  bundles (/assets/<name>-<hash>.js|css) or precached static media. */
@@ -149,9 +161,22 @@ self.addEventListener('fetch', (event) => {
   // Versioned static assets: cache-first, then network + background cache update.
   if (isVersionedStatic(url)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
+      caches.match(request).then(async (cached) => {
+        if (cached && !isHtmlResponseForStatic(cached)) return cached;
+        if (cached) {
+          // A previous worker (or a Hosting rewrite) may already have stored
+          // the SPA shell under this asset URL. Delete it and fetch the real
+          // asset instead of serving HTML as JavaScript forever.
+          const cache = await caches.open(CACHE_NAME);
+          await cache.delete(request);
+        }
         return fetch(request).then((response) => {
+          if (isHtmlResponseForStatic(response)) {
+            return new Response('Asset unavailable', {
+              status: 404,
+              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            });
+          }
           if (response && response.ok) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));

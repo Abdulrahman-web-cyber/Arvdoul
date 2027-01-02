@@ -19,16 +19,20 @@ export function SWUpdateBanner() {
     };
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
-    // Check if registration has waiting worker
-    navigator.serviceWorker.getRegistration().then((reg) => {
-      if (!reg) return;
+    let registration = null;
+    let updateFoundHandler = null;
+    let cancelled = false;
+
+    const attachRegistration = (reg) => {
+      if (!reg || cancelled) return;
+      registration = reg;
 
       if (reg.waiting) {
         setWaitingWorker(reg.waiting);
         setShowUpdate(true);
       }
 
-      reg.addEventListener('updatefound', () => {
+      updateFoundHandler = () => {
         const newWorker = reg.installing;
         if (!newWorker) return;
 
@@ -38,13 +42,40 @@ export function SWUpdateBanner() {
             setShowUpdate(true);
           }
         });
+      };
+      reg.addEventListener('updatefound', updateFoundHandler);
+      // A tab that stays open across a deploy otherwise only learns about the
+      // new worker when the browser happens to check. Ask for a check on mount;
+      // the browser still controls the download/install lifecycle and the
+      // banner still requires an explicit user reload.
+      reg.update().catch((e) => {
+        __log.warn('Service-worker update check failed', e?.message);
       });
+    };
+
+    // `getRegistration()` can return null at first paint because `main.jsx`
+    // registers the worker on `window.load`, after this component mounts. Wait
+    // for `ready` in that case, or the banner never attaches `updatefound` and
+    // a later deploy can only be discovered by a visibility change.
+    navigator.serviceWorker.getRegistration().then((reg) => {
+      if (cancelled) return;
+      if (reg) {
+        attachRegistration(reg);
+        return;
+      }
+      return navigator.serviceWorker.ready
+        .then((readyReg) => attachRegistration(readyReg))
+        .catch((e) => __log.warn('Service-worker ready wait failed', e?.message));
     }).catch((e) => {
-      __log.warn('Service-worker update check failed', e?.message);
+      __log.warn('Service-worker registration lookup failed', e?.message);
     });
 
     return () => {
+      cancelled = true;
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      if (registration && updateFoundHandler) {
+        registration.removeEventListener('updatefound', updateFoundHandler);
+      }
     };
   }, []);
 
