@@ -115,6 +115,18 @@ describe('diagnostics report observations separately from inferred hints', () =>
     ]);
   });
 
+  test('the Home feed forwards its abort signal and does not turn an abort into a fallback page', () => {
+    expectSourceContains('src/services/feedService.js', [
+      'signal: options?.signal',
+      'const signal = options.signal || null',
+      'const assertActive = () => {',
+      "if (error?.name === 'AbortError') throw error",
+    ]);
+    expectSourceContains('src/screens/HomeScreen.jsx', [
+      'signal,',
+    ]);
+  });
+
   test('long-running feed reads are cancelled when the surface is torn down', () => {
     expectSourceContains('src/hooks/useSparksFeed.js', [
       'activeLoadAbortRef',

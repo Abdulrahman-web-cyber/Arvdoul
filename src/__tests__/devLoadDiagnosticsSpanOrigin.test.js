@@ -62,6 +62,9 @@ describe('dev load diagnostics span origins', () => {
     expect(source).toContain('MAX_ACTIVE_SPAN_AGE_MS');
     expect(source).toContain("status: 'stale'");
     expect(source).toContain("status: cancelled ? 'cancelled' : undefined");
+    expect(source).toContain("cacheStatus: cancelled ? 'cancelled' : cacheStatusOverride");
+    expect(source).toContain('const isCancelled = explicitStatus === \'cancelled\'');
+    expect(source).toContain('!isCancelled && durationMs >= SLOW_SPAN_THRESHOLD_MS');
     expect(source).toContain('explicitStatus');
   });
 });

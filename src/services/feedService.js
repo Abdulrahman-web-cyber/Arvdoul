@@ -1823,16 +1823,28 @@ class UltimateFeedService {
   }
 
   async _getLatestFeed(userId, options) {
-    if (this.offlineMode) return { success: true, feed: [], nextCursor: null, hasMore: false };
+    if (this.offlineMode) {
+      return { success: false, feed: [], nextCursor: null, hasMore: false, error: 'FEED_OFFLINE' };
+    }
+    await this._ensureInitialized();
+    if (this.offlineMode) {
+      return { success: false, feed: [], nextCursor: null, hasMore: false, error: 'FEED_OFFLINE' };
+    }
     return trackLoadSpan(
       {
         category: 'feed',
         label: 'Feed: latest',
         detail: options?.lastDoc ? 'next page' : 'initial page',
+        signal: options?.signal,
       },
       async (span) => {
         try {
-          const { limit = 20, lastDoc, forceRefresh } = options;
+          const { limit = 20, lastDoc, forceRefresh, signal } = options;
+          if (signal?.aborted) {
+            const aborted = new Error('Feed request aborted');
+            aborted.name = 'AbortError';
+            throw aborted;
+          }
           const cacheKey = `latest_${userId}_${limit}_${this._serializeCursorKey(lastDoc)}`;
           if (!forceRefresh) {
             const cached = this.cache.get(cacheKey);
@@ -1954,6 +1966,7 @@ class UltimateFeedService {
       this.cache.set(cacheKey, { data: result, timestamp: Date.now() });
       return result;
         } catch (error) {
+          if (error?.name === 'AbortError') throw error;
           logger.error('Latest feed error:', error);
           // Fail closed: an empty page that claims success would be cached as
           // "no posts" and stop pagination. Surface the failure instead.
@@ -2003,9 +2016,10 @@ class UltimateFeedService {
     const lastDoc = options.lastDoc || null;
     const feedType = options.feedType || 'for_you';
     const forceRefresh = options.forceRefresh || false;
+    const signal = options.signal || null;
 
     if (feedType === 'latest') {
-      return this._getLatestFeed(userId, { limit, lastDoc, forceRefresh });
+      return this._getLatestFeed(userId, { limit, lastDoc, forceRefresh, signal });
     }
 
     return trackLoadSpan(
@@ -2013,6 +2027,7 @@ class UltimateFeedService {
         category: 'feed',
         label: `Feed: ${feedType}`,
         detail: lastDoc ? 'next page' : 'initial page',
+        signal,
       },
       async (span) => {
         try {
@@ -2031,6 +2046,7 @@ class UltimateFeedService {
           }
           return result;
     } catch (error) {
+      if (error?.name === 'AbortError') throw error;
       logger.error('Feed generation failed', { error: error.message, userId, feedType });
       if (error?.hiddenAuthorsUnavailable || error?.code === 'hidden-authors-unavailable') {
         // Serving the fallback here would bypass the safety filter that just
@@ -2124,6 +2140,14 @@ class UltimateFeedService {
   }
 
   async _generateFeed(userId, options, startTime, operationId, limit, lastDoc, forceRefresh, feedType) {
+    const signal = options?.signal || null;
+    const assertActive = () => {
+      if (!signal?.aborted) return;
+      const aborted = new Error('Feed request aborted');
+      aborted.name = 'AbortError';
+      throw aborted;
+    };
+    assertActive();
     if (this.offlineMode) {
       const recovered = await this._retryOfflineInit();
       if (!recovered) {
@@ -2148,6 +2172,7 @@ class UltimateFeedService {
     }
 
     await this._ensureInitialized();
+    assertActive();
 
     if (!forceRefresh) {
       const cached = this._getPageFromCache(userId, limit, lastDoc, feedType);

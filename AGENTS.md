@@ -2708,3 +2708,30 @@ its create **and** update path, pin every foreign key, and add the row to this s
 - **A paid ad click is one delivery event.** Never call `trackAdConversion` from `recordAdClick`; conversion is a separate advertiser action.
 - **The edge circuit key is `gateway::rpc`.** A failure in one callable (for example export) must not bypass every RPC on that gateway.
 - **Unread badge hydration covers the whole inbox page.** `getTotalUnreadCount` reads the user's shard subcollection in one bounded `getDocs`; a failed read throws rather than returning a low total.
+
+## Delivery cache and startup invariants (2026-12-28)
+
+- **Firebase Hosting header rules are last-match-wins.** The catch-all `**` rule must stay
+  first in `firebase.json`; a catch-all placed last overrides every specific
+  `Cache-Control` and silently turns the immutable hashed assets into `no-cache`.
+  `hostingCacheOrderGuard.test.js` resolves the final `Cache-Control` for an asset, the
+  service worker, the manifest and an SPA route.
+- **The service-worker cache namespace hashes content, not just filenames.** Unhashed
+  public assets such as `/assets/default-profile.png` and a changed `public/sw.js` must
+  invalidate `CACHE_NAME`; `serviceWorkerStampPlugin` in `vite.config.js` hashes the
+  document, every emitted asset's bytes, `manifest.json` and the worker source.
+- **PWA navigation is network-first but bounded.** `public/sw.js` races the network with
+  `NAVIGATION_NETWORK_TIMEOUT_MS` and serves the cached `index.html` on timeout; it must
+  return an explicit 503 when neither the network nor the cache has a response.
+  `pwaNavigationFallbackGuard.test.js` pins it.
+- **The profile listener waits only for Firestore.** `userService.initialize()` still
+  resolves Auth for service methods, but the realtime profile attach uses
+  `ensureFirestoreReady()`; awaiting `getAuthInstance()` there re-adds the up-to-1.5 s
+  IndexedDB persistence wait to the startup critical path.
+  `userServiceFirestoreInit.test.js` guards it.
+- **Every feed read path must forward the caller's abort signal.** `getSmartFeed`, its
+  latest branch and `_generateFeed` check the signal and rethrow `AbortError`; turning an
+  abort into a fallback page reports a cancelled read as a successful one.
+- `devLoadDiagnostics` exposes a test-only opt-in (`__ARVDOUL_TEST_DEV_DIAGNOSTICS__`)
+  so `devLoadDiagnosticsLifecycle.test.js` exercises the real span store; it is inert
+  outside Jest and must not be treated as a production feature flag.

@@ -8,10 +8,20 @@
 import { logIgnored } from './logIgnored.js';
 import { useSyncExternalStore } from 'react';
 
+const IS_TEST = typeof process !== 'undefined' && process.env?.NODE_ENV === 'test';
+// Tests that need to exercise the real span lifecycle opt in explicitly. The
+// hook is inert outside the Jest environment; production still tree-shakes the
+// diagnostics module behind `import.meta.env.DEV`.
+const FORCE_TEST_DIAGNOSTICS = IS_TEST
+  && typeof globalThis !== 'undefined'
+  && globalThis.__ARVDOUL_TEST_DEV_DIAGNOSTICS__ === true;
 const IS_DEV =
-  typeof import.meta !== 'undefined' &&
-  Boolean(import.meta.env?.DEV) &&
-  !(typeof process !== 'undefined' && process.env?.NODE_ENV === 'test');
+  FORCE_TEST_DIAGNOSTICS ||
+  (
+    typeof import.meta !== 'undefined' &&
+    Boolean(import.meta.env?.DEV) &&
+    !IS_TEST
+  );
 
 const SLOW_SPAN_THRESHOLD_MS = 220;
 const CRITICAL_SPAN_THRESHOLD_MS = 900;
@@ -389,12 +399,16 @@ export function startLoadSpan({
       ? (typeof finishMeta.error === 'string' ? finishMeta.error : finishMeta.error?.message || 'failed')
       : null;
 
+    const isCancelled = explicitStatus === 'cancelled';
     totalCompleted += 1;
     if (resolvedCacheStatus === 'hit') cacheHits += 1;
     else if (resolvedCacheStatus === 'coalesced') coalescedCount += 1;
     else if (resolvedCacheStatus === 'network') networkMisses += 1;
 
-    const isSlow = durationMs >= SLOW_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit';
+    // A caller cancellation is neither a network miss nor a slow response. It
+    // is an intentional lifecycle event; counting it as either inflates the
+    // cache-miss and slow-operation dashboard.
+    const isSlow = !isCancelled && durationMs >= SLOW_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit';
     if (isSlow) slowCount += 1;
 
     recentSpans.unshift({
@@ -417,7 +431,9 @@ export function startLoadSpan({
           : isSlow
             ? 'slow'
             : 'done'),
-      bottleneckHint: classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus, finishMeta.error),
+      bottleneckHint: isCancelled
+        ? null
+        : classifyBottleneckHint(spanRecord.category, resolvedReason, durationMs, resolvedCacheStatus, finishMeta.error),
       error: errorMsg,
       finishedAtAbs: absNowMs(),
     });
@@ -518,7 +534,7 @@ export async function trackLoadSpan(meta, asyncFn) {
   } catch (err) {
     const cancelled = err?.name === 'AbortError';
     finish({
-      cacheStatus: cancelled ? 'network' : cacheStatusOverride,
+      cacheStatus: cancelled ? 'cancelled' : cacheStatusOverride,
       reason: cancelled ? 'Cancelled by caller' : reasonOverride,
       target: targetOverride,
       status: cancelled ? 'cancelled' : undefined,

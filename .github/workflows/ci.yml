@@ -307,6 +307,7 @@ jobs:
           src/__tests__/unitEconomicsModel.test.js
           src/__tests__/edgeRateLimitCoverage.test.js
           src/__tests__/loadSpanContract.test.js
+          src/__tests__/devLoadDiagnosticsLifecycle.test.js
           src/__tests__/auditBatchN591N620.test.js
           src/__tests__/fiftyBugHardening.test.js
           src/__tests__/groupJoinLifecycleGuard.test.js
@@ -323,6 +324,9 @@ jobs:
           src/__tests__/eventPayloadContract.test.js
           src/__tests__/mfaWiring.test.js
           src/__tests__/swUpdateFlow.test.js
+          src/__tests__/hostingCacheOrderGuard.test.js
+          src/__tests__/pwaNavigationFallbackGuard.test.js
+          src/__tests__/userServiceFirestoreInit.test.js
           src/__tests__/lazyChunkAndNotificationPagingGuard.test.js
           src/__tests__/callableAuthGate.test.js
           src/__tests__/appCheckCallableCoverageGuard.test.js

@@ -692,7 +692,14 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
           } else {
             clearGatewayCircuit(circuitKey);
           }
-          throw buildEdgeError(res.status, payload, functionName);
+          const edgeErr = buildEdgeError(res.status, payload, functionName);
+          // Preserve the exact deployed endpoint in the error. A 404 here is
+          // usually a client/gateway version mismatch, not a missing local
+          // route; without the endpoint a trace cannot distinguish them.
+          edgeErr.endpoint = endpointFor(activePath);
+          edgeErr.gatewayFunction = route.fn;
+          edgeErr.contractMismatch = res.status === 404;
+          throw edgeErr;
         }
         clearGatewayCircuit(circuitKey);
         return payload;

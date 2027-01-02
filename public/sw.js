@@ -19,6 +19,11 @@
 
 const CACHE_NAME = 'arvdoul-v8';
 const PRECACHE_URLS = ['/', '/index.html', '/manifest.json', '/icons/icon.png', '/assets/default-profile.png'];
+// A navigation must not wait indefinitely for a slow network before showing
+// the cached shell. Network-first remains the update path, but after this
+// window the installed app opens from cache and the network response refreshes
+// it for the next launch.
+const NAVIGATION_NETWORK_TIMEOUT_MS = 1200;
 
 /** Only a same-origin path may become a notification target. */
 function safeNotificationUrl(value) {
@@ -110,19 +115,34 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // cross-origin (CDN/Stripe/Firestore) passes through
 
-  // Navigations: network-first with cached index.html fallback (offline shell).
+  // Navigations: network-first with a bounded wait, then the cached app shell.
+  // The previous unbounded `fetch(request)` could hold a PWA launch for the
+  // full transport timeout on a poor network before serving a cached shell.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
-    );
+    const networkResponse = fetch(request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() => null);
+    const timeout = new Promise((resolve) => {
+      setTimeout(() => resolve(null), NAVIGATION_NETWORK_TIMEOUT_MS);
+    });
+    event.respondWith((async () => {
+      const fresh = await Promise.race([networkResponse, timeout]);
+      if (fresh) return fresh;
+      const cached = await caches.match('/index.html');
+      if (cached) return cached;
+      const late = await networkResponse;
+      if (late) return late;
+      return new Response('Arvdoul is offline. Reconnect and try again.', {
+        status: 503,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    })());
     return;
   }
 

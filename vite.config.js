@@ -170,11 +170,23 @@ function serviceWorkerStampPlugin() {
       }
       const assetsDir = path.join(outDir, 'assets');
       if (fs.existsSync(assetsDir)) {
+        // Hash file contents, not just the names. Public assets such as
+        // `/assets/default-profile.png` are not content-hashed; hashing only
+        // the filename left a replaced avatar in the same SW cache forever.
         const files = fs.readdirSync(assetsDir).sort();
-        hash.update(files.join('\n'));
+        for (const file of files) {
+          const fullPath = path.join(assetsDir, file);
+          hash.update(file);
+          if (fs.statSync(fullPath).isFile()) hash.update(fs.readFileSync(fullPath));
+        }
       }
-      const buildStamp = hash.digest('hex').slice(0, 8);
+      const manifestPath = path.join(outDir, 'manifest.json');
+      if (fs.existsSync(manifestPath)) hash.update(fs.readFileSync(manifestPath));
       const swSrc = fs.readFileSync(swPath, 'utf8');
+      // A service-worker change must invalidate its own cache namespace even
+      // when no hashed asset or the document changed.
+      hash.update(swSrc);
+      const buildStamp = hash.digest('hex').slice(0, 8);
       const stamped = swSrc.replace(
         /const CACHE_NAME = '(arvdoul-v\d+)'/,
         `const CACHE_NAME = '$1-${buildStamp}'`,
