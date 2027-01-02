@@ -79,16 +79,36 @@ class ProfessionalUserService {
     }
   }
 
+  /**
+   * Resolve only the Firestore handle. The initial profile snapshot needs
+   * Firestore, not Auth persistence; `getAuthInstance()` can spend up to 1.5 s
+   * waiting for IndexedDB before it resolves. Keeping that wait out of the
+   * profile-attach path lets the listener start as soon as Auth has a user.
+   * Service methods still call `initialize()`, which waits for Auth.
+   */
+  async ensureFirestoreReady() {
+    if (this.firestore) return this.firestore;
+    if (this._firestoreInitPromise) return this._firestoreInitPromise;
+    this._firestoreInitPromise = (async () => {
+      const firebase = await import('../firebase/firebase.js');
+      this._firebaseModule = firebase;
+      this.firestore = await firebase.getFirestoreInstance();
+      return this.firestore;
+    })().finally(() => {
+      this._firestoreInitPromise = null;
+    });
+    return this._firestoreInitPromise;
+  }
+
   async initialize() {
     if (this.initialized) return this.firestore;
     try {
-      // User service initializing
-      const firebase = await import('../firebase/firebase.js');
-      this.firestore = await firebase.getFirestoreInstance();
+      const firestore = await this.ensureFirestoreReady();
+      const firebase = this._firebaseModule || await import('../firebase/firebase.js');
       // `getAuthInstance()` waits for auth persistence (IndexedDB) to settle.
-      // The profile listener only needs Firestore; do not make every profile
-      // read depend on an unrelated auth-persistence wait on slow WebViews.
-      if (typeof firebase.getAuthInstance === 'function') {
+      // Service methods need the auth handle; the initial profile listener
+      // deliberately uses `ensureFirestoreReady()` instead.
+      if (!this.auth && typeof firebase.getAuthInstance === 'function') {
         this.auth = await raceWithTimeout(
           firebase.getAuthInstance().catch(() => null),
           1500,
@@ -97,7 +117,7 @@ class ProfessionalUserService {
       }
 
       this.initialized = true;
-      return this.firestore;
+      return firestore;
     } catch (error) {
       logger.error('❌ Init failed:', error);
       throw error;

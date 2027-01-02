@@ -198,3 +198,56 @@ contract: `social-gateway/index.ts` dispatches all three and
 gateway older than the client bundle would produce exactly the observed 404s.
 Deploy the matching gateway and capture a new trace before treating these as code
 defects; do not add a second route or a silent fallback to hide the mismatch.
+
+## Fifth pass: delivery cache, profile init and abort truth (2026-12-28)
+
+This pass audited the code path between the browser cache and the app shell, plus the
+remaining startup/read cancellation gaps. The first item is the highest-impact delivery
+defect: production was serving the entire hashed bundle as `no-cache` because of header
+ordering, not because of the asset rules.
+
+| ID | Finding | Root cause | Fix | Guard |
+| --- | --- | --- | --- | --- |
+| P47 | The production hosting config made every hashed asset revalidate on every launch | Firebase Hosting applies all matching header rules in file order and the **last** match wins. The catch-all `**` rule was last and carried `Cache-Control: no-cache`, silently overriding the earlier `/assets/**` immutable rule. | The catch-all security/header rule is now first; `/assets/**` (and the other specific rules) follow and override only `Cache-Control`. A non-hashed `/assets/default-profile.png` gets a 24 h override instead of a one-year immutable cache. | `hostingCacheOrderGuard.test.js` resolves the last matching `Cache-Control` for an asset, the service worker, the manifest and an SPA route. |
+| P48 | A replaced unhashed public asset could stay in the service-worker cache forever | The build stamp hashed only the asset **filenames**, so replacing `/assets/default-profile.png` in place did not change `CACHE_NAME`; a service-worker-only change also left the namespace unchanged. | The stamp hashes the document, every emitted asset's bytes, `manifest.json` and the service-worker source. | `npm run build` + `hostingCacheOrderGuard.test.js`; the stamp is visible in `dist/sw.js`. |
+| P49 | An installed PWA could wait for the full network timeout before showing its shell | Navigation used an unbounded `fetch(request)` and only fell back on rejection, not on a hanging connection. | Navigation is still network-first, but a 1.2 s race hands the cached `index.html` to the user; the network response refreshes the cache for the next launch, and a missing cache/network returns an explicit 503 instead of `undefined`. | `pwaNavigationFallbackGuard.test.js`. |
+| P50 | The profile listener waited for Auth IndexedDB persistence before Firestore | `userService.initialize()` awaited `getAuthInstance()` (up to the 1.5 s persistence budget) before attaching the profile `onSnapshot`, even though the listener only needs Firestore. | The listener path uses `ensureFirestoreReady()`; service methods still initialize Auth through `initialize()` and only the auth-dependent method pays that cost. | `userServiceFirestoreInit.test.js`. |
+| P51 | The Home feed ignored its abort signal | `HomeScreen` passed `signal` into `getSmartFeed`, but the service never read it; a torn-down or re-selected feed continued the read and could fall back to a stale page. | `getSmartFeed`, the latest branch and `_generateFeed` read the signal; the service checks it before work, after initialization and at the latest-feed boundary; `AbortError` is rethrown instead of becoming a fallback page. | `startupAndDataLoadingReliability.test.js` + `devLoadDiagnosticsLifecycle.test.js`. |
+| P52 | A contract 404 could not be distinguished from a missing local route in a trace | `supabaseEdgeClient` built a generic `functions/not-found` error and discarded the exact deployed endpoint. | Errors now carry `endpoint`, `gatewayFunction` and `contractMismatch`; this is diagnostic metadata, not a fallback. | `startupAndDataLoadingReliability.test.js` source contract; route coverage remains `supabaseGatewayDispatchCoverage.test.js`. |
+| P53 | The span lifecycle was only tested through source strings | `IS_DEV` is false under Jest, so the real tracker was never exercised; the cancellation/stale fixes had no executable regression test. | A test-only opt-in loads the real diagnostics module and exercises active/done, cancelled (not a network miss, not slow) and cache-hit/coalesced outcomes. | `devLoadDiagnosticsLifecycle.test.js` (hard-failing `guards` job). |
+
+### Preview deployment evidence
+
+The PR preview deployment (`arvdoul-8057b--pr103-perf-delivery-cache-vqhkro2s.web.app`)
+was checked with real HTTP responses on 2026-12-28:
+
+- `/assets/index-DHimjhXv.js` and `/assets/index-lRFqyWni.css` return
+  `Cache-Control: public, max-age=31536000, immutable` and the correct JavaScript/CSS
+  content type.
+- `/assets/default-profile.png` returns `public, max-age=86400`.
+- `/sw.js` returns `no-cache, max-age=0`; `/manifest.json` returns `max-age=3600`;
+  `/` and `/profile/someone` return `no-cache`.
+- `/icons/icon-192.png` and `/icons/icon-512.png` return `200 image/png`.
+- The deployed service worker contains `CACHE_NAME = 'arvdoul-v8-717ef56e'` and
+  `NAVIGATION_NETWORK_TIMEOUT_MS = 1200`.
+
+A missing hashed asset (`/assets/does-not-exist-abc123.js`) still receives the SPA
+`index.html` with `200 text/html` and the asset immutable cache header. That is Firebase
+Hosting's rewrite behaviour, not the header-order bug; it is recorded as a residual
+stale-chunk risk rather than claimed as fixed.
+
+### What this pass does not claim
+
+- The hosting header fix is verified against the preview, but it is not a measured
+  production-device latency number.
+  latency number. Repeat visits should avoid re-downloading the ~10.4 MiB JS bundle, but
+  that must be confirmed against a deployed Hosting response (`Cache-Control` on a real
+  `/assets/*.js`).
+- The service worker still cannot make a Firestore query abort at the transport layer;
+  P51 stops downstream work and reports the cancellation, as documented above.
+- The profile listener no longer waits for Auth persistence, but the profile snapshot
+  itself still has the 2.5 s fallback and the 12 s mandatory-read bound. A cold account
+  with no warm cache still pays a network round trip.
+- The `/rpc/searchGlobalUsers`, `/rpc/getReferralCode` and `/rpc/getReferralSummary` 404s
+  remain deployment-dependent. P52 makes the deployed endpoint visible in the error; it
+  does not make an old gateway new.

@@ -851,7 +851,7 @@ export function AuthProvider({ children }) {
           const { doc, getDoc } = await import('firebase/firestore');
           const firestore = activeUserService.firestore
             || await raceWithTimeout(
-              activeUserService.initialize(),
+              activeUserService.ensureFirestoreReady(),
               2000,
               { fallback: null, adaptive: false },
             );
@@ -900,7 +900,7 @@ export function AuthProvider({ children }) {
       finishProfileSubSpan?.markStage?.('firestore-init-start');
       // Ensure Firestore is initialized (bounded so IndexedDB locks cannot stall boot)
       await raceWithTimeout(
-        activeUserService.initialize(),
+        activeUserService.ensureFirestoreReady(),
         2500,
         { timeoutError: 'UserService Firestore initialization timeout', adaptive: false },
       );

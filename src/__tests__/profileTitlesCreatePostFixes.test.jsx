@@ -28,6 +28,17 @@ jest.unstable_mockModule('../firebase/firebase.js', () => ({
   getDatabaseInstance: async () => null,
 }));
 
+// AuthContext eagerly imports firebase/auth at module scope. Node 22's ESM
+// linker can fail on the real @firebase/component graph when several lazy
+// imports are linked concurrently; this suite does not exercise the real SDK.
+jest.unstable_mockModule('firebase/auth', () => ({
+  getAuth: () => ({ currentUser: { uid: 'viewer-1' } }),
+  onAuthStateChanged: () => () => {},
+  onIdTokenChanged: () => () => {},
+  setPersistence: async () => {},
+  browserLocalPersistence: {},
+}));
+
 jest.unstable_mockModule('firebase/firestore', () => ({
   getDoc: (...args) => mockGetDoc(...args),
   getDocs: (...args) => mockGetDocs(...args),

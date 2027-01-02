@@ -21,7 +21,7 @@ remain `blocked` until an operator supplies evidence.
 | A. Journey walk | Auth, feed, Sparks, Vibes, messaging, communities, events, wallet | `docs/frontend/FRONTEND_MASTER_BLUEPRINT.md`, route inventory | `code+guard`; no browser/device run in this container |
 | B. Frontend correctness | `src/screens`, `src/components` | route/component inventories, a11y/AST guards, frontend token guards | `code+guard`; rendered mobile/desktop dark/light evidence remains outstanding |
 | C. Core product | `src/services`, `functions`, `supabase/functions` | `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md` | `code+guard`; provider-backed flows default off |
-| D. Performance | boot/profile, inbox, Sparks, Vibes, counters, bundle | `docs/audits/PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md` (P01–P18) | `code+guard`; no deployed trace/benchmark |
+| D. Performance | boot/profile, inbox, Sparks, Vibes, counters, bundle | `docs/audits/PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md` (P01–P53) | `code+guard`; no deployed trace/benchmark |
 | E. Security | `firestore.rules`, `storage.rules`, callables, App Check, Edge gateways | `docs/audits/ZERO_TRUST_PASS_V2.md`, `docs/PRODUCTION_READINESS_2026-12-22.md` | `code+guard`; App Check/attestation not live |
 | F. Architecture | service singletons, boundary/reachability/cost guards, single-owner backend | `docs/SUPABASE_BACKEND_ARCHITECTURE.md`, `docs/FIREBASE_BACKGROUND_TRIGGER_MIGRATION.md` | callable routing `code+guard`; background scheduler ownership only partially proven |
 | G. Reliability | timeout/abort lifecycle, retries, queues, offline replay | `src/__tests__/startupAndDataLoadingReliability.test.js`, lifecycle guards | `code+guard`; transport-level Firestore cancellation is not possible |
@@ -41,8 +41,8 @@ remain `blocked` until an operator supplies evidence.
 
 ## Verification executed here
 
-- Full Jest: **479/479 suites, 4,656 passed, 5 skipped, 0 failed**.
-- Coverage: **34.17% statements / 30.37% branches / 31.88% functions / 36.06% lines**, above the 32/28/28/33 floors.
+- Full Jest: **483/483 suites, 4,667 passed, 5 skipped, 0 failed**.
+- Coverage: **34.37% statements / 30.58% branches / 32.17% functions / 36.25% lines**, above the 32/28/28/33 floors.
 - ESLint: **0 errors**.
 - Firestore emulator and deployed-backend evidence are not available in this container;
   do not promote any row to `deployed` from this document.
@@ -83,3 +83,18 @@ The authoritative list remains `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B1
 The Android/native launch lifecycle cannot be measured here: this checkout has no
 `android/` project, `AndroidManifest.xml`, Capacitor/Cordova dependency, APK or AAB.
 That is an external evidence gap, not a verified native implementation.
+
+## Sixth pass: delivery cache and bounded startup (2026-12-28)
+
+| ID | Area | Change | Evidence |
+| --- | --- | --- | --- |
+| P47 | Delivery | Firebase Hosting header rules are last-match-wins; the catch-all `**` rule now precedes `/assets/**`, so the immutable cache is no longer overridden by `no-cache`. The unhashed default avatar gets a 24 h override. | `hostingCacheOrderGuard.test.js` |
+| P48 | Delivery | The service-worker cache stamp hashes asset contents, the manifest and the worker source, not only asset filenames. | `npm run build`; `dist/sw.js` stamp |
+| P49 | Startup | Installed-PWA navigation races the network against 1.2 s and serves the cached shell on timeout, with an explicit 503 when neither is available. | `pwaNavigationFallbackGuard.test.js` |
+| P50 | Startup | The profile listener resolves Firestore without waiting for Auth persistence; service methods still resolve Auth through `initialize()`. | `userServiceFirestoreInit.test.js` |
+| P51 | Reliability | The Home feed forwards and checks its abort signal; an abort is rethrown, never converted into a fallback page. | `startupAndDataLoadingReliability.test.js` |
+| P52 | Observability | Edge errors retain the deployed endpoint, gateway function and a `contractMismatch` flag for 404s. | startup contract test; `supabaseGatewayDispatchCoverage.test.js` |
+| P53 | Observability | The real span store is exercised in Jest (done/cancelled/hit/coalesced), not only through source-string assertions. | `devLoadDiagnosticsLifecycle.test.js` |
+
+These remain `code+guard`; no deployed Hosting response, device trace or gateway
+version is available in this container.
