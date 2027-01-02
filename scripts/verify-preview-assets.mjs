@@ -12,7 +12,25 @@
  */
 
 const rawUrl = process.argv[2] || process.env.PREVIEW_URL || '';
-const target = rawUrl.split(/\s+/).find((value) => /^https?:\/\//i.test(value));
+
+function extractTarget(raw) {
+  const trimmed = String(raw || '').trim();
+  let values = null;
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) values = parsed.map(String);
+    } catch (error) {
+      // The action has also emitted bare URLs; fall through to whitespace.
+    }
+  }
+  if (!values) values = trimmed.split(/\s+/);
+  return values
+    .map((value) => value.trim().replace(/^['"]|['"]$/g, ''))
+    .find((value) => /^https?:\/\//i.test(value));
+}
+
+const target = extractTarget(rawUrl);
 
 if (!target) {
   console.error('No preview URL supplied (argument or PREVIEW_URL).');

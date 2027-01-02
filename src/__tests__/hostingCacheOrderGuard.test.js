@@ -69,6 +69,10 @@ describe('Firebase Hosting cache-header precedence', () => {
     expect(workflow).toContain('id: preview');
     expect(workflow).toContain('steps.preview.outputs.urls');
     expect(workflow).toContain('node scripts/verify-preview-assets.mjs');
+    const verifier = fs.readFileSync(path.join(root, 'scripts/verify-preview-assets.mjs'), 'utf8');
+    // The Hosting action emits `urls` as a JSON array; treating it as bare
+    // whitespace made the step exit before checking anything (PR #104).
+    expect(verifier).toContain('JSON.parse(trimmed)');
   });
 
   it('does not rewrite static asset extensions to the SPA shell', () => {
