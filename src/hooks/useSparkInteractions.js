@@ -294,7 +294,8 @@ export async function toggleSparkLike({
     toast.info('External videos cannot be liked.');
     return null;
   }
-  if (inFlightLikes.has(video.id)) return null;
+  const likeKey = `${viewerUid}:${video.id}`;
+  if (inFlightLikes.has(likeKey)) return null;
 
   const wasLiked =
     typeof wasLikedOverride === 'boolean' ? wasLikedOverride : Boolean(video.isLiked);
@@ -310,7 +311,7 @@ export async function toggleSparkLike({
     knownLikes === null ? null : Math.max(0, knownLikes + (wasLiked ? -1 : 1));
   applyState?.({ isLiked: !wasLiked, likes: optimisticLikes });
 
-  inFlightLikes.add(video.id);
+  inFlightLikes.add(likeKey);
   try {
     const res =
       typeof likeFn === 'function' ? await likeFn(video.id) : await videoService.likeVideo(video.id);
@@ -331,7 +332,7 @@ export async function toggleSparkLike({
     toast.error('Could not update like');
     return null;
   } finally {
-    inFlightLikes.delete(video.id);
+    inFlightLikes.delete(likeKey);
   }
 }
 
@@ -355,7 +356,8 @@ export async function toggleSparkSave({
     toast.error('Sign in to save Sparks');
     return null;
   }
-  if (inFlightSaves.has(video.id)) return null;
+  const saveKey = `${viewerUid}:${video.id}`;
+  if (inFlightSaves.has(saveKey)) return null;
 
   const wasSaved =
     typeof wasSavedOverride === 'boolean' ? wasSavedOverride : Boolean(video.isSaved);
@@ -378,7 +380,7 @@ export async function toggleSparkSave({
     else store.removeFromWatchLater?.(video.id);
   }
 
-  inFlightSaves.add(video.id);
+  inFlightSaves.add(saveKey);
   try {
     let result;
     if (wasSaved) {
@@ -418,7 +420,7 @@ export async function toggleSparkSave({
     toast.error(err?.message || 'Could not sync save');
     return null;
   } finally {
-    inFlightSaves.delete(video.id);
+    inFlightSaves.delete(saveKey);
   }
 }
 

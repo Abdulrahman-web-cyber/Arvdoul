@@ -487,6 +487,13 @@ function resolveInitialWarmSession() {
 
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
+  // React Router 7's BrowserRouter navigate identity changes on every route.
+  // Keeping it out of the auth-listener effect deps prevents a full auth/profile
+  // teardown and re-subscribe on each navigation (P0-1).
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  }, [navigate]);
   const isMounted = useRef(true);
   
   const { setCurrentUser, clearUserData } = useAppStore();
@@ -577,6 +584,9 @@ export function AuthProvider({ children }) {
     import('../services/notificationsService.js')
       .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
       .catch((err) => __log.warn('[Auth] notification cache clear failed', err?.message));
+    import('../services/userService.js')
+      .then(({ getUserService }) => getUserService?.()?.clearCache?.())
+      .catch((err) => __log.warn('[Auth] user cache clear failed', err?.message));
     // Drop the in-memory service cache too. Firestore/feed/video/counter reads
     // are cached by uid; without this a signed-out session (or the next account
     // on a shared device) could be served the previous user's cached documents.
@@ -616,6 +626,7 @@ export function AuthProvider({ children }) {
   // setup failure. Without it the auth fallback resolved and the listener was
   // never attempted again on the same session.
   const profileSetupRetryRef = useRef(new Map());
+  const profileSetupRetryTimersRef = useRef(new Map());
   // Milestones describe the first auth resolution, not every later token or
   // account callback. Overwriting it made a short restore look like 125 s.
   const authResolutionMilestoneRef = useRef(false);
@@ -838,8 +849,16 @@ export function AuthProvider({ children }) {
       void (async () => {
         try {
           const { doc, getDoc } = await import('firebase/firestore');
-          const firestore = activeUserService.firestore;
-          if (!firestore) return;
+          const firestore = activeUserService.firestore
+            || await raceWithTimeout(
+              activeUserService.initialize(),
+              2000,
+              { fallback: null, adaptive: false },
+            );
+          if (!firestore) {
+            __log.warn('[Auth] Profile fallback read skipped: Firestore not ready');
+            return;
+          }
           const snap = await raceWithTimeout(
             getDoc(doc(firestore, 'users', uid)),
             4000,
@@ -889,8 +908,9 @@ export function AuthProvider({ children }) {
       const firestore = activeUserService.firestore;
       if (!firestore) throw new Error('Firestore not ready');
 
-      // A newer setup started while we were awaiting - abandon this one.
-      if (generation !== profileListenerGenerationRef.current) {
+      // A newer setup started, or the provider unmounted, while we were
+      // awaiting - abandon this one before registering a live listener.
+      if (!isMounted.current || generation !== profileListenerGenerationRef.current) {
         clearTimeout(fallbackTimer);
         closeProfileSubSpan({ cacheStatus: 'coalesced', reason: 'Superseded before listener registration' });
         if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
@@ -907,6 +927,9 @@ export function AuthProvider({ children }) {
       let firstSnapRecorded = false;
       const unsubscribe = onSnapshot(userDocRef,
         (snap) => {
+          // A superseded listener must not emit milestones or clear the retry
+          // budget before the account/generation guard below.
+          if (!isMounted.current || generation !== profileListenerGenerationRef.current) return;
           if (!firstSnapRecorded) {
             firstSnapRecorded = true;
             profileSetupRetryRef.current.delete(uid);
@@ -983,6 +1006,7 @@ export function AuthProvider({ children }) {
               const hydratedSnapshotProfile = hydrateAndPreserveProfileCounts(profile, uid, storeSnapBefore);
               prevProfileRef.current = hydratedSnapshotProfile;
               setUserProfile(hydratedSnapshotProfile);
+              activeUserService.primeProfileCache?.(uid, uid, hydratedSnapshotProfile);
               syncUserWithAppStore(firebaseUser, hydratedSnapshotProfile, setCurrentUserRef.current);
               const nextRawXp = hydratedSnapshotProfile.experience ?? hydratedSnapshotProfile.xp;
               const nextXp = nextRawXp !== undefined && nextRawXp !== null && Number.isFinite(Number(nextRawXp)) ? Number(nextRawXp) : null;
@@ -1043,6 +1067,7 @@ export function AuthProvider({ children }) {
                 const reconciledMerged = hydrateAndPreserveProfileCounts(merged, uid, useProfileStore.getState());
                 prevProfileRef.current = reconciledMerged;
                 setUserProfile(reconciledMerged);
+                activeUserService.primeProfileCache?.(uid, uid, reconciledMerged);
                 syncUserWithAppStore(firebaseUser, reconciledMerged, setCurrentUserRef.current);
                 useProfileStore.setState((s) => {
                   if (s.profile && (s.profile.uid === uid || s.profile.id === uid)) {
@@ -1421,11 +1446,15 @@ export function AuthProvider({ children }) {
       const retryCount = profileSetupRetryRef.current.get(uid) || 0;
       if (retryable && retryCount < 2 && isMounted.current && lastProfileUidRef.current === uid) {
         profileSetupRetryRef.current.set(uid, retryCount + 1);
-        setTimeout(() => {
+        const priorRetry = profileSetupRetryTimersRef.current.get(uid);
+        if (priorRetry) clearTimeout(priorRetry);
+        const retryTimer = setTimeout(() => {
+          profileSetupRetryTimersRef.current.delete(uid);
           if (!isMounted.current || lastProfileUidRef.current !== uid) return;
           if (typeof window === 'undefined' || window._arvdoul_auth?.currentUser?.uid !== uid) return;
           void setupRealtimeProfileRef.current(uid, window._arvdoul_auth.currentUser);
         }, 2500 * (retryCount + 1));
+        profileSetupRetryTimersRef.current.set(uid, retryTimer);
       }
     }
   }, []);
@@ -1451,6 +1480,9 @@ export function AuthProvider({ children }) {
     if (!authService || listenerSetUp.current || !isMounted.current) return;
     
     const abortController = new AbortController();
+    // Stable ref objects for the teardown path; values are read at cleanup time.
+    const profileGenerationRef = profileListenerGenerationRef;
+    const retryTimersRef = profileSetupRetryTimersRef;
 
     // Safety net: never leave the app stuck on an infinite loading/blank screen
     // if auth initialization hangs (e.g. a dynamic import that never resolves).
@@ -1545,7 +1577,7 @@ export function AuthProvider({ children }) {
         }
         if (!auth) throw new Error('Failed to get Firebase auth instance');
 
-        unsubscribeAuthRef.current = onAuthStateChanged(auth, async (firebaseUser) => {
+        const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
           clearTimeout(authReadyTimer);
           finishInitialAuthSpan?.({
             reason: firebaseUser ? 'Signed-in user restored' : 'Anonymous / signed-out state confirmed',
@@ -1604,6 +1636,12 @@ export function AuthProvider({ children }) {
               import('../services/notificationsService.js')
                 .then(({ getNotificationsService }) => getNotificationsService?.()?.clearCache?.())
                 .catch((err) => __log.warn('[Auth] notification cache clear on switch failed', err?.message));
+              import('../services/userService.js')
+                .then(({ getUserService }) => getUserService?.()?.clearCache?.())
+                .catch((err) => __log.warn('[Auth] user cache clear on switch failed', err?.message));
+              initialProfileLoaded.current = false;
+              prevProfileRef.current = null;
+              profileSetupRetryRef.current.delete(departingSwitchUid);
               // Relationship pages are authorized per viewer; a page cached for
               // the departing account must not be replayed to the next one.
               import('../services/socialGraphService.js')
@@ -1662,11 +1700,9 @@ export function AuthProvider({ children }) {
               initialProfileLoaded.current = true;
               markAppMilestone('warmProfileApplied', 'Instant frame-1 warm profile');
               markAppMilestone('cachedProfileApplied', 'Warm profile rendered before Firestore snapshot');
-            } else {
-              if (!initialProfileLoaded.current) {
-                setLoading(true);
-                setProfileResolved(false);
-              }
+            } else if (!initialProfileLoaded.current) {
+              setLoading(true);
+              setProfileResolved(false);
               setAuthState(AuthState.BOOTING);
             }
 
@@ -1725,7 +1761,7 @@ export function AuthProvider({ children }) {
             setUser(null);
             setUserProfile(null);
             prevProfileRef.current = null;
-            profileListenerGenerationRef.current++;
+            profileGenerationRef.current++;
             if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
             profileSubscriptionUidRef.current = null;
             profileSetupInFlightRef.current = null;
@@ -1744,7 +1780,7 @@ export function AuthProvider({ children }) {
         });
         
         // Token refresh listener
-        unsubscribeIdTokenRef.current = onIdTokenChanged(auth, async (firebaseUser) => {
+        const unsubscribeIdToken = onIdTokenChanged(auth, async (firebaseUser) => {
           if (!isMounted.current) return;
           if (firebaseUser && firebaseUser.uid === lastProfileUidRef.current) {
             // A forced token refresh is how email verification becomes visible
@@ -1790,16 +1826,19 @@ export function AuthProvider({ children }) {
             AuthStorageManager.clearAll();
             debouncedToast('Session expired. Please sign in again.', 'info');
             setAuthState(AuthState.UNAUTHENTICATED);
-            navigate('/login', { replace: true });
+            navigateRef.current('/login', { replace: true });
           }
         });
         
         if (!isMounted.current || abortController.signal.aborted) {
-          if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
-          if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
+          unsubscribeAuth();
+          unsubscribeIdToken();
           return;
         }
-        
+
+        unsubscribeAuthRef.current = unsubscribeAuth;
+        unsubscribeIdTokenRef.current = unsubscribeIdToken;
+
         setSecurityChecks(prev => ({ ...prev, firebaseReady: true, authListenerActive: true }));
         listenerSetUp.current = true;
         logger.debug('auth listener attached');
@@ -1826,15 +1865,18 @@ export function AuthProvider({ children }) {
       if (unsubscribeAuthRef.current) unsubscribeAuthRef.current();
       if (unsubscribeIdTokenRef.current) unsubscribeIdTokenRef.current();
       if (unsubscribeProfileRef.current) unsubscribeProfileRef.current();
+      profileGenerationRef.current++;
       profileSubscriptionUidRef.current = null;
       profileSetupInFlightRef.current = null;
+      for (const timer of retryTimersRef.current.values()) clearTimeout(timer);
+      retryTimersRef.current.clear();
       unsubscribeAuthRef.current = null;
       unsubscribeIdTokenRef.current = null;
       unsubscribeProfileRef.current = null;
       listenerSetUp.current = false;
     };
     // `user` is NOT in dependencies – prevents re‑subscription on every profile change
-  }, [authService, navigate, clearSessionStores]);
+  }, [authService, clearSessionStores]);
 
   const signUpWithEmailPassword = useCallback(async (email, password, profileData = {}) => {
     return runOnce(`signup_${email}`, async () => {
@@ -2328,7 +2370,7 @@ export function AuthProvider({ children }) {
       AuthStorageManager.remove('password_reset_attempt');
       toast.success('Password reset successful! You can now login.');
       setTimeout(() => {
-        navigate('/login', {
+        navigateRef.current('/login', {
           state: { passwordResetSuccess: true },
           replace: true
         });
@@ -2342,7 +2384,7 @@ export function AuthProvider({ children }) {
     } finally {
       navigationLock.current = false;
     }
-  }, [authService, navigate]);
+  }, [authService]);
 
   const createRecaptchaVerifier = useCallback(async (containerId, options = {}) => {
     if (!authService) throw new Error('Auth service not ready');
@@ -2631,7 +2673,7 @@ export function AuthProvider({ children }) {
       broadcastRef.current?.postMessage({ type: 'signOut' });
       toast.success('Signed out successfully');
       if (redirectTo) {
-        setTimeout(() => navigate(redirectTo, { replace: true }), 300);
+        setTimeout(() => navigateRef.current(redirectTo, { replace: true }), 300);
       }
     } catch (error) {
       __log.error('❌ Sign out failed:', error);
@@ -2641,7 +2683,7 @@ export function AuthProvider({ children }) {
       navigationLock.current = false;
       isLoggingOutRef.current = false;
     }
-  }, [authService, clearSessionStores, navigate, user?.uid, userService]);
+  }, [authService, clearSessionStores, user?.uid, userService]);
 
   const getCurrentUser = useCallback(() => user, [user]);
   const clearError = useCallback(() => setError(null), []);

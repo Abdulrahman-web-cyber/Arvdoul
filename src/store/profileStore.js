@@ -1,4 +1,5 @@
 import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 /**
  * Zustand store with Immer for profile state management.
  * Manages profile data, posts, follow status, and more.
@@ -837,7 +838,11 @@ export const useProfileStore = create(
         const isOwner = userId === currentUserId;
 
         // Fetch profile with requester context and viewAs projection
-        const profile = await userService.getUserProfile(userId, currentUserId, { ...options, throwOnReadError: true });
+        const profile = await raceWithTimeout(
+          userService.getUserProfile(userId, currentUserId, { ...options, throwOnReadError: true }),
+          15000,
+          { timeoutError: 'Profile request timed out', adaptive: false },
+        );
         const resolvedUid = profile?.id || profile?.uid || userId;
 
         // Drop a stale response (account switch / newer navigation) — N013.

@@ -376,6 +376,12 @@ const EDGE_GATEWAY_FAILURE_THRESHOLD = 2;
 const _edgeGatewayCircuit = new Map();
 const _transientFailureCounts = new Map();
 
+function edgeCircuitKey(fnName, functionName) {
+  // One failing RPC must not open the whole gateway. The old key was only the
+  // gateway name, so two timeouts on exportUserData disabled every social RPC.
+  return `${fnName}::${functionName || 'unknown'}`;
+}
+
 function readGatewayCircuit(fnName) {
   const mem = _edgeGatewayCircuit.get(fnName);
   if (mem && Date.now() < mem.expiresAt) return mem;
@@ -553,7 +559,8 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
     throw err;
   }
 
-  const openCircuit = readGatewayCircuit(route.fn);
+  const circuitKey = edgeCircuitKey(route.fn, functionName);
+  const openCircuit = readGatewayCircuit(circuitKey);
   if (openCircuit) {
     const err = new Error(`Edge gateway ${route.fn} temporarily bypassed`);
     err.code = 'functions/unavailable';
@@ -666,7 +673,7 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
         } catch (netErr) {
           const isAbortTimeout = netErr?.name === 'AbortError' || netErr?.name === 'TimeoutError';
           if (!isAbortTimeout && !LONG_TIMEOUT_RPCS.has(functionName)) {
-            recordTransientFailure(route.fn, 503);
+            recordTransientFailure(circuitKey, 503);
           }
           const err = new Error(
             isAbortTimeout
@@ -681,13 +688,13 @@ export async function invokeSupabaseEdgeRpc(functionName, data = {}, options = {
 
         if (!res.ok) {
           if (res.status === 502 || res.status === 503 || res.status === 504) {
-            recordTransientFailure(route.fn, res.status);
+            recordTransientFailure(circuitKey, res.status);
           } else {
-            clearGatewayCircuit(route.fn);
+            clearGatewayCircuit(circuitKey);
           }
           throw buildEdgeError(res.status, payload, functionName);
         }
-        clearGatewayCircuit(route.fn);
+        clearGatewayCircuit(circuitKey);
         return payload;
       }
     );

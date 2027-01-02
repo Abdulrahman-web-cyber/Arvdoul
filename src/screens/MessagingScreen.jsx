@@ -1733,7 +1733,7 @@ export default function MessagingScreen({ sidebarMode = false, activeConversatio
       }
     };
     loadVibes();
-    const onVibesUpdated = () => loadVibes({ forceRefresh: true });
+    const onVibesUpdated = () => loadVibes();
     window.addEventListener('arvdoul:vibes_updated', onVibesUpdated);
     return () => {
       cancelled = true;

@@ -435,13 +435,9 @@ export async function recordAdClick(ad, placement = 'home') {
         placement: safePlacement,
       })
       .catch(logIgnored('src/services/adDecisionEngine.js:clickDelivery'));
-    advertisingService
-      .trackAdConversion({
-        campaignId,
-        eventType: 'click',
-        valueCents: 0,
-      })
-      .catch(logIgnored('src/services/adDecisionEngine.js:clickConversion'));
+    // A click is not a conversion. `trackAdConversion` forwards a
+    // `conversion` delivery event server-side, so coupling it to every click
+    // double-billed the click and fabricated conversion metrics.
     return;
   }
   if (ad.id) {

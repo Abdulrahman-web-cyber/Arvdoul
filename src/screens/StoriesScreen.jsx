@@ -620,7 +620,7 @@ export default function StoriesScreen() {
       });
       setFeedHasMore(Boolean(next?.hasMore));
       setFeedLastDocId(next?.lastDocId || null);
-      setFeedPublicCursor(next?.publicCursor || null);
+      setFeedPublicCursor(next?.cursorExpired ? null : (next?.publicCursor || null));
     } catch (err) {
       toast.error(err?.message || 'Could not load more Vibes.');
     } finally {

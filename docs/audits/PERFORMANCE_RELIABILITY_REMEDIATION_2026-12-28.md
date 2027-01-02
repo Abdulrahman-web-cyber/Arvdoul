@@ -95,3 +95,67 @@ remaining lifecycle holes and adds provenance to the trace itself.
   finish on the wire. Treat this as reduced work, not a bandwidth guarantee.
 - **The 12 s mandatory profile read remains intentional.** This pass did not replace it
   with an unbounded wait; the warm path is the first paint.
+
+## Third pass: cross-surface hot paths (2026-12-28)
+
+The first two passes concentrated on the boot profile span. A second code review of the
+same trace plus the messaging, ads and Vibes paths found several independent request,
+billing and data-integrity defects. These are code findings; no production trace or
+deployed credential exists in this workspace.
+
+| ID | Finding | Root cause | Fix | Guard |
+| --- | --- | --- | --- | --- |
+| P19 | Every route change tore down and rebuilt the Firebase auth and profile listeners | The auth effect listed `navigate` as a dependency; React Router 7 gives `navigate` a new identity on navigation | `navigateRef` keeps the latest navigate function; the listener effect depends only on `authService` and the store clearer | `platformHotPathRemediation.test.js` |
+| P20 | A superseded profile listener could still write milestones and clear retry state | The `onSnapshot` callback checked only its local generation after doing work, and the pre-registration check did not require a mounted provider | The pre-registration and callback guards both check mount + generation; teardown increments the generation and clears retry timers | same |
+| P21 | A late token/listener callback could replace a boot milestone with a 100 s+ timestamp | `markAppMilestone` replaced an existing row | Milestones are first-write-wins; later callbacks cannot move the boot row | same |
+| P22 | Profile reads paid for an unrelated auth-persistence wait, and a snapshot profile was re-fetched | `userService.initialize` awaited `getAuthInstance()` with no bound; the realtime profile was not primed into the profile cache | Auth initialization is bounded at 1.5 s and the snapshot is primed into the cache; the mandatory profile read has a fixed 12 s bound and the store races it at 15 s | same |
+| P23 | The Vibes peer-audience warmer triggered its own request loop | The full scan invalidated the page and dispatched `vibes_updated`; every mounted surface reloaded, invalidated, and scheduled the warmer again | The warmer now only warms its own cache and never dispatches a refresh event; screens reload cached pages on external events | same |
+| P24 | Forced Vibes loads defeated coalescing, and the callable ran twice per page | `_inflightRequests` was registered only under `cacheFirst`, and the personalized callable was invoked separately by the peer leg | Every load registers its in-flight promise; one account/page callable promise is shared by both legs, with one cooldown | same |
+| P25 | A cached Vibes cursor lost its Firestore id and restarted at page 1 | The cache deep-clones values, stripping a `DocumentSnapshot`'s prototype/id getter | The public page caches `{ id }`; readers resolve the document snapshot by id and return `cursorExpired` when it is gone | same |
+| P26 | An aborted Vibes request could still write the page cache | The service never checked the caller's `AbortSignal` before caching | `ensureNotAborted()` runs at entry and before the cache write; the screen rejects aborted work | same |
+| P27 | Conversations 61-100 lost unread badges and inbox reads fetched twice the page | `_fetchUnreadCounts` sliced ids to 60; the inbox query read `pageSize * 2` documents | Hydration covers the real 100-row page; inbox queries read `pageSize + 1` for `hasMore` | same |
+| P28 | Every paid ad click also recorded a conversion | `recordAdClick` called both `recordAdDeliveryEvent('click')` and `trackAdConversion('click')` | A click records exactly one delivery event; conversion is a separate advertiser action | `adDecisionEngine.test.js` behaviour test |
+| P29 | Two failures on one Edge RPC opened the circuit for every RPC in that gateway | The circuit key was only the gateway name | The key is `gateway::rpc`, so a broken export/profile call cannot disable messaging or feed calls | `platformHotPathRemediation.test.js` |
+| P30 | A captured referral was lost if signup attribution hit a transient failure | Attribution ran only inside profile creation and the retry window returned early | A boot-time retry runs once per restored account with `force: true`; the server remains idempotent | same |
+| P31 | Every provider unread-badge refresh did ten single-document reads | `getTotalUnreadCount` issued one `getDoc` per shard | The user's shard subcollection is read with one bounded `getDocs`; a failed read still throws instead of fabricating a low total | same |
+
+| P32 | AI Co-Pilot streaming/TTS/transcription still targeted relative Express URLs on Firebase Hosting | Only `_callOpenAI` had a callable fallback; `/api/ai/stream`, `/api/ai/chat`, `/api/ai/tts` and `/api/ai/transcribe` are not served by static hosting | Co-Pilot falls back to `generateAIContent`; all AI paths honour `VITE_AI_GATEWAY_URL` as a base, and TTS/transcription return honest unavailable instead of consuming `index.html` | `platformHotPathRemediation.test.js` |
+
+| P33 | Late Vibes legs still invalidated their own warm pages | The public/peer/personalized late-result paths called `_invalidateViewerFeedPages`, so the reload event started the slow leg again; a consistently slow leg kept re-arming itself | Late results invalidate only the composed `feed_` page; public/peer caches stay warm and the callable result is merged into the pull cache before the event | `platformHotPathRemediation.test.js` |
+
+| P34 | AI prompt cache could serve one account's answer to the next account | `_callOpenAI` checked `promptCache` before `_ensureOwnerScope`, so a cache hit skipped the account-switch reset | The owner is resolved before the cache lookup; the cache is cleared on every uid change | `platformHotPathRemediation.test.js` |
+| P35 | Spark like/save in-flight locks were keyed only by video id | A pending like from account A blocked the same Spark in account B after an account switch | Locks are keyed `${viewerUid}:${videoId}` | `platformHotPathRemediation.test.js` |
+
+| P36 | The production Edge AI route had no daily spend bound | `handleGenerateAIContent` enforced 20 requests/minute but never a daily budget; the Firebase gateway's `AI_DAILY_BUDGET_USD` was unreachable once client callables moved to Supabase | The Edge route adds a per-user `AI_DAILY_REQUEST_CAP` (default 200) 24-hour limiter; the env matrix documents it | `npm run check:edge` (type-check) |
+
+| P37 | The Edge AI callable ignored the `ai.studio` kill switch | The feature flag is default-off and the UI hides AI Studio, but a direct callable reached the provider whenever the key existed | The handler reads `feature_flags/ai.studio` (override wins, registry default off) and fails closed with `failed-precondition` | `platformHotPathRemediation.test.js` |
+
+| P38 | Callable AI responses had zero recorded usage, so the client daily budget never advanced | The callable does not return token metadata; `_recordUsage` stored `totalTokens: 0` and `estimatedCost: 0` for every call | A clearly-labelled length-based estimate is used only when the transport omits usage | `platformHotPathRemediation.test.js` |
+
+| P39 | The audio-library cache ignored the requested page size | A 10-track first read was replayed for a later 50-track request (and vice versa) | Cache key includes `maxTracks` | `platformHotPathRemediation.test.js` |
+
+| P40 | AI usage logs survived sign-out on a shared device | `aiStudioService` writes `arvdoul_ai_usage_logs_{uid}` but the device purge list did not include that prefix | The prefix is in `UID_SCOPED_LOCAL_PREFIXES`, so account switch removes it | `platformHotPathRemediation.test.js` |
+
+| P41 | Recent chat reactions survived sign-out | `arvdoul:chat:recent_reactions:{uid}` is account data but only `recent_emojis` was in the purge list | Both prefixes are purged on account switch | `platformHotPathRemediation.test.js` |
+
+| P42 | Decoded audio blobs stayed in IndexedDB after sign-out | `AudioCard`'s `ArvdoulAudioCache` had no session-clear handler, so a shared device kept the previous account's audio bytes | The cache clears on `arvdoul:session-clear` | `platformHotPathRemediation.test.js` |
+
+### Honest limits after the third pass
+
+- **No production trace or device profile is available.** The self-sustaining Vibes
+  loop is proven by the code path; the initial user-visible request storm could still
+  involve deployment-specific callable latency.
+- **Vibes first paint still waits up to 1.2 s for optional discovery legs.** The budget
+  is bounded and late results remain in cache, but it is not an instant first paint.
+  A true split-render (core page first, optional legs appended) is a product/API change
+  and was not attempted here.
+- **The peer-audience full scan is now a cache warmer only.** It can fill the cache for
+  the next load, but an already-mounted surface will not repaint from that scan until
+  it reloads. That is deliberate: repainting from the warmer caused the loop.
+- **The App Check, Supabase and Firebase credentials are not present here.** No deployed
+  smoke test, load test or end-to-end device run is claimed.
+
+### Verification
+
+`npm test -- --runInBand` is the full measurement. `npm run lint` and `npm run check:edge`
+remain the static gates; this pass did not change edge TypeScript.

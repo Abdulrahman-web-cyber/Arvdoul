@@ -175,7 +175,8 @@ async function refreshSecondaryBadges(uid, followReqCountHint = null, force = fa
         });
       }
       return { vibes: nextVibes, profile: nextProfile };
-    } catch {
+    } catch (err) {
+      logger.warn('[useNavBadges] secondary badge refresh failed', { error: err?.message });
       return null;
     } finally {
       if (secondaryInFlight.uid === uid) {

@@ -88,7 +88,7 @@ jest.mock('sonner', () => ({
   },
 }));
 
-function mockAuthFactory() { return { __esModule: true, useAuth: () => ({ user: mockAuthUser }) }; }
+function mockAuthFactory() { return { __esModule: true, useAuth: () => ({ user: mockAuthUser }), useOptionalAuth: () => ({ user: mockAuthUser }) }; }
 jest.mock('../context/AuthContext', () => mockAuthFactory());
 jest.mock('../context/AuthContextValue.js', () => mockAuthFactory());
 jest.unstable_mockModule('../context/AuthContextValue.js', () => mockAuthFactory());

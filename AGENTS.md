@@ -2699,3 +2699,12 @@ its create **and** update path, pin every foreign key, and add the row to this s
   `/rpc/getPersonalizedVibes`; the unsupported `/rpc/personalizedFeed` path must not return.
 - Post-commit poll notification/XP work runs after the response via
   `EdgeRuntime.waitUntil` when available; never hold a committed vote for secondary work.
+
+## Hot-path invariants (2026-12-28)
+- **The auth-listener effect must not depend on `navigate`.** React Router gives `navigate` a new identity per route; use the `navigateRef` held by `AuthProvider`, or every navigation tears down both auth listeners and the profile subscription.
+- **`markAppMilestone` is first-write-wins.** A later token/reattach callback must not replace the boot row; re-recording is what made a healthy profile attach look like a 100 s+ stage.
+- **The Vibes peer-audience full scan is a cache warmer, not a refresh publisher.** It must not invalidate the feed page or dispatch `arvdoul:vibes_updated`; that created a self-sustaining load/refresh/schedule loop.
+- **Every Vibes load (forced or cache-first) registers its in-flight promise,** and the personalized callable is shared between the personalized and peer-audience legs (`_fetchPersonalizedCallable`). A cached public cursor is `{ id }`, never a serialized `DocumentSnapshot`.
+- **A paid ad click is one delivery event.** Never call `trackAdConversion` from `recordAdClick`; conversion is a separate advertiser action.
+- **The edge circuit key is `gateway::rpc`.** A failure in one callable (for example export) must not bypass every RPC on that gateway.
+- **Unread badge hydration covers the whole inbox page.** `getTotalUnreadCount` reads the user's shard subcollection in one bounded `getDocs`; a failed read throws rather than returning a low total.

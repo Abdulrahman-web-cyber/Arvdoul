@@ -159,6 +159,13 @@ class AIStudioService {
     return headers;
   }
 
+  /** Rough token estimate used only when a transport omits usage metadata. */
+  _estimateUsage(prompt, content) {
+    const promptTokens = Math.ceil(String(prompt || '').length / 4);
+    const completionTokens = Math.ceil(String(content || '').length / 4);
+    return { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens };
+  }
+
   /**
    * Persist token/cost usage log entry.
    * @private
@@ -188,6 +195,9 @@ class AIStudioService {
    */
   async _callOpenAI(prompt, systemPrompt = 'You are a world-class creator AI assistant.', options = {}) {
     if (_isJestEnvironment()) return null;
+    // The prompt cache is account data. Resolve the owner BEFORE a cache hit;
+    // otherwise a new account can receive the previous account's answer.
+    this._ensureOwnerScope();
 
     // 1. Budget enforcement
     const currentSpend = this.getDailySpendUSD();
@@ -239,7 +249,7 @@ class AIStudioService {
             capability: options?.capability || 'chat',
           });
           content = data?.content || null;
-          usage = data?.usage || null;
+          usage = data?.usage || this._estimateUsage(prompt, content);
           transport = 'callable:generateAIContent';
         } else {
           const errBody = isJson ? await response.json().catch(() => null) : null;
@@ -291,14 +301,52 @@ class AIStudioService {
       modelTier,
       useWebSearch: Boolean(useWebSearch),
     });
+    const customGatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
+    const gatewayBase = customGatewayUrl ? String(customGatewayUrl).replace(/\/+$/, '') : '';
+    const streamUrl = gatewayBase ? `${gatewayBase}/api/ai/stream` : '/api/ai/stream';
+    const chatUrl = gatewayBase ? `${gatewayBase}/api/ai/chat` : '/api/ai/chat';
 
-    const response = await fetch('/api/ai/stream', {
-      method: 'POST',
-      headers,
-      body: payload,
-      credentials: 'include',
-      signal,
-    });
+    const callableFallback = async () => {
+      // Firebase Hosting answers an unknown relative /api/* path with
+      // index.html, not an AI response. The callable is the only transport that
+      // exists in the deployed app.
+      const { callFunction, FUNCTIONS } = await import('./callableService.js');
+      const historyText = (Array.isArray(history) ? history : [])
+        .filter((message) => message && typeof message.content === 'string' && message.content.trim())
+        .slice(-8)
+        .map((message) => `${message.role || 'user'}: ${message.content.trim()}`)
+        .join('\n');
+      const callablePrompt = historyText ? `${historyText}\nuser: ${cleanPrompt}` : cleanPrompt;
+      const data = await callFunction(FUNCTIONS.GENERATE_AI_CONTENT, {
+        prompt: callablePrompt.slice(0, 8000),
+        systemPrompt,
+        capability: 'chat',
+      });
+      const text = data?.content || data?.text || '';
+      if (text && typeof onDelta === 'function') onDelta(text);
+      await this._recordUsage({ usage: data?.usage || this._estimateUsage(callablePrompt, text), gateway: 'callable:generateAIContent' });
+      return {
+        text,
+        citations: Array.isArray(data?.citations) ? data.citations : [],
+        model: data?.model || null,
+        usage: data?.usage || null,
+      };
+    };
+
+    let response;
+    try {
+      response = await fetch(streamUrl, {
+        method: 'POST',
+        headers,
+        body: payload,
+        credentials: 'include',
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (gatewayBase) throw err;
+      return callableFallback();
+    }
 
     const contentType = response.headers?.get?.('content-type') || '';
     if (!response.ok || !contentType.includes('text/event-stream') || !response.body) {
@@ -306,8 +354,10 @@ class AIStudioService {
         const errData = await response.json().catch(() => null);
         throw new Error(errData?.error || `AI Co-Pilot error (${response.status})`);
       }
-      // Graceful fallback to non-streaming /api/ai/chat if SSE is unavailable
-      const chatRes = await fetch('/api/ai/chat', {
+      // A self-hosted gateway may expose a non-streaming JSON endpoint. The
+      // Firebase deployment has neither, so fall back to the callable.
+      if (!gatewayBase) return callableFallback();
+      const chatRes = await fetch(chatUrl, {
         method: 'POST',
         headers,
         body: payload,
@@ -318,9 +368,11 @@ class AIStudioService {
         const errData = await chatRes.json().catch(() => null);
         throw new Error(errData?.error || `AI Co-Pilot unavailable (${chatRes.status})`);
       }
+      const chatType = chatRes.headers?.get?.('content-type') || '';
+      if (!chatType.includes('application/json')) return callableFallback();
       const data = await chatRes.json();
       if (data?.content && typeof onDelta === 'function') onDelta(data.content);
-      await this._recordUsage({ usage: data?.usage, gateway: '/api/ai/chat' });
+      await this._recordUsage({ usage: data?.usage, gateway: chatUrl });
       return {
         text: data?.content || '',
         citations: Array.isArray(data?.citations) ? data.citations : [],
@@ -639,7 +691,9 @@ class AIStudioService {
 
     try {
       const headers = await this._buildGatewayHeaders();
-      const response = await fetch('/api/ai/tts', {
+      const customGatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
+      const gatewayBase = customGatewayUrl ? String(customGatewayUrl).replace(/\/+$/, '') : '';
+      const response = await fetch(gatewayBase ? `${gatewayBase}/api/ai/tts` : '/api/ai/tts', {
         method: 'POST',
         headers,
         body: JSON.stringify({ text: text.trim(), voiceName, style, multiSpeaker, dialogue }),
@@ -676,7 +730,9 @@ class AIStudioService {
 
     try {
       const headers = await this._buildGatewayHeaders();
-      const response = await fetch('/api/ai/transcribe', {
+      const customGatewayUrl = import.meta.env?.VITE_AI_GATEWAY_URL || null;
+      const gatewayBase = customGatewayUrl ? String(customGatewayUrl).replace(/\/+$/, '') : '';
+      const response = await fetch(gatewayBase ? `${gatewayBase}/api/ai/transcribe` : '/api/ai/transcribe', {
         method: 'POST',
         headers,
         body: JSON.stringify({ audioBase64, mimeType, instruction }),

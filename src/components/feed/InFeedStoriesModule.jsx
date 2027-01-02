@@ -201,7 +201,10 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       setPublicCursor(null);
       try {
         const feedData = await storyService.getStoriesFeed?.(user.uid, {
-          cacheFirst: reloadNonce === 0,
+          // Event-driven reloads should read the shared warm page. Forcing a
+          // network fan-out on every `vibes_updated`/`vibes_viewed` event was
+          // the client half of the Vibes request loop.
+          cacheFirst: true,
           limit: 12,
           signal: abortController.signal,
         });
@@ -286,7 +289,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
       });
       setHasMore(Boolean(next?.hasMore));
       setLastDocId(next?.lastDocId || null);
-      setPublicCursor(next?.publicCursor || null);
+      setPublicCursor(next?.cursorExpired ? null : (next?.publicCursor || null));
     } catch (err) {
       setError(err?.message || 'Could not load more Vibes.');
     } finally {

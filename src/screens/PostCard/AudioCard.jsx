@@ -322,8 +322,18 @@ class AudioCache {
     const db = await this.dbPromise;
     await db.put('audio', { url, blob, timestamp: Date.now() });
   }
+  async clear() {
+    if (!this.dbPromise) return;
+    const db = await this.dbPromise;
+    await db.clear('audio');
+  }
 }
 const audioCache = new AudioCache();
+if (typeof window !== 'undefined') {
+  window.addEventListener('arvdoul:session-clear', () => {
+    audioCache.clear().catch(logIgnored('src/screens/PostCard/AudioCard.jsx:session-clear'));
+  });
+}
 
 // 5. HELPERS
 const haptic = (pattern = 10) => {
