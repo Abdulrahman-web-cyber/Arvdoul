@@ -2386,6 +2386,10 @@ class UltimateFeedService {
         feedType,
         _prefetched: skipHop === 0 ? prefetchedSources : {},
       });
+      // Firestore reads are not cancellable. Stop before ranking, bucketing and
+      // cache writes once the caller has superseded this page, otherwise a
+      // cancelled route transition still burns CPU and can publish a stale page.
+      assertActive();
 
       if (followingSet.size === 0 && Array.isArray(feedSources.following)) {
         feedSources.following.forEach((p) => { if (p?.authorId) followingSet.add(p.authorId); });

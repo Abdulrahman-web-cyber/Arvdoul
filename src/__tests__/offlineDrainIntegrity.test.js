@@ -79,6 +79,14 @@ describe('offline drain integrity', () => {
     expect(offenders).toEqual([]);
   });
 
+  test('cross-tab drain claim is atomic and refreshed while a handler runs', () => {
+    const src = fs.readFileSync(path.join(root, QUEUE), 'utf8');
+    expect(src).toContain("db.transaction(META_STORE, 'readwrite')");
+    expect(src).toContain('claimHeartbeat');
+    expect(src).toContain('if (claimLost) break;');
+    expect(src).toContain('if (!claim || claim.tabId !== this._tabId)');
+  });
+
   test('the engine registers a handler for the canonical post/reaction op types', () => {
     const registered = registeredTypes();
     for (const type of ['post.like', 'post.unlike', 'post.save', 'post.unsave', 'user.follow', 'user.unfollow']) {

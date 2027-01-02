@@ -19,6 +19,11 @@ describe('PWA navigation fallback', () => {
     expect(sw).toContain("caches.match('/index.html')");
   });
 
+  it('evicts an HTML response already cached under a static asset URL', () => {
+    expect(sw).toContain('if (cached && !isHtmlResponseForStatic(cached)) return cached;');
+    expect(sw).toContain('await cache.delete(request);');
+  });
+
   it('does not return an unhandled null when the network and cache both fail', () => {
     expect(sw).toContain("new Response('Arvdoul is offline. Reconnect and try again.'");
     expect(sw).toContain('status: 503');

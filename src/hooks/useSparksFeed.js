@@ -150,6 +150,10 @@ export function useSparksFeed({
   const loadSeqRef = useRef(0);
   const activeLoadAbortRef = useRef(null);
   const activeLoadMoreAbortRef = useRef(null);
+  // State updates are async, so `loadingMore` can still be false on two
+  // back-to-back calls from the same render. An atomic ref prevents the
+  // second call from aborting the first and then clearing its loading state.
+  const loadMoreInFlightRef = useRef(false);
 
   const rawItems = mode === 'store' ? storeVideos : localItems;
   const loading = mode === 'store' ? storeLoading : localLoading;
@@ -390,7 +394,8 @@ export function useSparksFeed({
     const activeCursor = cursorOverride !== undefined
       ? cursorOverride
       : (cursor !== undefined ? cursor : (cursorRef.current || currentCursor));
-    if (loadingMore || !hasMore || !activeCursor) return [];
+    if (loadingMore || loadMoreInFlightRef.current || !hasMore || !activeCursor) return [];
+    loadMoreInFlightRef.current = true;
     const seq = loadSeqRef.current;
     setLoadingMore(true);
     activeLoadMoreAbortRef.current?.abort();
@@ -439,6 +444,7 @@ export function useSparksFeed({
       __log.warn('[SparksFeed] loadMore failed:', err?.message);
       throw err;
     } finally {
+      loadMoreInFlightRef.current = false;
       if (seq === loadSeqRef.current) {
         setLoadingMore(false);
       }

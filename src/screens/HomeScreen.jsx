@@ -1706,11 +1706,15 @@ export default function HomeScreen() {
               setStatus(STATUS.SUCCESS);
             }
           }
-          if (acquiredLoadLock) {
+          // A reset can start a newer request while this one is still
+          // unwinding. Only the request that still owns the current id may
+          // release the shared load/preload lock; otherwise the stale finally
+          // clears the new request's lock and a duplicate page starts.
+          if (acquiredLoadLock && requestId === requestIdRef.current) {
             isLoadingRef.current = false;
             loadMoreLockRef.current = false;
           }
-          if (acquiredPreloadLock) {
+          if (acquiredPreloadLock && requestId === requestIdRef.current) {
             preloadLockRef.current = false;
           }
         }

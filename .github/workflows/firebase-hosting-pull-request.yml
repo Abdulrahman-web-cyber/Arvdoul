@@ -37,7 +37,13 @@ jobs:
         run: node scripts/validate-build-env.mjs
       - run: npm run build
       - uses: FirebaseExtended/action-hosting-deploy@v0
+        id: preview
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ARVDOUL_8057B }}
           projectId: ${{ secrets.FIREBASE_PROJECT_ID || 'arvdoul-8057b' }}
+      - name: Verify preview delivery contract
+        if: ${{ steps.preview.outputs.urls != '' || steps.preview.outputs.preview_url != '' }}
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.urls || steps.preview.outputs.preview_url }}
+        run: node scripts/verify-preview-assets.mjs

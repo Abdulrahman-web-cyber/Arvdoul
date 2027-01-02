@@ -464,14 +464,22 @@ function resolveInitialWarmSession() {
       return null;
     }
 
+    const warmProvider = warmProfile.authProvider || 'unknown';
+    const providerProvesVerification = /google|apple|phone/i.test(warmProvider);
     const warmUser = {
       uid,
-      email: warmProfile.email || '',
-      emailVerified: warmProfile.emailVerified !== false,
+      // Do not retain the account email in a device-local snapshot. The live
+      // Firebase user supplies it after auth restoration.
+      email: '',
+      // `!== false` treated a missing field as verified, so a warm session
+      // could claim email verification it never had. Only an OAuth/phone
+      // provider proves possession; an email/password session waits for the
+      // live Firebase user before claiming verification.
+      emailVerified: warmProfile.emailVerified === true || providerProvesVerification,
       displayName: warmProfile.displayName || null,
       photoURL: warmProfile.photoURL || null,
       phoneNumber: warmProfile.phoneNumber || '',
-      authProvider: warmProfile.authProvider || 'unknown',
+      authProvider: warmProvider,
       metadata: {
         creationTime: warmProfile.createdAt || null,
         lastSignInTime: null,
@@ -1799,9 +1807,16 @@ export function AuthProvider({ children }) {
             try {
               const { getAuth } = firebaseAuth;
               const currentAuth = getAuth();
-              await currentAuth.currentUser?.getIdToken(true);
-              logger.debug('auth token refreshed');
-              return;
+              const currentUser = currentAuth.currentUser;
+              // `currentUser?.getIdToken()` on a missing user is a no-op that
+              // resolves successfully. Returning here left the React session
+              // authenticated after the Firebase token disappeared, so every
+              // subsequent Firestore read failed until a full reload.
+              if (currentUser) {
+                await currentUser.getIdToken(true);
+                logger.debug('auth token refreshed');
+                return;
+              }
             } catch (refreshError) {
               __log.warn('Token refresh failed, signing out', refreshError);
             }

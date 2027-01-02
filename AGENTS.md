@@ -2735,3 +2735,32 @@ its create **and** update path, pin every foreign key, and add the row to this s
 - `devLoadDiagnostics` exposes a test-only opt-in (`__ARVDOUL_TEST_DEV_DIAGNOSTICS__`)
   so `devLoadDiagnosticsLifecycle.test.js` exercises the real span store; it is inert
   outside Jest and must not be treated as a production feature flag.
+
+## Delivery, SW update and warm-session invariants (2026-12-28)
+- **A missing static asset must be a 404, never the SPA shell.** The Hosting
+  rewrite is a negative glob over static extensions; the content-hash cache rule
+  accepts Vite's full base64url hash charset (`_` and `-` included), and the PR
+  workflow runs `scripts/verify-preview-assets.mjs` against the deployed preview
+  (missing probes, every modulepreload/stylesheet, dotted deep links, fonts).
+  `hostingCacheOrderGuard.test.js` pins the config and workflow; do not restore
+  a bare `"source": "**"` rewrite or an alphanumeric-only hash class.
+- **A cached response under an asset URL must not be HTML.** `public/sw.js`
+  evicts an HTML entry before the network retry; a previous worker or Hosting
+  rewrite could otherwise serve the shell as JavaScript forever. Bump
+  `CACHE_NAME` with the build stamp on every SW change.
+- **The update banner must survive late registration.** `main.jsx` registers on
+  `window.load`; `SWUpdateBanner` waits for `navigator.serviceWorker.ready` when
+  `getRegistration()` is still null, then attaches `updatefound`.
+- **A warm session may not invent verification or retain the account email.**
+  `resolveInitialWarmSession` treats a missing `emailVerified` as false, trusts
+  only OAuth/phone providers, and leaves `email` empty for the live Firebase
+  user. A null ID-token event refreshes only when a current user exists and
+  otherwise signs out.
+- **Only the current request releases a shared feed lock.** `HomeScreen`'s
+  `finally` checks `requestId === requestIdRef.current` before clearing
+  `isLoadingRef`/`preloadLockRef`; `useSparksFeed` uses an atomic
+  `loadMoreInFlightRef` so two synchronous calls cannot abort each other.
+- **The offline drain claim is transactional and heartbeated.** `_tryClaim`,
+  `_refreshClaim` and `_releaseClaim` use one `readwrite` transaction on
+  `META_STORE`; a handler that outlives `CLAIM_TTL_MS` refreshes ownership and a
+  lost claim stops the batch before the next concurrency window.
