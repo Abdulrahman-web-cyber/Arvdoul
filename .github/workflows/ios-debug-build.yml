@@ -25,9 +25,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: npx cap sync ios
+      - run: ./node_modules/.bin/cap sync ios
       - name: Compile simulator target without signing
         run: |
           xcodebuild \
