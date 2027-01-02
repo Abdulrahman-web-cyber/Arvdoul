@@ -33,6 +33,17 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: ./node_modules/.bin/cap sync android
+      - name: Generate Gradle dependency locks
+        run: cd android && ./gradlew --no-daemon dependencies --write-locks
+      - name: Upload Gradle dependency locks
+        uses: actions/upload-artifact@v4
+        with:
+          name: arvdoul-gradle-locks
+          path: |
+            android/gradle.lockfile
+            android/app/gradle.lockfile
+          if-no-files-found: error
+          retention-days: 1
       - name: Assemble debug APK
         run: cd android && ./gradlew --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
