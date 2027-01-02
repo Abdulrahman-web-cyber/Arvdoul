@@ -124,42 +124,33 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
-  test('the audio blob cache is cleared when the session ends', () => {
-    expectSourceContains('src/screens/PostCard/AudioCard.jsx', [
-      "addEventListener('arvdoul:session-clear'",
-      "db.clear('audio')",
-    ]);
-  });
-
-  test('AI usage logs are purged on an account switch', () => {
-    expectSourceContains('src/utils/localContentCache.js', [
-      "'arvdoul_ai_usage_logs_',",
-      "'arvdoul:chat:recent_reactions:',",
-    ]);
-  });
-
-  test('audio library cache key includes the requested page size', () => {
-    expectSourceContains('src/services/videoService.js', [
-      'const maxTracks = Number(options.limit) || 50;',
-      'const cacheKey = `audio_library_${maxTracks}`;',
-    ]);
-  });
-
-  test('AI usage is estimated when the callable omits token metadata', () => {
-    expectSourceContains('src/services/aiStudioService.js', [
-      '_estimateUsage(prompt, content)',
-      'usage = data?.usage || this._estimateUsage(prompt, content);',
-      'usage: data?.usage || this._estimateUsage(callablePrompt, text)',
-    ]);
-  });
-
-  test('Edge AI route honors the ai.studio flag and daily request cap', () => {
-    expectSourceContains('supabase/functions/_shared/socialDiscoveryHandlers.ts', [
-      "feature_flags/ai.studio",
-      'AI Studio is not enabled for this deployment.',
-      'AI_DAILY_REQUEST_CAP',
-      'generateAIContentDaily',
-    ]);
+  test('platform hardening invariants remain wired', () => {
+    const guards = [
+      ['src/screens/PostCard/AudioCard.jsx', [
+        "addEventListener('arvdoul:session-clear'",
+        "db.clear('audio')",
+      ]],
+      ['src/utils/localContentCache.js', [
+        "'arvdoul_ai_usage_logs_',",
+        "'arvdoul:chat:recent_reactions:',",
+      ]],
+      ['src/services/videoService.js', [
+        'const maxTracks = Number(options.limit) || 50;',
+        'const cacheKey = `audio_library_${maxTracks}`;',
+      ]],
+      ['src/services/aiStudioService.js', [
+        '_estimateUsage(prompt, content)',
+        'usage = data?.usage || this._estimateUsage(prompt, content);',
+        'usage: data?.usage || this._estimateUsage(callablePrompt, text)',
+      ]],
+      ['supabase/functions/_shared/socialDiscoveryHandlers.ts', [
+        'feature_flags/ai.studio',
+        'AI Studio is not enabled for this deployment.',
+        'AI_DAILY_REQUEST_CAP',
+        'generateAIContentDaily',
+      ]],
+    ];
+    for (const [file, needles] of guards) expectSourceContains(file, needles);
   });
 
   test('Spark like/save in-flight locks are viewer-scoped', () => {
