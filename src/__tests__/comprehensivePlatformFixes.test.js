@@ -26,6 +26,13 @@ const mockGetEdgeSet = jest.fn(async () => new Map([
   ['a2', { uid: 'a2', isFollowing: false, requestStatus: 'pending' }],
 ]));
 
+const mockAuthContext = React.createContext(null);
+jest.unstable_mockModule('../context/AuthContextValue.js', () => ({
+  AuthContext: mockAuthContext,
+  useAuth: () => React.useContext(mockAuthContext),
+  useOptionalAuth: () => React.useContext(mockAuthContext),
+}));
+
 jest.unstable_mockModule('../services/firestoreService.js', () => {
   const service = {
     getLikedPostIds: mockGetLiked,
