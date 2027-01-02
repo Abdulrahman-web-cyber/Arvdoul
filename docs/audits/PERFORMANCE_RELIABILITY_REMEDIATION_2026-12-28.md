@@ -70,3 +70,28 @@ npm run check:edge
 
 The measured full-suite count is recorded by `npm run test:record` in
 `docs/verification/latest-run.json`; this document does not duplicate the count.
+
+## Follow-up findings (second pass, 2026-12-28)
+
+The first pass closed the obvious profile-span paths, but a device trace still had two
+different failure modes that the source guards did not catch. This pass fixes the
+remaining lifecycle holes and adds provenance to the trace itself.
+
+| ID | Finding | Root cause | Fix | Guard |
+| --- | --- | --- | --- | --- |
+| P14 | A warm profile could leave the `Attach realtime profile snapshot` span open for the rest of the session (the observed 240 s row) | `resolveWithAuthFallback` returned early when `initialProfileLoaded.current` was already true, so the timeout closed the milestone but not its child span. The separate `generation` early return had the same hole. | Every fallback exit now calls `closeProfileSubSpan` (superseded, warm-resolved, normal timeout, listener error, setup error, teardown). The timeout reason distinguishes "warm identity resolved before listener attach" from a real network timeout. | `startupAndDataLoadingReliability.test.js` checks the warm early return path and the close calls. |
+| P15 | Several timeout races left their timer alive after the work won | Bare `Promise.race([work, new Promise(setTimeout)])` in auth/profile, bootstrap, Firestore, search, Storage, Splash, SetupProfile and ad sync. The timer retained its closure until the deadline and could fire after the component or session was gone. | Use the shared `raceWithTimeout` helper, which always clears the timer in `finally`; keep the explicit adaptive/fixed budget at each call site. | The startup suite now checks every migrated module and the helper's `clearTimeout` contract; `adaptiveTimeoutPolicy` and `profileHardeningSession17` keep the budget assertions. |
+| P16 | Warm boots still awaited Firestore/IndexedDB initialization before returning from the auth callback | The profile listener setup was `await`ed even when the warm profile had already painted the shell. | Warm boots start the listener setup in the background and log a failure; cold boots still await it. The in-flight/generation guards keep one listener per account. | `startupAndDataLoadingReliability.test.js` pins the `void profileSetup.catch(...)` branch. |
+| P17 | Aborting a Sparks load closed the UI span but the service kept reading and formatting the whole page | `activeAbortControllers` existed but the feed never checked the controller signal; the abort listener was also re-added without `once`, and the map entry was never removed. | The feed checks `assertActive()` after cursor resolution, graph resolution and page construction; the inner catch rethrows `AbortError`; the caller signal is bound `{ once: true }`; the controller is deleted in `finally` when it is still the active one. | `startupAndDataLoadingReliability.test.js` pins the checks, the rethrow, the `once` handler and the map cleanup. |
+| P18 | A copied trace could not be compared with a trace captured after a fix, and stages were invisible | The snapshot had no schema version and spans had no causal phase marks. | `DIAGNOSTICS_SCHEMA_VERSION = 3`, exported and stamped on every snapshot; copied traces include the schema version and session epoch; spans carry optional `markStage` marks (Firestore init, listener registration, first snapshot) with per-stage deltas. | `startupAndDataLoadingReliability.test.js` checks the version, the stage API and the copied payload fields. |
+
+### Honest limits after the second pass
+
+- **No production trace is in this workspace.** The 240 s row is explained by the warm
+  early return and the timer/lifecycle holes above; a deployed trace must still confirm
+  the row disappears in the real device profile.
+- **Firestore requests are still not transport-cancellable.** The service stops
+  downstream formatting and rejects the operation, but the in-flight Firestore read may
+  finish on the wire. Treat this as reduced work, not a bandwidth guarantee.
+- **The 12 s mandatory profile read remains intentional.** This pass did not replace it
+  with an unbounded wait; the warm path is the first paint.

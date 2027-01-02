@@ -1295,6 +1295,9 @@ class UltimateVideoService {
   }
 
   async getVideoFeed(userId, options = {}) {
+    let activeController = null;
+    const feedUserKey = userId || 'anonymous_user';
+    try {
     return trackLoadSpan(
       {
         category: 'sparks',
@@ -1308,6 +1311,23 @@ class UltimateVideoService {
         let { lastDocSnapshot } = options;
         let videoCursorSnapshot = null;
         const safeUserId = userId || 'anonymous_user';
+        if (this.activeAbortControllers.has(safeUserId)) {
+          this.activeAbortControllers.get(safeUserId).abort();
+        }
+        const controller = new AbortController();
+        activeController = controller;
+        this.activeAbortControllers.set(safeUserId, controller);
+        if (signal) {
+          signal.addEventListener('abort', () => controller.abort(), { once: true });
+          if (signal.aborted) controller.abort();
+        }
+        const assertActive = () => {
+          if (controller.signal.aborted) {
+            const aborted = new Error('Sparks feed aborted');
+            aborted.name = 'AbortError';
+            throw aborted;
+          }
+        };
 
         const decodedCursor = (!lastDocSnapshot && cursor) ? decodeVideoCursor(cursor) : null;
         const hiddenAuthorsPromise = this._getHiddenAuthors(safeUserId);
@@ -1337,14 +1357,7 @@ class UltimateVideoService {
           }
         }
 
-        if (this.activeAbortControllers.has(safeUserId)) {
-          this.activeAbortControllers.get(safeUserId).abort();
-        }
-        const controller = new AbortController();
-        this.activeAbortControllers.set(safeUserId, controller);
-        if (signal) {
-          signal.addEventListener('abort', () => controller.abort());
-        }
+        assertActive();
 
         if ((feedType === 'following' || feedType === 'friends') && safeUserId !== 'anonymous_user') {
           try {
@@ -1364,6 +1377,7 @@ class UltimateVideoService {
           targetAuthorIds = targetAuthorIds.filter((id) => followerSet.has(id));
         }
 
+        assertActive();
         targetAuthorIds = targetAuthorIds.filter((id) => id && !hiddenAuthors.has(id));
 
         if (targetAuthorIds.length === 0) {
@@ -1498,6 +1512,7 @@ class UltimateVideoService {
         const hasMoreChunks = !usedUnorderedRel && (combined.length > pageLimit || snaps.some((s) => s.docs.length >= pageLimit));
         return { success: true, feed: hydrated, hasMore: hasMoreChunks && Boolean(nextCursor), nextCursor };
       } catch (err) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) throw err;
         logger.warn('[Video] Relationship feed failed', { feedType, error: err?.message });
         // A Following/Friends tab must never silently become the public Sparks
         // feed; that shows strangers under a relationship-only label.
@@ -1566,6 +1581,7 @@ class UltimateVideoService {
         }
       }
 
+      assertActive();
       const rawItems = [];
       const seenCanonicalIds = new Set();
 
@@ -1638,10 +1654,12 @@ class UltimateVideoService {
       }
 
       const hiddenAuthors = await hiddenAuthorsPromise;
+      assertActive();
       const visibleItems = hiddenAuthors.size > 0
         ? rawItems.filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId) && isSafeFeedItem(v) && !isPostExpired(v))
         : rawItems.filter((v) => isSafeFeedItem(v) && !isPostExpired(v));
 
+      assertActive();
       const formattedList = visibleItems
         .map((item) => this._formatVideoItem(item))
         .filter((v) => v && (v.videoUrl || v.muxPlaybackId) && isSafeFeedItem(v) && !isPostExpired(v));
@@ -1762,11 +1780,17 @@ class UltimateVideoService {
         nextCursor,
       };
     } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) throw err;
       logger.warn('[Video] Feed query failed:', err?.message);
       return { success: false, feed: [], hasMore: false, nextCursor: null, error: err?.message || 'video-feed-failed' };
     }
       }
     );
+    } finally {
+      if (activeController && this.activeAbortControllers.get(feedUserKey) === activeController) {
+        this.activeAbortControllers.delete(feedUserKey);
+      }
+    }
   }
 
   async likeVideo(videoId) {

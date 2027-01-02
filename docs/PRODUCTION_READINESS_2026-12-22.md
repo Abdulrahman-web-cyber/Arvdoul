@@ -1,7 +1,9 @@
 # Arvdoul production-readiness review — 2026-12-22
 
 Companion docs: `docs/ENVIRONMENT.md` (runtime matrix and provider ceilings),
-`docs/audits/ARVDOUL_DEFECT_REGISTER.md` Batch 15 (N1099–N1118).
+`docs/audits/ARVDOUL_DEFECT_REGISTER.md` Batch 15 (N1099–N1118),
+`docs/audits/PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md` (P01–P18), and
+`docs/audits/PRODUCTION_READINESS_PROGRAMME_2026-12-28.md` (programme registers).
 
 ## Verdict
 
@@ -169,13 +171,13 @@ https://paystack.com/, Google AdSense https://support.google.com/adsense/.
   `envTemplateCoverage`, `turnCredentials`, `launchFlagDefaults`,
   `loggerTelemetryConsent`, `cspHardeningGuard`, `callableRoutingCoverage`,
   `sparksArchitecture`, `sharedConfigSync`, `monetizationFlows`.
-- Full Jest: **472/472 suites, 4,586 passed, 5 skipped, 0 failed**
+- Full Jest (2026-12-28 follow-up): **477/477 suites, 4,633 passed, 5 skipped, 0 failed**
   (`npm run test:record`, 2026-12-28; `docs/verification/latest-run.json`).
-- Coverage (`npm run test:coverage`): last measured 33.8% statements /
-  30.6% branches / 30.3% functions / 35.5% lines, above the 32/28/28/33 floors.
+- Coverage (`npm run test:coverage`, follow-up run): 34.17% statements /
+  30.37% branches / 31.88% functions / 36.06% lines, above the 32/28/28/33 floors.
 - ESLint crash-bug gate: 0 errors. `npm run check:edge`: 7/7 Edge entrypoints
-  type-check cleanly, 13 Edge pure-logic tests pass. `npm run build`: clean;
-  bundle budget passes at 10,342.3 KiB total JS (750 KiB per chunk / 11 MiB total ceiling).
+  type-check cleanly, 19 Edge pure-logic tests pass. `npm run build`: clean;
+  bundle budget passes at 10,394.5 KiB total JS (750 KiB per chunk / 11 MiB total ceiling).
 - **Verified in this container:** the Firestore emulator journeys now run:
   21 suites / 225 tests pass with rules loaded (`firebase emulators:exec --only
   firestore`), including `firestoreRulesCompile`, `twoAccountJourneys` and the

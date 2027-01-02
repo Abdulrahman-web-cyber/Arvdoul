@@ -1,4 +1,5 @@
 import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 // src/services/firestoreService.js
 
 import { countersManager } from '../utils/CountersManager.js';
@@ -250,10 +251,11 @@ class EnterpriseFirestoreService {
       let currentUser = auth?.currentUser;
       if (!currentUser && typeof auth?.authStateReady === 'function') {
         try {
-          await Promise.race([
+          await raceWithTimeout(
             auth.authStateReady(),
-            new Promise((res) => setTimeout(res, adaptiveTimeoutMs(15000)))
-          ]);
+            15000,
+            { timeoutError: 'Auth state readiness timeout' },
+          );
           currentUser = auth.currentUser;
         } catch (error) { logIgnored('src/services/firestoreService.js:236')(error);
           /* authStateReady raced the timeout; fall back to currentUser */

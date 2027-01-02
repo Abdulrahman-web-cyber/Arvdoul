@@ -11,6 +11,7 @@ import { countersManager } from '../utils/CountersManager.js';
 import { IDENTITY_INFO_FIELDS, CREATOR_INFO_FIELDS, pickDisplayName } from './profileReadModel.js';
 import { removeWarmSearch } from '../utils/localContentCache.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { collection, doc, getDoc, query as firestoreQuery, where, orderBy, limit as firestoreLimit, getDocs, startAfter, documentId } from "firebase/firestore";
 
 function enhanceError(error, defaultMessage) {
@@ -787,10 +788,11 @@ class UltimateSearchService {
         && page === 0
       );
       const sponsoredPromise = shouldFetchSponsored
-        ? Promise.race([
+        ? raceWithTimeout(
             this._getSponsoredResult(query, resolvedViewerId).catch(() => null),
-            new Promise((resolve) => setTimeout(() => resolve(null), 400)),
-          ])
+            400,
+            { fallback: null, adaptive: false },
+          )
         : Promise.resolve(null);
 
       const hasFallbackCursor = Boolean(cursorByIndex && Object.keys(cursorByIndex).length > 0);

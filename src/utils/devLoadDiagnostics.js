@@ -17,6 +17,9 @@ const SLOW_SPAN_THRESHOLD_MS = 220;
 const CRITICAL_SPAN_THRESHOLD_MS = 900;
 const MAX_RECENT_SPANS = 90;
 const MAX_BOOT_TIMELINE = 24;
+// Bumped when the trace shape or timing semantics change. A trace without the
+// current version cannot be compared with a trace captured after a fix.
+export const DIAGNOSTICS_SCHEMA_VERSION = 3;
 
 const BOOT_T0 = typeof performance !== 'undefined' && typeof performance.now === 'function'
   ? performance.now()
@@ -53,6 +56,7 @@ const BOTTLENECK_HINTS = {
 
 const EMPTY_SNAPSHOT = Object.freeze({
   enabled: false,
+  schemaVersion: DIAGNOSTICS_SCHEMA_VERSION,
   bootElapsedMs: 0,
   activeSpans: [],
   slowActiveSpans: [],
@@ -205,6 +209,8 @@ export function getDevLoadSnapshot() {
 
   cachedSnapshot = {
     enabled: true,
+    schemaVersion: DIAGNOSTICS_SCHEMA_VERSION,
+    sessionEpoch: diagnosticsEpoch,
     bootElapsedMs: Math.max(0, Math.round(nowMs())),
     activeSpans,
     slowActiveSpans,
@@ -299,6 +305,7 @@ export function startLoadSpan({
     : Math.round((effectiveStartPerf - BOOT_T0) * 10) / 10;
   let ended = false;
 
+  const stages = [];
   const spanRecord = {
     id,
     category,
@@ -309,6 +316,7 @@ export function startLoadSpan({
     startedAtRel: effectiveStartRel,
     startedAtPerf: effectiveStartPerf,
     startedAtAbs: absNowMs(),
+    stages,
     bottleneckHint: classifyBottleneckHint(category, reason, 0, cacheStatus),
   };
 
@@ -316,7 +324,7 @@ export function startLoadSpan({
   syncTickLoop();
   emitChange();
 
-  return function finishSpan(finishMeta = {}) {
+  function finishSpan(finishMeta = {}) {
     if (ended) return;
     ended = true;
     activeMap.delete(id);
@@ -353,6 +361,10 @@ export function startLoadSpan({
       cacheStatus: resolvedCacheStatus,
       startedAtRel: effectiveStartRel,
       durationMs,
+      stages: stages.map((stage, index) => ({
+        ...stage,
+        deltaMs: Math.max(0, Math.round((stage.atPerf - (index > 0 ? stages[index - 1].atPerf : effectiveStartPerf)) * 10) / 10),
+      })),
       status: errorMsg
         ? 'error'
         : durationMs >= CRITICAL_SPAN_THRESHOLD_MS && resolvedCacheStatus !== 'hit'
@@ -370,7 +382,22 @@ export function startLoadSpan({
 
     syncTickLoop();
     emitChange();
+  }
+
+  // Stage marks split one span into causally ordered phases. They are recorded
+  // only in dev; the finish handle remains the same callable surface.
+  finishSpan.markStage = (name, detail = '') => {
+    if (ended || !name) return;
+    stages.push({
+      name: String(name),
+      detail: String(detail || ''),
+      atPerf: perfNow(),
+    });
+    snapshotDirty = true;
+    emitChange();
   };
+
+  return finishSpan;
 }
 
 export async function trackLoadSpan(meta, asyncFn) {
@@ -381,6 +408,7 @@ export async function trackLoadSpan(meta, asyncFn) {
       setReason: () => {},
       setTarget: () => {},
       setOutcome: () => {},
+      markStage: () => {},
     });
   }
 
@@ -412,6 +440,7 @@ export async function trackLoadSpan(meta, asyncFn) {
       else if (outcome === 'network') cacheStatusOverride = 'network';
       else if (outcome) reasonOverride = outcome;
     },
+    markStage: (name, detail = '') => finish.markStage?.(name, detail),
   };
 
   const signal = meta?.signal;

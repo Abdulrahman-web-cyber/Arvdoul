@@ -18,7 +18,8 @@ describe('profile hardening', () => {
   it('profile side reads use the adaptive timeout budget', () => {
     const userService = read('src/services/userService.js');
     expect(userService).toContain('adaptiveTimeoutMs(ms, { minMs: 1 })');
-    expect(userService).toContain('adaptiveTimeoutMs(12000)');
+    expect(userService).toContain('12000');
+    expect(userService).toContain('raceWithTimeout');
     expect(read('src/store/profileStore.js')).toContain('adaptiveTimeoutMs(ms, { minMs: 1 })');
     expect(read('src/screens/Profile/ProfilePublicScreen.jsx')).toContain('adaptiveTimeoutMs(6000)');
   });
