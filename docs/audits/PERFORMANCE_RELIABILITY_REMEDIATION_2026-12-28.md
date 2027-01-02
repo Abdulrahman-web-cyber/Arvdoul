@@ -216,9 +216,30 @@ ordering, not because of the asset rules.
 | P52 | A contract 404 could not be distinguished from a missing local route in a trace | `supabaseEdgeClient` built a generic `functions/not-found` error and discarded the exact deployed endpoint. | Errors now carry `endpoint`, `gatewayFunction` and `contractMismatch`; this is diagnostic metadata, not a fallback. | `startupAndDataLoadingReliability.test.js` source contract; route coverage remains `supabaseGatewayDispatchCoverage.test.js`. |
 | P53 | The span lifecycle was only tested through source strings | `IS_DEV` is false under Jest, so the real tracker was never exercised; the cancellation/stale fixes had no executable regression test. | A test-only opt-in loads the real diagnostics module and exercises active/done, cancelled (not a network miss, not slow) and cache-hit/coalesced outcomes. | `devLoadDiagnosticsLifecycle.test.js` (hard-failing `guards` job). |
 
+### Preview deployment evidence
+
+The PR preview deployment (`arvdoul-8057b--pr103-perf-delivery-cache-vqhkro2s.web.app`)
+was checked with real HTTP responses on 2026-12-28:
+
+- `/assets/index-DHimjhXv.js` and `/assets/index-lRFqyWni.css` return
+  `Cache-Control: public, max-age=31536000, immutable` and the correct JavaScript/CSS
+  content type.
+- `/assets/default-profile.png` returns `public, max-age=86400`.
+- `/sw.js` returns `no-cache, max-age=0`; `/manifest.json` returns `max-age=3600`;
+  `/` and `/profile/someone` return `no-cache`.
+- `/icons/icon-192.png` and `/icons/icon-512.png` return `200 image/png`.
+- The deployed service worker contains `CACHE_NAME = 'arvdoul-v8-717ef56e'` and
+  `NAVIGATION_NETWORK_TIMEOUT_MS = 1200`.
+
+A missing hashed asset (`/assets/does-not-exist-abc123.js`) still receives the SPA
+`index.html` with `200 text/html` and the asset immutable cache header. That is Firebase
+Hosting's rewrite behaviour, not the header-order bug; it is recorded as a residual
+stale-chunk risk rather than claimed as fixed.
+
 ### What this pass does not claim
 
-- The hosting header fix changes the **cache policy**; it is not a measured device
+- The hosting header fix is verified against the preview, but it is not a measured
+  production-device latency number.
   latency number. Repeat visits should avoid re-downloading the ~10.4 MiB JS bundle, but
   that must be confirmed against a deployed Hosting response (`Cache-Control` on a real
   `/assets/*.js`).
