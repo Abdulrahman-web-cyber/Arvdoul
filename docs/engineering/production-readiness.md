@@ -84,7 +84,7 @@ not configured in this repository. Do not claim a target without the drill.
 
 `firestore.rules` (authorization), Edge Firebase ID-token verification,
 `functions/rateLimit.js` (server-side per-user limits), App Check on the Firebase
-callable path (the Edge gateways do **not** verify App Check yet), the
+callable path and default-on Edge App Check verification (live attestation still requires the deployed site key and `ENFORCE_APP_CHECK=true`), the
 `index.html` meta CSP and the `firebase.json` headers. Client-side "security"
 services were removed (`securityServices.test.js` bans their return).
 

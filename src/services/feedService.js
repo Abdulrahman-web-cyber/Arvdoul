@@ -19,6 +19,7 @@ import {
   isMissingIndexError,
 } from '../utils/sparkIndexHints.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { readFeedbackSnapshots } from '../utils/recommendationFeedback.js';
 
 export { raceWithTimeout };
 
@@ -197,6 +198,7 @@ class UltimateFeedService {
     this.cursorStore = new Map();
     this.notInterestedPosts = new Map();
     this.interestVectorCache = new Map();
+    this.feedbackCache = new Map();
     this._pendingVectorFlushes = new Set();
     this._flushBound = false;
     this.activeUsers = new Set();
@@ -666,6 +668,55 @@ class UltimateFeedService {
       this._setBoundedMap(this.sessionStateCache, userId, { state: fallback, ts: Date.now() }, 20);
       return fallback;
     });
+  }
+
+  /**
+   * Durable recommendation feedback. Session state is device-scoped and can be
+   * lost when storage is cleared; the owner-scoped `user_feedback` row is the
+   * source that must survive a reinstall or a second device. The read is one
+   * bounded owner query (the rules permit own reads) and the result is cached
+   * for five minutes. A failed read fails open: losing a preference must not
+   * break the feed, but a successful row must keep suppressing the post.
+   */
+  async _loadPersistentFeedback(userId) {
+    if (this.offlineMode || !userId || userId === 'guest_user') {
+      return { postIds: new Set(), signals: new Set() };
+    }
+    const cached = this.feedbackCache.get(userId);
+    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+      return cached.value;
+    }
+    const empty = { postIds: new Set(), signals: new Set() };
+    try {
+      await this._ensureInitialized();
+      const { collection, query, where, getDocs, limit } = this.firestoreMethods;
+      const snap = await getDocs(query(
+        collection(this.firestore, 'user_feedback'),
+        where('userId', '==', userId),
+        limit(200),
+      ));
+      const value = readFeedbackSnapshots(snap);
+      this._setBoundedMap(this.feedbackCache, userId, { value, ts: Date.now() }, 50);
+      return value;
+    } catch (error) {
+      logger.debug('Persistent recommendation feedback unavailable', { userId, error: error?.message });
+      return empty;
+    }
+  }
+
+  _mergePersistentFeedback(state, feedback) {
+    if (!state || !feedback) return state;
+    const hiddenPosts = new Set(state.hiddenPosts || []);
+    const notInterested = new Set(state.notInterested || []);
+    for (const id of feedback.postIds || []) if (id) hiddenPosts.add(id);
+    for (const signal of feedback.signals || []) if (signal) notInterested.add(signal);
+    // The session document is remote state. A user with hundreds of feedback
+    // rows must not turn it into a multi-thousand-element document.
+    return {
+      ...state,
+      hiddenPosts: Array.from(hiddenPosts).slice(0, 200),
+      notInterested: Array.from(notInterested).slice(0, 200),
+    };
   }
 
   async _flushSessionStateNow(userId) {
@@ -2275,9 +2326,11 @@ class UltimateFeedService {
         : []
     );
 
-    const sessionState = sessionRes.status === 'fulfilled' && sessionRes.value
+    const baseSessionState = sessionRes.status === 'fulfilled' && sessionRes.value
       ? sessionRes.value
       : { sessionSeed: Math.random(), lastAuthor: null, seenPosts: [], hiddenPosts: [], notInterested: [], topicStreaks: {} };
+    const persistentFeedback = await this._loadPersistentFeedback(userId);
+    const sessionState = this._mergePersistentFeedback(baseSessionState, persistentFeedback);
     let sessionSeed = sessionState.sessionSeed;
     let hiddenPosts = new Set(sessionState.hiddenPosts || []);
     let notInterestedPosts = new Set(sessionState.notInterested || []);
@@ -2312,6 +2365,7 @@ class UltimateFeedService {
           .filter((p) => {
             if (!p?.id || excludeOnPage.has(p.id) || seenOnPage.has(p.id)) return false;
             if (!this._isPostVisibleForViewer(p, userId, hidden)) return false;
+            if (hiddenPosts.has(p.id) || notInterestedPosts.has(p.id)) return false;
             seenOnPage.add(p.id);
             return true;
           })
@@ -3165,7 +3219,20 @@ class UltimateFeedService {
 
     const { collection, addDoc, serverTimestamp } = this.firestoreMethods;
     const feedbackRef = collection(this.firestore, 'user_feedback');
-    await addDoc(feedbackRef, { userId, postId, type: 'demote', reason, createdAt: serverTimestamp() });
+    const signals = {
+      topics: Array.isArray(postDetails?.topics) ? postDetails.topics.slice(0, 20) : [],
+      tags: Array.isArray(postDetails?.hashtags) ? postDetails.hashtags.slice(0, 20) : [],
+      authorId: postDetails?.authorId || postDetails?.userId || null,
+    };
+    await addDoc(feedbackRef, {
+      userId,
+      postId,
+      type: 'demote',
+      reason,
+      ...signals,
+      createdAt: serverTimestamp(),
+    });
+    this.feedbackCache.delete(userId);
     this.clearUserCache(userId);
     return { success: true };
   }
@@ -3589,6 +3656,7 @@ class UltimateFeedService {
     for (const key of this._activeScrollSeen.keys()) if (key.startsWith(`${userId}:`)) this._activeScrollSeen.delete(key);
     for (const key of this._sourceBuffers.keys()) if (key.endsWith(`:${userId}`)) this._sourceBuffers.delete(key);
     this.sessionStateCache.delete(userId);
+    this.feedbackCache.delete(userId);
     // Preference entries are namespaced (`user_prefs_<uid>`,
     // `feed_weights_user_<uid>`); deleting the bare uid left the previous
     // account's feed weights alive for the next session on a shared device.
@@ -3634,6 +3702,7 @@ class UltimateFeedService {
     this.boostCounters.clear();
     this.mlCache.clear();
     this.interestVectorCache.clear();
+    this.feedbackCache.clear();
   }
 
   destroy() {

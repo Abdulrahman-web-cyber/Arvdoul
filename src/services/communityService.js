@@ -839,11 +839,46 @@ class CommunityService {
   }
 
   /**
+   * Rank a candidate pool, then cap how many communities one owner or category
+   * can occupy. A single prolific owner otherwise fills every recommendation
+   * slot and the surface stops being discovery.
+   */
+  _rankRecommendedCommunities(candidates, limitNum) {
+    const ranked = [...candidates].sort((a, b) => {
+      const memberDelta = (Number(b.stats?.memberCount) || 0) - (Number(a.stats?.memberCount) || 0);
+      if (memberDelta !== 0) return memberDelta;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    const selected = [];
+    const ownerCounts = new Map();
+    const categoryCounts = new Map();
+    for (const community of ranked) {
+      const owner = community.createdBy || community.ownerId || community.id;
+      const category = String(community.category || 'general').toLowerCase();
+      if ((ownerCounts.get(owner) || 0) >= 2) continue;
+      if ((categoryCounts.get(category) || 0) >= 2) continue;
+      selected.push(community);
+      ownerCounts.set(owner, (ownerCounts.get(owner) || 0) + 1);
+      categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
+      if (selected.length >= limitNum) return selected;
+    }
+    // A sparse pool must still fill the surface; diversity is a preference,
+    // not a reason to show an empty rail.
+    for (const community of ranked) {
+      if (selected.some((entry) => entry.id === community.id)) continue;
+      selected.push(community);
+      if (selected.length >= limitNum) break;
+    }
+    return selected;
+  }
+
+  /**
    * Generates a recommended communities list for users (v8.0)
    */
   async getRecommendedCommunities(userId, limitNum = 5) {
     await this.initialize();
     limitNum = Math.min(50, Math.max(1, Number(limitNum) || 5));
+    const candidateLimit = Math.min(60, Math.max(limitNum * 6, 30));
     const recBase = [
       where('isDeleted', '==', false),
       where('discoveryEnabled', '==', true),
@@ -851,27 +886,26 @@ class CommunityService {
     ];
     let snapshot;
     if (hasSparkIndexHint('comm_rec_pop')) {
-      snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(Math.max(limitNum + 15, 25))));
+      snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(candidateLimit)));
     } else {
       try {
         snapshot = await getDocs(query(
           collection(this.db, 'communities'),
           ...recBase,
           orderBy('stats.memberCount', 'desc'),
-          limit(limitNum + 5)
+          limit(candidateLimit)
         ));
       } catch (err) {
         if (!isMissingIndexError(err)) throw err;
         markSparkIndexMissing('comm_rec_pop');
-        snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(Math.max(limitNum + 15, 25))));
+        snapshot = await getDocs(query(collection(this.db, 'communities'), ...recBase, limit(candidateLimit)));
       }
     }
     const hidden = await this._getHiddenAuthors(userId);
-    return snapshot.docs
+    const eligible = snapshot.docs
       .map(doc => ({ id: doc.id, ...doc.data() }))
-      .sort((a, b) => (Number(b.stats?.memberCount) || 0) - (Number(a.stats?.memberCount) || 0))
-      .filter(c => !c.members?.[userId] && !hidden.has(c.createdBy || c.ownerId))
-      .slice(0, limitNum);
+      .filter(c => !c.members?.[userId] && !hidden.has(c.createdBy || c.ownerId));
+    return this._rankRecommendedCommunities(eligible, limitNum);
   }
 
   async getCommunityChannels(communityId, { forceRefresh = false } = {}) {

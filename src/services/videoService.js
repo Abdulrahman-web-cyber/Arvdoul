@@ -8,6 +8,7 @@ import { openDB } from 'idb';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { readFeedbackSnapshots } from '../utils/recommendationFeedback.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -357,6 +358,7 @@ class UltimateVideoService {
     this.videoListenerCounts = new Map();
     this.userListenerCounts = new Map();
     this.activeAbortControllers = new Map();
+    this.feedbackCache = new Map();
 
     this.fns = {
       createMuxUpload: null,
@@ -1294,6 +1296,78 @@ class UltimateVideoService {
     return getSocialGraphService().getHiddenAuthorIds(userId);
   }
 
+  async _getRecommendationFeedback(userId) {
+    if (!userId || userId === 'anonymous_user') {
+      return { postIds: new Set(), signals: new Set() };
+    }
+    const cached = this.feedbackCache.get(userId);
+    if (cached && Date.now() - cached.ts < 5 * 60 * 1000) return cached.value;
+    const empty = { postIds: new Set(), signals: new Set() };
+    try {
+      const { collection, query, where, getDocs, limit } = await import('firebase/firestore');
+      const snap = await getDocs(query(
+        collection(this.firestore, 'user_feedback'),
+        where('userId', '==', userId),
+        limit(200),
+      ));
+      const value = readFeedbackSnapshots(snap);
+      if (!this.feedbackCache.has(userId) && this.feedbackCache.size >= 50) {
+        this.feedbackCache.delete(this.feedbackCache.keys().next().value);
+      }
+      this.feedbackCache.set(userId, { value, ts: Date.now() });
+      return value;
+    } catch (error) {
+      logger.debug('[Video] Recommendation feedback unavailable', { userId, error: error?.message });
+      return empty;
+    }
+  }
+
+  _diversifySparks(ranked, limit) {
+    if (!Array.isArray(ranked) || ranked.length === 0) return [];
+    const selected = [];
+    const overflow = [];
+    const creatorCounts = new Map();
+    let lastCreator = null;
+    for (const item of ranked) {
+      const creator = item?.authorId || item?.creatorId || item?.creator?.id || item?.userId || item?.id;
+      const count = creatorCounts.get(creator) || 0;
+      if (creator === lastCreator || count >= 2) {
+        overflow.push(item);
+        continue;
+      }
+      selected.push(item);
+      creatorCounts.set(creator, count + 1);
+      lastCreator = creator;
+      if (selected.length >= limit) break;
+    }
+    if (selected.length < limit) {
+      const chosen = new Set(selected.map((item) => item.id));
+      for (const item of overflow) {
+        if (chosen.has(item.id)) continue;
+        selected.push(item);
+        if (selected.length >= limit) break;
+      }
+    }
+    return selected.slice(0, limit);
+  }
+
+  _isSuppressedByFeedback(item, feedback) {
+    if (!item || !feedback) return false;
+    if (feedback.postIds?.has?.(item.id) || feedback.postIds?.has?.(item.canonicalPostId)) return true;
+    const authorId = item.authorId || item.userId || item.creatorId || item.creator?.id;
+    return Boolean(authorId && feedback.signals?.has?.(`creator_${authorId}`));
+  }
+
+  async recordRecommendationFeedback(videoId, reason = 'not_interested') {
+    await this.ensureInitialized();
+    const userId = this.auth?.currentUser?.uid;
+    if (!userId) throw new Error('Authentication required');
+    const { getFeedService } = await import('./feedService.js');
+    await getFeedService().demotePost(userId, videoId, reason);
+    this.feedbackCache.delete(userId);
+    return { success: true };
+  }
+
   async getVideoFeed(userId, options = {}) {
     let activeController = null;
     const feedUserKey = userId || 'anonymous_user';
@@ -1331,6 +1405,7 @@ class UltimateVideoService {
 
         const decodedCursor = (!lastDocSnapshot && cursor) ? decodeVideoCursor(cursor) : null;
         const hiddenAuthorsPromise = this._getHiddenAuthors(safeUserId);
+        const feedbackPromise = this._getRecommendationFeedback(safeUserId);
 
         if (decodedCursor) {
           try {
@@ -1363,12 +1438,13 @@ class UltimateVideoService {
           try {
             const { getSocialGraphService } = await import('./socialGraphService.js');
             const graph = getSocialGraphService();
-            const [followResult, followerResult, hiddenAuthors] = await Promise.all([
+            const [followResult, followerResult, hiddenAuthors, feedback] = await Promise.all([
               graph.listEdges(safeUserId, 'following', { limit: 300 }),
               feedType === 'friends'
                 ? graph.listEdges(safeUserId, 'followers', { limit: 300 })
                 : Promise.resolve(null),
               hiddenAuthorsPromise,
+              feedbackPromise,
             ]);
         let targetAuthorIds = Array.isArray(followResult?.ids) ? followResult.ids : [];
 
@@ -1469,8 +1545,10 @@ class UltimateVideoService {
         snaps.forEach((s) => {
           s.docs.forEach((d) => {
             if (!seen.has(d.id)) {
+              const item = { id: d.id, _sourceCollection: 'posts', ...d.data() };
+              if (this._isSuppressedByFeedback(item, feedback)) return;
               seen.add(d.id);
-              combined.push(this._formatVideoItem({ id: d.id, _sourceCollection: 'posts', ...d.data() }));
+              combined.push(this._formatVideoItem(item));
             }
           });
         });
@@ -1653,11 +1731,12 @@ class UltimateVideoService {
         });
       }
 
-      const hiddenAuthors = await hiddenAuthorsPromise;
+      const [hiddenAuthors, feedback] = await Promise.all([hiddenAuthorsPromise, feedbackPromise]);
       assertActive();
-      const visibleItems = hiddenAuthors.size > 0
-        ? rawItems.filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId) && isSafeFeedItem(v) && !isPostExpired(v))
-        : rawItems.filter((v) => isSafeFeedItem(v) && !isPostExpired(v));
+      const visibleItems = rawItems
+        .filter((v) => !hiddenAuthors.has(v.authorId || v.userId || v.creatorId))
+        .filter((v) => !this._isSuppressedByFeedback(v, feedback))
+        .filter((v) => isSafeFeedItem(v) && !isPostExpired(v));
 
       assertActive();
       const formattedList = visibleItems
@@ -1727,14 +1806,18 @@ class UltimateVideoService {
             for (const tag of tags) {
               affinity += Number(interestVector?.[tag] || 0);
             }
+            const disliked = tags.some((tag) => (
+              feedback.signals?.has?.(`tag_${tag}`)
+              || feedback.signals?.has?.(`topic_${tag}`)
+            ));
             // `createSpark` writes a real `rankingScore: 0` for a new spark, so
             // `|| 0.5` fabricated a mid score for every unscored video — it beat
             // the whole freshness term and inverted the For-You order.
-            const score = (Number(item.rankingScore ?? 0) * 0.35) +
+            const baseScore = (Number(item.rankingScore ?? 0) * 0.35) +
               (Math.log1p(weightedEngagement) * 0.25) +
               (freshness * 0.20) +
               (Math.min(2.5, Math.max(-1.0, affinity)) * 0.35);
-            return { item, score };
+            return { item, score: disliked ? baseScore * 0.22 : baseScore };
           });
           scored.sort((a, b) => b.score - a.score);
           rankedList = scored.map((s) => s.item);
@@ -1747,7 +1830,7 @@ class UltimateVideoService {
         }
       }
 
-      const pageItems = rankedList.slice(0, pageLimit);
+      const pageItems = this._diversifySparks(rankedList, pageLimit);
       const [, hydrated] = await Promise.all([
         this._hydrateVideoMediaUrls(pageItems).catch(logIgnored('videoService:hydrate-feed-media')),
         this._hydrateViewerVideoState(pageItems, safeUserId),
@@ -2449,6 +2532,7 @@ const videoService = {
   getVideo: (id, o) => getVideoService().getVideo(id, o),
   getVideosByUser: (uid, o) => getVideoService().getVideosByUser(uid, o),
   getVideoFeed: (uid, o) => getVideoService().getVideoFeed(uid, o),
+  recordRecommendationFeedback: (vid, reason) => getVideoService().recordRecommendationFeedback(vid, reason),
   likeVideo: (vid) => getVideoService().likeVideo(vid),
   recordVideoView: (vid, wd) => getVideoService().recordVideoView(vid, wd),
   shareVideo: (vid, p) => getVideoService().shareVideo(vid, p),

@@ -289,12 +289,25 @@ export default function ExploreScreen() {
       }), "People"),
       bounded(searchService.getFacetValues("posts", "hashtags", "", { hitsPerPage: 12 }), "Topics"),
       bounded(getVideoService().getVideoFeed(viewerId, { feedType: "sparks", limit: 8 }), "Sparks"),
-      bounded(getCommunityService().listCommunities({
-        sortBy: "popular",
-        viewerId,
-        page: 1,
-        forceRefresh: force,
-      }), "Communities"),
+      bounded((async () => {
+        const service = getCommunityService();
+        if (viewerId) {
+          try {
+            const recommended = await service.getRecommendedCommunities(viewerId, 8);
+            if (Array.isArray(recommended) && recommended.length > 0) {
+              return { communities: recommended };
+            }
+          } catch (error) {
+            logIgnored('src/screens/ExploreScreen.jsx:communitiesRecommended')(error);
+          }
+        }
+        return service.listCommunities({
+          sortBy: "popular",
+          viewerId,
+          page: 1,
+          forceRefresh: force,
+        });
+      })(), "Communities"),
       bounded(getEventService().listEvents({
         sortBy: "upcoming",
         notPast: true,

@@ -18,8 +18,10 @@ android {
     defaultConfig {
         applicationId "com.arvdoul.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0.0"
+        // Keep these in gradle.properties so every release can be identified
+        // without editing generated Android source.
+        versionCode = (findProperty('arvdoulVersionCode') ?: '1').toInteger()
+        versionName = findProperty('arvdoulVersionName') ?: '1.0.0'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -27,10 +29,27 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (System.getenv('ARVDOUL_RELEASE_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('ARVDOUL_RELEASE_KEYSTORE'))
+                storePassword System.getenv('ARVDOUL_RELEASE_STORE_PASSWORD')
+                keyAlias System.getenv('ARVDOUL_RELEASE_KEY_ALIAS')
+                keyPassword System.getenv('ARVDOUL_RELEASE_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // A release build without the operator's keystore is unsigned on
+            // purpose: committing a signing key would make every build equally
+            // compromised. CI produces debug artifacts only until the key exists.
+            if (System.getenv('ARVDOUL_RELEASE_KEYSTORE')) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

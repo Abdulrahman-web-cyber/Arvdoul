@@ -115,6 +115,8 @@ describe('Round 5 — update paths are as bounded as create paths', () => {
     const feedback = block('match /user_feedback/{feedbackId} {', '// ==================== VIEW EVENTS');
     expect(feedback).toContain("request.resource.data.get('postId', null) == resource.data.get('postId', null)");
     expect(feedback).toContain("request.resource.data.get('details', '').size() <= 2000");
+    expect(feedback).toContain("request.resource.data.get('topics', []).size() <= 20");
+    expect(feedback).toContain("request.resource.data.get('authorId', '').size() <= 200");
   });
 
   test('AI creation update pins the owner and bounds prompt/result', () => {

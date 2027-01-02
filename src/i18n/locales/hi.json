@@ -268,5 +268,21 @@
       "yesterday": "कल",
       "earlier": "पहले"
     }
+  },
+  "offline": {
+    "connectionStatus": "कनेक्शन और सिंक स्थिति",
+    "titleOnline": "आप ऑनलाइन हैं",
+    "titleOffline": "आप ऑफ़लाइन हैं",
+    "subtitleOnline": "लंबित बदलाव अपने आप सिंक हो जाते हैं।",
+    "subtitleOffline": "कनेक्शन लौटने पर कतार में रखे बदलाव सिंक होंगे।",
+    "pendingOne": "{{count}} लंबित बदलाव",
+    "pendingMany": "{{count}} लंबित बदलाव",
+    "allSynced": "सभी बदलाव सिंक हो गए",
+    "syncing": "सिंक हो रहा है…",
+    "lastSynced": "अंतिम सिंक: {{time}}",
+    "neverSynced": "कभी नहीं",
+    "syncNow": "अभी सिंक करें",
+    "syncError": "सिंक शुरू नहीं हो सका। आपके बदलाव इस डिवाइस पर कतार में हैं।",
+    "inspectPending": "लंबित कार्य देखें"
   }
 }
