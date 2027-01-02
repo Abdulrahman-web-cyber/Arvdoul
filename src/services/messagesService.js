@@ -10,6 +10,7 @@ import { filterLiveMessages, isMessageExpired } from '../utils/messageExpiry.js'
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { pickDisplayName, resolveActorName } from './profileReadModel.js';
 import { extractMentions, resolveHandleToUser } from '../utils/entityParser.js';
 import { auditLogger } from '../utils/AuditLogger.js';
@@ -72,6 +73,10 @@ const MESSAGING_CONFIG = {
       PROFILES: 1800,
     },
     READ_BATCH_SIZE: 30,
+    // A safety graph read must be bounded: an inbox must never wait minutes
+    // for a blocked-pair scan. On timeout the warm both-direction snapshot is
+    // used; if that is unavailable the inbox is withheld rather than leaking.
+    BLOCK_GRAPH_TIMEOUT_MS: 6000,
     TYPING_INDICATOR_TIMEOUT: 3000,
     RECONNECT_ATTEMPTS: 10,
     OFFLINE_QUEUE_SIZE: 1000,
@@ -1245,7 +1250,12 @@ class UltimateMessagingService {
     if (!userId) return { ids: new Set(), complete: true, failure: null };
     try {
       const { getSocialGraphService } = await import('./socialGraphService.js');
-      const ids = await getSocialGraphService().getBlockedPairIds(userId);
+      const ids = await raceWithTimeout(
+        getSocialGraphService().getBlockedPairIds(userId),
+        MESSAGING_CONFIG.PERFORMANCE.BLOCK_GRAPH_TIMEOUT_MS,
+        { fallback: null },
+      );
+      if (!ids) throw new Error('Blocked relationship graph timed out');
       return { ids, complete: true, failure: null };
     } catch (err) {
       // A safety read must fail closed; the warm snapshot is only accepted when
@@ -4962,28 +4972,54 @@ class UltimateMessagingService {
     // Security rule on `last_messages` calls `get()` on `conversations/{cid}` per doc;
     // Firestore rejects queries that evaluate more than 10 `get()` calls in one request.
     const batchSize = Math.min(10, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE || 10);
+    const chunks = [];
     for (let i = 0; i < ids.length; i += batchSize) {
-      const chunk = ids.slice(i, i + batchSize);
-      try {
-        const snap = await this.fs.getDocs(
-          this.fs.query(
-            this.fs.collection(this.firestore, 'last_messages'),
-            this.fs.where(documentId(), 'in', chunk),
-            this.fs.limit(chunk.length)
-          )
-        );
-        snap.forEach(d => map.set(d.id, d.data()));
-      } catch (err) {
-        logger.warn('[messagesService] last-message batch failed; falling back per conversation', { error: err?.message });
-        const singles = await Promise.allSettled(
-          chunk.map((id) => this.fs.getDoc(this.fs.doc(this.firestore, 'last_messages', id)))
-        );
-        singles.forEach((res) => {
-          if (res.status === 'fulfilled' && res.value?.exists?.()) {
-            map.set(res.value.id, res.value.data());
+      chunks.push(ids.slice(i, i + batchSize));
+    }
+    // The chunks are independent. Running ten sequential round trips was the
+    // inbox's dominant cold-path cost; keep the per-request limit but overlap a
+    // bounded number of chunks.
+    const results = new Array(chunks.length);
+    let nextChunk = 0;
+    const worker = async () => {
+      while (nextChunk < chunks.length) {
+        const chunkIndex = nextChunk++;
+        const chunk = chunks[chunkIndex];
+        try {
+          const snap = await this.fs.getDocs(
+            this.fs.query(
+              this.fs.collection(this.firestore, 'last_messages'),
+              this.fs.where(documentId(), 'in', chunk),
+              this.fs.limit(chunk.length)
+            )
+          );
+          const entries = [];
+          if (Array.isArray(snap?.docs)) {
+            snap.docs.forEach((d) => entries.push([d.id, d.data()]));
+          } else if (typeof snap?.forEach === 'function') {
+            snap.forEach((d) => entries.push([d.id, d.data()]));
           }
-        });
+          results[chunkIndex] = entries;
+        } catch (err) {
+          logger.warn('[messagesService] last-message batch failed; falling back per conversation', { error: err?.message });
+          if (typeof this.fs.doc !== 'function' || typeof this.fs.getDoc !== 'function') {
+            results[chunkIndex] = [];
+            continue;
+          }
+          const singles = await Promise.allSettled(
+            chunk.map((id) => this.fs.getDoc(this.fs.doc(this.firestore, 'last_messages', id)))
+          );
+          results[chunkIndex] = singles
+            .filter((res) => res.status === 'fulfilled' && res.value?.exists?.())
+            .map((res) => [res.value.id, res.value.data()]);
+        }
       }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, chunks.length) }, () => worker())
+    );
+    for (const entries of results) {
+      for (const [id, data] of entries || []) map.set(id, data);
     }
     return map;
   }

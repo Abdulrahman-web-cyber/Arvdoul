@@ -16,7 +16,7 @@
 > below was checked against the working tree; a ✅ requires a real frontend +
 > service + backend (rules/functions) path, not just a file.
 
-_Last updated: 2026-12-28. Latest full run: `477/477` suites, `4,625` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 13 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
+_Last updated: 2026-12-28. Latest full run: `477/477` suites, `4,630` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 13 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
 
 > **2026-12-28 hardening round:** 69 failure-honesty, validation and privacy
 > defects fixed across analytics, events, communities, notifications, calls,
@@ -25,6 +25,12 @@ _Last updated: 2026-12-28. Latest full run: `477/477` suites, `4,625` passed, `5
 > for the defect table, the brutally honest product assessment and the
 > screen-by-screen UI/UX ratings. New guard suite:
 > `src/__tests__/fiftyBugHardening.test.js` (45 tests).
+>
+> **2026-12-28 performance/reliability round:** boot span clocks, duplicate profile
+> listener setup, coalesced edge timing, stale diagnostics, Sparks/Vibes cancellation,
+> bounded Vibes discovery legs, serial inbox last-message hydration, unbounded inbox
+> safety graph and post-commit poll side effects were corrected. Evidence and remaining
+> limits: [`docs/audits/PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md`](docs/audits/PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md).
 
 ---
 
@@ -46,7 +52,7 @@ _Last updated: 2026-12-28. Latest full run: `477/477` suites, `4,625` passed, `5
 | 5 | "Jest configuration" ☐, "Firebase emulator setup" ☐, "Sentry integration" ☐ | `jest.config.cjs` + emulator-backed rule tests exist; `crashReportingService.js`/`rumService.js` exist | marked complete except Firebase Performance Monitoring + custom metrics, which remain **not implemented** |
 | 30 | "Cloud Run containerized deployment build" ✅ | **No `Dockerfile`, no Cloud Run config** | corrected to Firebase Hosting only |
 | 33 | "Lite Mode toggle" ✅, "pull-to-refresh (`usePullToRefresh.js`, `PullToRefresh.jsx`)" ✅ | those files **do not exist** | corrected; recorded as **not implemented** |
-| 34 | "601 tests / 40 suites" | live tree: **4,630 tests / 477 suites** (5 skipped) | corrected |
+| 34 | "601 tests / 40 suites" | live tree: **4,635 tests / 477 suites** (5 skipped) | corrected |
 | 36 | "span tracking (`observabilityService.js`)" ✅ | **`observabilityService.js` does not exist** | corrected |
 | 38 | "sharded counter engine (`src/utils/shardedCounter.js`)" ✅ | the real engine is `src/utils/CountersManager.js` | corrected |
 | 39 | "100% sign-off", "634+ tests / 43 suites" | unverifiable | replaced with live numbers |
@@ -238,7 +244,7 @@ service-worker lifecycle.
 ## PHASE 8 — AUTOMATED TEST SUITES & LOAD BENCHMARKING
 
 ### 34. Automated Test Suites — ✅ COMPLETE
-**477 suites, 4,630 tests (4,625 passing, 5 skipped)** with enforced coverage floors.
+**477 suites, 4,635 tests (4,630 passing, 5 skipped)** with enforced coverage floors.
 
 ### 35. Load & Stress Benchmarking — ⚠️ HARNESS READY, NOT MEASURED
 `tests/load/k6-health.js` makes real HTTP requests to `healthCheck` and the

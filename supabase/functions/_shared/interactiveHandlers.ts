@@ -476,23 +476,32 @@ export async function handleVotePostPoll(
     return { authorId, options, totalVotes, matchedOptionId };
   });
 
-  if (outcome.authorId && outcome.authorId !== caller.uid) {
-    const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
-    await dispatchAuthoritativeNotification(supabase, {
-      recipientId: outcome.authorId,
-      type: 'poll_vote',
-      title: 'New vote on your poll',
-      message: `${senderName} voted on your poll`,
-      senderId: caller.uid,
-      senderName,
-      actionUrl: `/post/${postId}`,
-      metadata: { postId, targetId: postId, targetType: 'post' },
-      idempotencyKey: `post_poll_vote_${postId}_${caller.uid}`,
-    }).catch(() => null);
+  // The vote is committed. Notification and XP are secondary effects and must
+  // not keep the caller waiting until the gateway deadline; run them after the
+  // response when the runtime supports waitUntil, otherwise await them.
+  const postVoteEffects = (async () => {
+    if (outcome.authorId && outcome.authorId !== caller.uid) {
+      const senderName = String(callerDoc?.displayName || callerDoc?.username || 'A member').slice(0, 80);
+      await dispatchAuthoritativeNotification(supabase, {
+        recipientId: outcome.authorId,
+        type: 'poll_vote',
+        title: 'New vote on your poll',
+        message: `${senderName} voted on your poll`,
+        senderId: caller.uid,
+        senderName,
+        actionUrl: `/post/${postId}`,
+        metadata: { postId, targetId: postId, targetType: 'post' },
+        idempotencyKey: `post_poll_vote_${postId}_${caller.uid}`,
+      }).catch(() => null);
+    }
+    await awardXpSafeInternal(supabase, caller.uid, 'civic_vote_cast', { source: `post_poll_${postId}` }).catch(() => null);
+  })();
+  const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (typeof edgeRuntime?.waitUntil === 'function') {
+    edgeRuntime.waitUntil(postVoteEffects);
+  } else {
+    await postVoteEffects;
   }
-
-  // Best-effort server-authoritative civic vote XP (idempotent per post poll).
-  await awardXpSafeInternal(supabase, caller.uid, 'civic_vote_cast', { source: `post_poll_${postId}` });
 
   return {
     success: true,

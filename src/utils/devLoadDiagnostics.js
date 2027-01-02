@@ -22,10 +22,14 @@ const BOOT_T0 = typeof performance !== 'undefined' && typeof performance.now ===
   ? performance.now()
   : Date.now();
 
-function nowMs() {
+function perfNow() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? Math.round((performance.now() - BOOT_T0) * 10) / 10
+    ? performance.now()
     : Date.now();
+}
+
+function nowMs() {
+  return Math.round((perfNow() - BOOT_T0) * 10) / 10;
 }
 
 function absNowMs() {
@@ -71,6 +75,7 @@ const milestones = [];
 const listeners = new Set();
 
 let nextId = 1;
+let diagnosticsEpoch = 0;
 let tickInterval = null;
 let inspectorOpenCount = 0;
 let totalCompleted = 0;
@@ -178,10 +183,10 @@ export function getDevLoadSnapshot() {
   if (!IS_DEV) return EMPTY_SNAPSHOT;
   if (!snapshotDirty) return cachedSnapshot;
 
-  const currentAbs = absNowMs();
+  const currentPerf = perfNow();
   const activeSpans = Array.from(activeMap.values())
     .map((entry) => {
-      const elapsedMs = Math.max(0, currentAbs - entry.startedAtAbs);
+      const elapsedMs = Math.max(0, currentPerf - entry.startedAtPerf);
       return {
         ...entry,
         elapsedMs,
@@ -245,9 +250,16 @@ export function markAppMilestone(name, detail = '') {
   if (!IS_DEV || !name) return;
   const elapsed = Math.max(0, Math.round(nowMs()));
   const existingIdx = milestones.findIndex((m) => m.name === name);
+  const previous = existingIdx >= 0
+    ? (milestones[existingIdx - 1] || null)
+    : (milestones[milestones.length - 1] || null);
   const entry = {
     name,
+    // Absolute boot offset. `deltaMs` is the interval since the preceding
+    // milestone, which is what the timeline should show; using the absolute
+    // offset made a 2.5 s timeout look like a 191 s timeout.
     elapsedMs: elapsed,
+    deltaMs: previous ? Math.max(0, elapsed - previous.elapsedMs) : elapsed,
     detail: String(detail || ''),
     atAbs: absNowMs(),
   };
@@ -268,14 +280,23 @@ export function startLoadSpan({
   reason = '',
   target = '',
   cacheStatus = 'network',
+  startedAtPerf = null,
+  startedAtRel = null,
 } = {}) {
   if (!IS_DEV) {
     return () => {};
   }
 
   const id = nextId++;
-  const startedAtRel = nowMs();
-  const startedAtAbs = absNowMs();
+  const epoch = diagnosticsEpoch;
+  const currentPerf = perfNow();
+  const inheritedPerf = Number.isFinite(Number(startedAtPerf)) ? Number(startedAtPerf) : null;
+  const effectiveStartPerf = inheritedPerf !== null && inheritedPerf <= currentPerf
+    ? inheritedPerf
+    : currentPerf;
+  const effectiveStartRel = Number.isFinite(Number(startedAtRel))
+    ? Number(startedAtRel)
+    : Math.round((effectiveStartPerf - BOOT_T0) * 10) / 10;
   let ended = false;
 
   const spanRecord = {
@@ -285,8 +306,9 @@ export function startLoadSpan({
     reason: String(reason || ''),
     target: String(target || ''),
     cacheStatus,
-    startedAtRel,
-    startedAtAbs,
+    startedAtRel: effectiveStartRel,
+    startedAtPerf: effectiveStartPerf,
+    startedAtAbs: absNowMs(),
     bottleneckHint: classifyBottleneckHint(category, reason, 0, cacheStatus),
   };
 
@@ -298,9 +320,16 @@ export function startLoadSpan({
     if (ended) return;
     ended = true;
     activeMap.delete(id);
+    // A reset (sign-out/account switch) invalidates spans from the previous
+    // session; they must not be counted into the new session's diagnostics.
+    if (epoch !== diagnosticsEpoch) {
+      syncTickLoop();
+      emitChange();
+      return;
+    }
 
-    const endRel = nowMs();
-    const durationMs = Math.max(0, Math.round((endRel - startedAtRel) * 10) / 10);
+    const endPerf = perfNow();
+    const durationMs = Math.max(0, Math.round((endPerf - effectiveStartPerf) * 10) / 10);
     const resolvedCacheStatus = finishMeta.cacheStatus || spanRecord.cacheStatus || 'network';
     const resolvedReason = finishMeta.reason || spanRecord.reason;
     const errorMsg = finishMeta.error
@@ -322,7 +351,7 @@ export function startLoadSpan({
       reason: resolvedReason,
       target: finishMeta.target || spanRecord.target,
       cacheStatus: resolvedCacheStatus,
-      startedAtRel,
+      startedAtRel: effectiveStartRel,
       durationMs,
       status: errorMsg
         ? 'error'
@@ -385,8 +414,27 @@ export async function trackLoadSpan(meta, asyncFn) {
     },
   };
 
+  const signal = meta?.signal;
+  let abortListener = null;
+  const abortPromise = signal
+    ? new Promise((_, reject) => {
+        if (signal.aborted) {
+          const aborted = new Error('Operation aborted');
+          aborted.name = 'AbortError';
+          reject(aborted);
+          return;
+        }
+        abortListener = () => {
+          const aborted = new Error('Operation aborted');
+          aborted.name = 'AbortError';
+          reject(aborted);
+        };
+        signal.addEventListener('abort', abortListener, { once: true });
+      })
+    : null;
+
   try {
-    const result = await asyncFn(tracker);
+    const result = await (abortPromise ? Promise.race([asyncFn(tracker), abortPromise]) : asyncFn(tracker));
     finish({
       cacheStatus: cacheStatusOverride,
       reason: reasonOverride,
@@ -395,23 +443,32 @@ export async function trackLoadSpan(meta, asyncFn) {
     return result;
   } catch (err) {
     finish({
-      cacheStatus: cacheStatusOverride,
-      reason: reasonOverride,
+      cacheStatus: err?.name === 'AbortError' ? 'coalesced' : cacheStatusOverride,
+      reason: err?.name === 'AbortError' ? 'Cancelled by caller' : reasonOverride,
       target: targetOverride,
-      error: err,
+      error: err?.name === 'AbortError' ? null : err,
     });
     throw err;
+  } finally {
+    if (signal && abortListener) signal.removeEventListener('abort', abortListener);
   }
 }
 
 export function clearDevLoadDiagnostics() {
   if (!IS_DEV) return;
+  diagnosticsEpoch += 1;
+  activeMap.clear();
   recentSpans.length = 0;
+  milestones.length = 0;
   totalCompleted = 0;
   slowCount = 0;
   cacheHits = 0;
   networkMisses = 0;
   coalescedCount = 0;
+  if (tickInterval) {
+    if (typeof window !== 'undefined') window.clearInterval(tickInterval);
+    tickInterval = null;
+  }
   emitChange();
 }
 
