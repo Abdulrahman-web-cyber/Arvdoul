@@ -18,11 +18,6 @@ buildscript {
 apply from: "variables.gradle"
 
 allprojects {
-    // Dependency locking makes the native build reproducible; Gradle writes the
-    // lock state with `./gradlew dependencies --write-locks`.
-    dependencyLocking {
-        lockAllConfigurations()
-    }
     repositories {
         google()
         mavenCentral()

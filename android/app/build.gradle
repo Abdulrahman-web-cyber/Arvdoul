@@ -1,5 +1,10 @@
 apply plugin: 'com.android.application'
 
+// Pin the app dependency graph; see app/gradle.lockfile.
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
