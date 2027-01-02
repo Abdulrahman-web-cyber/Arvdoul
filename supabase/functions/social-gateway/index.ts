@@ -27,6 +27,13 @@ import {
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification } from '../_shared/notificationPipeline.ts';
 import { buildTurnCredentials } from '../_shared/turnCredentials.ts';
+import { recordProductEvent, lagosDateKey } from '../_shared/productAnalytics.ts';
+import {
+  handleGetGrowthReport,
+  handleGetReferralCode,
+  handleGetReferralSummary,
+  handleRecordProductEvent,
+} from '../_shared/productAnalyticsHandlers.ts';
 import {
   handleAcceptAnswer,
   handleAddAnswer,
@@ -1169,6 +1176,14 @@ Deno.serve(async (req: Request) => {
             liveViewerWrite(streamPath, { viewerCount: activeViewers + 1, updatedAt: now }, String(currentStream.__updateTime || ''), true),
             liveViewerWrite(viewerPath, viewerData, String(viewer?.__updateTime || ''), false),
           ]);
+          await recordProductEvent(supabase, {
+            userId: caller.uid,
+            eventType: 'live_session_attended',
+            targetType: 'live_stream',
+            targetId: streamId,
+            scope: lagosDateKey(now),
+            properties: { hostId: String(currentStream.userId || '') || null },
+          });
           return jsonResponse({ success: true, alreadyWatching: false, viewerCount: activeViewers + 1, viewerLimit }, 200, req);
         } catch (err) {
           if (!isFirestoreConflictError(err) || attempt === 2) throw err;
@@ -2312,6 +2327,10 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     // Social, Discovery, Search, AI Studio & Account Deletion
     // ------------------------------------------------------------------
+    if (rpc === 'recordProductEvent') return jsonResponse(await handleRecordProductEvent(supabase, caller, body), 200, req);
+    if (rpc === 'getGrowthReport') return jsonResponse(await handleGetGrowthReport(supabase, caller, body), 200, req);
+    if (rpc === 'getReferralCode') return jsonResponse(await handleGetReferralCode(supabase, caller), 200, req);
+    if (rpc === 'getReferralSummary') return jsonResponse(await handleGetReferralSummary(supabase, caller), 200, req);
     if (rpc === 'publishVibe') return jsonResponse(await handlePublishVibe(supabase, caller, body), 200, req);
     if (rpc === 'getQuiz') return jsonResponse(await handleGetQuiz(supabase, caller, body), 200, req);
     if (rpc === 'answerQuiz') return jsonResponse(await handleAnswerQuiz(supabase, caller, body), 200, req);

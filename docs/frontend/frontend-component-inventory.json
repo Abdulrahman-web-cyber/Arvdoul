@@ -4,12 +4,12 @@
     "src/components",
     "src/layouts"
   ],
-  "total": 278,
+  "total": 280,
   "counts": {
-    "component": 79,
+    "component": 80,
     "overlay": 34,
     "layout": 1,
-    "screen": 164
+    "screen": 165
   },
   "note": "Every screen, layout, component and overlay module is listed. Status advances only with code + test + rendered verification evidence.",
   "items": [
@@ -449,6 +449,11 @@
       "status": "assessed"
     },
     {
+      "file": "src/components/profile/ProfileReferralCard.jsx",
+      "kind": "component",
+      "status": "assessed"
+    },
+    {
       "file": "src/components/profile/ProfileSocialContext.jsx",
       "kind": "component",
       "status": "assessed"
@@ -590,6 +595,11 @@
     },
     {
       "file": "src/screens/Admin/AdminFeatureFlagsScreen.jsx",
+      "kind": "screen",
+      "status": "assessed"
+    },
+    {
+      "file": "src/screens/Admin/AdminGrowthScreen.jsx",
       "kind": "screen",
       "status": "assessed"
     },

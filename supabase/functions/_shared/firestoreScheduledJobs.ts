@@ -2666,6 +2666,63 @@ export async function cleanupOldShareEvents(now = new Date()): Promise<{
   return { scanned, deleted, failed, remainingLikely };
 }
 
+/** Bounded retention for client-personalisation user_events (90 days). */
+export async function cleanupOldUserEvents(now = new Date()): Promise<{
+  scanned: number;
+  deleted: number;
+  failed: number;
+  remainingLikely: boolean;
+}> {
+  const cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  let remainingLikely = false;
+  for (let page = 0; page < 5; page += 1) {
+    const rows = await firestoreRunQuery('', {
+      from: [{ collectionId: 'user_events' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'timestamp' },
+          op: 'LESS_THAN_OR_EQUAL',
+          value: { timestampValue: cutoff.toISOString() },
+        },
+      },
+      orderBy: [
+        { field: { fieldPath: 'timestamp' }, direction: 'ASCENDING' },
+        { field: { fieldPath: '__name__' }, direction: 'ASCENDING' },
+      ],
+      limit: 400,
+    }, { useAdmin: true, requireAuth: true }) as FirestoreDoc[];
+    if (rows.length === 0) break;
+    scanned += rows.length;
+    const writes = rows
+      .filter((row) => typeof row.__path === 'string')
+      .map((row) => ({
+        delete: fullFirestoreDocResourceName(String(row.__path)),
+        ...(typeof row.__updateTime === 'string'
+          ? { currentDocument: { updateTime: row.__updateTime } }
+          : {}),
+      }));
+    try {
+      for (let offset = 0; offset < writes.length; offset += 400) {
+        await firestoreCommitWrites(writes.slice(offset, offset + 400));
+        deleted += writes.slice(offset, offset + 400).length;
+      }
+    } catch (error) {
+      if (isFirestoreConflictError(error)) {
+        failed += 1;
+        remainingLikely = true;
+        break;
+      }
+      throw error;
+    }
+    if (rows.length < 400) break;
+    if (page === 4) remainingLikely = true;
+  }
+  return { scanned, deleted, failed, remainingLikely };
+}
+
 const POST_COUNTER_BATCH = 200;
 const POST_COUNTER_CONCURRENCY = 8;
 const POST_COUNTER_SHARDS = 10;

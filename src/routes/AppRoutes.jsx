@@ -92,6 +92,7 @@ const AdminEconomyScreen = lazyWithRetry(() => import("../screens/Admin/AdminEco
 const AdminVerificationScreen = lazyWithRetry(() => import("../screens/Admin/AdminVerificationScreen.jsx"), "AdminVerificationScreen", "/src/screens/Admin/AdminVerificationScreen.jsx");
 const AdminFeatureFlagsScreen = lazyWithRetry(() => import("../screens/Admin/AdminFeatureFlagsScreen.jsx"), "AdminFeatureFlagsScreen", "/src/screens/Admin/AdminFeatureFlagsScreen.jsx");
 const AdminSystemHealthScreen = lazyWithRetry(() => import("../screens/Admin/AdminSystemHealthScreen.jsx"), "AdminSystemHealthScreen", "/src/screens/Admin/AdminSystemHealthScreen.jsx");
+const AdminGrowthScreen = lazyWithRetry(() => import("../screens/Admin/AdminGrowthScreen.jsx"), "AdminGrowthScreen", "/src/screens/Admin/AdminGrowthScreen.jsx");
 const AdminAuditLogsScreen = lazyWithRetry(() => import("../screens/Admin/AdminAuditLogsScreen.jsx"), "AdminAuditLogsScreen", "/src/screens/Admin/AdminAuditLogsScreen.jsx");
 const AdminSupportTicketsScreen = lazyWithRetry(() => import("../screens/Admin/AdminSupportTicketsScreen.jsx"), "AdminSupportTicketsScreen", "/src/screens/Admin/AdminSupportTicketsScreen.jsx");
 const AdminCommunityManagementScreen = lazyWithRetry(() => import("../screens/Admin/AdminCommunityManagementScreen.jsx"), "AdminCommunityManagementScreen", "/src/screens/Admin/AdminCommunityManagementScreen.jsx");
@@ -1129,6 +1130,14 @@ export default function AppRoutes() {
         <AdminRoute>
           <Suspense fallback={<RouteFallback />}>
             <AdminSystemHealthScreen />
+          </Suspense>
+        </AdminRoute>
+      } />
+
+      <Route path="/admin/growth" element={
+        <AdminRoute>
+          <Suspense fallback={<RouteFallback />}>
+            <AdminGrowthScreen />
           </Suspense>
         </AdminRoute>
       } />

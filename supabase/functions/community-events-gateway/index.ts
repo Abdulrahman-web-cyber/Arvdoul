@@ -32,6 +32,7 @@ import {
   isFirestoreConflictError,
 } from '../_shared/firebaseAdminRest.ts';
 import { dispatchAuthoritativeNotification, drainNotificationPushQueue } from '../_shared/notificationPipeline.ts';
+import { recordProductEvent } from '../_shared/productAnalytics.ts';
 import {
   executeTicketRefund,
   handleAddCommunitySpace,
@@ -1051,6 +1052,15 @@ Deno.serve(async (req: Request) => {
         }]);
         return { alreadyMember: false, requiresApproval: false, ownerId: String(community.createdBy || '') };
       });
+      if (!outcome.alreadyMember && !outcome.requiresApproval) {
+        await recordProductEvent(supabase, {
+          userId: caller.uid,
+          eventType: 'community_joined',
+          targetType: 'community',
+          targetId: communityId,
+          properties: { role: 'member' },
+        });
+      }
       if (outcome.requiresApproval && !outcome.alreadyPending && outcome.ownerId && outcome.ownerId !== caller.uid) {
         await dispatchAuthoritativeNotification(supabase, {
           recipientId: outcome.ownerId,
@@ -1135,6 +1145,13 @@ Deno.serve(async (req: Request) => {
         }]);
       });
       if (rpc === 'approveJoinRequest') {
+        await recordProductEvent(supabase, {
+          userId: requesterId,
+          eventType: 'community_joined',
+          targetType: 'community',
+          targetId: communityId,
+          properties: { role: 'member', approvedBy: caller.uid },
+        });
         await dispatchAuthoritativeNotification(supabase, {
           recipientId: requesterId,
           type: 'community_join_approved',

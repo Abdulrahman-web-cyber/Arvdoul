@@ -515,6 +515,7 @@ export default function StoriesScreen() {
       setStoriesLoading(true);
     }
     let cancelled = false;
+    const abortController = new AbortController();
     const svc = getStoryService();
     // A refresh starts a new page sequence; a stale cursor would append the
     // previous sequence's next page.
@@ -546,7 +547,11 @@ export default function StoriesScreen() {
       try {
         if (!hasInstantSnapshot) setStoriesLoading(true);
         setStoriesError(null);
-        const feed = await svc.getStoriesFeed(user.uid, { cacheFirst: false, limit: 24 });
+        const feed = await svc.getStoriesFeed(user.uid, {
+          cacheFirst: false,
+          limit: 24,
+          signal: abortController.signal,
+        });
         if (cancelled) return;
         const groups = feed?.groups || [];
         const mapped = await hydrateCreatorGroups(groups);
@@ -570,7 +575,10 @@ export default function StoriesScreen() {
       }
     };
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
   }, [authLoading, user?.uid, storiesNonce, hydrateCreatorGroups]);
 
   const handleLoadMoreFeed = async () => {

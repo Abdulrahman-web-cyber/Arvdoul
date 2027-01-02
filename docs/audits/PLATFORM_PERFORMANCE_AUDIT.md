@@ -31,3 +31,7 @@ Master finding register: `PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md` (N997-N100
 6. Batch viewer/follow state for every list, not only Home.
 
 Do not claim a performance improvement from a code change without a measured read or render reduction.
+
+## 2026-12-28 remediation
+
+See [`PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md`](PERFORMANCE_RELIABILITY_REMEDIATION_2026-12-28.md) for the boot-diagnostics, profile-listener, edge-RPC, Vibes, inbox and poll-vote fixes and their evidence limits.

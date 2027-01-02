@@ -148,6 +148,8 @@ export function useSparksFeed({
 
   const cursorRef = useRef(null);
   const loadSeqRef = useRef(0);
+  const activeLoadAbortRef = useRef(null);
+  const activeLoadMoreAbortRef = useRef(null);
 
   const rawItems = mode === 'store' ? storeVideos : localItems;
   const loading = mode === 'store' ? storeLoading : localLoading;
@@ -245,6 +247,12 @@ export function useSparksFeed({
   // the screen's load effect re-run with `replace: true` and reset pagination.
   const itemsRef = useRef(items);
   useEffect(() => { itemsRef.current = items; }, [items]);
+  useEffect(() => () => {
+    activeLoadAbortRef.current?.abort();
+    activeLoadAbortRef.current = null;
+    activeLoadMoreAbortRef.current?.abort();
+    activeLoadMoreAbortRef.current = null;
+  }, []);
 
   const loadFeed = useCallback(async (overrideFeedType = feedType, { replace = false } = {}) => {
     const seq = ++loadSeqRef.current;
@@ -276,6 +284,14 @@ export function useSparksFeed({
     }
     setError(null);
 
+    // A timed-out UI request must also cancel the underlying feed read. Without
+    // this the service kept its load span and Firestore work alive long after
+    // the screen had already shown an error.
+    activeLoadAbortRef.current?.abort();
+    activeLoadMoreAbortRef.current?.abort();
+    const loadController = new AbortController();
+    activeLoadAbortRef.current = loadController;
+
     try {
       const fetcher = typeof fetchFeedFn === 'function'
         ? fetchFeedFn
@@ -285,6 +301,7 @@ export function useSparksFeed({
           feedType: overrideFeedType,
           limit,
           type: 'video',
+          signal: loadController.signal,
         }),
         10000,
         { timeoutError: 'Sparks feed timed out' }
@@ -347,6 +364,7 @@ export function useSparksFeed({
       }
       return { success: true, items: finalItems, initialIndex: resolvedIndex };
     } catch (err) {
+      loadController.abort();
       if (seq !== loadSeqRef.current) {
         return { success: false, items: [], initialIndex: 0, aborted: true };
       }
@@ -375,6 +393,9 @@ export function useSparksFeed({
     if (loadingMore || !hasMore || !activeCursor) return [];
     const seq = loadSeqRef.current;
     setLoadingMore(true);
+    activeLoadMoreAbortRef.current?.abort();
+    const loadMoreController = new AbortController();
+    activeLoadMoreAbortRef.current = loadMoreController;
     try {
       const fetcher = typeof fetchFeedFn === 'function'
         ? fetchFeedFn
@@ -385,6 +406,7 @@ export function useSparksFeed({
           limit,
           type: 'video',
           cursor: activeCursor,
+          signal: loadMoreController.signal,
         }),
         10000,
         { timeoutError: 'Sparks page timed out' }
@@ -412,6 +434,7 @@ export function useSparksFeed({
       setNextCursor(next);
       return mapped;
     } catch (err) {
+      loadMoreController.abort();
       if (seq !== loadSeqRef.current) return [];
       __log.warn('[SparksFeed] loadMore failed:', err?.message);
       throw err;

@@ -18,6 +18,7 @@ import {
   getFirebaseAdminAvailability,
   getFirebaseProjectId,
   getGoogleAccessToken,
+  parseTimestampMs,
   revokeFirebaseRefreshTokens,
 } from './firebaseAdminRest.ts';
 import {
@@ -26,6 +27,7 @@ import {
   enforceRateLimit,
   type VerifiedCaller,
 } from './supabaseClient.ts';
+import { recordProductEvent } from './productAnalytics.ts';
 
 function requireAdminCreds(): void {
   if (!getFirebaseAdminAvailability().configured) {
@@ -577,6 +579,17 @@ export async function handlePublishVibe(
   }
 
   await firestoreCommitWrites(writes);
+  await recordProductEvent(supabase, {
+    userId: caller.uid,
+    eventType: 'vibe_created',
+    targetType: 'story',
+    targetId: requestedStoryId,
+    properties: {
+      visibility,
+      type: typeRaw,
+      hasMedia: media !== null,
+    },
+  });
 
   return {
     success: true,
@@ -606,13 +619,21 @@ export async function handlePersonalizeFeed(
   const lastStoryId = typeof body.lastStoryId === 'string' && body.lastStoryId.trim()
     ? body.lastStoryId.trim()
     : null;
-  const [hiddenAuthors, followingSet, followerRows, stories] = await Promise.all([
+  const [hiddenAuthors, followingSet, followerRows, eventRows, stories] = await Promise.all([
     resolveHiddenAuthorSet(caller.uid),
     readFollowingSet(caller.uid),
     firestoreRunQuery('', {
       from: [{ collectionId: 'follows' }],
       where: { fieldFilter: { field: { fieldPath: 'followingId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
       limit: 500,
+    }, { useAdmin: true }).catch(() => []),
+    // Owner-scoped client personalisation signals. They are not business
+    // metrics; only the caller's own recent actions are read.
+    firestoreRunQuery('', {
+      from: [{ collectionId: 'user_events' }],
+      where: { fieldFilter: { field: { fieldPath: 'userId' }, op: 'EQUAL', value: { stringValue: caller.uid } } },
+      orderBy: [{ field: { fieldPath: 'timestamp' }, direction: 'DESCENDING' }],
+      limit: 60,
     }, { useAdmin: true }).catch(() => []),
     firestoreRunQuery('', {
       from: [{ collectionId: 'stories' }],
@@ -621,6 +642,20 @@ export async function handlePersonalizeFeed(
       limit: 160,
     }, { useAdmin: true }),
   ]);
+
+  const topicWeights = new Map<string, number>();
+  const authorAffinity = new Map<string, number>();
+  for (const event of eventRows) {
+    const topics = Array.isArray(event.topics) ? event.topics : [];
+    for (const rawTopic of topics.slice(0, 5)) {
+      const topic = String(rawTopic || '').trim().toLowerCase().slice(0, 32);
+      if (topic) topicWeights.set(topic, (topicWeights.get(topic) || 0) + 1);
+    }
+    const authorId = String(event.authorId || '').trim();
+    if (authorId && authorId !== caller.uid) {
+      authorAffinity.set(authorId, (authorAffinity.get(authorId) || 0) + 1);
+    }
+  }
 
   const followersOfCallerSet = new Set<string>();
   for (const row of followerRows) {
@@ -698,7 +733,20 @@ export async function handlePersonalizeFeed(
       const ageHours = Math.max(0.1, (nowMs - toMs(s.createdAt)) / 3_600_000);
       const isFollowing = followingSet.has(ownerId);
       const engagement = views * 0.1 + reactions * 2 + replies * 3;
-      const score = (isFollowing ? 100 : 20) + engagement - ageHours * 2.5;
+      const storyTopics = [
+        ...(Array.isArray(s.hashtags) ? s.hashtags : []),
+        ...(Array.isArray(s.topics) ? s.topics : []),
+        ...(Array.isArray(s.tags) ? s.tags : []),
+      ];
+      const topicBoost = storyTopics.reduce((sum, rawTopic) => {
+        const topic = String(rawTopic || '').trim().toLowerCase().slice(0, 32);
+        return sum + (topic ? (topicWeights.get(topic) || 0) : 0);
+      }, 0);
+      const affinityBoost = authorAffinity.get(ownerId) || 0;
+      // Affinity is a bounded additive boost. It never outweighs an explicit
+      // follow or turns an unverified/private author into a candidate.
+      const score = (isFollowing ? 100 : 20) + engagement - ageHours * 2.5
+        + Math.min(affinityBoost, 10) * 1.5 + Math.min(topicBoost, 10) * 1.2;
       return { id: s.__id, ...s, _score: score };
     })
     .sort((a, b) => Number(b._score) - Number(a._score))
@@ -1459,25 +1507,59 @@ export async function handleRecordReferral(
   requireAdminCreds();
   await enforceRateLimit(supabase, `referral:${caller.uid}`, 20, 3600, false);
 
-  const referrerId = cleanText(body.referrerId, 128);
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(referrerId)) {
-    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid referrerId is required.');
-  }
-  if (referrerId === caller.uid) {
-    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Self-referrals are not allowed.');
-  }
-
   const existing = await firestoreGetDoc(`referrals/${caller.uid}`, { useAdmin: true })
     .catch(() => null);
   if (existing) {
     return { success: true, attributed: false, alreadyAttributed: true };
   }
 
-  const referrer = await firestoreGetDoc(`users/${referrerId}`, { useAdmin: true })
-    .catch(() => null);
-  if (!referrer) {
+  // New links carry a stable code. Older distributed links carry the raw uid;
+  // both are accepted so an already-shared invite never becomes dead.
+  const codeInput = cleanText(body.referralCode || '', 32).toUpperCase();
+  const legacyInput = cleanText(body.referrerId || '', 128);
+  let referrerId = '';
+  let resolvedCode = '';
+  if (codeInput) {
+    const { data: codeUserId, error: codeError } = await supabase.rpc('arvdoul_resolve_referral_code', {
+      p_code: codeInput,
+    });
+    if (codeError) {
+      // Do not clear the invite on a transient/missing migration: the client
+      // keeps the captured referral and retries later.
+      throw new GatewayHttpError(503, 'functions/unavailable', 'Referral code lookup is unavailable.');
+    }
+    if (typeof codeUserId === 'string' && codeUserId) {
+      referrerId = codeUserId;
+      resolvedCode = codeInput;
+    }
+  }
+  if (!referrerId && /^[A-Za-z0-9_-]{1,128}$/.test(legacyInput)) {
+    referrerId = legacyInput;
+  }
+  if (!referrerId || !/^[A-Za-z0-9_-]{1,128}$/.test(referrerId)) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'A valid referral code is required.');
+  }
+  if (referrerId === caller.uid) {
+    throw new GatewayHttpError(400, 'functions/invalid-argument', 'Self-referrals are not allowed.');
+  }
+
+  const [referrer, newUser] = await Promise.all([
+    firestoreGetDoc(`users/${referrerId}`, { useAdmin: true }).catch(() => null),
+    firestoreGetDoc(`users/${caller.uid}`, { useAdmin: true }).catch(() => null),
+  ]);
+  if (!referrer || referrer.isDeleted === true) {
     return { success: false, attributed: false, reason: 'referrer_not_found' };
   }
+  if (['banned', 'suspended', 'deleted'].includes(String(referrer.accountStatus || '').toLowerCase())) {
+    return { success: false, attributed: false, reason: 'referrer_inactive' };
+  }
+  const newUserCreatedAt = parseTimestampMs(newUser?.createdAt);
+  if (newUserCreatedAt > 0 && Date.now() - newUserCreatedAt > 7 * 24 * 60 * 60 * 1000) {
+    return { success: false, attributed: false, reason: 'attribution_window_expired' };
+  }
+
+  // A referral cap is a proportional anti-farming control, not a reward cap.
+  await enforceRateLimit(supabase, `referral_attributed:${referrerId}`, 200, 24 * 60 * 60);
 
   const source = cleanText(body.source || 'link', 40) || 'link';
   try {
@@ -1485,6 +1567,7 @@ export async function handleRecordReferral(
       `referrals/${caller.uid}`,
       {
         referrerId,
+        referrerCode: resolvedCode || null,
         newUserId: caller.uid,
         source,
         status: 'attributed',
@@ -1499,6 +1582,23 @@ export async function handleRecordReferral(
     if (raced) return { success: true, attributed: false, alreadyAttributed: true };
     throw error;
   }
+
+  await Promise.all([
+    recordProductEvent(supabase, {
+      userId: caller.uid,
+      eventType: 'referral_attributed',
+      targetType: 'user',
+      targetId: referrerId,
+      properties: { referrerId, source, code: resolvedCode || null },
+    }),
+    recordProductEvent(supabase, {
+      userId: referrerId,
+      eventType: 'referral_received',
+      targetType: 'user',
+      targetId: caller.uid,
+      properties: { source },
+    }),
+  ]);
 
   return { success: true, attributed: true };
 }

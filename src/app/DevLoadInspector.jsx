@@ -265,7 +265,7 @@ export default function DevLoadInspector() {
                         {m.detail && <div className="text-[10px] text-arv-ink-muted truncate">{m.detail}</div>}
                       </div>
                       <span className="text-[11px] font-mono font-bold tabular-nums text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] shrink-0">
-                        +{formatDuration(m.elapsedMs)}
+                        +{formatDuration(m.deltaMs ?? m.elapsedMs)}
                       </span>
                     </div>
                   ))

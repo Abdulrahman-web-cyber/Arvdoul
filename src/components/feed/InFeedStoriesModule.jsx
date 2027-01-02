@@ -151,6 +151,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
 
   useEffect(() => {
     let isMounted = true;
+    const abortController = new AbortController();
     async function loadStories() {
       if (!user?.uid) {
         if (authLoading || !authInitialized) {
@@ -202,6 +203,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
         const feedData = await storyService.getStoriesFeed?.(user.uid, {
           cacheFirst: reloadNonce === 0,
           limit: 12,
+          signal: abortController.signal,
         });
         if (!isMounted) return;
         const rawGroups = feedData?.groups || [];
@@ -243,6 +245,7 @@ export const InFeedStoriesModule = memo(function InFeedStoriesModule() {
     loadStories();
     return () => {
       isMounted = false;
+      abortController.abort();
     };
   }, [user?.uid, authLoading, authInitialized, reloadNonce, hydrateAndSortGroups]);
 

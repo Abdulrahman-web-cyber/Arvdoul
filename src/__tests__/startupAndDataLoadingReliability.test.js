@@ -35,6 +35,7 @@ describe('startup and auth reliability', () => {
       'onAuthStateChanged(auth, async (firebaseUser) => {',
       "new CustomEvent('arvdoul:auth_changed'",
       'profileSubscriptionUidRef.current === uid',
+      'profileSetupInFlightRef.current === uid',
       'authResolutionMilestoneRef.current',
       'profileSubscriptionUidRef.current = null;',
     ]);
@@ -62,6 +63,53 @@ describe('diagnostics report observations separately from inferred hints', () =>
     expect(readSource('src/utils/devLoadDiagnostics.js')).not.toMatch(/reason\s*&&\s*\/index\/i\.test\(reason\)/);
   });
 
+  test('elapsed time uses a monotonic clock and reset invalidates old spans', () => {
+    expectSourceContains('src/utils/devLoadDiagnostics.js', [
+      'function perfNow()',
+      'startedAtPerf',
+      'currentPerf - entry.startedAtPerf',
+      'diagnosticsEpoch',
+      'activeMap.clear()',
+      'deltaMs: previous ? Math.max(0, elapsed - previous.elapsedMs) : elapsed',
+    ]);
+  });
+
+  test('profile attach span closes on timeout instead of remaining active', () => {
+    expectSourceContains('src/context/AuthContext.jsx', [
+      'let finishProfileSubSpan = null;',
+      'finishProfileSubSpan?.({',
+      'finishProfileSubSpan = null;',
+      'profileSetupInFlightRef.current = null;',
+    ]);
+  });
+
+  test('long-running feed reads are cancelled when the surface is torn down', () => {
+    expectSourceContains('src/hooks/useSparksFeed.js', [
+      'activeLoadAbortRef',
+      'signal: loadController.signal',
+      'loadController.abort()',
+    ]);
+    expectSourceContains('src/services/storyService.js', [
+      'signal: options?.signal',
+    ]);
+    expectSourceContains('src/screens/StoriesScreen.jsx', [
+      'const abortController = new AbortController()',
+      'abortController.abort()',
+    ]);
+    expectSourceContains('src/services/supabaseEdgeClient.js', [
+      '_inflightReadRpcStarts',
+      'startedAtPerf',
+    ]);
+  });
+
+  test('poll-vote secondary effects run after the committed response', () => {
+    expectSourceContains('supabase/functions/_shared/interactiveHandlers.ts', [
+      'const postVoteEffects',
+      'edgeRuntime.waitUntil(postVoteEffects)',
+      'await postVoteEffects',
+    ]);
+  });
+
   test('the production fallback exposes every tracker method services call', () => {
     expectSourceContains('src/utils/devLoadDiagnostics.js', [
       'setTarget: () => {}',
@@ -78,6 +126,8 @@ describe('Vibes / feed loading is coalesced and bounded', () => {
       'const inflight = this._inflightRequests.get(cacheKey)',
       'OPTIONAL_LEG_WAIT_MS',
       'peer audience Vibes exceeded the first-page budget',
+      'const publicPageForPage = new Promise',
+      'public Vibes leg exceeded the first-page budget',
     ]);
   });
 
@@ -99,6 +149,17 @@ describe('Vibes / feed loading is coalesced and bounded', () => {
       'hasMore',
       'nextCursor: hasMore ? feed[feed.length - 1]?.id || null : null,',
     ]);
+  });
+});
+
+describe('personalizeFeed route contract', () => {
+  test('fallback paths are aliases the social gateway actually maps', () => {
+    const client = readSource('src/services/supabaseEdgeClient.js');
+    const gateway = readSource('supabase/functions/social-gateway/index.ts');
+    expect(client).toContain("personalizeFeed: ['/rpc/getPersonalizedVibes']");
+    expect(client).not.toContain("'/rpc/personalizedFeed'");
+    expect(gateway).toContain("getPersonalizedVibes: 'personalizeFeed'");
+    expect(gateway).toContain("if (rpc === 'personalizeFeed')");
   });
 });
 

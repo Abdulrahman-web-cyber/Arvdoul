@@ -68,6 +68,7 @@ import ProfileFeedGrid from '../../components/profile/ProfileFeedGrid';
 import { ProfileSkeleton } from '../../components/UI/Skeleton.jsx';
 import { readWarmConnections, readWarmProfile } from '../../utils/localContentCache.js';
 import ProfileCreatorDashboard from '../../components/profile/ProfileCreatorDashboard';
+import ProfileReferralCard from '../../components/profile/ProfileReferralCard';
 import { useDialogA11y } from '../../hooks/useDialogA11y.js';
 
 /**
@@ -1893,6 +1894,15 @@ export default function ProfileMyScreen() {
                     timeframe={timeframe}
                     onTimeframeChange={setTimeframe}
                   />
+                </SectionGuard>
+              </section>
+            )}
+
+            {/* 04b. Referral activity (owner perspective only) */}
+            {isOwnerView && (
+              <section aria-label="Referral activity" className="pms-rise min-w-0" style={{ '--i': 3 }}>
+                <SectionGuard label="Referral activity" resetKey={ctxKey}>
+                  <ProfileReferralCard profile={effectiveProfile} uid={authContextUser?.uid || currentUserId || effectiveProfile?.uid} />
                 </SectionGuard>
               </section>
             )}

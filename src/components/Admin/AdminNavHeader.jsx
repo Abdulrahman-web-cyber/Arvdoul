@@ -12,6 +12,7 @@ const ADMIN_NAV_ITEMS = [
   { label: 'Verification', path: '/admin/verification' },
   { label: 'Communities', path: '/admin/communities' },
   { label: 'Flags', path: '/admin/flags' },
+  { label: 'Growth', path: '/admin/growth' },
   { label: 'Health', path: '/admin/health' },
   { label: 'Audit Logs', path: '/admin/audit-logs' },
   { label: 'Tickets', path: '/admin/tickets' },
