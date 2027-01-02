@@ -20,6 +20,7 @@ function createMockAuthModule() {
   return {
     AuthContext: React.createContext(authValue),
     useAuth: () => authValue,
+    useOptionalAuth: () => authValue,
   };
 }
 

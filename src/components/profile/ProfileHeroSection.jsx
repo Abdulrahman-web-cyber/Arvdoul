@@ -87,7 +87,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
-import { useAuth } from '../../context/AuthContextValue.js';
+import { useOptionalAuth } from '../../context/AuthContextValue.js';
 
 const getLevelInfo = LevelModule.getLevelInfo || (() => null);
 
@@ -932,7 +932,9 @@ export const ProfileHeroSection = memo(({
       : caps.canFollow === true;
   const canFollowAction = Boolean(onFollowToggle) && followPermitted;
 
-  const { user: authUser, updateUserProfile: updateAuthUserProfile } = useAuth();
+  const auth = useOptionalAuth();
+  const authUser = auth?.user;
+  const updateAuthUserProfile = auth?.updateUserProfile;
   const handleStartCall = useCallback(async () => {
     if (!profileUid || !authUser?.uid || callInFlightRef.current) return;
     callInFlightRef.current = true;
