@@ -39,28 +39,12 @@ jest.mock('../context/ThemeContext.jsx', () => ({
   useTheme: () => ({ theme: 'dark', toggleTheme: jest.fn() }),
 }));
 
-jest.mock('../context/AuthContext.jsx', () => {
-  const ReactMod = require('react');
-  const authValue = {
-    user: { uid: 'owner-uid', email: 'owner@arvdoul.test' },
-    currentUser: { uid: 'owner-uid', email: 'owner@arvdoul.test' },
-    userProfile: {
-      uid: 'owner-uid',
-      id: 'owner-uid',
-      displayName: 'Owner Citizen',
-      username: 'ownercitizen',
-      photoURL: 'https://cdn.arvdoul.test/owner-avatar.jpg',
-      coins: 420,
-      level: 2,
-    },
-    updateUserProfile: jest.fn(async () => ({ success: true })),
-    signOut: jest.fn(),
-  };
-  return {
-    AuthContext: ReactMod.createContext(authValue),
-    useAuth: () => authValue,
-  };
-});
+jest.mock('../context/AuthContext.jsx', () =>
+  require('../../tests/helpers/mockAuthContext.cjs').createMockAuthModule()
+);
+jest.mock('../context/AuthContextValue.js', () =>
+  require('../../tests/helpers/mockAuthContext.cjs').createMockAuthModule()
+);
 
 jest.mock('../hooks/useSound.js', () => ({
   useSound: () => ({ playSound: jest.fn() }),
