@@ -4,6 +4,7 @@
 
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { formatDate as formatLocaleDate } from '../i18n/format.js';
 
 export function cn(...inputs) {
   return twMerge(clsx(inputs));
@@ -22,14 +23,9 @@ export function debounce(func, wait) {
   };
 }
 
-// Format date
+// Format date using the active locale rather than hardcoded en-US.
 export function formatDate(date, options = {}) {
-  const defaultOptions = {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  };
-  return new Date(date).toLocaleDateString('en-US', { ...defaultOptions, ...options });
+  return formatLocaleDate(date, options);
 }
 
 // Truncate text

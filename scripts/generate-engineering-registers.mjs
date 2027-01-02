@@ -14,12 +14,27 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const ROOT = process.cwd();
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const exists = (p) => fs.existsSync(path.join(ROOT, p));
 const list = (dir, re) =>
   exists(dir) ? fs.readdirSync(path.join(ROOT, dir)).filter((f) => re.test(f)) : [];
+const hasDeno = (() => {
+  for (const [cmd, args] of [
+    ['deno', ['--version']],
+    ['npx', ['--no-install', 'deno', '--version']],
+  ]) {
+    try {
+      execFileSync(cmd, args, { stdio: 'ignore' });
+      return true;
+    } catch {
+      // Try the next local invocation.
+    }
+  }
+  return false;
+})();
 
 const functionsFiles = list('functions', /\.js$/);
 const edgeDirs = exists('supabase/functions')
@@ -64,7 +79,17 @@ for (const file of functionsFiles) {
 const edgeSource = edgeDirs
   .flatMap((d) => list(`supabase/functions/${d}`, /\.ts$/).map((f) => read(`supabase/functions/${d}/${f}`)))
   .join('\n');
-const hasPgCron = migrations.some((f) => /pg_cron|cron\.schedule/i.test(read(`supabase/migrations/${f}`)));
+const hasPgCronMigration = migrations.some((f) => /pg_cron|cron\.schedule/i.test(read(`supabase/migrations/${f}`)));
+const hasCronScript = exists('supabase/cron/schedule_workers.sql');
+const hasSchedulerWorkflow = exists('.github/workflows/outbox-scheduler.yml');
+const hasPgCron = hasPgCronMigration || hasCronScript;
+const schedulingLabel = hasPgCronMigration
+  ? 'pg_cron migration'
+  : hasCronScript
+    ? 'pg_cron script checked in (unapplied)'
+    : hasSchedulerWorkflow
+      ? 'GitHub Actions workflow (unverified)'
+      : 'NONE (no clock)';
 const hasOutboxWorker = edgeDirs.includes('outbox-worker');
 const scheduledJobsSrc = exists('supabase/functions/_shared/firestoreScheduledJobs.ts')
   ? read('supabase/functions/_shared/firestoreScheduledJobs.ts')
@@ -85,9 +110,9 @@ const jobRows = jobs
     let owner; let scheduling; let deployment; let verification;
     if (exactWired(j.name)) {
       owner = 'outbox-worker (Supabase)';
-      scheduling = hasPgCron ? 'pg_cron' : 'NONE (no clock)';
+      scheduling = schedulingLabel;
       deployment = 'source present; deploy paused';
-      verification = 'static only (Deno absent)';
+      verification = hasDeno ? 'type-checked with `npm run check:edge`' : 'static only (Deno absent)';
     } else if (referenced(j.name)) {
       owner = 'supabase-edge (referenced, unmapped)';
       scheduling = 'unknown';
@@ -125,12 +150,14 @@ md.push(`- Legacy jobs referenced in Edge source but not exact-mapped: **${refer
 md.push(`- Legacy jobs with **no replacement at all**: **${noReplacement.length}**.`);
 md.push('');
 md.push(`> **What \`${wiredReplacements.length}/${replacementExports.length} wired\` means:** exports of the shared job module that \`outbox-worker\` calls. It is **not** proof that any legacy job executes.`);
-md.push('> None of these jobs executes today: there is no scheduler (no `pg_cron`/`cron.schedule`/`pg_net`),');
-md.push('> and the legacy `functions/` tree is not deployed by CI. Source =/= execution.');
+md.push('> Neither the checked-in pg_cron script nor the GitHub Actions workflow is proved active in the observed project.');
+md.push('> The legacy `functions/` tree is not deployed by CI. Source =/= execution.');
 md.push('');
 md.push('## Execution environment');
 md.push('');
-md.push(`- Scheduler in migrations (\`pg_cron\`/\`cron.schedule\`/\`pg_net\`): **${hasPgCron ? 'yes' : 'NO'}**.`);
+md.push(`- Scheduler in applied migrations (\`pg_cron\`/\`cron.schedule\`/\`pg_net\`): **${hasPgCronMigration ? 'yes' : 'NO'}**.`);
+md.push(`- Checked-in cron script \`supabase/cron/schedule_workers.sql\`: **${hasCronScript ? 'present; not applied' : 'absent'}**.`);
+md.push(`- GitHub Actions scheduler workflow: **${hasSchedulerWorkflow ? 'present; execution unverified' : 'absent'}**.`);
 md.push(`- \`outbox-worker\` present: **${hasOutboxWorker ? 'yes' : 'no'}** (request-driven).`);
 md.push(`- Legacy \`functions/\` modules: **${functionsFiles.length}**; not deployed by CI.`);
 md.push('');
@@ -140,7 +167,7 @@ md.push('| Implementation | Called by outbox-worker | Execution owner | Scheduli
 md.push('| --- | --- | --- | --- |');
 for (const n of replacementExports) {
   const wired = wiredReplacements.includes(n);
-  md.push(`| \`${n}\` | ${wired ? 'yes' : '**NO**'} | outbox-worker | ${hasPgCron ? 'pg_cron' : 'NONE'} |`);
+  md.push(`| \`${n}\` | ${wired ? 'yes' : '**NO**'} | outbox-worker | ${schedulingLabel} |`);
 }
 md.push('');
 md.push(`## Scheduled jobs in \`functions/\` (${scheduled.length})`);
@@ -201,7 +228,7 @@ arch.push(`| Hosting | Firebase Hosting | \`firebase.json\`, \`.github/workflows
 arch.push(`| Relational/ledger/RLS | Supabase Postgres | \`supabase/migrations\` (${migrations.length} files) |`);
 arch.push(`| Object storage | Supabase Storage | \`storage.rules\`, \`supabase/functions/media-gateway\` |`);
 arch.push(`| Server callables | Supabase Edge | ${edgeDirs.length} dirs: ${edgeDirs.join(', ')} |`);
-arch.push(`| Background scheduling | **UNOWNED** | no pg_cron in migrations; legacy \`functions/\` not deployed |`);
+arch.push(`| Background scheduling | **external scheduler required** | \`supabase/cron/schedule_workers.sql\` present but not applied; \`.github/workflows/outbox-scheduler.yml\` execution unverified |`);
 arch.push('');
 arch.push('## Client surface counts');
 arch.push('');
@@ -215,9 +242,9 @@ arch.push('| Operation | Intended owner | Current reality |');
 arch.push('| --- | --- | --- |');
 arch.push('| Coin ledger / payouts | Supabase Postgres + Edge | See `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md` |');
 arch.push('| Notification fan-out | Server producer | in-app via writer; push via queue (see job register) |');
-arch.push('| Counter aggregation | Scheduled job | **unowned** (see job register) |');
-arch.push('| Scheduled post publishing | Scheduled job | **unowned** |');
-arch.push('| Retention / cleanup | Scheduled job | **unowned** |');
+arch.push('| Counter aggregation | Scheduled job | outbox-worker implementation; scheduler externally required |');
+arch.push('| Scheduled post publishing | Scheduled job | outbox-worker implementation; scheduler externally required |');
+arch.push('| Retention / cleanup | Scheduled job | outbox-worker implementation; scheduler externally required |');
 arch.push('| Search indexing | Callable/worker | verify against `functions/search.js` |');
 arch.push('');
 

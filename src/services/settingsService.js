@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     push: true,
     soundFx: true,
     directMessages: true,
+    messagePreview: true,
     groupMessages: true,
     mentions: true,
     likes: true,

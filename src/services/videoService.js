@@ -2315,7 +2315,10 @@ class UltimateVideoService {
     const recommendations = Array.isArray(res.data.recommendations) ? res.data.recommendations : [];
     const viewerId = this.auth?.currentUser?.uid || null;
     if (!viewerId) return recommendations.filter((video) => !isPostExpired(video));
-    const hidden = await this._getHiddenAuthors(viewerId).catch(() => new Set());
+    // Fail closed: a hidden-author read failure must not make a blocked or
+    // muted creator reappear through the watch-next rail. The screen already
+    // renders an error state when this rejects.
+    const hidden = await this._getHiddenAuthors(viewerId);
     return recommendations.filter((video) => {
       const authorId = video.authorId || video.userId || video.creatorId;
       if (isPostExpired(video)) return false;

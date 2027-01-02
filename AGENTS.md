@@ -1965,9 +1965,10 @@ ceiling moves; do not describe a limit as "solved" there unless a guard enforces
   The full-tree audit stays advisory for the dev-only `firebase-tools` tree (N858).
 - The coverage floor is 32/28/28/33% against a measured 33.8/30.6/30.3/35.5%.
   Raise it with the measurement, never lower it to make a change pass.
-- Documentation must state measured scope: the i18n catalog is 164 keys consumed
-  by 2 screens, and `i18nScopeHonesty.test.js` fails if a doc claims the product
-  is localized or the stated key count drifts.
+- Documentation must state measured scope: the i18n catalog is 216 keys consumed
+  by Settings/NotFound plus the bottom navigation and notification chrome, and
+  `i18nScopeHonesty.test.js` fails if a doc claims the product is localized or
+  the stated key count drifts.
 
 ## Operational endpoints, alerts and retention (N866-N872)
 
@@ -2764,3 +2765,53 @@ its create **and** update path, pin every foreign key, and add the row to this s
   `_refreshClaim` and `_releaseClaim` use one `readwrite` transaction on
   `META_STORE`; a handler that outlives `CLAIM_TTL_MS` refreshes ownership and a
   lost claim stops the batch before the next concurrency window.
+
+## Internationalisation runtime (2026-12 hardening)
+
+`src/i18n/index.js` initialises the English source bundle synchronously, so the
+first React commit never throws. Every other shipped locale (`es`, `fr`, `de`,
+`pt`, `hi`, `ar`) is a dynamic JSON chunk loaded by `loadLocale` /
+`applyUserLanguage`; do not import a non-English catalog statically into
+`src/i18n/index.js` or it returns to the entry bundle. `document.documentElement`
+gets `lang` and `dir` from `SUPPORTED_LOCALES` metadata, not from a translated
+string. The device fallback is `arvdoul_locale` then `navigator.languages` then
+English; the signed-in account's `appearance.language` is canonical and is applied
+by `useUserSettings` only after the real settings document loads.
+
+`src/i18n/format.js` is the only locale-aware formatter for numbers, compact
+numbers, dates, date-times, relative time and currency. Currency requires an
+explicit currency argument; never infer one from the language. Use logical
+Tailwind inset classes (`start-*` / `end-*`) for new RTL-sensitive chrome.
+
+`PENDING_LOCALES` (`ha`, `yo`, `ig`, `sw`) are deliberately not selectable until
+a reviewed catalog exists. Do not add a locale file and call it reviewed without
+the review record. `i18nArchitecture.test.js`, `i18n.test.js`,
+`i18nScopeHonesty.test.js` and `notificationText.test.js` pin the runtime,
+parity, measured scope, missing-key fallback and render-time localization.
+
+## Warm sessions are caches, not authentication
+
+`resolveInitialWarmSession` rejects banned/suspended/deleted/deactivated/disabled
+profiles and compares the uid against the Firebase auth persistence record when
+the browser exposes it, so a shared device cannot paint account A while Firebase
+restored account B. If a warm session is online and `onAuthStateChanged` never
+resolves within the watchdog window, `AuthContext` purges the warm session and
+marks the user unauthenticated instead of leaving a ghost login forever. Offline
+keeps the warm shell usable. `startupAndDataLoadingReliability.test.js` pins both
+behaviours.
+
+## Offline queue ownership refresh
+
+`OfflineQueue.process` must treat a failed post-batch `_refreshClaim` as lost
+ownership and stop before the next batch. The heartbeat flag alone can fire
+after a batch completes; without the synchronous check a second tab could replay
+the next five operations concurrently.
+
+## Notification sentences are render-time locale text
+
+`formatNotificationActors(notification, t)` composes aggregated actor copy from
+the active translator; notification documents never store a formatted English
+sentence. `NotificationsScreen` routes its fallback action copy through
+`notifications.actions.*`. A new notification type must add its action key in
+every shipped locale, or it falls back to English (and is logged as a missing
+key).

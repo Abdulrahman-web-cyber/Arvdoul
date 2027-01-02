@@ -19,19 +19,19 @@ export default function NotFoundScreen() {
   const homePath = user ? '/home' : '/';
 
   useEffect(() => {
-    document.title = 'Page not found · Arvdoul';
-  }, []);
+    document.title = `${t('notFound.title', 'Page not found')} · Arvdoul`;
+  }, [t]);
 
   const quickLinks = user
     ? [
-        { to: '/search', label: 'Search', icon: Search },
-        { to: '/sparks?view=reels', label: 'Sparks', icon: Film },
-        { to: '/messages', label: 'Messages', icon: MessageSquare },
+        { to: '/search', label: t('common.search', 'Search'), icon: Search },
+        { to: '/sparks?view=reels', label: t('nav.sparks', 'Sparks'), icon: Film },
+        { to: '/messages', label: t('common.messages', 'Messages'), icon: MessageSquare },
       ]
     : [
-        { to: '/about', label: 'About', icon: Info },
-        { to: '/help', label: 'Help', icon: LifeBuoy },
-        { to: '/contact', label: 'Contact', icon: MessageSquare },
+        { to: '/about', label: t('common.about', 'About'), icon: Info },
+        { to: '/help', label: t('common.help', 'Help'), icon: LifeBuoy },
+        { to: '/contact', label: t('common.contact', 'Contact'), icon: MessageSquare },
       ];
 
   const goBack = () => {
@@ -51,7 +51,7 @@ export default function NotFoundScreen() {
         {/* Glow Badge */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[color-mix(in_srgb,var(--arv-surface-selected)_10%,transparent)] border border-[color-mix(in_srgb,var(--arv-brand-violet)_20%,transparent)] text-[var(--arv-brand-violet)] dark:text-[var(--arv-brand-soft-violet)] text-xs font-bold uppercase tracking-wider mb-6 shadow-sm">
           <Compass className="w-3.5 h-3.5" />
-          <span>Cosmic Anomaly</span>
+          <span>{t('notFound.badge', 'Cosmic anomaly')}</span>
         </div>
 
         {/* 404 Display */}
@@ -92,7 +92,7 @@ export default function NotFoundScreen() {
             className="arv-glass-c flex items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold text-arv-ink transition-all hover:scale-[1.02] active:scale-[0.98]"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Go Back</span>
+            <span>{t('notFound.goBack', 'Go back')}</span>
           </button>
         </div>
 

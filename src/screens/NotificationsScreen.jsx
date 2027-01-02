@@ -1,5 +1,8 @@
 import { logger as __log } from '../utils/Logger.js';
-import { formatNotificationActors } from '../utils/notificationText.js';
+import { formatNotificationActors, formatNotificationActionMessage } from '../utils/notificationText.js';
+import { formatDateTime } from '../i18n/format.js';
+import i18n from '../i18n/index.js';
+import { useLocaleVersion } from '../i18n/useLocale.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/screens/NotificationsScreen.jsx
 
@@ -60,14 +63,14 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 
 const FILTERS = [
-  { id: 'All', label: 'All' },
-  { id: 'Messages', label: 'Messages', icon: MessageCircle },
-  { id: 'Friends', label: 'Friends', icon: Users },
-  { id: 'Mentions', label: 'Mentions', icon: AtSign },
-  { id: 'Stories', label: 'Vibes', icon: Sparkles },
-  { id: 'Coins', label: 'Coins', icon: DollarSign },
-  { id: 'Live', label: 'Live', icon: Radio },
-  { id: 'System', label: 'System', icon: Settings },
+  { id: 'All', label: 'All', labelKey: 'notifications.filters.all' },
+  { id: 'Messages', label: 'Messages', labelKey: 'notifications.filters.messages', icon: MessageCircle },
+  { id: 'Friends', label: 'Friends', labelKey: 'notifications.filters.friends', icon: Users },
+  { id: 'Mentions', label: 'Mentions', labelKey: 'notifications.filters.mentions', icon: AtSign },
+  { id: 'Stories', label: 'Vibes', labelKey: 'notifications.filters.vibes', icon: Sparkles },
+  { id: 'Coins', label: 'Coins', labelKey: 'notifications.filters.coins', icon: DollarSign },
+  { id: 'Live', label: 'Live', labelKey: 'notifications.filters.live', icon: Radio },
+  { id: 'System', label: 'System', labelKey: 'notifications.filters.system', icon: Settings },
 ];
 
 const NOTIFICATION_TYPE_ALIASES = {
@@ -88,13 +91,16 @@ const SYSTEM_NOTIFICATION_TYPES = new Set([
   'popularity_promotion', 'post_approved', 'post_denied', 'creator_request',
   'event_invite', 'poll_ending', 'promotional', 'digest',
   'content_removed', 'account_warning', 'account_restored', 'support_reply',
+  'group_join_decision',
 ]);
 
 export default function NotificationsScreen() {
+  const locale = useLocaleVersion();
   const navigate = useNavigate();
   const location = useLocation();
   const { user, loading: authLoading } = useAuth();
   const { theme, resolvedTheme, isDark: ctxIsDark } = useTheme() || {};
+  const t = i18n.t.bind(i18n);
   const { hasTopAppBar } = useLayoutChrome();
   const { motionEnabled } = useAdaptiveMaterial();
   const isDark = typeof ctxIsDark === 'boolean'
@@ -813,24 +819,33 @@ export default function NotificationsScreen() {
     let cancelled = false;
     let fallbackRunning = false;
 
-    const getFallbackNotificationMessage = (routedType, fn) => {
-      if (routedType === 'post_like') return 'liked your post';
-      if (routedType === 'comment') return 'commented on your post';
-      if (routedType === 'reply') return 'replied to your comment';
-      if (routedType === 'follow') return 'started following you';
-      if (routedType === 'follow_request') return 'requested to follow you';
-      if (routedType === 'follow_accepted') return 'accepted your follow request';
-      if (routedType === 'friend_request') return 'sent you a friend request';
-      if (routedType === 'friend_accepted') return 'accepted your friend request';
-      if (routedType === 'mention' || routedType === 'channel_mention') return 'mentioned you';
-      if (routedType === 'coin_gift' || routedType === 'live_gift') return 'sent you a gift';
-      if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'sent you a message';
-      if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'replied to your vibe';
-      if (routedType === 'vibe_reaction') return 'reacted to your vibe';
-      if (routedType === 'missed_call') return 'missed call';
-      if (routedType === 'incoming_call' || routedType === 'voice_call' || routedType === 'video_call') return 'called you';
-      if (routedType === 'tip' || routedType === 'tip_received') return 'sent you a tip';
-      return fn.title || 'New activity';
+    const notificationActionKey = (routedType) => {
+      if (routedType === 'post_like') return 'notifications.actions.like';
+      if (routedType === 'comment') return 'notifications.actions.comment';
+      if (routedType === 'reply') return 'notifications.actions.reply';
+      if (routedType === 'follow') return 'notifications.actions.follow';
+      if (routedType === 'follow_request') return 'notifications.actions.followRequest';
+      if (routedType === 'follow_accepted') return 'notifications.actions.followAccepted';
+      if (routedType === 'friend_request') return 'notifications.actions.friendRequest';
+      if (routedType === 'friend_accepted') return 'notifications.actions.friendAccepted';
+      if (routedType === 'mention' || routedType === 'channel_mention') return 'notifications.actions.mention';
+      if (routedType === 'coin_gift' || routedType === 'live_gift') return 'notifications.actions.gift';
+      if (routedType === 'message' || routedType === 'group_message' || routedType === 'message_request') return 'notifications.actions.message';
+      if (routedType === 'story_reply' || routedType === 'vibe_reply') return 'notifications.actions.storyReply';
+      if (routedType === 'vibe_reaction') return 'notifications.actions.vibeReaction';
+      if (routedType === 'missed_call') return 'notifications.actions.missedCall';
+      if (routedType === 'incoming_call' || routedType === 'voice_call' || routedType === 'video_call') return 'notifications.actions.called';
+      if (routedType === 'tip' || routedType === 'tip_received') return 'notifications.actions.tip';
+      return null;
+    };
+    const getFallbackNotificationMessage = (routedType, fn, actorName) => {
+      const key = notificationActionKey(routedType);
+      const single = formatNotificationActionMessage(key, actorName, i18n.t.bind(i18n));
+      if (single) return single;
+      // A system notice owns its body. An unknown social type must not expose
+      // a server-authored English title as if the active locale rendered it.
+      if (SYSTEM_NOTIFICATION_TYPES.has(routedType)) return fn.body || fn.message || null;
+      return i18n.t('notifications.actions.newActivity');
     };
 
     const formatNotification = (fn, idx) => {
@@ -841,7 +856,7 @@ export default function NotificationsScreen() {
         || (rawCreatedAt ? new Date(rawCreatedAt) : null);
       const createdAtMs = createdAt && !Number.isNaN(createdAt.getTime()) ? createdAt.getTime() : 0;
       const ts = createdAt && !Number.isNaN(createdAt.getTime())
-        ? createdAt.toLocaleString()
+        ? formatDateTime(createdAt)
         : (fn.timestamp ? String(fn.timestamp) : '');
       const type = normalizeNotificationType(fn.type);
       const isStoryOrConversationReply = fn.type === 'reply' &&
@@ -851,6 +866,7 @@ export default function NotificationsScreen() {
       const category = (
         routedType === 'message' ||
         routedType === 'group_message' ||
+        routedType === 'group_join_request' ||
         routedType === 'message_request' ||
         routedType === 'story_reply' ||
         routedType === 'vibe_reply' ||
@@ -891,7 +907,8 @@ export default function NotificationsScreen() {
               : 'Earlier';
       const senderId = fn.senderId || fn.metadata?.fromUserId || null;
       const rawSenderName = fn.senderName || fn.metadata?.senderName || '';
-      const resolvedName = rawSenderName || (senderId ? resolveActorName([rawSenderName], senderId) : (fn.title || 'Arvdoul'));
+      const resolvedName = rawSenderName
+        || (senderId ? resolveActorName([rawSenderName], senderId) : i18n.t('notifications.actors.unknown'));
       return {
         id: fn.id || `fn-${idx}`,
         category,
@@ -908,10 +925,8 @@ export default function NotificationsScreen() {
         // An aggregated row ("Alice and 3 others liked your post") is composed
         // from the stored actor list; the server message describes only the
         // first actor, which is wrong once a second person joins the row.
-        message: formatNotificationActors(fn)
-          || fn.body
-          || fn.message
-          || getFallbackNotificationMessage(routedType, fn),
+        message: formatNotificationActors(fn, i18n.t.bind(i18n), { locale: i18n.language })
+          || getFallbackNotificationMessage(routedType, fn, resolvedName),
         requestId:
           fn.metadata?.requestId ||
           (senderId && user?.uid
@@ -1043,7 +1058,7 @@ export default function NotificationsScreen() {
       clearTimeout(safetyTimer);
       if (typeof unsub === 'function') unsub();
     };
-  }, [user?.uid, authLoading, streamNonce]);
+  }, [user?.uid, authLoading, streamNonce, locale]);
 
   const hydratedSenderProfilesRef = useRef(new Set());
   useEffect(() => {
@@ -1951,7 +1966,7 @@ export default function NotificationsScreen() {
                     )}
                   >
                     {f.icon && <f.icon className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{f.label}</span>
+                    <span>{t(f.labelKey, f.label)}</span>
                   </button>
                 );
               })}
@@ -2502,7 +2517,7 @@ export default function NotificationsScreen() {
                       "text-arv-ink-muted hover:text-arv-ink"
                     )}
                   >
-                    <span>{groupKey}</span>
+                    <span>{t(`notifications.timeGroups.${groupKey.toLowerCase()}`, groupKey)}</span>
                     <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isExpanded ? "rotate-0" : "-rotate-90")} />
                   </button>
 
@@ -2537,7 +2552,7 @@ export default function NotificationsScreen() {
                             {item.unread && (
                               <span
                                 aria-hidden="true"
-                                className="absolute left-1 top-3.5 bottom-3.5 w-[3px] rounded-full"
+                                className="absolute start-1 top-3.5 bottom-3.5 w-[3px] rounded-full"
                                 style={{ background: BRAND_GRADIENT }}
                               />
                             )}
@@ -2562,61 +2577,61 @@ export default function NotificationsScreen() {
                                 onPress={() => handleNotificationClick(item)}
                               />
                               {item.type === 'friend_request' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-success)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-success)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Users className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'follow' || item.type === 'follow_request') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <UserPlus className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'coin_gift' || item.type === 'tip' || item.type === 'tip_received' || item.type === 'ad_revenue' || item.type === 'creator_payout') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <DollarSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'missed_call' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <PhoneMissed className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'story_reply' || item.type === 'vibe_reply' || item.type === 'comment' || item.type === 'reply') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-brand-violet)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <MessageCircle className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'post_like' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-error)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Heart className="w-2.5 h-2.5 fill-current" />
                                 </div>
                               )}
                               {(item.type === 'mention' || item.type === 'channel_mention') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <AtSign className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {item.type === 'story_view' && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-info)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Eye className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'royal_promotion' || item.type === 'royalty_promotion' || item.type === 'royal_announcement') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-[var(--arv-warning)] text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Crown className="w-2.5 h-2.5" />
                                 </div>
                               )}
                               {(item.type === 'level_up' || item.type === 'achievement_unlocked' || item.type === 'badge_earned' || item.type === 'daily_streak') && (
-                                <div className={cn("absolute -bottom-1 -right-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
+                                <div className={cn("absolute -bottom-1 -end-1 z-30 pointer-events-none w-5 h-5 rounded-full bg-arvdoul-gradient text-onmedia flex items-center justify-center ring-2", "ring-[var(--arv-canvas)]")}>
                                   <Sparkles className="w-2.5 h-2.5" />
                                 </div>
                               )}
                             </div>
 
                             {/* Center Details */}
-                            <div className="flex-1 min-w-0 pr-2">
+                            <div className="flex-1 min-w-0 pe-2">
                               <div className="flex items-center gap-1.5">
-                                <span className={cn("font-semibold text-xs sm:text-sm truncate", "text-arv-ink")}>
+                                <span dir="auto" className={cn("font-semibold text-xs sm:text-sm truncate", "text-arv-ink")}>
                                   {item.user.name}
                                 </span>
                                 {item.user.verified && (
@@ -2624,7 +2639,7 @@ export default function NotificationsScreen() {
                                 )}
                               </div>
 
-                              <p className={cn("text-xs mt-0.5 leading-relaxed break-words line-clamp-3", "text-arv-ink-secondary")}>
+                              <p dir="auto" className={cn("text-xs mt-0.5 leading-relaxed break-words line-clamp-3", "text-arv-ink-secondary")}>
                                 {item.message}
                               </p>
 

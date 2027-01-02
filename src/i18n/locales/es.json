@@ -14,7 +14,14 @@
     "close": "Cerrar",
     "offline": "Estás sin conexión",
     "online": "Has vuelto a estar en línea",
-    "back": "Atrás"
+    "back": "Atrás",
+    "goBack": "Volver",
+    "about": "Acerca de",
+    "help": "Ayuda",
+    "contact": "Contacto",
+    "messages": "Mensajes",
+    "sparks": "Sparks",
+    "vibes": "Vibes"
   },
   "nav": {
     "home": "Inicio",
@@ -25,7 +32,13 @@
     "alerts": "Alertas",
     "profile": "Perfil",
     "openQuickMenu": "Abrir menú rápido",
-    "closeQuickMenu": "Cerrar menú rápido"
+    "closeQuickMenu": "Cerrar menú rápido",
+    "sparks": "Sparks",
+    "vibes": "Vibes",
+    "unread": "sin leer",
+    "primaryLabel": "Navegación principal",
+    "hideNavigation": "Ocultar la navegación inferior. Mantén pulsado para acceder rápido.",
+    "showNavigation": "Mostrar la navegación inferior. Mantén pulsado para acceder rápido."
   },
   "crash": {
     "title": "Se detectó un fallo del sistema",
@@ -60,7 +73,9 @@
   "notFound": {
     "title": "Página no encontrada",
     "description": "El enlace que seguiste puede estar roto o la página puede haber sido eliminada.",
-    "goHome": "Ir al inicio"
+    "goHome": "Ir al inicio",
+    "badge": "Anomalía cósmica",
+    "goBack": "Volver"
   },
   "intro": {
     "loading": "Cargando Arvdoul...",
@@ -74,7 +89,7 @@
     "features": {
       "smartFeed": {
         "title": "Feed inteligente",
-        "desc": "Feed de contenido curado por IA que aprende tus preferencias y muestra lo que más importa."
+        "desc": "Feed de contenido ordenado por intereses que usa tu actividad para priorizar lo que más importa."
       },
       "privacy": {
         "title": "Control de privacidad",
@@ -99,8 +114,8 @@
     },
     "pillars": {
       "e2ee": {
-        "title": "Cifrado de extremo a extremo",
-        "desc": "Mensajería protegida con criptografía moderna por defecto."
+        "title": "Cifrado en tránsito",
+        "desc": "El tráfico entre la app y sus servicios usa TLS. Los mensajes no están cifrados de extremo a extremo."
       },
       "privacy": {
         "title": "Privacidad por diseño",
@@ -194,7 +209,9 @@
     "mfaDisable": "Desactivar 2FA",
     "mfaError": "Algo salió mal. Inténtalo de nuevo.",
     "mfaDisabled": "Autenticación en dos pasos desactivada.",
-    "mfaStatusUnavailable": "El estado de la autenticación en dos pasos no está disponible ahora. Vuelve a abrir este cuadro de diálogo para reintentar."
+    "mfaStatusUnavailable": "El estado de la autenticación en dos pasos no está disponible ahora. Vuelve a abrir este cuadro de diálogo para reintentar.",
+    "messagePreview": "Vistas previas de mensajes",
+    "messagePreviewDesc": "Mostrar el texto del mensaje en las notificaciones"
   },
   "level": {
     "title": "Nivel y progreso",
@@ -206,5 +223,50 @@
     "maxLevelDesc": "Alcanzaste el nivel más alto. ¡Leyenda!",
     "rewardsEarned": "Recompensas obtenidas",
     "noPerksYet": "Sube de nivel para desbloquear ventajas"
+  },
+  "notifications": {
+    "actions": {
+      "like": "le gustó tu publicación",
+      "comment": "comentó tu publicación",
+      "reply": "respondió a tu comentario",
+      "follow": "empezó a seguirte",
+      "followRequest": "solicitó seguirte",
+      "followAccepted": "aceptó tu solicitud para seguirte",
+      "friendRequest": "te envió una solicitud de amistad",
+      "friendAccepted": "aceptó tu solicitud de amistad",
+      "mention": "te mencionó",
+      "gift": "te envió un regalo",
+      "message": "te envió un mensaje",
+      "storyReply": "respondió a tu Vibe",
+      "vibeReaction": "reaccionó a tu Vibe",
+      "missedCall": "llamada perdida",
+      "called": "te llamó",
+      "tip": "te envió una propina",
+      "default": "interactuó con tu contenido",
+      "newActivity": "Nueva actividad"
+    },
+    "actors": {
+      "pair": "{{latest}} y {{previous}} {{action}}",
+      "others": "{{latest}} y {{count}} personas más {{action}}",
+      "other": "otra",
+      "unknown": "Un miembro",
+      "single": "{{name}} {{action}}"
+    },
+    "filters": {
+      "all": "Todo",
+      "messages": "Mensajes",
+      "friends": "Amigos",
+      "mentions": "Menciones",
+      "vibes": "Vibes",
+      "coins": "Monedas",
+      "live": "En vivo",
+      "system": "Sistema"
+    },
+    "timeGroups": {
+      "now": "Ahora",
+      "today": "Hoy",
+      "yesterday": "Ayer",
+      "earlier": "Anteriores"
+    }
   }
 }

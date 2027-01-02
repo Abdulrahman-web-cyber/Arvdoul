@@ -41,7 +41,7 @@ remain `blocked` until an operator supplies evidence.
 
 ## Verification executed here
 
-- Full Jest: **483/483 suites, 4,667 passed, 5 skipped, 0 failed**.
+- Full Jest: **485/485 suites, 4,691 passed, 5 skipped, 0 failed**.
 - Coverage: **34.37% statements / 30.58% branches / 32.17% functions / 36.25% lines**, above the 32/28/28/33 floors.
 - ESLint: **0 errors**.
 - Firestore emulator and deployed-backend evidence are not available in this container;
@@ -80,9 +80,10 @@ The authoritative list remains `docs/PRODUCTION_READINESS_2026-12-22.md` B1–B1
 | P45 | Observability | A span left active beyond 120 s becomes `stale` evidence instead of a permanent blocker. | same |
 | P46 | Observability | `reactMount` is now stamped after React's first commit, not before `root.render()`. | same |
 
-The Android/native launch lifecycle cannot be measured here: this checkout has no
-`android/` project, `AndroidManifest.xml`, Capacitor/Cordova dependency, APK or AAB.
-That is an external evidence gap, not a verified native implementation.
+The Android/native launch lifecycle cannot be measured here: a Capacitor Android
+shell is now checked in, but this container has no JDK, Android SDK, emulator or
+device, so no APK/AAB could be built or exercised. That remains an external
+evidence gap, not a verified native implementation. See `docs/MOBILE.md`.
 
 ## Sixth pass: delivery cache and bounded startup (2026-12-28)
 
@@ -98,3 +99,20 @@ That is an external evidence gap, not a verified native implementation.
 
 These remain `code+guard`; no deployed Hosting response, device trace or gateway
 version is available in this container.
+
+
+## Seventh pass: privacy cache, notification locale and native shell (2026-12-28)
+
+| ID | Area | Change | Evidence / remaining limit |
+| --- | --- | --- | --- |
+| P54 | Privacy | `writeWarmProfile` is now a projection, not a copy of the profile document. Identity fields are persisted only when the canonical `profileInfo` scope is `EVERYONE`; location is additionally gated by `locationPrivacy`; creator fields by `creatorInfo`; links by `links`; coins/xp/level/metrics/privacy are never persisted. A private profile cannot retain its bio/contact/economy data in device localStorage for the next offline boot. | `instantBootAndWarmCache.test.js`; no browser storage inspection was possible in this container. |
+| P55 | i18n | Notification action copy now composes a single actor in the active locale; unknown/disabled notification types no longer render a server-authored English title as localised copy; trusted system notices keep their server body. Filters and time groups are translated, and aggregate counts use locale compact formatting. | `notificationText.test.js`, notification wiring suites, `i18nScopeHonesty.test.js`; provider push/email templates remain English. |
+| P56 | i18n/offline | A loaded non-English catalog is cached for 30 days under `arvdoul_locale_bundle_<code>`. A lost chunk/offline start can paint the last selected language; the cache is not user content and is not a substitute for shipping a reviewed catalog. | `i18nArchitecture.test.js`; no real offline device run. |
+| P57 | Recommendation safety | Sparks watch-next no longer fails open when hidden-author resolution fails. A blocked/muted creator can no longer reappear because a safety read rejected; the screen shows its existing error state instead. | `integrationWiring.test.js`; actual two-account feed behaviour still needs the Firestore emulator. |
+| P58 | Android | Capacitor 9 shell added: `capacitor.config.json`, Gradle Android project, HTTPS WebView scheme, backup disabled, cleartext disabled, manifest camera/mic/notification permissions, Android back-to-WebView-history, debug build workflow. No APK/AAB was built here. | `androidShellGuard.test.js`; `docs/MOBILE.md` records missing JDK/SDK, `google-services.json`, native credential providers, native push setup, App Links domain and signing. |
+| P59 | Ownership evidence | The generated background-job register now distinguishes an applied pg_cron migration, the checked-in unapplied `supabase/cron/schedule_workers.sql`, and the GitHub Actions workflow whose execution is unverified. It no longer calls scheduling simply "unowned" while hiding the checked-in mechanisms. | `node scripts/generate-engineering-registers.mjs`; no scheduler run observed. |
+| P60 | iOS | Capacitor 9 Xcode project added with camera/microphone/photo usage descriptions, SPM plugin package and an unsigned simulator compile workflow. No IPA was built; Apple signing, push entitlements and App Store Connect remain operator-owned. | `androidShellGuard.test.js`; `docs/MOBILE.md`. |
+
+This pass remains `code+guard`. It does not claim a deployed native app, a
+successful Android build, a live scheduler, a reviewed translation catalogue or
+a device-level privacy test.

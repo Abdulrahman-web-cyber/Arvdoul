@@ -20,7 +20,7 @@
 | Coverage floors enforced in CI | none | **global floor + 5 per-file floors** | raise quarterly |
 | CI pipeline | pass-on-failure (`continue-on-error`) | **real gates** (lint/test/build/security/functions) | canary deploys |
 | a11y gates | none | **axe-core on core UI** (0 violations) | full-screen sweep |
-| i18n | hardcoded English | **scaffolding: 164-key catalog, 7 locales, parity test, RTL** (2 screens consume it; UI copy is otherwise English) | 20+ locales |
+| i18n | hardcoded English | **scaffolding: 216-key catalog, 7 lazy-loaded locales, parity test, RTL, locale formatting, bounded offline locale cache** (2 screens plus the bottom nav and notification chrome consume the catalog; shared formatting is locale-aware; UI copy is otherwise English) | 20+ locales |
 | Feature flags | none | **Remote Config + kill switches + hook** | admin UI |
 | Observability | stubs only | **Prometheus export + RUM + Grafana + alerts** | production pushgateway |
 | Dependabot / CodeQL | none | **added** | triage SLA |
@@ -103,10 +103,12 @@
 - axe-core test suite (jest-axe) gates these components in CI.
 
 ### 6. i18n — scaffolding in place, not a localized product
-- i18next + react-i18next + language detector; 7 locales (en, es, fr, de, pt,
-  hi, ar) with RTL direction handling for Arabic.
-- Key-parity test in CI (every locale ⊇ en keys).
-- Scope, measured: **164 catalog keys**, consumed by **2 screens**
+- i18next + react-i18next; 7 locales (en, es, fr, de, pt, hi, ar) with RTL
+  direction handling for Arabic. English is the only eager bundle; every other
+  locale is a lazy chunk loaded by `loadLocale`/`applyUserLanguage`.
+- Key-parity test in CI (every locale ⊇ en keys), missing-key fallback and
+  locale-aware date/number/currency/relative-time helpers.
+- Scope, measured: **216 catalog keys**, consumed by **2 screens plus the bottom navigation and notification action/filter/group copy**
   (`SettingsScreen`, `NotFoundScreen`). The rest of the UI copy is hardcoded
   English, so the language switcher changes those strings only. Calling this
   "localized" would be a claim the code does not support; localizing the
@@ -812,7 +814,7 @@ coverage 13.75% → 14.49% statements.**
 
 | Area | Before | After |
 |---|---|---|
-| IntroScreen data | **Fabricated statistics**: "10M+ Active Users", "99.99% Uptime", "500K+ Communities", "<50ms Latency", "Join millions of users" - invented claims shown as facts | Stats grid replaced with **honest product pillars** (End-to-End Encrypted, Privacy by Design, Creator-First, Real-Time Everything) - all true platform capabilities. Enforced by test (fake claims must never return) |
+| IntroScreen data | **Fabricated statistics**: "10M+ Active Users", "99.99% Uptime", "500K+ Communities", "<50ms Latency", "Join millions of users" - invented claims shown as facts | Stats grid replaced with **honest product pillars** (TLS in transit, Privacy by Design, Creator-First, Real-Time Everything). E2EE is not claimed because no key provisioning exists. Enforced by test (fake claims must never return) |
 | IntroScreen i18n | ~25 hardcoded English strings | Full `intro.*` namespace in all 7 locales (headline, tagline, 6 features, 4 pillars, CTA, error boundary, sr-welcome, loading) |
 | IntroScreen a11y | h4 after h2 (heading-order violation, caught by axe), emojis exposed to screen readers, hover-only feature cards | FeatureCard h3 (valid h1→h2→h3 order), aria-hidden decorative emojis, keyboard focus parity on cards (focus=hover), focus-visible rings, role=progressbar on scroll indicator, role=alert boundary, role=img logo |
 | IntroScreen robustness | 🔴 **Real bug**: `canvas.getContext("2d")` unguarded - crashes the intro (into the error boundary) when canvas is blocked (privacy browsers/WebViews) | Null-guarded; particles skip gracefully. Same latent bug fixed in CreatePost (image + video thumbnails), CreateEvent (image compression), CreateVideo (thumbnail generator) - all now fail cleanly instead of crashing |

@@ -460,8 +460,31 @@ function resolveInitialWarmSession() {
     if (!warmProfile || warmProfile.uid !== uid || warmProfile.isProfileComplete !== true) {
       return null;
     }
-    if (warmProfile.accountStatus === 'banned' || warmProfile.accountStatus === 'suspended') {
+    if (['banned', 'suspended', 'deleted', 'deactivated', 'disabled'].includes(warmProfile.accountStatus)) {
       return null;
+    }
+    if (warmProfile.isDeleted === true) return null;
+    // A shared device can still hold account A's warm profile while Firebase
+    // has already restored account B. Prefer the live Firebase persistence
+    // record when the browser exposes it, so frame 1 never paints A's identity.
+    try {
+      const persistedUids = [];
+      const authApiKey = window._arvdoul_auth?.app?.options?.apiKey;
+      const exactKey = authApiKey ? `firebase:authUser:${authApiKey}:[DEFAULT]` : null;
+      const keys = exactKey
+        ? (window.localStorage.getItem(exactKey) ? [exactKey] : [])
+        : Object.keys(window.localStorage).filter((key) => key.startsWith('firebase:authUser:'));
+      for (const key of keys) {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed?.uid) persistedUids.push(parsed.uid);
+      }
+      if (persistedUids.length > 0 && !persistedUids.includes(uid)) return null;
+    } catch (authStorageError) {
+      // Auth persistence may be IndexedDB-only or unreadable; the live
+      // onAuthStateChanged callback remains the authority.
+      logIgnored('src/context/AuthContext.jsx:persistedAuthLookup')(authStorageError);
     }
 
     const warmProvider = warmProfile.authProvider || 'unknown';
@@ -1534,6 +1557,7 @@ export function AuthProvider({ children }) {
     }
     const pendingOAuthRedirect = pendingGoogleRedirect || pendingAppleRedirect;
     let finishInitialAuthSpan = null;
+    let warmSessionDemoted = false;
     const authReadyTimer = setTimeout(() => {
       finishInitialAuthSpan?.({
         reason: 'Auth ready watchdog elapsed before the first onAuthStateChanged callback',
@@ -1547,10 +1571,33 @@ export function AuthProvider({ children }) {
       } else if (pendingAppleRedirect) {
         setAuthError('Apple sign-in is taking too long to return. Check your connection, then retry sign-in in your browser.');
       }
+      // A warm profile is a cache, not proof of a live session. If Firebase
+      // never resolves online, do not leave a stale account authenticated
+      // forever. Offline keeps the warm shell so the app remains usable.
+      if (
+        initialWarmSession &&
+        !authResolutionMilestoneRef.current &&
+        !pendingOAuthRedirect &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        try { clearSessionStores(); } catch (sessionError) { __log.warn('[Auth] warm-session teardown failed', sessionError?.message); }
+        setUser(null);
+        setUserProfile(null);
+        prevProfileRef.current = null;
+        lastProfileUidRef.current = null;
+        initialProfileLoaded.current = false;
+        try {
+          localStorage.removeItem('arvdoul_has_session');
+          localStorage.removeItem('arvdoul_uid');
+          localStorage.removeItem('uid');
+        } catch (storageError) { __log.warn('[Auth] session marker clear failed', storageError?.message); }
+        setAuthError('Your session could not be verified. Please sign in again.');
+        warmSessionDemoted = true;
+      }
       setAuthInitialized(true);
       setLoading(false);
       setProfileResolved(true);
-      setAuthState((prev) => (prev === AuthState.BOOTING ? AuthState.UNAUTHENTICATED : prev));
+      setAuthState((prev) => (prev === AuthState.BOOTING || warmSessionDemoted ? AuthState.UNAUTHENTICATED : prev));
     }, pendingOAuthRedirect ? 15000 : (storedSession ? 4500 : 2500));
     
     finishInitialAuthSpan = startLoadSpan({
@@ -1891,7 +1938,7 @@ export function AuthProvider({ children }) {
       listenerSetUp.current = false;
     };
     // `user` is NOT in dependencies – prevents re‑subscription on every profile change
-  }, [authService, clearSessionStores]);
+  }, [authService, clearSessionStores, initialWarmSession]);
 
   const signUpWithEmailPassword = useCallback(async (email, password, profileData = {}) => {
     return runOnce(`signup_${email}`, async () => {

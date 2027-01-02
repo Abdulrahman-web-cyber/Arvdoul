@@ -84,6 +84,8 @@ describe('offline drain integrity', () => {
     expect(src).toContain("db.transaction(META_STORE, 'readwrite')");
     expect(src).toContain('claimHeartbeat');
     expect(src).toContain('if (claimLost) break;');
+    expect(src).toContain('const stillOwner = await this._refreshClaim(db);');
+    expect(src).toContain('if (!stillOwner) {');
     expect(src).toContain('if (!claim || claim.tabId !== this._tabId)');
   });
 

@@ -66,6 +66,15 @@ describe('startup and auth reliability', () => {
       'await currentUser.getIdToken(true);',
       "logger.warn('auth token expired or account disabled; signing out');",
     ]],
+    ['warm session never paints a different Firebase-persisted account', [
+      "key.startsWith('firebase:authUser:')",
+      'if (persistedUids.length > 0 && !persistedUids.includes(uid)) return null;',
+    ]],
+    ['warm session is demoted when a live session cannot be verified online', [
+      'warmSessionDemoted = true;',
+      "setAuthError('Your session could not be verified. Please sign in again.');",
+      "localStorage.removeItem('arvdoul_has_session');",
+    ]],
   ])('%s', (_label, snippets) => {
     expectSourceContains('src/context/AuthContext.jsx', snippets);
   });

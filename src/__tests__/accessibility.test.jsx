@@ -21,6 +21,10 @@ i18n.use(initReactI18next).init({
         nav: {
           home: 'Home', videos: 'Videos', chat: 'Chat', create: 'Create',
           coins: 'Coins', alerts: 'Alerts', profile: 'Profile',
+          sparks: 'Sparks', vibes: 'Vibes', unread: 'unread',
+          primaryLabel: 'Primary navigation',
+          hideNavigation: 'Hide bottom navigation',
+          showNavigation: 'Show bottom navigation',
           openQuickMenu: 'Open quick menu', closeQuickMenu: 'Close quick menu',
         },
         crash: {
@@ -120,5 +124,29 @@ describe('accessibility - GlobalErrorBoundary (crashed state)', () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(container.querySelector('h1[tabindex="-1"]')).not.toBeNull();
     spy.mockRestore();
+  });
+});
+describe('accessibility - BottomNav locale switch', () => {
+  test('labels and accessible names follow the active locale', async () => {
+    i18n.addResourceBundle('es', 'translation', {
+      nav: {
+        home: 'Inicio', videos: 'Videos', chat: 'Chat', create: 'Crear',
+        coins: 'Monedas', alerts: 'Alertas', profile: 'Perfil',
+        sparks: 'Sparks', vibes: 'Vibes', unread: 'sin leer',
+        primaryLabel: 'Navegación principal',
+        hideNavigation: 'Ocultar navegación',
+        showNavigation: 'Mostrar navegación',
+      },
+    }, true, true);
+    await i18n.changeLanguage('es');
+    const { unmount } = renderWithI18n(
+      <MemoryRouter initialEntries={['/home']}>
+        <BottomNav />
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('navigation', { name: 'Navegación principal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /inicio/i })).toHaveAttribute('aria-current', 'page');
+    unmount();
+    await i18n.changeLanguage('en');
   });
 });
