@@ -126,6 +126,8 @@ deployed credential exists in this workspace.
 | P34 | AI prompt cache could serve one account's answer to the next account | `_callOpenAI` checked `promptCache` before `_ensureOwnerScope`, so a cache hit skipped the account-switch reset | The owner is resolved before the cache lookup; the cache is cleared on every uid change | `platformHotPathRemediation.test.js` |
 | P35 | Spark like/save in-flight locks were keyed only by video id | A pending like from account A blocked the same Spark in account B after an account switch | Locks are keyed `${viewerUid}:${videoId}` | `platformHotPathRemediation.test.js` |
 
+| P36 | The production Edge AI route had no daily spend bound | `handleGenerateAIContent` enforced 20 requests/minute but never a daily budget; the Firebase gateway's `AI_DAILY_BUDGET_USD` was unreachable once client callables moved to Supabase | The Edge route adds a per-user `AI_DAILY_REQUEST_CAP` (default 200) 24-hour limiter; the env matrix documents it | `npm run check:edge` (type-check) |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes

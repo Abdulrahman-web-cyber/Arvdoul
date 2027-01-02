@@ -1404,6 +1404,11 @@ export async function handleGenerateAIContent(
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   await enforceRateLimit(supabase, `generateAIContent:${caller.uid}`, 20, 60);
+  // The Firebase gateway had a per-user daily budget; the Edge route is the
+  // production transport. Bound the request count per day as well, so a
+  // scripted caller cannot turn the per-minute limiter into unbounded spend.
+  const dailyRequestCap = Math.max(1, Math.floor(Number(Deno.env.get('AI_DAILY_REQUEST_CAP') || 200)));
+  await enforceRateLimit(supabase, `generateAIContentDaily:${caller.uid}`, dailyRequestCap, 86_400);
   const apiKey = getOpenAiKey();
   if (!apiKey) {
     throw new GatewayHttpError(409, 'functions/failed-precondition', 'AI Studio provider is not configured on the server.');

@@ -85,7 +85,9 @@ Optional / feature-specific:
   rail. The NGN conversion rate is server-side only; a zero/missing rate fails
   closed. The webhook validates `x-paystack-signature` (HMAC-SHA512).
 - `AI_OPENAI_API_KEY`, `AI_MODEL`, `AI_DAILY_BUDGET_USD`,
-  `AI_RATE_LIMIT_PER_MIN` — AI gateway; AI Studio is off by default.
+  `AI_RATE_LIMIT_PER_MIN`, `AI_DAILY_REQUEST_CAP` — AI gateway; AI Studio is off
+  by default. The Edge `generateAIContent` route enforces the daily request cap
+  in addition to its per-minute limiter.
 - `ALLOW_INSECURE_MEDIA_FALLBACK` — keep `false` in production.
 
 ## 3b. Supabase Vault (database secrets, not Edge environment variables)
