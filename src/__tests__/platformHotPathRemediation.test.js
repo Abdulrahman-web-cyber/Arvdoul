@@ -124,6 +124,20 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
+  test('the audio blob cache is cleared when the session ends', () => {
+    expectSourceContains('src/screens/PostCard/AudioCard.jsx', [
+      "addEventListener('arvdoul:session-clear'",
+      "db.clear('audio')",
+    ]);
+  });
+
+  test('AI usage logs are purged on an account switch', () => {
+    expectSourceContains('src/utils/localContentCache.js', [
+      "'arvdoul_ai_usage_logs_',",
+      "'arvdoul:chat:recent_reactions:',",
+    ]);
+  });
+
   test('audio library cache key includes the requested page size', () => {
     expectSourceContains('src/services/videoService.js', [
       'const maxTracks = Number(options.limit) || 50;',

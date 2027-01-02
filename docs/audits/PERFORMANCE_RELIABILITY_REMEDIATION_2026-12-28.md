@@ -134,6 +134,12 @@ deployed credential exists in this workspace.
 
 | P39 | The audio-library cache ignored the requested page size | A 10-track first read was replayed for a later 50-track request (and vice versa) | Cache key includes `maxTracks` | `platformHotPathRemediation.test.js` |
 
+| P40 | AI usage logs survived sign-out on a shared device | `aiStudioService` writes `arvdoul_ai_usage_logs_{uid}` but the device purge list did not include that prefix | The prefix is in `UID_SCOPED_LOCAL_PREFIXES`, so account switch removes it | `platformHotPathRemediation.test.js` |
+
+| P41 | Recent chat reactions survived sign-out | `arvdoul:chat:recent_reactions:{uid}` is account data but only `recent_emojis` was in the purge list | Both prefixes are purged on account switch | `platformHotPathRemediation.test.js` |
+
+| P42 | Decoded audio blobs stayed in IndexedDB after sign-out | `AudioCard`'s `ArvdoulAudioCache` had no session-clear handler, so a shared device kept the previous account's audio bytes | The cache clears on `arvdoul:session-clear` | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes

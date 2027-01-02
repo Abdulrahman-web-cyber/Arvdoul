@@ -2104,6 +2104,7 @@ export const PERSISTED_STORE_KEYS = ['arvdoul-search-store', 'arvdoul-video-stor
 // account's data still sits on a shared device until something clears it.
 const UID_SCOPED_LOCAL_PREFIXES = [
   'arvdoul_active_day_',
+  'arvdoul_ai_usage_logs_',
   'arvdoul_daily_login',
   'arvdoul_follower_snap_',
   'arvdoul_hidden_ads_',
@@ -2112,6 +2113,7 @@ const UID_SCOPED_LOCAL_PREFIXES = [
   'arvdoul_reaction_',
   'arvdoul_shared_posts_',
   'arvdoul:chat:recent_emojis:',
+  'arvdoul:chat:recent_reactions:',
   'arvdoul_composer_',
   'arvdoul_seen_profile_views',
   'lastAdImpression_',
