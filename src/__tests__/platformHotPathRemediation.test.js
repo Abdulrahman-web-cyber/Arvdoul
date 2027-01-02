@@ -124,6 +124,29 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
+  test('Spark like/save in-flight locks are viewer-scoped', () => {
+    expectSourceContains('src/hooks/useSparkInteractions.js', [
+      'const likeKey = `${viewerUid}:${video.id}`;',
+      'inFlightLikes.has(likeKey)',
+      'inFlightLikes.add(likeKey)',
+      'inFlightLikes.delete(likeKey)',
+      'const saveKey = `${viewerUid}:${video.id}`;',
+      'inFlightSaves.has(saveKey)',
+      'inFlightSaves.add(saveKey)',
+      'inFlightSaves.delete(saveKey)',
+    ]);
+  });
+
+  test('AI prompt cache is scoped to the signed-in account', () => {
+    const source = readSource('src/services/aiStudioService.js');
+    const fn = source.slice(
+      source.indexOf('async _callOpenAI'),
+      source.indexOf('const executeRequest = async () =>', source.indexOf('async _callOpenAI')),
+    );
+    expect(fn).toContain('this._ensureOwnerScope();');
+    expect(fn.indexOf('this._ensureOwnerScope();')).toBeLessThan(fn.indexOf('this.promptCache.has(cacheKey)'));
+  });
+
   test('AI Co-Pilot has a real transport on static hosting', () => {
     const source = readSource('src/services/aiStudioService.js');
     const stream = source.slice(

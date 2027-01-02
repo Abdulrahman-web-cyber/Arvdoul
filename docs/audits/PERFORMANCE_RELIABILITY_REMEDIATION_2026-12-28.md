@@ -123,6 +123,9 @@ deployed credential exists in this workspace.
 
 | P33 | Late Vibes legs still invalidated their own warm pages | The public/peer/personalized late-result paths called `_invalidateViewerFeedPages`, so the reload event started the slow leg again; a consistently slow leg kept re-arming itself | Late results invalidate only the composed `feed_` page; public/peer caches stay warm and the callable result is merged into the pull cache before the event | `platformHotPathRemediation.test.js` |
 
+| P34 | AI prompt cache could serve one account's answer to the next account | `_callOpenAI` checked `promptCache` before `_ensureOwnerScope`, so a cache hit skipped the account-switch reset | The owner is resolved before the cache lookup; the cache is cleared on every uid change | `platformHotPathRemediation.test.js` |
+| P35 | Spark like/save in-flight locks were keyed only by video id | A pending like from account A blocked the same Spark in account B after an account switch | Locks are keyed `${viewerUid}:${videoId}` | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes

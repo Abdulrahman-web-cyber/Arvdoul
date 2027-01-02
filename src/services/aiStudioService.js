@@ -188,6 +188,9 @@ class AIStudioService {
    */
   async _callOpenAI(prompt, systemPrompt = 'You are a world-class creator AI assistant.', options = {}) {
     if (_isJestEnvironment()) return null;
+    // The prompt cache is account data. Resolve the owner BEFORE a cache hit;
+    // otherwise a new account can receive the previous account's answer.
+    this._ensureOwnerScope();
 
     // 1. Budget enforcement
     const currentSpend = this.getDailySpendUSD();
