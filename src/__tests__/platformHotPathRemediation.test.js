@@ -111,6 +111,20 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
+  test('AI Co-Pilot has a real transport on static hosting', () => {
+    const source = readSource('src/services/aiStudioService.js');
+    const stream = source.slice(
+      source.indexOf('async streamChatCoPilot'),
+      source.indexOf('const reader = response.body.getReader()', source.indexOf('async streamChatCoPilot')),
+    );
+    expect(stream).toContain('callableFallback');
+    expect(stream).toContain('FUNCTIONS.GENERATE_AI_CONTENT');
+    expect(stream).toContain('Firebase Hosting answers an unknown relative /api/* path');
+    expect(stream).toContain('const streamUrl = gatewayBase');
+    expect(source).toContain("gatewayBase ? `${gatewayBase}/api/ai/tts` : '/api/ai/tts'");
+    expect(source).toContain("gatewayBase ? `${gatewayBase}/api/ai/transcribe` : '/api/ai/transcribe'");
+  });
+
   test('a captured referral is retried after boot, not only at signup', () => {
     expectSourceContains('src/app/AppBootstrap.jsx', [
       'const ReferralAttributionRetry',

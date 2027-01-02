@@ -119,6 +119,8 @@ deployed credential exists in this workspace.
 | P30 | A captured referral was lost if signup attribution hit a transient failure | Attribution ran only inside profile creation and the retry window returned early | A boot-time retry runs once per restored account with `force: true`; the server remains idempotent | same |
 | P31 | Every provider unread-badge refresh did ten single-document reads | `getTotalUnreadCount` issued one `getDoc` per shard | The user's shard subcollection is read with one bounded `getDocs`; a failed read still throws instead of fabricating a low total | same |
 
+| P32 | AI Co-Pilot streaming/TTS/transcription still targeted relative Express URLs on Firebase Hosting | Only `_callOpenAI` had a callable fallback; `/api/ai/stream`, `/api/ai/chat`, `/api/ai/tts` and `/api/ai/transcribe` are not served by static hosting | Co-Pilot falls back to `generateAIContent`; all AI paths honour `VITE_AI_GATEWAY_URL` as a base, and TTS/transcription return honest unavailable instead of consuming `index.html` | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes
