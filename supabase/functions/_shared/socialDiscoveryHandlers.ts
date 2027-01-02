@@ -1403,6 +1403,17 @@ export async function handleGenerateAIContent(
   caller: VerifiedCaller,
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
+  // Match the server-side feature-flag contract: an override wins, and a
+  // missing record uses the registry default (`ai.studio` is default-off).
+  // Without this a direct callable works while the UI flag says the feature is
+  // disabled, which is a false kill switch.
+  const flagRecord = await firestoreGetDoc('feature_flags/ai.studio', { useAdmin: true }).catch(() => null);
+  const aiEnabled = flagRecord?.overridden === true
+    ? flagRecord.value === true
+    : false;
+  if (!aiEnabled) {
+    throw new GatewayHttpError(412, 'functions/failed-precondition', 'AI Studio is not enabled for this deployment.');
+  }
   await enforceRateLimit(supabase, `generateAIContent:${caller.uid}`, 20, 60);
   // The Firebase gateway had a per-user daily budget; the Edge route is the
   // production transport. Bound the request count per day as well, so a

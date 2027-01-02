@@ -124,6 +124,15 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
+  test('Edge AI route honors the ai.studio flag and daily request cap', () => {
+    expectSourceContains('supabase/functions/_shared/socialDiscoveryHandlers.ts', [
+      "feature_flags/ai.studio",
+      'AI Studio is not enabled for this deployment.',
+      'AI_DAILY_REQUEST_CAP',
+      'generateAIContentDaily',
+    ]);
+  });
+
   test('Spark like/save in-flight locks are viewer-scoped', () => {
     expectSourceContains('src/hooks/useSparkInteractions.js', [
       'const likeKey = `${viewerUid}:${video.id}`;',

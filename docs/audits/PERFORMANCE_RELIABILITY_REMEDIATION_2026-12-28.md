@@ -128,6 +128,8 @@ deployed credential exists in this workspace.
 
 | P36 | The production Edge AI route had no daily spend bound | `handleGenerateAIContent` enforced 20 requests/minute but never a daily budget; the Firebase gateway's `AI_DAILY_BUDGET_USD` was unreachable once client callables moved to Supabase | The Edge route adds a per-user `AI_DAILY_REQUEST_CAP` (default 200) 24-hour limiter; the env matrix documents it | `npm run check:edge` (type-check) |
 
+| P37 | The Edge AI callable ignored the `ai.studio` kill switch | The feature flag is default-off and the UI hides AI Studio, but a direct callable reached the provider whenever the key existed | The handler reads `feature_flags/ai.studio` (override wins, registry default off) and fails closed with `failed-precondition` | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes
