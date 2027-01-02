@@ -1965,9 +1965,10 @@ ceiling moves; do not describe a limit as "solved" there unless a guard enforces
   The full-tree audit stays advisory for the dev-only `firebase-tools` tree (N858).
 - The coverage floor is 32/28/28/33% against a measured 33.8/30.6/30.3/35.5%.
   Raise it with the measurement, never lower it to make a change pass.
-- Documentation must state measured scope: the i18n catalog is 164 keys consumed
-  by 2 screens, and `i18nScopeHonesty.test.js` fails if a doc claims the product
-  is localized or the stated key count drifts.
+- Documentation must state measured scope: the i18n catalog is 216 keys consumed
+  by Settings/NotFound plus the bottom navigation and notification chrome, and
+  `i18nScopeHonesty.test.js` fails if a doc claims the product is localized or
+  the stated key count drifts.
 
 ## Operational endpoints, alerts and retention (N866-N872)
 
