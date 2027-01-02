@@ -19,6 +19,7 @@ import {
   isMissingIndexError,
 } from '../utils/sparkIndexHints.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { readFeedbackSnapshots } from '../utils/recommendationFeedback.js';
 
 export { raceWithTimeout };
 
@@ -694,23 +695,7 @@ class UltimateFeedService {
         where('userId', '==', userId),
         limit(200),
       ));
-      const postIds = new Set();
-      const signals = new Set();
-      snap.forEach((doc) => {
-        const data = doc.data() || {};
-        if (data.type !== 'demote' && data.reason !== 'not_interested' && data.reason !== 'hide') return;
-        if (typeof data.postId === 'string' && data.postId) postIds.add(data.postId);
-        for (const field of ['topics', 'tags', 'hashtags']) {
-          if (!Array.isArray(data[field])) continue;
-          for (const raw of data[field].slice(0, 20)) {
-            const signal = String(raw || '').trim().replace(/^#/, '').toLowerCase();
-            if (!signal) continue;
-            signals.add(`${field === 'topics' ? 'topic' : 'tag'}_${signal}`);
-          }
-        }
-        if (typeof data.authorId === 'string' && data.authorId) signals.add(`creator_${data.authorId}`);
-      });
-      const value = { postIds, signals };
+      const value = readFeedbackSnapshots(snap);
       this._setBoundedMap(this.feedbackCache, userId, { value, ts: Date.now() }, 50);
       return value;
     } catch (error) {

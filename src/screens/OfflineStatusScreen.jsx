@@ -14,6 +14,17 @@ const formatTime = (ts) => {
   try { return new Date(ts).toLocaleTimeString(); } catch { return '—'; }
 };
 
+function connectionIconClass(isOnline, isDark) {
+  if (!isOnline) {
+    return isDark
+      ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_35%,transparent)] text-[var(--arv-brand-violet)] animate-pulse'
+      : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] animate-pulse';
+  }
+  return isDark
+    ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]'
+    : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]';
+}
+
 export default function OfflineStatusScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -27,6 +38,24 @@ export default function OfflineStatusScreen() {
 
   const { isOnline, isSyncing, pendingCount, lastSyncTime } = status;
   const Icon = isOnline ? Wifi : WifiOff;
+  const title = isOnline ? t('offline.titleOnline') : t('offline.titleOffline');
+  const subtitle = isOnline ? t('offline.subtitleOnline') : t('offline.subtitleOffline');
+  const pendingKey = pendingCount === 1 ? 'offline.pendingOne' : 'offline.pendingMany';
+  const pendingText = pendingCount > 0 ? t(pendingKey, { count: pendingCount }) : t('offline.allSynced');
+  const lastSyncText = isSyncing
+    ? t('offline.syncing')
+    : t('offline.lastSynced', { time: lastSyncTime ? formatTime(lastSyncTime) : t('offline.neverSynced') });
+  const showManualSync = isOnline && pendingCount > 0 && !isSyncing;
+
+  const handleManualSync = async () => {
+    setSyncError(null);
+    try {
+      await syncQueue();
+    } catch (e) {
+      __log.warn('Manual sync drain failed', e?.message);
+      setSyncError(t('offline.syncError'));
+    }
+  };
 
   return (
     <div
@@ -54,21 +83,17 @@ export default function OfflineStatusScreen() {
         <div
           className={cn(
             'w-20 h-20 rounded-3xl flex items-center justify-center mb-5 border shadow-lg',
-            isOnline
-              ? (isDark ? 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[color-mix(in_srgb,var(--arv-success)_30%,transparent)] text-[var(--arv-success)]' : 'bg-[color-mix(in_srgb,var(--arv-success)_10%,transparent)] border-[var(--arv-success)] text-[var(--arv-success)]')
-              : (isDark ? 'bg-[color-mix(in_srgb,var(--arv-surface-selected)_15%,transparent)] border-[color-mix(in_srgb,var(--arv-brand-violet)_35%,transparent)] text-[var(--arv-brand-violet)] animate-pulse' : 'bg-[var(--arv-surface-selected)] border-[var(--arv-brand-violet)] text-[var(--arv-brand-violet)] animate-pulse')
+            connectionIconClass(isOnline, isDark)
           )}
         >
           <Icon className="w-10 h-10" aria-hidden="true" />
         </div>
 
         <h1 className="text-2xl font-black tracking-tight mb-2">
-          {isOnline ? t('offline.titleOnline') : t('offline.titleOffline')}
+          {title}
         </h1>
         <p className="mb-6 text-center text-sm text-arv-ink-secondary">
-          {isOnline
-            ? t('offline.subtitleOnline')
-            : t('offline.subtitleOffline')}
+          {subtitle}
         </p>
 
         <div
@@ -82,33 +107,21 @@ export default function OfflineStatusScreen() {
               <CheckCircle2 className="w-4 h-4 text-[var(--arv-success)]" aria-hidden="true" />
             )}
             <span className="font-semibold text-sm">
-              {pendingCount > 0
-                ? t(pendingCount === 1 ? 'offline.pendingOne' : 'offline.pendingMany', { count: pendingCount })
-                : t('offline.allSynced')}
+              {pendingText}
             </span>
           </div>
           <div className="flex items-center gap-3">
             <Clock className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
             <span className="text-xs text-arv-ink-muted">
-              {isSyncing
-                ? t('offline.syncing')
-                : t('offline.lastSynced', { time: lastSyncTime ? formatTime(lastSyncTime) : t('offline.neverSynced') })}
+              {lastSyncText}
             </span>
           </div>
 
           <div className="pt-2 flex flex-col gap-2">
-            {isOnline && pendingCount > 0 && !isSyncing && (
+            {showManualSync && (
               <button
                 type="button"
-                onClick={async () => {
-                  setSyncError(null);
-                  try {
-                    await syncQueue();
-                  } catch (e) {
-                    __log.warn('Manual sync drain failed', e?.message);
-                    setSyncError(t('offline.syncError'));
-                  }
-                }}
+                onClick={handleManualSync}
                 className="w-full min-h-[44px] rounded-2xl text-onmedia px-4 py-2.5 text-sm font-bold shadow-md hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >

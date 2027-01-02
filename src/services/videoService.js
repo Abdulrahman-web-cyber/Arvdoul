@@ -8,6 +8,7 @@ import { openDB } from 'idb';
 import { cacheManager } from '../utils/CacheManager.js';
 import { logger } from '../utils/Logger.js';
 import { trackLoadSpan } from '../utils/devLoadDiagnostics.js';
+import { readFeedbackSnapshots } from '../utils/recommendationFeedback.js';
 import { auditLogger } from '../utils/AuditLogger.js';
 import { rateLimiter } from '../utils/RateLimiter.js';
 import { getSafeAvatarUrl } from '../utils/avatarUtils.js';
@@ -1309,22 +1310,7 @@ class UltimateVideoService {
         where('userId', '==', userId),
         limit(200),
       ));
-      const postIds = new Set();
-      const signals = new Set();
-      snap.forEach((doc) => {
-        const data = doc.data() || {};
-        if (data.type !== 'demote' && data.reason !== 'not_interested' && data.reason !== 'hide') return;
-        if (typeof data.postId === 'string' && data.postId) postIds.add(data.postId);
-        for (const field of ['topics', 'tags', 'hashtags']) {
-          if (!Array.isArray(data[field])) continue;
-          for (const raw of data[field].slice(0, 20)) {
-            const value = String(raw || '').trim().replace(/^#/, '').toLowerCase();
-            if (value) signals.add(`${field === 'topics' ? 'topic' : 'tag'}_${value}`);
-          }
-        }
-        if (typeof data.authorId === 'string' && data.authorId) signals.add(`creator_${data.authorId}`);
-      });
-      const value = { postIds, signals };
+      const value = readFeedbackSnapshots(snap);
       if (!this.feedbackCache.has(userId) && this.feedbackCache.size >= 50) {
         this.feedbackCache.delete(this.feedbackCache.keys().next().value);
       }
