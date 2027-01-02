@@ -1,8 +1,9 @@
 # Native mobile delivery decision and status (Android/iOS)
 
 Status: **Android and iOS Capacitor shells are scaffolded. The Android debug
-workflow has produced an unsigned debug APK artifact in CI; no APK/AAB/IPA was
-built or device-tested in this workspace.** This document records the decision,
+workflow has produced a debug APK artifact in CI (signed with the generated
+debug key, not a release key); no release APK/AAB/IPA was built or device-tested
+in this workspace.** This document records the decision,
 what is committed, and what an operator must supply before a release claim is
 valid.
 
