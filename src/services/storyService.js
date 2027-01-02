@@ -84,7 +84,7 @@ const STORY_CONFIG = {
     // resolved, the slow leg continues, and a Vibes update event refreshes the
     // surfaces from its cache. This is a bounded, observable degradation, not
     // a silent timeout: the cache and event still carry the late result.
-    OPTIONAL_LEG_WAIT_MS: 1800,
+    OPTIONAL_LEG_WAIT_MS: 1200,
     // The pull fallback resolves per-author visibility, so it can require one
     // bounded equality query per peer. The first paint uses OPTIONAL_LEG_WAIT_MS
     // and refreshes when the complete peer pass lands; do not reduce this to a
@@ -377,6 +377,7 @@ class UltimateStoryService {
     this._vibeRingCache = new Map();
     this._perUserVibeRingCache = new Map();
     this._pullCallableCooldownUntil = 0;
+    this._personalizedCallableInflight = new Map();
 
     // Cross‑tab invalidation (with cleanup)
     try {
@@ -1182,7 +1183,15 @@ class UltimateStoryService {
           lastDocId = null,
           publicCursor = null,
           cacheFirst = true,
+          signal = null,
         } = options;
+        const ensureNotAborted = () => {
+          if (!signal?.aborted) return;
+          const abortError = new Error('Vibes request aborted');
+          abortError.name = 'AbortError';
+          throw abortError;
+        };
+        ensureNotAborted();
         const authUid = this._getSessionUid();
         const effectiveUid = userId || authUid || null;
         if (!effectiveUid || (authUid && effectiveUid !== authUid)) {
@@ -1418,15 +1427,21 @@ class UltimateStoryService {
       const result = {
         success: true,
         groups: groupsWithSeen,
-        hasMore: feedSnap.docs.length === (fetchLimit + 20) || Boolean(publicPage.hasMore),
+        hasMore: Boolean(
+          (feedSnap.docs.length === (fetchLimit + 20) && lastDocSnapshot?.id)
+          || publicPage.hasMore
+          || publicPage.nextCursor
+        ),
         lastDocId: lastDocSnapshot?.id || null,
         publicCursor: publicPage.nextCursor || null,
+        cursorExpired: Boolean(publicPage.cursorExpired),
         count: withAds.length,
       };
       // Cache an empty first page briefly too. Previously only non-empty pages
       // were stored, so every mounted Vibes surface re-ran the full multi-leg
       // scan when a user had no Vibes. A short negative TTL preserves freshness
       // while stopping the request storm.
+      ensureNotAborted();
       const cachedAt = Date.now();
       const cacheTtl = withAds.length > 0
         ? STORY_CONFIG.FEED.CACHE_TTL
@@ -1450,14 +1465,14 @@ class UltimateStoryService {
         this._inflightRequests.delete(canonicalFirstKey);
       }
     });
-        if (cacheFirst) {
-          this._inflightRequests.set(cacheKey, feedPromise);
-          if (canonicalFirstKey && !this._inflightRequests.has(canonicalFirstKey)) {
-            this._inflightRequests.set(canonicalFirstKey, feedPromise);
-          }
-        }
-        return feedPromise;
+      // Register even a forced fetch. Otherwise StrictMode and every mounted
+      // Vibes surface can start an identical fan-out that cannot be joined.
+      this._inflightRequests.set(cacheKey, feedPromise);
+      if (canonicalFirstKey && !this._inflightRequests.has(canonicalFirstKey)) {
+        this._inflightRequests.set(canonicalFirstKey, feedPromise);
       }
+      return feedPromise;
+    }
     );
   }
 
@@ -1474,18 +1489,7 @@ class UltimateStoryService {
     }
     let callableFeed = [];
     if (Date.now() >= this._pullCallableCooldownUntil) {
-      const callablePromise = (async () => {
-        const { callFunction, FUNCTIONS } = await import('./callableService.js');
-        const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
-        return Array.isArray(res?.feed) ? res.feed : [];
-      })().catch((err) => {
-        const code = String(err?.code || '').toLowerCase();
-        if (code.includes('unavailable') || code.includes('not-found') || code.includes('unimplemented') || code.includes('deadline')) {
-          this._pullCallableCooldownUntil = Date.now() + 15 * 60 * 1000;
-        }
-        logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
-        return [];
-      });
+      const callablePromise = this._fetchPersonalizedCallable(userId, pageSize);
       let callableTimedOut = false;
       callableFeed = await new Promise((resolve) => {
         const timer = setTimeout(() => {
@@ -1579,14 +1583,10 @@ class UltimateStoryService {
     if (this._peerFullScanScheduled.has(viewerId)) return;
     this._peerFullScanScheduled.add(viewerId);
     const run = () => {
+      // This is a cache warmer, not a refresh trigger. Dispatching
+      // `vibes_updated` here re-armed every mounted surface, invalidated the
+      // page, and re-armed this scan again -> a self-sustaining request loop.
       this._fetchPeerAudienceVibesFallback(viewerId, { pageSize })
-        .then((latePeerVibes) => {
-          if (!Array.isArray(latePeerVibes) || latePeerVibes.length === 0) return;
-          this._invalidateViewerFeedPages(viewerId);
-          window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
-            detail: { action: 'refreshed', userId: viewerId, source: 'peer-audience-full' },
-          }));
-        })
         .catch((err) => logIgnored('src/services/storyService.js:peer-full-refresh')(err))
         .finally(() => this._peerFullScanScheduled.delete(viewerId));
     };
@@ -1595,6 +1595,32 @@ class UltimateStoryService {
     } else {
       setTimeout(run, 2000);
     }
+  }
+
+  async _fetchPersonalizedCallable(userId, pageSize) {
+    if (!userId) return [];
+    if (Date.now() < this._pullCallableCooldownUntil) return [];
+    const key = `${userId}_${pageSize}`;
+    const inflight = this._personalizedCallableInflight.get(key);
+    if (inflight) return inflight;
+    const request = (async () => {
+      const { callFunction, FUNCTIONS } = await import('./callableService.js');
+      const res = await callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize });
+      return Array.isArray(res?.feed) ? res.feed : [];
+    })().catch((err) => {
+      const code = String(err?.code || '').toLowerCase();
+      if (code.includes('unavailable') || code.includes('not-found') || code.includes('unimplemented') || code.includes('deadline')) {
+        this._pullCallableCooldownUntil = Date.now() + 15 * 60 * 1000;
+      }
+      logger.warn('[Story] pull-model feed unavailable', { error: err?.message });
+      return [];
+    }).finally(() => {
+      if (this._personalizedCallableInflight.get(key) === request) {
+        this._personalizedCallableInflight.delete(key);
+      }
+    });
+    this._personalizedCallableInflight.set(key, request);
+    return request;
   }
 
   async _fetchPeerAudienceVibesFallback(viewerId, { pageSize = 24, targetUserIds = null, hiddenAuthors = null, scanLimit = null } = {}) {
@@ -1612,13 +1638,11 @@ class UltimateStoryService {
 
     const execute = async () => {
       try {
-        const { callFunction, FUNCTIONS } = await import('./callableService.js');
-        const res = await raceWithTimeout(
-          callFunction(FUNCTIONS.GET_PERSONALIZED_VIBES, { pageSize }),
+        const rows = await raceWithTimeout(
+          this._fetchPersonalizedCallable(viewerId, pageSize),
           6000,
-          { fallback: null },
+          { fallback: [], adaptive: false },
         );
-        const rows = Array.isArray(res?.feed) ? res.feed : [];
         const hidden = hiddenAuthors instanceof Set ? hiddenAuthors : new Set(hiddenAuthors || []);
         const targetFilter = isTargeted ? new Set(targetUserIds.filter(Boolean)) : null;
         const list = rows.filter((story) => {
@@ -1790,7 +1814,10 @@ class UltimateStoryService {
 
       const fullPage = {
         stories: visibleResults,
-        nextCursor: (snap?.docs?.length || 0) > maxRows ? docs[docs.length - 1] : null,
+        // Cache a plain { id } cursor. CacheManager deep-clones values, which
+        // strips a Firestore DocumentSnapshot's prototype/id getter; caching
+        // the snapshot itself made every cached "Load more" restart at page 1.
+        nextCursor: (snap?.docs?.length || 0) > maxRows ? { id: docs[docs.length - 1].id } : null,
         hasMore: (snap?.docs?.length || 0) > maxRows,
       };
       if (cacheKey) {
@@ -1983,7 +2010,11 @@ class UltimateStoryService {
     if (!userId) return null;
     const { limit: feedLimit = STORY_CONFIG.FEED.LIMIT, lastDocId = null } = options;
     const cacheKey = `feed_${userId}_${feedLimit}_${lastDocId || 'none'}_none`;
-    const cached = this.feedCache.get(cacheKey);
+    // First pages are written under the canonical `feed_uid_first` key and a
+    // canonical fetch limit (>=30), so the old limit-keyed read never hit.
+    const cached = !lastDocId
+      ? (this.feedCache.get(`feed_${userId}_first`) || this.feedCache.get(cacheKey))
+      : this.feedCache.get(cacheKey);
     return cached?.data ? { ...cached.data, cached: true } : null;
   }
 
@@ -4687,7 +4718,11 @@ class UltimateStoryService {
   _invalidateViewerFeedPages(userId) {
     if (!userId) return;
     for (const key of this.feedCache.keys()) {
-      if (key.startsWith(`feed_${userId}`) || key.startsWith(`pull_${userId}`)) {
+      if (key.startsWith(`feed_${userId}`)
+        || key.startsWith(`pull_${userId}`)
+        || key.startsWith(`peer_${userId}`)
+        || key.startsWith(`public_${userId}`)
+        || key.startsWith(`fpairs_${userId}`)) {
         this.feedCache.delete(key);
       }
     }

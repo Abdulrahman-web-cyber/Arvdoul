@@ -1581,7 +1581,7 @@ class UltimateMessagingService {
             const fallbackQ = this.fs.query(
               convsRef,
               this.fs.where('participants', 'array-contains', userId),
-              this.fs.limit(Math.min(pageSize * 4, 200))
+              this.fs.limit(pageSize + 1)
             );
             snap = await this.fs.getDocs(fallbackQ);
           } else {
@@ -1591,7 +1591,7 @@ class UltimateMessagingService {
                 this.fs.where('participants', 'array-contains', userId),
                 this.fs.where('isActive', '==', true),
                 this.fs.orderBy('lastActivity', 'desc'),
-                this.fs.limit(pageSize * 2)
+                this.fs.limit(pageSize + 1)
               );
               if (options.startAfter) {
                 const cursorSnap = await this.fs.getDoc(
@@ -2992,7 +2992,7 @@ class UltimateMessagingService {
         this.fs.where('participants', 'array-contains', userId),
         this.fs.where('isActive', '==', true),
         this.fs.orderBy('lastActivity', 'desc'),
-        this.fs.limit(pageSize * 2)
+        this.fs.limit(pageSize + 1)
       );
 
       let fallbackUnsub = null;
@@ -5060,8 +5060,9 @@ class UltimateMessagingService {
   async _fetchUnreadCounts(userId, conversationIds, { activityById = null, readAtById = null, maxAgeMs = 45000 } = {}) {
     const map = new Map();
     if (!userId) return map;
-    const ids = [...new Set((conversationIds || []).filter(Boolean))]
-      .slice(0, MESSAGING_CONFIG.PERFORMANCE.READ_BATCH_SIZE * 2);
+    // The inbox page can carry up to 100 conversations. The old 60-id slice
+    // silently dropped badges for conversations 61-100.
+    const ids = [...new Set((conversationIds || []).filter(Boolean))].slice(0, 100);
     if (!ids.length) return map;
 
     const now = Date.now();
@@ -5711,24 +5712,30 @@ class UltimateMessagingService {
       try {
         await this.ensureInitialized();
         const shardCount = MESSAGING_CONFIG.UNREAD_COUNTERS.TOTAL_SHARD_COUNT;
-        const promises = [];
-        for (let shard = 0; shard < shardCount; shard++) {
-          const totalCounterRef = this.fs.doc(this.firestore, 'user_unread_totals', userId, 'shards', shard.toString());
-          promises.push(this.fs.getDoc(totalCounterRef));
-        }
-        const results = await Promise.allSettled(promises);
-        const failed = results.filter((res) => res.status === 'rejected');
-        if (failed.length > 0) {
-          // A partial shard sum is not the account's unread total. Throwing
-          // keeps the last known badge instead of showing a fabricated lower one.
+        // One collection read instead of N single-document reads. The shards
+        // live under this user, so the list is bounded by the limit.
+        let shardSnap;
+        try {
+          shardSnap = await this.fs.getDocs(
+            this.fs.query(
+              this.fs.collection(this.firestore, 'user_unread_totals', userId, 'shards'),
+              this.fs.limit(shardCount),
+            ),
+          );
+        } catch (error) {
+          // A partial/failed shard read is not the account's unread total.
+          // Throwing keeps the last known badge instead of showing a low one.
           throw new Error('Message unread total is unavailable');
         }
         let total = 0;
-        results.forEach((res) => {
-          if (res.status === 'fulfilled' && res.value.exists()) {
-            total += Number(res.value.data().count) || 0;
-          }
+        let found = 0;
+        shardSnap.forEach((docSnap) => {
+          found += 1;
+          total += Number(docSnap.data()?.count) || 0;
         });
+        // A missing shard is normal (never written yet); a failed read throws
+        // from getDocs and keeps the previous badge instead of fabricating zero.
+        if (found === 0 && shardCount > 0) total = 0;
         // A negative sum is a corrupt projection, never a negative badge.
         const resolved = Math.max(0, total);
         this._totalUnreadCache.set(userId, { value: resolved, ts: Date.now() });

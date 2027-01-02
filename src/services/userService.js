@@ -85,8 +85,15 @@ class ProfessionalUserService {
       // User service initializing
       const firebase = await import('../firebase/firebase.js');
       this.firestore = await firebase.getFirestoreInstance();
+      // `getAuthInstance()` waits for auth persistence (IndexedDB) to settle.
+      // The profile listener only needs Firestore; do not make every profile
+      // read depend on an unrelated auth-persistence wait on slow WebViews.
       if (typeof firebase.getAuthInstance === 'function') {
-        this.auth = await firebase.getAuthInstance().catch(() => null);
+        this.auth = await raceWithTimeout(
+          firebase.getAuthInstance().catch(() => null),
+          1500,
+          { fallback: null, adaptive: false },
+        );
       }
 
       this.initialized = true;
@@ -95,6 +102,12 @@ class ProfessionalUserService {
       logger.error('❌ Init failed:', error);
       throw error;
     }
+  }
+
+  primeProfileCache(userId, requesterId, profile) {
+    if (!userId || !profile) return;
+    const key = requesterId ? `profile_${userId}_${requesterId}_normal` : `profile_${userId}`;
+    this.cache.set(key, { data: profile, timestamp: Date.now() });
   }
 
   async _ensureInitialized() {
@@ -835,7 +848,7 @@ class ProfessionalUserService {
       snap = await raceWithTimeout(
         getDoc(doc(this.firestore, 'users', resolvedUserId)),
         12000,
-        { timeoutError: 'User fetch timeout' },
+        { timeoutError: 'User fetch timeout', adaptive: false },
       );
 
       if ((!snap || !snap.exists()) && !looksLikeUid) {

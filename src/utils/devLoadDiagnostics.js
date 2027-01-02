@@ -255,10 +255,11 @@ export function registerInspectorVisibility(isOpen) {
 export function markAppMilestone(name, detail = '') {
   if (!IS_DEV || !name) return;
   const elapsed = Math.max(0, Math.round(nowMs()));
-  const existingIdx = milestones.findIndex((m) => m.name === name);
-  const previous = existingIdx >= 0
-    ? (milestones[existingIdx - 1] || null)
-    : (milestones[milestones.length - 1] || null);
+  // Boot milestones are first-write-wins. A reattached listener or a token
+  // callback must not replace the boot-time row with a later timestamp (that
+  // is what made a healthy attach look like a 100 s+ boot stage).
+  if (milestones.some((m) => m.name === name)) return;
+  const previous = milestones[milestones.length - 1] || null;
   const entry = {
     name,
     // Absolute boot offset. `deltaMs` is the interval since the preceding
@@ -269,13 +270,9 @@ export function markAppMilestone(name, detail = '') {
     detail: String(detail || ''),
     atAbs: absNowMs(),
   };
-  if (existingIdx >= 0) {
-    milestones[existingIdx] = entry;
-  } else {
-    milestones.push(entry);
-    if (milestones.length > MAX_BOOT_TIMELINE) {
-      milestones.shift();
-    }
+  milestones.push(entry);
+  if (milestones.length > MAX_BOOT_TIMELINE) {
+    milestones.shift();
   }
   emitChange();
 }

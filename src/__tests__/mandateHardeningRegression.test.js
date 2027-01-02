@@ -26,7 +26,8 @@ describe('Master Mandate Hardening — Edge Client & Gateway Parity', () => {
     expect(src).not.toMatch(/res\.status\s*===\s*404.*recordTransientFailure/s);
     expect(src).toContain('resolveEdgeTimeoutMs(functionName, options.timeoutMs)');
     expect(src).toContain('return adaptiveTimeoutMs(8_000)');
-    expect(src).toContain('clearGatewayCircuit(route.fn)');
+    expect(src).toContain('clearGatewayCircuit(circuitKey)');
+    expect(src).toContain('const circuitKey = edgeCircuitKey(route.fn, functionName)');
   });
 
   test('stripeAndMonetization.ts exports every symbol imported by commerce-gateway/index.ts', () => {

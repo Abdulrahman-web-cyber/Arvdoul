@@ -75,6 +75,24 @@ describe('Unified Ad Decision Engine & Cross-Placement Delivery', () => {
     });
   });
 
+  test('a click records one delivery event and never fabricates a conversion', async () => {
+    const ad = adEngine.normalizeCampaignAd({
+      id: 'camp_click_1',
+      campaignId: 'camp_click_1',
+      headline: 'Click once',
+      mediaUrl: 'https://cdn.example.com/click.jpg',
+    }, 'home');
+    await adEngine.recordAdClick(ad, 'home');
+    await Promise.resolve();
+    expect(mockRecordAdDeliveryEvent).toHaveBeenCalledTimes(1);
+    expect(mockRecordAdDeliveryEvent).toHaveBeenCalledWith({
+      campaignId: 'camp_click_1',
+      eventType: 'click',
+      placement: 'home',
+    });
+    expect(mockTrackAdConversion).not.toHaveBeenCalled();
+  });
+
   test('enforces single-fire impression deduplication and session frequency cap', async () => {
     const ad = adEngine.normalizeCampaignAd({
       id: 'camp_cap_1',

@@ -2,7 +2,7 @@ import { logger as __log } from '../utils/Logger.js';
 import { logIgnored } from '../utils/logIgnored.js';
 // src/app/AppBootstrap.jsx
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
@@ -21,7 +21,7 @@ import { ConsentProvider } from '../context/ConsentContext.jsx';
 import { featureFlagService } from '../services/featureFlagService.js';
 import { markAppMilestone } from '../utils/devLoadDiagnostics.js';
 import { raceWithTimeout } from '../utils/raceWithTimeout.js';
-import { captureReferralFromLocation } from '../services/referralService.js';
+import { captureReferralFromLocation, recordReferralIfEligible } from '../services/referralService.js';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
 const PWAInstallBanner = lazyWithRetry(() => import('../components/common/PWAInstallBanner.jsx'), 'PWAInstallBanner');
@@ -88,7 +88,14 @@ const IncomingCallBannerGate = () => {
 /**
  * System initialization manager
  */
-const SystemInitializer = ({ onReady = () => {} }) => {
+const NOOP = () => {};
+
+const SystemInitializer = ({ onReady = NOOP }) => {
+  const onReadyRef = useRef(onReady);
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
   useEffect(() => {
     syncAdaptiveDocumentAttributes();
     warmSupabaseOrigin();
@@ -253,7 +260,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
 
         __log.info('✅ System initialization complete');
         markAppMilestone('systemInit', 'Core services warmed');
-        onReady();
+        onReadyRef.current();
         return () => {
           offlineDrainDisposed = true;
           if (typeof offlineDrainCleanup === 'function') offlineDrainCleanup();
@@ -266,7 +273,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
 
       } catch (error) {
         __log.error('❌ System initialization error:', error);
-        onReady();
+        onReadyRef.current();
       }
     };
 
@@ -326,6 +333,23 @@ const ThemedToaster = () => {
   );
 };
 
+// A referral captured before signup used to be attributed only inside
+// createUserProfile. A transient gateway failure there silently lost the
+// invitation forever. Retry once per account on boot, after auth is restored.
+const ReferralAttributionRetry = () => {
+  const { user } = useAuth();
+  const attemptedUidRef = useRef(null);
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid || attemptedUidRef.current === uid) return;
+    attemptedUidRef.current = uid;
+    void recordReferralIfEligible(uid, { force: true }).catch(
+      logIgnored('AppBootstrap.jsx:referralAttributionRetry'),
+    );
+  }, [user?.uid]);
+  return null;
+};
+
 /**
  * Main App Bootstrap Component
  */
@@ -351,6 +375,7 @@ export default function AppBootstrap() {
         <BrowserRouter>
           <AuthRouteTitleSync />
           <AuthProvider>
+            <ReferralAttributionRetry />
             <ConsentProvider>
               {/* Promise-based confirmation primitive (replaces window.confirm);
                   must wrap every screen that calls `useConfirm()`. */}
