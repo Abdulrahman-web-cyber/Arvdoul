@@ -68,13 +68,10 @@ const referencedAssets = new Set();
 if (scriptSrc) {
   referencedAssets.add(scriptSrc.startsWith('http') ? new URL(scriptSrc).pathname : scriptSrc);
 }
-for (const match of shellBody.matchAll(/<link\b[^>]*(?:rel=["'](?:modulepreload|stylesheet)["'])[^>]*href=["']([^"']+)["']/gi)) {
-  const href = match[1];
-  if (href.startsWith('/')) referencedAssets.add(href);
-}
-for (const match of shellBody.matchAll(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["'](?:modulepreload|stylesheet)["']/gi)) {
-  const href = match[1];
-  if (href.startsWith('/')) referencedAssets.add(href);
+for (const [tag] of shellBody.matchAll(/<link\b[^>]*>/gi)) {
+  if (!/\brel=["'](?:modulepreload|stylesheet)["']/i.test(tag)) continue;
+  const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1];
+  if (href?.startsWith('/')) referencedAssets.add(href);
 }
 
 for (const assetPath of [...referencedAssets].filter((path) => path.includes('/assets/')).slice(0, 40)) {
