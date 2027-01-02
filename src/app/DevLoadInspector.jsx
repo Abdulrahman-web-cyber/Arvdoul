@@ -51,14 +51,14 @@ function formatDuration(ms) {
 }
 
 function StatusIcon({ status, cacheStatus }) {
-  if (cacheStatus === 'hit' || cacheStatus === 'coalesced') {
-    return <Zap className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
-  }
   if (status === 'critical' || status === 'error' || status === 'stale') {
     return <AlertTriangle className="w-3.5 h-3.5 text-[var(--arv-error)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'slow' || status === 'cancelled') {
     return <Clock className="w-3.5 h-3.5 text-[var(--arv-warning)] shrink-0" aria-hidden="true" />;
+  }
+  if (cacheStatus === 'hit' || cacheStatus === 'coalesced') {
+    return <Zap className="w-3.5 h-3.5 text-[var(--arv-success)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'active') {
     return <RefreshCw className="w-3.5 h-3.5 text-[var(--arv-brand-violet)] animate-spin shrink-0" aria-hidden="true" />;
