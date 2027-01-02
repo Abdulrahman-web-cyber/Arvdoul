@@ -138,7 +138,7 @@ describe('4. Profile Hero Bio Links, Skeleton isolation, Warm Cache & Connection
 
   test('ProfileHeroSection renders clickable Bio Links when viewer has permission and hides when masked', async () => {
     const { ProfileHeroSection } = await import('../components/profile/ProfileHeroSection.jsx');
-    const { AuthContext } = await import('../context/AuthContext.jsx');
+    const { AuthContext } = await import('../context/AuthContextValue.js');
     const profile = {
       uid: 'u-hero-1',
       displayName: 'Ada Citizen',

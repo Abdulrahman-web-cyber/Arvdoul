@@ -87,7 +87,7 @@ import { useFeatureFlag } from '../../hooks/useFeatureFlag.js';
 import { LazyImage } from '../../components/Shared/LazyImage';
 import { BRAND_GRADIENT, brandHexRgba, brandRgba, tokens } from '../../design-system/tokens.js';
 import { useLayoutChrome } from '../../context/LayoutChromeContext.jsx';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/AuthContextValue.js';
 
 const getLevelInfo = LevelModule.getLevelInfo || (() => null);
 
