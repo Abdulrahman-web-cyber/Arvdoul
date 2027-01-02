@@ -16,7 +16,7 @@
 > below was checked against the working tree; a ✅ requires a real frontend +
 > service + backend (rules/functions) path, not just a file.
 
-_Last updated: 2026-12-28. Latest full run: `478/478` suites, `4,650` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 19 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
+_Last updated: 2026-12-28. Latest full run: `479/479` suites, `4,655` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 19 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
 
 > **2026-12-28 hardening round:** 69 failure-honesty, validation and privacy
 > defects fixed across analytics, events, communities, notifications, calls,
@@ -48,11 +48,11 @@ _Last updated: 2026-12-28. Latest full run: `478/478` suites, `4,650` passed, `5
 | # | Claimed before | Reality | Correction |
 | --- | --- | --- | --- |
 | 2 | "Cover image upload with crop" ✅ | Cover photos are **banned by product policy** | claim removed (`event.coverImage` / story `coverUrl` are unrelated event/story media and stay) |
-| 3 | "Security audit pending", "Complete Firestore indexes" ☐ | rules are deny-by-default with role helpers; 223 indexes declared (requires billing; N1056) | marked complete; the audit is the ledger `REPOSITORY_RECONSTRUCTION_V1.md` |
+| 3 | "Security audit pending", "Complete Firestore indexes" ☐ | rules are deny-by-default with role helpers; 165 composite indexes declared (35 below the Spark 200 cap; N1109 closed) | marked complete; the audit is the ledger `REPOSITORY_RECONSTRUCTION_V1.md` |
 | 5 | "Jest configuration" ☐, "Firebase emulator setup" ☐, "Sentry integration" ☐ | `jest.config.cjs` + emulator-backed rule tests exist; `crashReportingService.js`/`rumService.js` exist | marked complete except Firebase Performance Monitoring + custom metrics, which remain **not implemented** |
 | 30 | "Cloud Run containerized deployment build" ✅ | **No `Dockerfile`, no Cloud Run config** | corrected to Firebase Hosting only |
 | 33 | "Lite Mode toggle" ✅, "pull-to-refresh (`usePullToRefresh.js`, `PullToRefresh.jsx`)" ✅ | those files **do not exist** | corrected; recorded as **not implemented** |
-| 34 | "601 tests / 40 suites" | live tree: **4,655 tests / 478 suites** (5 skipped) | corrected |
+| 34 | "601 tests / 40 suites" | live tree: **4,660 tests / 479 suites** (5 skipped) | corrected |
 | 36 | "span tracking (`observabilityService.js`)" ✅ | **`observabilityService.js` does not exist** | corrected |
 | 38 | "sharded counter engine (`src/utils/shardedCounter.js`)" ✅ | the real engine is `src/utils/CountersManager.js` | corrected |
 | 39 | "100% sign-off", "634+ tests / 43 suites" | unverifiable | replaced with live numbers |
@@ -80,7 +80,7 @@ validation (`profileContracts.js`), privacy scopes (`profileCapabilityEngine` +
 ### 3. Authorization & Security Rules — ✅ COMPLETE
 `firestore.rules` is deny-by-default with `isAdmin()`, `isCommunityMember()`,
 `communityPrivacyOpen()`, `collabProjectAccess()`, `followEdgeExists()` helpers;
-`storage.rules` present; `firestore.indexes.json` declares **223** composite indexes. The
+`storage.rules` present; `firestore.indexes.json` declares **165** composite indexes. The
 security audit is the audit ledger `docs/audits/REPOSITORY_RECONSTRUCTION_V1.md`.
 
 ### 4. Core Data Models — ✅ COMPLETE
@@ -217,7 +217,7 @@ ledger (N001–N275) is the verification record.
 outstanding.
 
 ### 30. Deployment — ⚠️ PARTIAL (Firebase Hosting only)
-`firebase.json` deploys Hosting + Functions + rules + indexes; CI builds and the PR
+`firebase.json` deploys Hosting + rules + indexes (not `functions/`); CI builds and the PR
 workflow previews. **No `Dockerfile` and no Cloud Run configuration exist** — the old
 "Cloud Run containerized deployment build" claim was false and is removed.
 
@@ -244,7 +244,7 @@ service-worker lifecycle.
 ## PHASE 8 — AUTOMATED TEST SUITES & LOAD BENCHMARKING
 
 ### 34. Automated Test Suites — ✅ COMPLETE
-**478 suites, 4,655 tests (4,650 passing, 5 skipped)** with enforced coverage floors.
+**479 suites, 4,660 tests (4,655 passing, 5 skipped)** with enforced coverage floors.
 
 ### 35. Load & Stress Benchmarking — ⚠️ HARNESS READY, NOT MEASURED
 `tests/load/k6-health.js` makes real HTTP requests to `healthCheck` and the
