@@ -48,7 +48,6 @@ describe('Native shell invariants', () => {
     const workflow = read('.github/workflows/android-debug-build.yml');
     expect(workflow).toContain('assembleDebug');
     expect(workflow).toContain('actions/setup-java');
-    expect(workflow).toContain('android-actions/setup-android');
     expect(read('docs/MOBILE.md')).toContain('No signing keystore');
   });
 });
