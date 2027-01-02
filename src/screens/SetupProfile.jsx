@@ -18,6 +18,7 @@ import {
 } from "../services/userService.js";
 import storageService from "../services/storageService.js";
 import { tokens } from "../design-system/tokens.js";
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { AUTH_GRADIENT as GRADIENT, AUTH_THEMES as THEMES } from "./authTheme.js";
 import {
   isSupportedImageFile,
@@ -679,14 +680,13 @@ const SmartUsernameGenerator = React.memo(
       setStatus("checking");
       setMessage("Generating unique username...");
 
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Generation timeout")), 8000)
-      );
-
       try {
         const { generateUniqueUsername } = await import("../services/userService.js");
         const generationPromise = generateUniqueUsername(displayName, userId);
-        const generated = await Promise.race([generationPromise, timeoutPromise]);
+        const generated = await raceWithTimeout(generationPromise, 8000, {
+          timeoutError: 'Generation timeout',
+          adaptive: false,
+        });
 
         if (generated && generated.length >= 3) {
           generatedRef.current = generated;

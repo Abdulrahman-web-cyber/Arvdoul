@@ -1,4 +1,5 @@
 import { logIgnored } from '../utils/logIgnored.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 // src/screens/SplashScreen.jsx
 // Arvdoul splash — "The orbit closes".
 //
@@ -1219,10 +1220,11 @@ export default function SplashScreen({
     const minExit = new Promise((resolve) => setTimeout(resolve, EXIT_MS[mode]));
     // Never trap returning sessions behind a long 850ms preload barrier; warm preload finishes in background.
     const preloadCap = mode === "full" && preloadPromiseRef.current
-      ? Promise.race([
+      ? raceWithTimeout(
           preloadPromiseRef.current.catch(logIgnored('src/screens/SplashScreen.jsx:1208')),
-          new Promise((resolve) => setTimeout(resolve, 320)),
-        ])
+          320,
+          { fallback: null, adaptive: false },
+        )
       : Promise.resolve();
 
     Promise.all([minExit, preloadCap]).then(() => {

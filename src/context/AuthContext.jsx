@@ -34,6 +34,7 @@ import { countersManager } from "../utils/CountersManager.js";
 import { settingsService } from "../services/settingsService.js";
 import { purgeMessageDraftsForOwner } from "../config/messagingContracts.js";
 import { clearDevLoadDiagnostics, markAppMilestone, startLoadSpan } from "../utils/devLoadDiagnostics.js";
+import { raceWithTimeout } from "../utils/raceWithTimeout.js";
 import { setAccountRestriction, clearAccountRestriction } from "../utils/accountRestriction.js";
 
 const _attemptedDailyLogin = new Set();
@@ -790,15 +791,34 @@ export function AuthProvider({ children }) {
     // here so a snapshot timeout closes the operation instead of leaving an
     // "Attach realtime profile snapshot" span active for the whole session.
     let finishProfileSubSpan = null;
+    const closeProfileSubSpan = (meta) => {
+      finishProfileSubSpan?.(meta);
+      finishProfileSubSpan = null;
+    };
     const resolveWithAuthFallback = (reason) => {
-      if (!isFirstSnapshot || !isMounted.current || initialProfileLoaded.current) return;
-      if (generation !== profileListenerGenerationRef.current) return;
+      // The span must close even when the fallback has no work to do. A warm
+      // profile can set initialProfileLoaded before the listener attaches; the
+      // old early return then left this span open until the eventual snapshot
+      // (the 240 s "listener attachment" trace).
+      if (generation !== profileListenerGenerationRef.current) {
+        closeProfileSubSpan({
+          cacheStatus: 'coalesced',
+          reason: 'Superseded profile listener setup',
+        });
+        return;
+      }
+      if (!isFirstSnapshot || !isMounted.current || initialProfileLoaded.current) {
+        closeProfileSubSpan({
+          cacheStatus: 'coalesced',
+          reason: 'Profile already resolved from warm/auth identity before listener attach',
+        });
+        return;
+      }
       __log.warn(reason);
-      finishProfileSubSpan?.({
+      closeProfileSubSpan({
         cacheStatus: 'coalesced',
         reason: 'Resolved from warm/auth identity before the snapshot arrived',
       });
-      finishProfileSubSpan = null;
       const warmMatches = Boolean(
         prevProfileRef.current &&
         prevProfileRef.current.uid === uid &&
@@ -820,10 +840,11 @@ export function AuthProvider({ children }) {
           const { doc, getDoc } = await import('firebase/firestore');
           const firestore = activeUserService.firestore;
           if (!firestore) return;
-          const snap = await Promise.race([
+          const snap = await raceWithTimeout(
             getDoc(doc(firestore, 'users', uid)),
-            new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
-          ]);
+            4000,
+            { fallback: null, adaptive: false },
+          );
           if (!snap || !snap.exists?.()) return;
           if (!isMounted.current || generation !== profileListenerGenerationRef.current) return;
           if (prevProfileRef.current?.uid === uid && prevProfileRef.current?.isProfileComplete === true) return;
@@ -857,13 +878,13 @@ export function AuthProvider({ children }) {
         reason: 'Initializing Firestore and awaiting initial users/{uid} document',
         target: `users/${uid}`,
       });
+      finishProfileSubSpan?.markStage?.('firestore-init-start');
       // Ensure Firestore is initialized (bounded so IndexedDB locks cannot stall boot)
-      await Promise.race([
+      await raceWithTimeout(
         activeUserService.initialize(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('UserService Firestore initialization timeout')), 2500)
-        ),
-      ]);
+        2500,
+        { timeoutError: 'UserService Firestore initialization timeout', adaptive: false },
+      );
       const { doc, onSnapshot } = await import('firebase/firestore');
       const firestore = activeUserService.firestore;
       if (!firestore) throw new Error('Firestore not ready');
@@ -871,11 +892,12 @@ export function AuthProvider({ children }) {
       // A newer setup started while we were awaiting - abandon this one.
       if (generation !== profileListenerGenerationRef.current) {
         clearTimeout(fallbackTimer);
-        finishProfileSubSpan?.({ cacheStatus: 'coalesced' });
+        closeProfileSubSpan({ cacheStatus: 'coalesced', reason: 'Superseded before listener registration' });
         if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
         return;
       }
 
+      finishProfileSubSpan?.markStage?.('firestore-init-complete');
       const userDocRef = doc(firestore, 'users', uid);
       // Mark the attach boundary before registering: a cache snapshot can be
       // delivered synchronously, which previously made "snapshot received"
@@ -889,6 +911,7 @@ export function AuthProvider({ children }) {
             firstSnapRecorded = true;
             profileSetupRetryRef.current.delete(uid);
             const fromCache = Boolean(snap?.metadata?.fromCache);
+            finishProfileSubSpan?.markStage?.('first-snapshot', fromCache ? 'cache' : 'network');
             finishProfileSubSpan?.({
               cacheStatus: fromCache ? 'hit' : 'network',
               reason: fromCache ? 'Served from IndexedDB cache' : 'Served from Firestore server',
@@ -1340,8 +1363,8 @@ export function AuthProvider({ children }) {
             if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
             if (unsubscribeProfileRef.current === unsubscribe) unsubscribeProfileRef.current = null;
             if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
-            finishProfileSubSpan?.({ cacheStatus: 'network', reason: 'Profile snapshot listener failed', error: err });
-            finishProfileSubSpan = null;
+            finishProfileSubSpan?.markStage?.('listener-error');
+            closeProfileSubSpan({ cacheStatus: 'network', reason: 'Profile snapshot listener failed', error: err });
           }
           if (isFirstSnapshot && isMounted.current && !initialProfileLoaded.current) {
             const warmMatches = Boolean(
@@ -1372,8 +1395,8 @@ export function AuthProvider({ children }) {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
-      finishProfileSubSpan?.({ cacheStatus: 'network', reason: 'Profile listener setup failed', error: err });
-      finishProfileSubSpan = null;
+      finishProfileSubSpan?.markStage?.('setup-error');
+      closeProfileSubSpan({ cacheStatus: 'network', reason: 'Profile listener setup failed', error: err });
       if (generation !== profileListenerGenerationRef.current) return;
       if (profileSubscriptionUidRef.current === uid) profileSubscriptionUidRef.current = null;
       if (profileSetupInFlightRef.current === uid) profileSetupInFlightRef.current = null;
@@ -1670,7 +1693,17 @@ export function AuthProvider({ children }) {
               void syncVerificationClaim();
             }
 
-            await setupRealtimeProfileRef.current(firebaseUser.uid, firebaseUser);
+            // A warm profile has already resolved the shell. Attach the live
+            // listener in the background so a token/provider callback is not
+            // held open by Firestore/IndexedDB initialization on that path.
+            const profileSetup = setupRealtimeProfileRef.current(firebaseUser.uid, firebaseUser);
+            if (canWarmBoot) {
+              void profileSetup.catch((profileErr) => {
+                __log.warn('[Auth] background profile listener setup failed', profileErr?.message);
+              });
+            } else {
+              await profileSetup;
+            }
             
           } else {
             isLoggingOutRef.current = true;
@@ -2561,10 +2594,11 @@ export function AuthProvider({ children }) {
       // account's push notifications. Best-effort: never block sign-out.
       const uidForToken = authService?.getCurrentUser?.()?.uid || user?.uid;
       if (uidForToken) {
-        await Promise.race([
+        await raceWithTimeout(
           userService?.setOfflinePresence?.(uidForToken),
-          new Promise((resolve) => setTimeout(resolve, 450)),
-        ]).catch(logIgnored('AuthContext:presence'));
+          450,
+          { fallback: null, adaptive: false },
+        ).catch(logIgnored('AuthContext:presence'));
         import('../services/notificationsService.js')
           .then(({ getNotificationsService }) => getNotificationsService().removePushToken(uidForToken))
           .catch((err) => __log.warn('[Auth] push-token cleanup on logout failed', err?.message));

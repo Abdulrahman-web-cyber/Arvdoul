@@ -45,6 +45,7 @@ describe('adaptive timeout policy', () => {
     const firestore = read('src/services/firestoreService.js');
     expect(firestore).toContain('adaptiveTimeoutMs(15000)');
     expect(firestore).not.toContain('setTimeout(res, 1000)');
-    expect(read('src/services/storageService.js')).toContain('adaptiveTimeoutMs(15000)');
+    expect(read('src/services/storageService.js')).toContain('15000');
+    expect(read('src/services/storageService.js')).toContain('raceWithTimeout');
   });
 });

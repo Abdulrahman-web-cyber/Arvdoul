@@ -9,6 +9,7 @@ import advertisingService from './advertisingService.js';
 import { getMonetizationService } from './monetizationService.js';
 import { adMobService } from './adMobService.js';
 import { logIgnored } from '../utils/logIgnored.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 
 export const VALID_AD_PLACEMENTS = Object.freeze([
   'home',
@@ -310,10 +311,11 @@ export async function selectAdForPlacement({
     ) {
       return;
     }
-    await Promise.race([
+    await raceWithTimeout(
       adMobService.syncFirebaseAdConfig().catch(() => null),
-      new Promise((resolve) => setTimeout(resolve, 350)),
-    ]);
+      350,
+      { fallback: null, adaptive: false },
+    );
   };
 
   const resolvePartnerOrHouse = async () => {

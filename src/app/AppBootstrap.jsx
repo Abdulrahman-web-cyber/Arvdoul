@@ -20,6 +20,7 @@ import { lazyWithRetry, OptionalChunkBoundary } from '../utils/lazyWithRetry.js'
 import { ConsentProvider } from '../context/ConsentContext.jsx';
 import { featureFlagService } from '../services/featureFlagService.js';
 import { markAppMilestone } from '../utils/devLoadDiagnostics.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { captureReferralFromLocation } from '../services/referralService.js';
 
 const IncomingCallBanner = lazyWithRetry(() => import('../components/Shared/IncomingCallBanner.jsx'), 'IncomingCallBanner');
@@ -127,10 +128,7 @@ const SystemInitializer = ({ onReady = () => {} }) => {
         const wireOfflineDrain = async () => {
           try {
             const { authPersistenceReady, getAuthInstance } = await import('../firebase/firebase.js');
-            await Promise.race([
-              authPersistenceReady,
-              new Promise((r) => setTimeout(r, 1500)),
-            ]);
+            await raceWithTimeout(authPersistenceReady, 1500, { fallback: null, adaptive: false });
             const authInst = await getAuthInstance().catch(() =>
               typeof window !== 'undefined' ? window._arvdoul_auth : null
             );

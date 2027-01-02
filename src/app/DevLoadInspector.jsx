@@ -113,6 +113,8 @@ export default function DevLoadInspector() {
     try {
       const payload = {
         capturedAt: new Date().toISOString(),
+        schemaVersion: snapshot.schemaVersion,
+        sessionEpoch: snapshot.sessionEpoch,
         milestones: snapshot.milestones,
         activeSpans: snapshot.activeSpans,
         slowestRecent: [...(snapshot.recentSpans || [])]
@@ -245,6 +247,11 @@ export default function DevLoadInspector() {
                         {span.reason || span.bottleneckHint}
                       </p>
                     )}
+                    {Array.isArray(span.stages) && span.stages.length > 0 && (
+                      <p className="text-[10px] text-arv-ink-muted leading-snug font-mono">
+                        {span.stages.map((stage) => `${stage.name}${stage.deltaMs != null ? ` +${formatDuration(stage.deltaMs)}` : ''}`).join(' · ')}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>
@@ -307,6 +314,11 @@ export default function DevLoadInspector() {
                       {(span.error || span.reason || (span.status === 'slow' || span.status === 'critical') && span.bottleneckHint) && (
                         <p className="text-[10px] text-arv-ink-muted leading-snug pl-5">
                           {span.error ? `Error: ${span.error}` : span.reason || span.bottleneckHint}
+                        </p>
+                      )}
+                      {Array.isArray(span.stages) && span.stages.length > 0 && (
+                        <p className="text-[10px] text-arv-ink-muted leading-snug pl-5 font-mono">
+                          {span.stages.map((stage) => `${stage.name}${stage.deltaMs != null ? ` +${formatDuration(stage.deltaMs)}` : ''}`).join(' · ')}
                         </p>
                       )}
                     </div>

@@ -45,6 +45,15 @@ describe('startup and auth reliability', () => {
     expect(readSource('src/app/AppBootstrap.jsx')).not.toMatch(/onAuthStateChanged\s*\(/);
   });
 
+  test('warm boot does not hold the auth callback open for Firestore listener setup', () => {
+    expectSourceContains('src/context/AuthContext.jsx', [
+      'const profileSetup = setupRealtimeProfileRef.current(firebaseUser.uid, firebaseUser);',
+      'if (canWarmBoot) {',
+      'void profileSetup.catch',
+      'await profileSetup;',
+    ]);
+  });
+
   test('auth/profile milestones are not overwritten by later auth callbacks', () => {
     expectSourceContains('src/context/AuthContext.jsx', [
       'if (!authResolutionMilestoneRef.current) {',
@@ -71,15 +80,38 @@ describe('diagnostics report observations separately from inferred hints', () =>
       'diagnosticsEpoch',
       'activeMap.clear()',
       'deltaMs: previous ? Math.max(0, elapsed - previous.elapsedMs) : elapsed',
+      'DIAGNOSTICS_SCHEMA_VERSION',
+      'finishSpan.markStage',
     ]);
+    expectSourceContains('src/app/DevLoadInspector.jsx', ['span.stages.map', 'schemaVersion: snapshot.schemaVersion']);
   });
 
   test('profile attach span closes on timeout instead of remaining active', () => {
     expectSourceContains('src/context/AuthContext.jsx', [
       'let finishProfileSubSpan = null;',
-      'finishProfileSubSpan?.({',
-      'finishProfileSubSpan = null;',
+      'const closeProfileSubSpan = (meta) => {',
+      'Profile already resolved from warm/auth identity before listener attach',
+      'finishProfileSubSpan?.markStage?.',
       'profileSetupInFlightRef.current = null;',
+    ]);
+    const source = readSource('src/context/AuthContext.jsx');
+    const fallback = source.slice(
+      source.indexOf('const resolveWithAuthFallback'),
+      source.indexOf('fallbackTimer = setTimeout', source.indexOf('const resolveWithAuthFallback')),
+    );
+    expect(fallback).toContain('closeProfileSubSpan({');
+    const warmReturn = fallback.indexOf('initialProfileLoaded.current) {');
+    expect(warmReturn).toBeGreaterThan(-1);
+    expect(fallback.indexOf('closeProfileSubSpan({', warmReturn)).toBeGreaterThan(warmReturn);
+  });
+
+  test('Sparks feed abort stops downstream work and releases its controller', () => {
+    expectSourceContains('src/services/videoService.js', [
+      'const assertActive = () => {',
+      'assertActive();',
+      'err?.name === \'AbortError\' || controller.signal.aborted',
+      'this.activeAbortControllers.delete(feedUserKey)',
+      'signal.addEventListener(\'abort\', () => controller.abort(), { once: true })',
     ]);
   });
 
@@ -102,6 +134,22 @@ describe('diagnostics report observations separately from inferred hints', () =>
     ]);
   });
 
+  test('timeout races clear their timers instead of retaining closed-over work', () => {
+    for (const file of [
+      'src/context/AuthContext.jsx',
+      'src/services/userService.js',
+      'src/app/AppBootstrap.jsx',
+      'src/services/firestoreService.js',
+      'src/services/searchService.js',
+      'src/services/storageService.js',
+    ]) {
+      expectSourceContains(file, ['raceWithTimeout']);
+    }
+    expect(readSource('src/utils/raceWithTimeout.js')).toContain('clearTimeout(timerId)');
+    expect(readSource('src/context/AuthContext.jsx')).not.toContain('new Promise((_, reject) =>\n          setTimeout(() => reject(new Error(\'UserService');
+    expect(readSource('src/services/storageService.js')).not.toContain('new Promise((_, reject) => {\n      setTimeout(() => reject(new Error(\'Operation timeout\'))');
+  });
+
   test('poll-vote secondary effects run after the committed response', () => {
     expectSourceContains('supabase/functions/_shared/interactiveHandlers.ts', [
       'const postVoteEffects',
@@ -114,6 +162,7 @@ describe('diagnostics report observations separately from inferred hints', () =>
     expectSourceContains('src/utils/devLoadDiagnostics.js', [
       'setTarget: () => {}',
       'setOutcome: () => {}',
+      'markStage: () => {}',
     ]);
   });
 });

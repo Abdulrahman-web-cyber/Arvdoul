@@ -1,4 +1,4 @@
-import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 // src/services/storageService.js
 
 import { logIgnored } from '../utils/logIgnored.js';
@@ -1089,10 +1089,11 @@ class EnterpriseStorageService {
       // Wait for Firebase core and auth persistence hydration before Storage ops
       await firebase.awaitFirebaseReady?.();
       if (firebase.authPersistenceReady) {
-        await Promise.race([
+        await raceWithTimeout(
           Promise.resolve(firebase.authPersistenceReady).catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, adaptiveTimeoutMs(15000))),
-        ]);
+          15000,
+          { fallback: null },
+        );
       }
 
       return firebase;
@@ -1109,10 +1110,11 @@ class EnterpriseStorageService {
           ? await firebase.getAuthInstance().catch(() => null)
           : null) || firebase?.auth;
       if (expectedUserId && authInstance && typeof authInstance.authStateReady === 'function') {
-        await Promise.race([
+        await raceWithTimeout(
           authInstance.authStateReady().catch(() => null),
-          new Promise((resolve) => setTimeout(resolve, adaptiveTimeoutMs(15000))),
-        ]);
+          15000,
+          { fallback: null },
+        );
       }
       if (expectedUserId && !authInstance?.currentUser?.uid) {
         const authErr = new Error('Please sign in again to upload files.');
@@ -1120,10 +1122,11 @@ class EnterpriseStorageService {
         throw authErr;
       }
       if (typeof authInstance?.currentUser?.getIdToken === 'function') {
-        const token = await Promise.race([
+        const token = await raceWithTimeout(
           authInstance.currentUser.getIdToken(false).catch(() => ''),
-          new Promise((resolve) => setTimeout(() => resolve(''), adaptiveTimeoutMs(15000))),
-        ]);
+          15000,
+          { fallback: '' },
+        );
         return token || '';
       }
       return '';
@@ -2187,11 +2190,10 @@ class EnterpriseStorageService {
   }
 
   async withTimeout(promise, timeout) {
-    const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('Operation timeout')), timeout);
+    return raceWithTimeout(promise, timeout, {
+      timeoutError: 'Operation timeout',
+      adaptive: false,
     });
-    
-    return Promise.race([promise, timeoutPromise]);
   }
 
   chunkArray(array, size) {

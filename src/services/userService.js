@@ -1,4 +1,5 @@
 import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
+import { raceWithTimeout } from '../utils/raceWithTimeout.js';
 import { logIgnored } from '../utils/logIgnored.js';
 import { unrefTimer } from '../utils/timerHandle.js';
 // src/services/userService.js
@@ -831,10 +832,11 @@ class ProfessionalUserService {
       // cutoff turned an ordinary high-latency (cross-region / mobile) read
       // into a hard "profile not found"; keep a bound, but one that reflects a
       // real network round trip rather than a local cache hit.
-      snap = await Promise.race([
+      snap = await raceWithTimeout(
         getDoc(doc(this.firestore, 'users', resolvedUserId)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('User fetch timeout')), adaptiveTimeoutMs(12000)))
-      ]);
+        12000,
+        { timeoutError: 'User fetch timeout' },
+      );
 
       if ((!snap || !snap.exists()) && !looksLikeUid) {
         // A username lookup must be bounded like the mandatory user read. An
@@ -843,10 +845,11 @@ class ProfessionalUserService {
         const lookupTimeoutMs = adaptiveTimeoutMs(4000);
         const readUserByResolvedId = async (resolvedId) => {
           try {
-            return await Promise.race([
+            return await raceWithTimeout(
               getDoc(doc(this.firestore, 'users', resolvedId)),
-              new Promise((_, reject) => setTimeout(() => reject(new Error('Resolved profile fetch timeout')), lookupTimeoutMs)),
-            ]);
+              lookupTimeoutMs,
+              { timeoutError: 'Resolved profile fetch timeout', adaptive: false },
+            );
           } catch (err) {
             readFailed = err;
             logger.warn('Resolved profile lookup failed', { userId: resolvedId, error: err?.message });
