@@ -20,7 +20,7 @@
 | Coverage floors enforced in CI | none | **global floor + 5 per-file floors** | raise quarterly |
 | CI pipeline | pass-on-failure (`continue-on-error`) | **real gates** (lint/test/build/security/functions) | canary deploys |
 | a11y gates | none | **axe-core on core UI** (0 violations) | full-screen sweep |
-| i18n | hardcoded English | **scaffolding: 201-key catalog, 7 lazy-loaded locales, parity test, RTL, locale formatting** (2 screens plus the bottom nav and notification action copy consume the catalog; shared formatting is locale-aware; UI copy is otherwise English) | 20+ locales |
+| i18n | hardcoded English | **scaffolding: 214-key catalog, 7 lazy-loaded locales, parity test, RTL, locale formatting** (2 screens plus the bottom nav and notification action copy consume the catalog; shared formatting is locale-aware; UI copy is otherwise English) | 20+ locales |
 | Feature flags | none | **Remote Config + kill switches + hook** | admin UI |
 | Observability | stubs only | **Prometheus export + RUM + Grafana + alerts** | production pushgateway |
 | Dependabot / CodeQL | none | **added** | triage SLA |
@@ -108,7 +108,7 @@
   locale is a lazy chunk loaded by `loadLocale`/`applyUserLanguage`.
 - Key-parity test in CI (every locale ⊇ en keys), missing-key fallback and
   locale-aware date/number/currency/relative-time helpers.
-- Scope, measured: **201 catalog keys**, consumed by **2 screens plus the bottom navigation and notification action copy**
+- Scope, measured: **214 catalog keys**, consumed by **2 screens plus the bottom navigation and notification action copy**
   (`SettingsScreen`, `NotFoundScreen`). The rest of the UI copy is hardcoded
   English, so the language switcher changes those strings only. Calling this
   "localized" would be a claim the code does not support; localizing the

@@ -1,5 +1,5 @@
 import { logger as __log } from '../utils/Logger.js';
-import { formatNotificationActors } from '../utils/notificationText.js';
+import { formatNotificationActors, formatNotificationActionMessage } from '../utils/notificationText.js';
 import { formatDateTime } from '../i18n/format.js';
 import i18n from '../i18n/index.js';
 import { useLocaleVersion } from '../i18n/useLocale.js';
@@ -63,14 +63,14 @@ import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
 import { adaptiveTimeoutMs } from '../utils/networkQuality.js';
 
 const FILTERS = [
-  { id: 'All', label: 'All' },
-  { id: 'Messages', label: 'Messages', icon: MessageCircle },
-  { id: 'Friends', label: 'Friends', icon: Users },
-  { id: 'Mentions', label: 'Mentions', icon: AtSign },
-  { id: 'Stories', label: 'Vibes', icon: Sparkles },
-  { id: 'Coins', label: 'Coins', icon: DollarSign },
-  { id: 'Live', label: 'Live', icon: Radio },
-  { id: 'System', label: 'System', icon: Settings },
+  { id: 'All', label: 'All', labelKey: 'notifications.filters.all' },
+  { id: 'Messages', label: 'Messages', labelKey: 'notifications.filters.messages', icon: MessageCircle },
+  { id: 'Friends', label: 'Friends', labelKey: 'notifications.filters.friends', icon: Users },
+  { id: 'Mentions', label: 'Mentions', labelKey: 'notifications.filters.mentions', icon: AtSign },
+  { id: 'Stories', label: 'Vibes', labelKey: 'notifications.filters.vibes', icon: Sparkles },
+  { id: 'Coins', label: 'Coins', labelKey: 'notifications.filters.coins', icon: DollarSign },
+  { id: 'Live', label: 'Live', labelKey: 'notifications.filters.live', icon: Radio },
+  { id: 'System', label: 'System', labelKey: 'notifications.filters.system', icon: Settings },
 ];
 
 const NOTIFICATION_TYPE_ALIASES = {
@@ -836,10 +836,14 @@ export default function NotificationsScreen() {
       if (routedType === 'tip' || routedType === 'tip_received') return 'notifications.actions.tip';
       return null;
     };
-    const getFallbackNotificationMessage = (routedType, fn) => {
+    const getFallbackNotificationMessage = (routedType, fn, actorName) => {
       const key = notificationActionKey(routedType);
-      if (key) return i18n.t(key);
-      return fn.title || i18n.t('notifications.actions.newActivity');
+      const single = formatNotificationActionMessage(key, actorName, i18n.t.bind(i18n));
+      if (single) return single;
+      // A system notice owns its body. An unknown social type must not expose
+      // a server-authored English title as if the active locale rendered it.
+      if (SYSTEM_NOTIFICATION_TYPES.has(routedType)) return fn.body || fn.message || null;
+      return i18n.t('notifications.actions.newActivity');
     };
 
     const formatNotification = (fn, idx) => {
@@ -900,7 +904,8 @@ export default function NotificationsScreen() {
               : 'Earlier';
       const senderId = fn.senderId || fn.metadata?.fromUserId || null;
       const rawSenderName = fn.senderName || fn.metadata?.senderName || '';
-      const resolvedName = rawSenderName || (senderId ? resolveActorName([rawSenderName], senderId) : (fn.title || 'Arvdoul'));
+      const resolvedName = rawSenderName
+        || (senderId ? resolveActorName([rawSenderName], senderId) : i18n.t('notifications.actors.unknown'));
       return {
         id: fn.id || `fn-${idx}`,
         category,
@@ -917,10 +922,8 @@ export default function NotificationsScreen() {
         // An aggregated row ("Alice and 3 others liked your post") is composed
         // from the stored actor list; the server message describes only the
         // first actor, which is wrong once a second person joins the row.
-        message: formatNotificationActors(fn, i18n.t.bind(i18n))
-          || fn.body
-          || fn.message
-          || getFallbackNotificationMessage(routedType, fn),
+        message: formatNotificationActors(fn, i18n.t.bind(i18n), { locale: i18n.language })
+          || getFallbackNotificationMessage(routedType, fn, resolvedName),
         requestId:
           fn.metadata?.requestId ||
           (senderId && user?.uid
@@ -1960,7 +1963,7 @@ export default function NotificationsScreen() {
                     )}
                   >
                     {f.icon && <f.icon className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{f.label}</span>
+                    <span>{t(f.labelKey, f.label)}</span>
                   </button>
                 );
               })}
@@ -2511,7 +2514,7 @@ export default function NotificationsScreen() {
                       "text-arv-ink-muted hover:text-arv-ink"
                     )}
                   >
-                    <span>{groupKey}</span>
+                    <span>{t(`notifications.timeGroups.${groupKey.toLowerCase()}`, groupKey)}</span>
                     <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", isExpanded ? "rotate-0" : "-rotate-90")} />
                   </button>
 

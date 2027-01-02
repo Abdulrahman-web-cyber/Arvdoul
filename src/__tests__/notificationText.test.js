@@ -3,13 +3,14 @@
  * documents, and the same document must render in the active locale. Storing a
  * formatted English sentence in Firestore would freeze the recipient's language.
  */
-import { formatNotificationActors } from '../utils/notificationText.js';
+import { formatNotificationActors, formatNotificationActionMessage } from '../utils/notificationText.js';
 
 const translations = {
   'notifications.actions.like': 'le gustó tu publicación',
   'notifications.actors.pair': '{{latest}} y {{previous}} {{action}}',
   'notifications.actors.others': '{{latest}} y {{count}} personas más {{action}}',
   'notifications.actors.unknown': 'Un miembro',
+  'notifications.actors.single': '{{name}} {{action}}',
 };
 
 const t = (key, options = {}) => {
@@ -30,6 +31,14 @@ describe('formatNotificationActors', () => {
     expect(sentence).toBe('Chidi y 2 personas más le gustó tu publicación');
   });
 
+  test('uses locale-aware compact counts for large aggregates', () => {
+    const sentence = formatNotificationActors({
+      type: 'like',
+      actorCount: 1200,
+      actors: [{ name: 'Ada' }, { name: 'Bola' }],
+    }, t, { locale: 'en-NG' });
+    expect(sentence).toContain('1.2K');
+  });
   test('uses the pair form for exactly two people', () => {
     const sentence = formatNotificationActors({
       type: 'like',
@@ -51,5 +60,18 @@ describe('formatNotificationActors', () => {
   test('returns null for a single actor or a non-aggregated document', () => {
     expect(formatNotificationActors({ type: 'like', actorCount: 1, actors: [{ name: 'Ada' }] })).toBeNull();
     expect(formatNotificationActors(null)).toBeNull();
+  });
+
+  test('composes a single actor action in the active locale', () => {
+    expect(formatNotificationActionMessage(
+      'notifications.actions.like',
+      'Ada',
+      t,
+    )).toBe('Ada le gustó tu publicación');
+  });
+
+  test('returns null for an unknown action so the caller can use a localized generic', () => {
+    expect(formatNotificationActionMessage(null, 'Ada', t)).toBeNull();
+    expect(formatNotificationActionMessage(undefined, 'Ada', t)).toBeNull();
   });
 });

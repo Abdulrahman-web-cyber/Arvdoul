@@ -41,6 +41,15 @@ describe('i18n architecture', () => {
     expect(i18n.t('nav.sparks', { lng: 'es' })).toBe('Sparks');
   });
 
+  test('a loaded locale survives a lost chunk as a bounded device cache', async () => {
+    await expect(loadLocale('es')).resolves.toBe(true);
+    expect(localStorage.getItem('arvdoul_locale_bundle_es')).toContain('Inicio');
+    i18n.removeResourceBundle('es', 'translation');
+    await expect(loadLocale('es')).resolves.toBe(true);
+    expect(i18n.t('nav.home', { lng: 'es' })).toBe('Inicio');
+    localStorage.removeItem('arvdoul_locale_bundle_es');
+  });
+
   test('unsupported and pending languages are not silently activated', async () => {
     expect(resolveLocale('ha')).toBeNull();
     expect(resolveLocale('yo-NG')).toBeNull();

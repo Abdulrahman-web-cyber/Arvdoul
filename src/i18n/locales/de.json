@@ -247,7 +247,24 @@
       "pair": "{{latest}} und {{previous}} {{action}}",
       "others": "{{latest}} und {{count}} weitere {{action}}",
       "other": "weitere",
-      "unknown": "Ein Mitglied"
+      "unknown": "Ein Mitglied",
+      "single": "{{name}} {{action}}"
+    },
+    "filters": {
+      "all": "Alle",
+      "messages": "Nachrichten",
+      "friends": "Freunde",
+      "mentions": "Erwähnungen",
+      "vibes": "Vibes",
+      "coins": "Münzen",
+      "live": "Live",
+      "system": "System"
+    },
+    "timeGroups": {
+      "now": "Jetzt",
+      "today": "Heute",
+      "yesterday": "Gestern",
+      "earlier": "Früher"
     }
   }
 }

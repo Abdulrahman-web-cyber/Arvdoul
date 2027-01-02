@@ -61,6 +61,8 @@ const LOCALE_LOADERS = {
 };
 
 const LOADING_LOCALES = new Map();
+const LOCALE_CACHE_PREFIX = 'arvdoul_locale_bundle_';
+const LOCALE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function normalizeLocale(locale) {
   const raw = String(locale || '').trim().replace(/_/g, '-');
@@ -128,6 +130,37 @@ try {
   __log.warn('[i18n] Base initialization failed (falling back to source strings):', err?.message);
 }
 
+function readCachedLocaleBundle(code) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(`${LOCALE_CACHE_PREFIX}${code}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.v !== 1 || typeof parsed.data !== 'object') return null;
+    if (!Number.isFinite(parsed.ts) || Date.now() - parsed.ts > LOCALE_CACHE_TTL_MS) {
+      localStorage.removeItem(`${LOCALE_CACHE_PREFIX}${code}`);
+      return null;
+    }
+    return parsed.data;
+  } catch (cacheError) {
+    logIgnored('src/i18n/index.js:localeCacheRead')(cacheError);
+    return null;
+  }
+}
+
+function writeCachedLocaleBundle(code, bundle) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(
+      `${LOCALE_CACHE_PREFIX}${code}`,
+      JSON.stringify({ v: 1, ts: Date.now(), data: bundle }),
+    );
+  } catch (cacheError) {
+    // A full/blocked device store must not break language selection.
+    logIgnored('src/i18n/index.js:localeCacheWrite')(cacheError);
+  }
+}
+
 /** Load one locale chunk and register it. Safe to call repeatedly. */
 export async function loadLocale(locale) {
   const code = resolveLocale(locale);
@@ -137,10 +170,19 @@ export async function loadLocale(locale) {
 
   const promise = (async () => {
     try {
+      // A previously selected locale is kept on the device so an offline first
+      // paint can still use it. The cache is bounded by a 30-day TTL and is
+      // only a copy of the shipped catalog, never user content.
+      const cached = readCachedLocaleBundle(code);
+      if (cached) {
+        i18n.addResourceBundle(code, 'translation', cached, true, true);
+        return true;
+      }
       const loaded = await LOCALE_LOADERS[code]?.();
       const bundle = loaded?.default ?? loaded;
       if (!bundle || typeof bundle !== 'object') return false;
       i18n.addResourceBundle(code, 'translation', bundle, true, true);
+      if (code !== DEFAULT_LOCALE) writeCachedLocaleBundle(code, bundle);
       return true;
     } catch (err) {
       __log.warn('[i18n] Locale load failed; keeping English fallback', {

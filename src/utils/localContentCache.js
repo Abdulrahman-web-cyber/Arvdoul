@@ -1,6 +1,7 @@
 import { logger as __log } from './Logger.js';
 import { logIgnored } from './logIgnored.js';
 import { isMessageExpired } from './messageExpiry.js';
+import { DEFAULT_PROFILE_PRIVACY, VISIBILITY_SCOPES } from '../config/profileContracts.js';
 /**
  * Device-local content caches.
  *
@@ -400,32 +401,26 @@ export function writeWarmProfile(userId, profile) {
   const postNum = rawPosts != null && Number.isFinite(Number(rawPosts)) ? Number(rawPosts) : 0;
   const rawFriends = profile.friendCount ?? profile.friendsCount;
   const friendNum = rawFriends != null && Number.isFinite(Number(rawFriends)) ? Number(rawFriends) : null;
-  const levelNum = profile.level != null && Number.isFinite(Number(profile.level)) ? Number(profile.level) : null;
-
   const rawLikes = profile.likesReceived ?? profile.likesCount ?? profile.metrics?.likesCount ?? profile.metrics?.totalLikes ?? profile.postsLikesCount;
   const likesNum = rawLikes != null && Number.isFinite(Number(rawLikes)) ? Math.max(0, Number(rawLikes)) : null;
+  const privacy = profile.privacy && typeof profile.privacy === 'object' ? profile.privacy : {};
+  const scopeIsPublic = (section) => (
+    (privacy[section] || DEFAULT_PROFILE_PRIVACY[section]) === VISIBILITY_SCOPES.EVERYONE
+  );
+  const identityPublic = scopeIsPublic('profileInfo');
+  const linksPublic = scopeIsPublic('links');
+  const creatorInfoPublic = scopeIsPublic('creatorInfo');
 
+  // This is a device-local cache, not a second profile document. It must not
+  // retain identity fields whose profile scope is narrower than EVERYONE, or
+  // economic/progression values that are only meaningful after a fresh read.
   const compact = {
     uid: profile.uid || profile.id || userId,
     id: profile.id || profile.uid || userId,
     displayName: profile.displayName || null,
-    firstName: profile.firstName || null,
-    lastName: profile.lastName || null,
     username: profile.username || null,
     photoURL: profile.photoURL || null,
     coverPhoto: profile.coverPhoto || null,
-    bio: typeof profile.bio === 'string' ? profile.bio : '',
-    tagline: typeof profile.tagline === 'string' ? profile.tagline : '',
-    heraldicMotto: typeof profile.heraldicMotto === 'string' ? profile.heraldicMotto : '',
-    location: typeof profile.location === 'string' ? profile.location : '',
-    locationPrivacy: profile.locationPrivacy || 'public',
-    website: typeof profile.website === 'string' ? profile.website : (typeof profile.websiteUrl === 'string' ? profile.websiteUrl : ''),
-    pronouns: typeof profile.pronouns === 'string' ? profile.pronouns : '',
-    profession: typeof profile.profession === 'string' ? profile.profession : '',
-    education: typeof profile.education === 'string' ? profile.education : '',
-    gender: typeof profile.gender === 'string' ? profile.gender : '',
-    creatorCategory: profile.creatorCategory || null,
-    links: Array.isArray(profile.links) ? profile.links : [],
     defaultTab: profile.defaultTab || 'posts',
     verified: Boolean(profile.verified || profile.isVerified),
     isVerified: Boolean(profile.isVerified || profile.verified),
@@ -434,10 +429,6 @@ export function writeWarmProfile(userId, profile) {
     accountStatus: profile.accountStatus || 'active',
     isDeleted: Boolean(profile.isDeleted),
     authProvider: profile.authProvider || null,
-    xp: Number(profile.xp) || 0,
-    experience: Number(profile.experience ?? profile.xp) || 0,
-    ...(levelNum !== null ? { level: levelNum } : {}),
-    coins: Number(profile.coins) || 0,
     followerCount: followerNum,
     followersCount: followerNum,
     followingCount: Number(profile.followingCount) || 0,
@@ -445,18 +436,25 @@ export function writeWarmProfile(userId, profile) {
     postsCount: postNum,
     ...(friendNum !== null ? { friendCount: friendNum } : {}),
     ...(likesNum !== null ? { likesReceived: likesNum, postsLikesCount: likesNum } : {}),
-    ...(profile.metrics && typeof profile.metrics === 'object' ? { metrics: profile.metrics } : {}),
-    activeStreak: profile.activeStreak ?? null,
-    activeDaysCount: profile.activeDaysCount ?? null,
-    activeTitle: profile.activeTitle ?? null,
     isCreator: Boolean(profile.isCreator),
     isRoyal: Boolean(profile.isRoyal),
     isPrivate: Boolean(profile.isPrivate),
-    privacy: profile.privacy || null,
-    showLevel: profile.showLevel,
-    showReputation: profile.showReputation,
-    showStreak: profile.showStreak,
-    lastActiveDay: profile.lastActiveDay || null,
+    ...(identityPublic ? {
+      firstName: profile.firstName || null,
+      lastName: profile.lastName || null,
+      bio: typeof profile.bio === 'string' ? profile.bio : '',
+      tagline: typeof profile.tagline === 'string' ? profile.tagline : '',
+      heraldicMotto: typeof profile.heraldicMotto === 'string' ? profile.heraldicMotto : '',
+      location: typeof profile.location === 'string' ? profile.location : '',
+      locationPrivacy: profile.locationPrivacy || 'public',
+      website: typeof profile.website === 'string' ? profile.website : (typeof profile.websiteUrl === 'string' ? profile.websiteUrl : ''),
+      pronouns: typeof profile.pronouns === 'string' ? profile.pronouns : '',
+      profession: typeof profile.profession === 'string' ? profile.profession : '',
+      education: typeof profile.education === 'string' ? profile.education : '',
+      gender: typeof profile.gender === 'string' ? profile.gender : '',
+    } : {}),
+    ...(creatorInfoPublic && profile.creatorCategory ? { creatorCategory: profile.creatorCategory } : {}),
+    ...(linksPublic && Array.isArray(profile.links) ? { links: profile.links } : {}),
   };
   writeWarmJson(`${LOCAL_PROFILE_WARM_PREFIX}${userId}`, compact);
 }

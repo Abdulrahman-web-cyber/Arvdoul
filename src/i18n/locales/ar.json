@@ -247,7 +247,24 @@
       "pair": "{{latest}} و{{previous}} {{action}}",
       "others": "{{latest}} و{{count}} آخرين {{action}}",
       "other": "آخر",
-      "unknown": "عضو"
+      "unknown": "عضو",
+      "single": "{{name}} {{action}}"
+    },
+    "filters": {
+      "all": "الكل",
+      "messages": "الرسائل",
+      "friends": "الأصدقاء",
+      "mentions": "الإشارات",
+      "vibes": "Vibes",
+      "coins": "العملات",
+      "live": "مباشر",
+      "system": "النظام"
+    },
+    "timeGroups": {
+      "now": "الآن",
+      "today": "اليوم",
+      "yesterday": "أمس",
+      "earlier": "سابقًا"
     }
   }
 }

@@ -267,6 +267,34 @@ describe('localContentCache warm persistence, messaging field retention, and pur
     expect(readWarmThread('u1', 'conv-2')?.conversation?.id).toBe('conv-2');
   });
 
+  test('owner warm profile omits private identity scopes and economic fields', () => {
+    writeWarmProfile('u-private', {
+      uid: 'u-private',
+      displayName: 'Private Citizen',
+      username: 'private',
+      bio: 'private bio',
+      location: 'Lagos',
+      website: 'https://private.example',
+      links: [{ id: '1', url: 'https://private.example' }],
+      creatorCategory: 'Musician',
+      coins: 250,
+      xp: 900,
+      level: 4,
+      metrics: { likesCount: 99 },
+      privacy: {
+        profileInfo: 'ONLY_ME',
+        links: 'ONLY_ME',
+        creatorInfo: 'ONLY_ME',
+      },
+    });
+
+    const warm = readWarmProfile('u-private');
+    expect(warm.displayName).toBe('Private Citizen');
+    for (const field of ['bio', 'location', 'website', 'links', 'creatorCategory', 'coins', 'xp', 'level', 'metrics', 'privacy']) {
+      expect(warm).not.toHaveProperty(field);
+    }
+  });
+
   test('public-profile warm entries strip private contact and economic fields', () => {
     writeWarmPublicProfile('viewer1', 'target1', {
       uid: 'target1',

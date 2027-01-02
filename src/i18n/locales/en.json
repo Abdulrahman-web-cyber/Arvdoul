@@ -247,7 +247,24 @@
       "pair": "{{latest}} and {{previous}} {{action}}",
       "others": "{{latest}} and {{count}} others {{action}}",
       "other": "other",
-      "unknown": "A member"
+      "unknown": "A member",
+      "single": "{{name}} {{action}}"
+    },
+    "filters": {
+      "all": "All",
+      "messages": "Messages",
+      "friends": "Friends",
+      "mentions": "Mentions",
+      "vibes": "Vibes",
+      "coins": "Coins",
+      "live": "Live",
+      "system": "System"
+    },
+    "timeGroups": {
+      "now": "Now",
+      "today": "Today",
+      "yesterday": "Yesterday",
+      "earlier": "Earlier"
     }
   }
 }

@@ -662,6 +662,12 @@ describe('video watch-next recommendations are surfaced', () => {
     expect(src).toContain('watchNext');
     expect(src).toContain('More videos');
   });
+
+  test('watch-next fails closed when hidden-author resolution fails', () => {
+    const src = read('src/services/videoService.js');
+    expect(src).not.toMatch(/_getHiddenAuthors\(viewerId\)\.catch\(\(\) => new Set\(\)\)/);
+    expect(src).toMatch(/const hidden = await this\._getHiddenAuthors\(viewerId\);/);
+  });
 });
 
 describe('message reporting reaches the moderator queue', () => {

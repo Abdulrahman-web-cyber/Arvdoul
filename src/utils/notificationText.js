@@ -4,6 +4,7 @@
 // the active translator so the same document can be rendered in any locale.
 
 import { resolveActorName } from '../services/profileReadModel.js';
+import { currentLocale, formatCompactNumber } from '../i18n/format.js';
 
 const ACTION_KEYS = {
   like: 'notifications.actions.like',
@@ -42,6 +43,7 @@ const ACTION_FALLBACK_KEYS = {
 
 const FALLBACK = {
   actorsUnknown: 'A member',
+  actorsSingle: '{{name}} {{action}}',
   actorsPair: '{{latest}} and {{previous}} {{action}}',
   actorsOthers: '{{latest}} and {{count}} others {{action}}',
   other: 'other',
@@ -73,11 +75,25 @@ function getActorLabel(actor, t) {
 }
 
 /**
+ * Compose a single-actor notification from a localized action. Returns null when
+ * the caller has no known action; the screen then shows a localized generic or a
+ * trusted system body instead of a server-authored English sentence.
+ */
+export function formatNotificationActionMessage(actionKey, actorName, t) {
+  if (!actionKey) return null;
+  const action = translate(t, actionKey, ACTION_FALLBACK_KEYS[actionKey] || FALLBACK.defaultAction);
+  return translate(t, 'notifications.actors.single', FALLBACK.actorsSingle, {
+    name: actorName || translate(t, 'notifications.actors.unknown', FALLBACK.actorsUnknown),
+    action,
+  });
+}
+
+/**
  * Formats an aggregated notification's actor summary (e.g. "Alice and 3 others liked your post").
  * Returns null for single-actor or non-aggregated notifications so callers fall back to `body`/`message`.
  * Pass the active `t` function to localize both the action and the actor sentence.
  */
-export function formatNotificationActors(notification, t) {
+export function formatNotificationActors(notification, t, { locale = currentLocale() } = {}) {
   if (!notification || typeof notification !== 'object') return null;
 
   const actors = Array.isArray(notification.actors) ? notification.actors.filter(Boolean) : [];
@@ -99,13 +115,17 @@ export function formatNotificationActors(notification, t) {
   }
 
   const othersCount = Math.max(1, totalCount - 1);
+  const countLabel = totalCount > 999
+    ? formatCompactNumber(othersCount, { locale })
+    : String(othersCount);
   return translate(t, 'notifications.actors.others', FALLBACK.actorsOthers, {
     latest: latestName,
-    count: othersCount,
+    count: countLabel,
     action,
   });
 }
 
 export default {
   formatNotificationActors,
+  formatNotificationActionMessage,
 };

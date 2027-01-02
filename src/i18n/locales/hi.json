@@ -247,7 +247,24 @@
       "pair": "{{latest}} और {{previous}} {{action}}",
       "others": "{{latest}} और {{count}} अन्य लोग {{action}}",
       "other": "अन्य",
-      "unknown": "एक सदस्य"
+      "unknown": "एक सदस्य",
+      "single": "{{name}} {{action}}"
+    },
+    "filters": {
+      "all": "सभी",
+      "messages": "संदेश",
+      "friends": "मित्र",
+      "mentions": "उल्लेख",
+      "vibes": "Vibes",
+      "coins": "सिक्के",
+      "live": "लाइव",
+      "system": "सिस्टम"
+    },
+    "timeGroups": {
+      "now": "अब",
+      "today": "आज",
+      "yesterday": "कल",
+      "earlier": "पहले"
     }
   }
 }
