@@ -121,6 +121,8 @@ deployed credential exists in this workspace.
 
 | P32 | AI Co-Pilot streaming/TTS/transcription still targeted relative Express URLs on Firebase Hosting | Only `_callOpenAI` had a callable fallback; `/api/ai/stream`, `/api/ai/chat`, `/api/ai/tts` and `/api/ai/transcribe` are not served by static hosting | Co-Pilot falls back to `generateAIContent`; all AI paths honour `VITE_AI_GATEWAY_URL` as a base, and TTS/transcription return honest unavailable instead of consuming `index.html` | `platformHotPathRemediation.test.js` |
 
+| P33 | Late Vibes legs still invalidated their own warm pages | The public/peer/personalized late-result paths called `_invalidateViewerFeedPages`, so the reload event started the slow leg again; a consistently slow leg kept re-arming itself | Late results invalidate only the composed `feed_` page; public/peer caches stay warm and the callable result is merged into the pull cache before the event | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes

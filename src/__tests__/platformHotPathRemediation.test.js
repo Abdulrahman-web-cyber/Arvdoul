@@ -58,6 +58,19 @@ describe('Vibes request lifecycle', () => {
     expect(warmer).toContain('self-sustaining request loop');
   });
 
+  test('late Vibes legs warm their own cache instead of invalidating it', () => {
+    const source = readSource('src/services/storyService.js');
+    for (const marker of ['public-vibes-late', 'peer-audience-late', 'personalized-vibes-late']) {
+      const start = source.indexOf(`source: '${marker}'`);
+      expect(start).toBeGreaterThan(-1);
+      const block = source.slice(Math.max(0, start - 500), start + 50);
+      expect(block).toContain('_invalidateFeedPagesOnly');
+      expect(block).not.toContain('_invalidateViewerFeedPages');
+    }
+    expect(source).toContain('_invalidateFeedPagesOnly(userId) {');
+    expect(source).toContain('this.feedCache.set(pullKey, { data: deduped, timestamp: Date.now() }, STORY_CONFIG.FEED.CACHE_TTL);');
+  });
+
   test('forced Vibes loads are joinable and the callable is shared', () => {
     expectSourceContains('src/services/storyService.js', [
       'this._personalizedCallableInflight',

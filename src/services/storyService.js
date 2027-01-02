@@ -1317,7 +1317,7 @@ class UltimateStoryService {
       if (isFirstPage) {
         publicPagePromise.then((latePublicPage) => {
           if (!publicLegTimedOut || !Array.isArray(latePublicPage?.stories) || latePublicPage.stories.length === 0) return;
-          this._invalidateViewerFeedPages(effectiveUid);
+          this._invalidateFeedPagesOnly(effectiveUid);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
               detail: { action: 'refreshed', userId: effectiveUid, source: 'public-vibes-late' },
@@ -1355,7 +1355,7 @@ class UltimateStoryService {
       if (isFirstPage) {
         peerVibesPromise.then((latePeerVibes) => {
           if (!peerLegTimedOut || !Array.isArray(latePeerVibes) || latePeerVibes.length === 0) return;
-          this._invalidateViewerFeedPages(effectiveUid);
+          this._invalidateFeedPagesOnly(effectiveUid);
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
               detail: { action: 'refreshed', userId: effectiveUid, source: 'peer-audience-late' },
@@ -1510,7 +1510,16 @@ class UltimateStoryService {
       });
       callablePromise.then((lateCallableFeed) => {
         if (!callableTimedOut || lateCallableFeed.length === 0) return;
-        this._invalidateViewerFeedPages(userId);
+        const pullKey = `pull_${userId}_${pageSize}`;
+        const previous = this.feedCache.get(pullKey)?.data || [];
+        const seen = new Set();
+        const deduped = [...lateCallableFeed, ...previous].filter((story) => {
+          if (!story?.id || seen.has(story.id)) return false;
+          seen.add(story.id);
+          return true;
+        });
+        this.feedCache.set(pullKey, { data: deduped, timestamp: Date.now() }, STORY_CONFIG.FEED.CACHE_TTL);
+        this._invalidateFeedPagesOnly(userId);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('arvdoul:vibes_updated', {
             detail: { action: 'refreshed', userId, source: 'personalized-vibes-late' },
@@ -4715,16 +4724,10 @@ class UltimateStoryService {
     return null;
   }
 
-  _invalidateViewerFeedPages(userId) {
+  _invalidateFeedPagesOnly(userId) {
     if (!userId) return;
     for (const key of this.feedCache.keys()) {
-      if (key.startsWith(`feed_${userId}`)
-        || key.startsWith(`pull_${userId}`)
-        || key.startsWith(`peer_${userId}`)
-        || key.startsWith(`public_${userId}`)
-        || key.startsWith(`fpairs_${userId}`)) {
-        this.feedCache.delete(key);
-      }
+      if (key.startsWith(`feed_${userId}`)) this.feedCache.delete(key);
     }
   }
 
