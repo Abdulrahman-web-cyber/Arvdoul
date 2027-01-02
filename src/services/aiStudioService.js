@@ -159,6 +159,13 @@ class AIStudioService {
     return headers;
   }
 
+  /** Rough token estimate used only when a transport omits usage metadata. */
+  _estimateUsage(prompt, content) {
+    const promptTokens = Math.ceil(String(prompt || '').length / 4);
+    const completionTokens = Math.ceil(String(content || '').length / 4);
+    return { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens };
+  }
+
   /**
    * Persist token/cost usage log entry.
    * @private
@@ -242,7 +249,7 @@ class AIStudioService {
             capability: options?.capability || 'chat',
           });
           content = data?.content || null;
-          usage = data?.usage || null;
+          usage = data?.usage || this._estimateUsage(prompt, content);
           transport = 'callable:generateAIContent';
         } else {
           const errBody = isJson ? await response.json().catch(() => null) : null;
@@ -317,7 +324,7 @@ class AIStudioService {
       });
       const text = data?.content || data?.text || '';
       if (text && typeof onDelta === 'function') onDelta(text);
-      await this._recordUsage({ usage: data?.usage || null, gateway: 'callable:generateAIContent' });
+      await this._recordUsage({ usage: data?.usage || this._estimateUsage(callablePrompt, text), gateway: 'callable:generateAIContent' });
       return {
         text,
         citations: Array.isArray(data?.citations) ? data.citations : [],

@@ -124,6 +124,21 @@ describe('ads and messaging money/data integrity', () => {
     ]);
   });
 
+  test('audio library cache key includes the requested page size', () => {
+    expectSourceContains('src/services/videoService.js', [
+      'const maxTracks = Number(options.limit) || 50;',
+      'const cacheKey = `audio_library_${maxTracks}`;',
+    ]);
+  });
+
+  test('AI usage is estimated when the callable omits token metadata', () => {
+    expectSourceContains('src/services/aiStudioService.js', [
+      '_estimateUsage(prompt, content)',
+      'usage = data?.usage || this._estimateUsage(prompt, content);',
+      'usage: data?.usage || this._estimateUsage(callablePrompt, text)',
+    ]);
+  });
+
   test('Edge AI route honors the ai.studio flag and daily request cap', () => {
     expectSourceContains('supabase/functions/_shared/socialDiscoveryHandlers.ts', [
       "feature_flags/ai.studio",

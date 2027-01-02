@@ -130,6 +130,10 @@ deployed credential exists in this workspace.
 
 | P37 | The Edge AI callable ignored the `ai.studio` kill switch | The feature flag is default-off and the UI hides AI Studio, but a direct callable reached the provider whenever the key existed | The handler reads `feature_flags/ai.studio` (override wins, registry default off) and fails closed with `failed-precondition` | `platformHotPathRemediation.test.js` |
 
+| P38 | Callable AI responses had zero recorded usage, so the client daily budget never advanced | The callable does not return token metadata; `_recordUsage` stored `totalTokens: 0` and `estimatedCost: 0` for every call | A clearly-labelled length-based estimate is used only when the transport omits usage | `platformHotPathRemediation.test.js` |
+
+| P39 | The audio-library cache ignored the requested page size | A 10-track first read was replayed for a later 50-track request (and vice versa) | Cache key includes `maxTracks` | `platformHotPathRemediation.test.js` |
+
 ### Honest limits after the third pass
 
 - **No production trace or device profile is available.** The self-sustaining Vibes

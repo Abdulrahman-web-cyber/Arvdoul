@@ -1966,13 +1966,13 @@ class UltimateVideoService {
 
   async getAudioLibrary(options = {}) {
     await this.ensureInitialized();
-    const cacheKey = 'audio_library';
+    const maxTracks = Number(options.limit) || 50;
+    const cacheKey = `audio_library_${maxTracks}`;
     if (options.cacheFirst !== false) {
       const cached = this.cache.get(cacheKey);
       if (cached) return cached;
     }
     const tracksRef = collection(this.firestore, VIDEO_CONFIG.AUDIO_LIBRARY.COLLECTION);
-    const maxTracks = Number(options.limit) || 50;
     let tracks = [];
     if (hasSparkIndexHint('video_audio_order')) {
       const snap = await getDocs(query(tracksRef, limit(maxTracks))).catch(() => ({ docs: [] }));
