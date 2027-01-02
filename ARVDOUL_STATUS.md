@@ -16,7 +16,7 @@
 > below was checked against the working tree; a ✅ requires a real frontend +
 > service + backend (rules/functions) path, not just a file.
 
-_Last updated: 2026-12-28. Latest full run: `486/486` suites, `4,707` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 19 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
+_Last updated: 2026-12-28. Latest full run: `487/487` suites, `4,715` passed, `5` skipped, `0` failed; ESLint `0` errors, 0 warnings; `npm run build` clean; `npm run check:edge` 19 runtime tests passed and 7/7 Edge entrypoints type-check cleanly. Audit ledger: `docs/audits/PLATFORM_COMPREHENSIVE_AUDIT_2026-12-21.md`._
 
 > **2026-12-28 delivery/startup pass:** hosting headers now preserve immutable hashed
 > asset caching (the catch-all rule was overriding it), the service-worker cache stamp
@@ -58,7 +58,7 @@ _Last updated: 2026-12-28. Latest full run: `486/486` suites, `4,707` passed, `5
 | 5 | "Jest configuration" ☐, "Firebase emulator setup" ☐, "Sentry integration" ☐ | `jest.config.cjs` + emulator-backed rule tests exist; `crashReportingService.js`/`rumService.js` exist | marked complete except Firebase Performance Monitoring + custom metrics, which remain **not implemented** |
 | 30 | "Cloud Run containerized deployment build" ✅ | **No `Dockerfile`, no Cloud Run config** | corrected to Firebase Hosting only |
 | 33 | "Lite Mode toggle" ✅, "pull-to-refresh (`usePullToRefresh.js`, `PullToRefresh.jsx`)" ✅ | those files **do not exist** | corrected; recorded as **not implemented** |
-| 34 | "601 tests / 40 suites" | live tree: **4,712 tests / 486 suites** (5 skipped) | corrected |
+| 34 | "601 tests / 40 suites" | live tree: **4,720 tests / 487 suites** (5 skipped) | corrected |
 | 36 | "span tracking (`observabilityService.js`)" ✅ | **`observabilityService.js` does not exist** | corrected |
 | 38 | "sharded counter engine (`src/utils/shardedCounter.js`)" ✅ | the real engine is `src/utils/CountersManager.js` | corrected |
 | 39 | "100% sign-off", "634+ tests / 43 suites" | unverifiable | replaced with live numbers |
@@ -250,7 +250,7 @@ service-worker lifecycle.
 ## PHASE 8 — AUTOMATED TEST SUITES & LOAD BENCHMARKING
 
 ### 34. Automated Test Suites — ✅ COMPLETE
-**486 suites, 4,712 tests (4,707 passing, 5 skipped)** with enforced coverage floors.
+**487 suites, 4,720 tests (4,715 passing, 5 skipped)** with enforced coverage floors.
 
 ### 35. Load & Stress Benchmarking — ⚠️ HARNESS READY, NOT MEASURED
 `tests/load/k6-health.js` makes real HTTP requests to `healthCheck` and the

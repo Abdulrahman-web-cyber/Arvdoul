@@ -92,7 +92,8 @@ describe('Global User Search, ExploreScreen & Discovery Integration', () => {
     expect(exploreSrc).toContain("indices: [\"users\"]");
     expect(exploreSrc).toContain('getFacetValues("posts", "hashtags"');
     expect(exploreSrc).toContain('getVideoService().getVideoFeed');
-    expect(exploreSrc).toContain('getCommunityService().listCommunities');
+    expect(exploreSrc).toContain('getRecommendedCommunities');
+    expect(exploreSrc).toContain('listCommunities');
     expect(exploreSrc).toContain('getEventService().listEvents');
     expect(exploreSrc).not.toMatch(/marketplace/i);
 

@@ -3884,15 +3884,25 @@ service cloud.firestore {
     match /user_feedback/{feedbackId} {
       allow read: if isSignedIn() && (resource.data.userId == uid() || isAdmin());
       allow create: if isSignedIn() && request.resource.data.userId == uid() &&
+        request.resource.data.get('postId', '').size() <= 200 &&
+        request.resource.data.get('authorId', '').size() <= 200 &&
         request.resource.data.get('reason', '').size() <= 500 &&
-        request.resource.data.get('details', '').size() <= 2000;
+        request.resource.data.get('details', '').size() <= 2000 &&
+        request.resource.data.get('topics', []).size() <= 20 &&
+        request.resource.data.get('tags', []).size() <= 20 &&
+        request.resource.data.get('hashtags', []).size() <= 20;
       allow update: if isSignedIn() && (
         isAdmin() ||
         (resource.data.userId == uid() &&
           request.resource.data.get('userId', '') == resource.data.get('userId', '') &&
           request.resource.data.get('postId', null) == resource.data.get('postId', null) &&
+          request.resource.data.get('postId', '').size() <= 200 &&
+          request.resource.data.get('authorId', '').size() <= 200 &&
           request.resource.data.get('reason', '').size() <= 500 &&
-          request.resource.data.get('details', '').size() <= 2000)
+          request.resource.data.get('details', '').size() <= 2000 &&
+          request.resource.data.get('topics', []).size() <= 20 &&
+          request.resource.data.get('tags', []).size() <= 20 &&
+          request.resource.data.get('hashtags', []).size() <= 20)
       );
       allow delete: if isAdmin();
     }

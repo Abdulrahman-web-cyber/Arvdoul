@@ -214,6 +214,11 @@ const VideoBottomSheet = memo(({
   const handleNotInterested = () => {
     if (!video?.id) return;
     useVideoStore.getState().markNotInterested(video.id);
+    if (user?.uid) {
+      import('../../services/videoService.js')
+        .then(({ getVideoService }) => getVideoService().recordRecommendationFeedback(video.id, 'not_interested'))
+        .catch(logIgnored('src/components/Videos/VideoBottomSheet.jsx:notInterested'));
+    }
     onNotInterested?.(video.id);
     toast.success('We will show fewer Sparks like this');
     onClose();

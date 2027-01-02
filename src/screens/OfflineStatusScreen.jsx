@@ -1,6 +1,7 @@
 import { logger as __log } from '../utils/Logger.js';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { WifiOff, Wifi, RefreshCw, Clock, CheckCircle2, ArrowLeft, GitMerge } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAdaptiveMaterial } from '../hooks/useAdaptiveMaterial.js';
@@ -10,11 +11,11 @@ import { subscribeSyncStatus, syncQueue } from '../offline/syncEngine.js';
 import { cn } from '../lib/utils';
 
 const formatTime = (ts) => {
-  if (!ts) return 'Never';
   try { return new Date(ts).toLocaleTimeString(); } catch { return '—'; }
 };
 
 export default function OfflineStatusScreen() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { tier: materialTier } = useAdaptiveMaterial();
@@ -32,7 +33,7 @@ export default function OfflineStatusScreen() {
       data-material-tier={materialTier}
       className="arv-page flex min-h-[100dvh] flex-col px-4 py-6 text-arv-ink transition-colors"
       style={{ background: brandCanvasBackground(isDark) }}
-      aria-label="Connection and sync status"
+      aria-label={t('offline.connectionStatus')}
       role="main"
     >
       <div className="max-w-md w-full mx-auto">
@@ -40,11 +41,11 @@ export default function OfflineStatusScreen() {
           <button
             type="button"
             onClick={() => navigate(-1)}
-            aria-label="Go back"
+            aria-label={t('common.goBack')}
             className="arv-glass-c inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-2 rounded-xl px-3 text-sm font-semibold text-arv-ink transition-colors hover:text-arvdoul-purple"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Back</span>
+            <span>{t('common.back')}</span>
           </button>
         )}
       </div>
@@ -62,12 +63,12 @@ export default function OfflineStatusScreen() {
         </div>
 
         <h1 className="text-2xl font-black tracking-tight mb-2">
-          {isOnline ? "You're online" : "You're offline"}
+          {isOnline ? t('offline.titleOnline') : t('offline.titleOffline')}
         </h1>
         <p className="mb-6 text-center text-sm text-arv-ink-secondary">
           {isOnline
-            ? 'Pending changes sync automatically.'
-            : 'Queued changes will sync when your connection returns.'}
+            ? t('offline.subtitleOnline')
+            : t('offline.subtitleOffline')}
         </p>
 
         <div
@@ -82,14 +83,16 @@ export default function OfflineStatusScreen() {
             )}
             <span className="font-semibold text-sm">
               {pendingCount > 0
-                ? `${pendingCount} pending ${pendingCount === 1 ? 'change' : 'changes'}`
-                : 'All changes synced'}
+                ? t(pendingCount === 1 ? 'offline.pendingOne' : 'offline.pendingMany', { count: pendingCount })
+                : t('offline.allSynced')}
             </span>
           </div>
           <div className="flex items-center gap-3">
             <Clock className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
             <span className="text-xs text-arv-ink-muted">
-              {isSyncing ? 'Syncing…' : `Last synced: ${formatTime(lastSyncTime)}`}
+              {isSyncing
+                ? t('offline.syncing')
+                : t('offline.lastSynced', { time: lastSyncTime ? formatTime(lastSyncTime) : t('offline.neverSynced') })}
             </span>
           </div>
 
@@ -103,13 +106,13 @@ export default function OfflineStatusScreen() {
                     await syncQueue();
                   } catch (e) {
                     __log.warn('Manual sync drain failed', e?.message);
-                    setSyncError('Sync could not start. Your changes are still queued on this device.');
+                    setSyncError(t('offline.syncError'));
                   }
                 }}
                 className="w-full min-h-[44px] rounded-2xl text-onmedia px-4 py-2.5 text-sm font-bold shadow-md hover:opacity-95 transition-opacity focus:outline-none focus:ring-2 focus:ring-arvdoul-purple cursor-pointer"
                 style={{ background: BRAND_GRADIENT }}
               >
-                Sync now
+                {t('offline.syncNow')}
               </button>
             )}
 
@@ -125,7 +128,7 @@ export default function OfflineStatusScreen() {
               className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-arv-line bg-arv-surface-inset px-4 py-2.5 text-xs font-bold text-arv-ink-secondary transition-colors hover:bg-[var(--arv-surface-hover)] hover:text-arv-ink"
             >
               <GitMerge className="w-4 h-4 text-arvdoul-purple" aria-hidden="true" />
-              <span>Inspect Pending Operations</span>
+              <span>{t('offline.inspectPending')}</span>
             </button>
           </div>
         </div>

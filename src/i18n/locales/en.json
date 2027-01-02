@@ -268,5 +268,21 @@
       "yesterday": "Yesterday",
       "earlier": "Earlier"
     }
+  },
+  "offline": {
+    "connectionStatus": "Connection and sync status",
+    "titleOnline": "You're online",
+    "titleOffline": "You're offline",
+    "subtitleOnline": "Pending changes sync automatically.",
+    "subtitleOffline": "Queued changes will sync when your connection returns.",
+    "pendingOne": "{{count}} pending change",
+    "pendingMany": "{{count}} pending changes",
+    "allSynced": "All changes synced",
+    "syncing": "Syncing…",
+    "lastSynced": "Last synced: {{time}}",
+    "neverSynced": "Never",
+    "syncNow": "Sync now",
+    "syncError": "Sync could not start. Your changes are still queued on this device.",
+    "inspectPending": "Inspect pending operations"
   }
 }

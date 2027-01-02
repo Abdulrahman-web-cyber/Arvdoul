@@ -27,11 +27,26 @@ describe('Native shell invariants', () => {
     expect(manifest).toContain('android.permission.INTERNET');
   });
 
-  it('maps the Android back button to WebView history', () => {
+  it('maps the Android back button to WebView history through the modern dispatcher', () => {
     const activity = read('android/app/src/main/java/com/arvdoul/app/MainActivity.java');
     expect(activity).toContain('webView.canGoBack()');
     expect(activity).toContain('webView.goBack()');
+    expect(activity).toContain('OnBackPressedCallback');
+    expect(activity).not.toMatch(/public\s+void\s+onBackPressed\s*\(/);
+    expect(read('android/app/src/main/AndroidManifest.xml'))
+      .toContain('android:enableOnBackInvokedCallback="true"');
   });
+
+  it('keeps the keyboard from covering the composer and exposes versioned release identity', () => {
+    expect(read('android/app/src/main/AndroidManifest.xml'))
+      .toContain('android:windowSoftInputMode="adjustResize"');
+    const gradle = read('android/app/build.gradle');
+    expect(gradle).toContain("findProperty('arvdoulVersionCode')");
+    expect(gradle).toContain("findProperty('arvdoulVersionName')");
+    expect(read('android/gradle.properties')).toMatch(/arvdoulVersionCode=\d+/);
+    expect(read('android/gradle.properties')).toMatch(/arvdoulVersionName=\d+\.\d+\.\d+/);
+  });
+
 
   it('declares iOS privacy usage strings and a simulator build path', () => {
     const plist = read('ios/App/App/Info.plist');

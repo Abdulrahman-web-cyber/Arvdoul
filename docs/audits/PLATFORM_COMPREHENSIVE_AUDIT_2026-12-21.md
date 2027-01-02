@@ -325,7 +325,7 @@ is denied), N1093 (wallet reads the real creator cash balance), N1094 (invite jo
 uses an atomic conditional commit) and N1095 (only pending join requests consume the
 queue cap).
 
-Verification: targeted suites pass; final full Jest run is 486/486 suites (4,707 passed,
+Verification: targeted suites pass; final full Jest run is 487/487 suites (4,715 passed,
 5 skipped), ESLint has 0 errors, `npm run build` passes, `npx tsc --noEmit` passes,
 and `npm run check:edge` type-checks all 7 Supabase Edge entrypoints. No
 emulator-backed rules run or deployment was possible in this container.
@@ -341,7 +341,7 @@ assessment where they overlap:
 - N1070 (broad CSP) is fixed for blanket `https:` sources; `'unsafe-inline'`
   remains, so it is still partial.
 - N1056 (223 indexes) remains open as N1109.
-- N1063 (App Check) remains open as N1106; the Edge gateways do not verify it.
+- N1063 (App Check) remains open as N1106; Edge verification is now default-on in code, but live attestation still requires the deployed site key and `ENFORCE_APP_CHECK=true`.
 - N1105 is the new critical item: 99 UI-called callables have no Edge route and
   the CI deploy does not deploy Firebase Functions.
 - N1102 turns every unconfigured provider-dependent feature off by default.

@@ -62,7 +62,9 @@ describe('top-20 frontend polish', () => {
     const offline = read('src/screens/OfflineStatusScreen.jsx');
     expect(offline).toContain('arv-glass-c');
     expect(offline).toContain('text-arv-ink-secondary');
-    expect(offline).toContain('Sync could not start. Your changes are still queued on this device.');
+    expect(offline).toContain("t('offline.syncError')");
+    const en = JSON.parse(read('src/i18n/locales/en.json'));
+    expect(en.offline.syncError).toContain('still queued');
     const conflict = read('src/screens/ConflictResolutionScreen.jsx');
     expect(conflict).toContain('ErrorState');
     expect(conflict).toContain('setLoadError');

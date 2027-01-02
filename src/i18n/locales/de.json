@@ -268,5 +268,21 @@
       "yesterday": "Gestern",
       "earlier": "Früher"
     }
+  },
+  "offline": {
+    "connectionStatus": "Verbindungs- und Synchronisierungsstatus",
+    "titleOnline": "Du bist online",
+    "titleOffline": "Du bist offline",
+    "subtitleOnline": "Ausstehende Änderungen werden automatisch synchronisiert.",
+    "subtitleOffline": "Wartende Änderungen werden synchronisiert, sobald die Verbindung zurückkehrt.",
+    "pendingOne": "{{count}} ausstehende Änderung",
+    "pendingMany": "{{count}} ausstehende Änderungen",
+    "allSynced": "Alle Änderungen synchronisiert",
+    "syncing": "Synchronisierung…",
+    "lastSynced": "Zuletzt synchronisiert: {{time}}",
+    "neverSynced": "Nie",
+    "syncNow": "Jetzt synchronisieren",
+    "syncError": "Die Synchronisierung konnte nicht gestartet werden. Deine Änderungen bleiben auf diesem Gerät in der Warteschlange.",
+    "inspectPending": "Ausstehende Vorgänge anzeigen"
   }
 }

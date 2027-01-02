@@ -268,5 +268,21 @@
       "yesterday": "أمس",
       "earlier": "سابقًا"
     }
+  },
+  "offline": {
+    "connectionStatus": "حالة الاتصال والمزامنة",
+    "titleOnline": "أنت متصل",
+    "titleOffline": "أنت غير متصل",
+    "subtitleOnline": "تُزامَن التغييرات المعلّقة تلقائيًا.",
+    "subtitleOffline": "ستتم مزامنة التغييرات المنتظرة عند عودة الاتصال.",
+    "pendingOne": "{{count}} تغيير معلّق واحد",
+    "pendingMany": "{{count}} تغييرات معلّقة",
+    "allSynced": "تمت مزامنة كل التغييرات",
+    "syncing": "جارٍ المزامنة…",
+    "lastSynced": "آخر مزامنة: {{time}}",
+    "neverSynced": "أبدًا",
+    "syncNow": "زامن الآن",
+    "syncError": "تعذّر بدء المزامنة. لا تزال تغييراتك في قائمة الانتظار على هذا الجهاز.",
+    "inspectPending": "عرض العمليات المعلّقة"
   }
 }
