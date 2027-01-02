@@ -12,7 +12,25 @@
  */
 
 const rawUrl = process.argv[2] || process.env.PREVIEW_URL || '';
-const target = rawUrl.split(/\s+/).find((value) => /^https?:\/\//i.test(value));
+
+function extractTarget(raw) {
+  const trimmed = String(raw || '').trim();
+  let values = null;
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) values = parsed.map(String);
+    } catch (error) {
+      // The action has also emitted bare URLs; fall through to whitespace.
+    }
+  }
+  if (!values) values = trimmed.split(/\s+/);
+  return values
+    .map((value) => value.trim().replace(/^['"]|['"]$/g, ''))
+    .find((value) => /^https?:\/\//i.test(value));
+}
+
+const target = extractTarget(rawUrl);
 
 if (!target) {
   console.error('No preview URL supplied (argument or PREVIEW_URL).');
@@ -50,13 +68,10 @@ const referencedAssets = new Set();
 if (scriptSrc) {
   referencedAssets.add(scriptSrc.startsWith('http') ? new URL(scriptSrc).pathname : scriptSrc);
 }
-for (const match of shellBody.matchAll(/<link\b[^>]*(?:rel=["'](?:modulepreload|stylesheet)["'])[^>]*href=["']([^"']+)["']/gi)) {
-  const href = match[1];
-  if (href.startsWith('/')) referencedAssets.add(href);
-}
-for (const match of shellBody.matchAll(/<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["'](?:modulepreload|stylesheet)["']/gi)) {
-  const href = match[1];
-  if (href.startsWith('/')) referencedAssets.add(href);
+for (const [tag] of shellBody.matchAll(/<link\b[^>]*>/gi)) {
+  if (!/\brel=["'](?:modulepreload|stylesheet)["']/i.test(tag)) continue;
+  const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1];
+  if (href?.startsWith('/')) referencedAssets.add(href);
 }
 
 for (const assetPath of [...referencedAssets].filter((path) => path.includes('/assets/')).slice(0, 40)) {

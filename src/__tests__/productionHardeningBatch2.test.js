@@ -63,9 +63,7 @@ describe('Production hardening batch 2', () => {
     expect(src).toContain('const shouldReplace = replace || !hasItems || Boolean(targetId);');
     expect(src).toContain('finalItems = [...mapped, ...itemsRef.current.filter((item) => !incomingIds.has(item.id))];');
     expect(src).toContain('if (shouldReplace) {\n        setHasMore');
-    expect(src).toContain('const loadMoreInFlightRef = useRef(false);');
-    expect(src).toContain('loadMoreInFlightRef.current = true;');
-    expect(src).toContain('loadMoreInFlightRef.current = false;');
+    expect(src).toMatch(/const loadMoreInFlightRef = useRef\(false\);[\s\S]*loadMoreInFlightRef\.current = true;[\s\S]*loadMoreInFlightRef\.current = false;/);
   });
 
   test('Vibes load-more merges older stories into existing creator groups', () => {
